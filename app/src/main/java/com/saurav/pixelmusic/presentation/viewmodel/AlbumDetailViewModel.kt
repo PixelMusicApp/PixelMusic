@@ -48,8 +48,7 @@ class AlbumDetailViewModel @Inject constructor(
         val albumIdString: String? = savedStateHandle.get("albumId")
         if (albumIdString != null) {
             viewModelScope.launch {
-                val isLocalMode = userPreferencesRepository.localModeEnabledFlow.first()
-                val isDeviceOnly = isLocalMode || !InnerTubeYouTube.hasLoginCookie()
+                val isDeviceOnly = !InnerTubeYouTube.hasLoginCookie()
                 val albumId = albumIdString.toLongOrNull()
                 val mappedBrowseId = if (isDeviceOnly) null else albumId?.let { SearchStateHolder.albumIdMap[it] }
                 when {

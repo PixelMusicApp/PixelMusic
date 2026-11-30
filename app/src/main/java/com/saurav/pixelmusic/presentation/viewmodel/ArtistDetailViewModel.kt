@@ -160,10 +160,9 @@ class ArtistDetailViewModel @Inject constructor(
     init {
         combine(
             savedStateHandle.getStateFlow<String?>("artistId", null),
-            userPreferencesRepository.localModeEnabledFlow,
             InnerTubeYouTube.authStateFlow.map { it.hasLoginCookie }.distinctUntilChanged()
-        ) { idString, isLocalMode, hasLogin ->
-            idString to (isLocalMode || !hasLogin)
+        ) { idString, hasLogin ->
+            idString to !hasLogin
         }
             .distinctUntilChanged()
             .onEach { (idString, isDeviceOnly) ->
@@ -639,13 +638,8 @@ class ArtistDetailViewModel @Inject constructor(
                 val oldEffectiveUrl = _uiState.value.effectiveImageUrl
                 artistImageRepository.clearCustomArtistImage(context, artist.id)
 
-                // Fall back to local album art in Local Mode, or Deezer URL when online
-                val isLocalMode = userPreferencesRepository.localModeEnabledFlow.first()
-                val fallbackUrl = if (isLocalMode) {
-                    _uiState.value.songs.firstNotNullOfOrNull { it.albumArtUriString }
-                } else {
-                    artistImageRepository.getArtistImageUrl(artist.name, artist.id)
-                }
+                // Fall back to Deezer URL
+                val fallbackUrl = artistImageRepository.getArtistImageUrl(artist.name, artist.id)
                 val newEffectiveUrl = fallbackUrl.takeIf { !it.isNullOrBlank() }
 
                 // Invalidate old custom image palette

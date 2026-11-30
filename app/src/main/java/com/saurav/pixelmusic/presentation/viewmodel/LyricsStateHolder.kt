@@ -115,9 +115,7 @@ class LyricsStateHolder @Inject constructor(
      * @param sourcePreference The preferred source for lyrics
      */
     private suspend fun fetchYouTubeLyrics(song: Song): String? {
-        if (com.saurav.pixelmusic.data.preferences.UserPreferencesRepository.isLocalModeActive ||
-            !saurav.shru.pixelmusic.innertube.YouTube.hasLoginCookie()
-        ) {
+        if (!saurav.shru.pixelmusic.innertube.YouTube.hasLoginCookie()) {
             return null
         }
         val videoId = song.youtubeId?.takeIf { it.isNotBlank() }

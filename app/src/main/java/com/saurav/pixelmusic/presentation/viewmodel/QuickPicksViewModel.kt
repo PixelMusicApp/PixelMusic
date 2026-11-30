@@ -78,24 +78,15 @@ class QuickPicksViewModel @Inject constructor(
     }
 
     init {
-        // Populate from cache off the Main thread only when logged into YouTube Music and not in local mode
-        if (!UserPreferencesRepository.isLocalModeActive && YouTube.hasLoginCookie()) {
+        // Populate from cache off the Main thread only when logged into YouTube Music
+        if (YouTube.hasLoginCookie()) {
             viewModelScope.launch {
                 loadFromCache()
             }
         }
         viewModelScope.launch {
-            combine(
-                userPreferencesRepository.localModeEnabledFlow,
-                YouTube.authStateFlow.map { it.hasLoginCookie }.distinctUntilChanged()
-            ) { localMode, hasLogin -> localMode to hasLogin }.collect { (localMode, hasLogin) ->
-                if (localMode) {
-                    loadJob?.cancel()
-                    _isLoading.value = false
-                    _quickPicks.value = emptyList()
-                    _categories.value = listOf("All")
-                    _selectedCategory.value = "All"
-                } else if (!hasLogin) {
+            YouTube.authStateFlow.map { it.hasLoginCookie }.distinctUntilChanged().collect { hasLogin ->
+                if (!hasLogin) {
                     loadJob?.cancel()
                     _categories.value = listOf("All")
                     _selectedCategory.value = "All"
@@ -110,7 +101,7 @@ class QuickPicksViewModel @Inject constructor(
         }
         viewModelScope.launch {
             userPreferencesRepository.discoverFlow.collect { _ ->
-                if (_selectedCategory.value == "All" && !UserPreferencesRepository.isLocalModeActive) {
+                if (_selectedCategory.value == "All") {
                     loadQuickPicks("All", forceRefresh = false)
                 }
             }
@@ -259,12 +250,6 @@ class QuickPicksViewModel @Inject constructor(
 
     // Added 'forceRefresh' parameter — manual refresh always pulls fresh personalized YouTube recommendations
     private fun loadQuickPicks(category: String, forceRefresh: Boolean = false) {
-        if (UserPreferencesRepository.isLocalModeActive) {
-            loadJob?.cancel()
-            _isLoading.value = false
-            _quickPicks.value = emptyList()
-            return
-        }
         if (!YouTube.hasLoginCookie()) {
             if (forceRefresh || _quickPicks.value.isEmpty() || _quickPicks.value.any { !isDeviceOrDownloadedSong(it) }) {
                 loadLocalDeviceQuickPicks(forceRefresh = forceRefresh)

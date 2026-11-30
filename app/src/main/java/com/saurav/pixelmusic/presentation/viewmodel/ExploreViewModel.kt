@@ -101,11 +101,8 @@ class ExploreViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
-            combine(
-                userPreferencesRepository.localModeEnabledFlow,
-                YouTube.authStateFlow.map { it.hasLoginCookie }.distinctUntilChanged()
-            ) { localMode, hasLogin -> localMode to hasLogin }.collect { (localMode, hasLogin) ->
-                if (localMode || !hasLogin) {
+            YouTube.authStateFlow.map { it.hasLoginCookie }.distinctUntilChanged().collect { hasLogin ->
+                if (!hasLogin) {
                     stage2Job?.cancel()
                     stage3Job?.cancel()
                     _uiState.update {
@@ -257,7 +254,7 @@ class ExploreViewModel @Inject constructor(
 
     fun loadData(forceRefresh: Boolean = false) {
         viewModelScope.launch {
-            if (userPreferencesRepository.localModeEnabledFlow.first() || !YouTube.hasLoginCookie()) {
+            if (!YouTube.hasLoginCookie()) {
                 loadLocalDeviceExploreData()
             } else {
                 loadDataInternal(forceRefresh)
@@ -274,7 +271,7 @@ class ExploreViewModel @Inject constructor(
     }
 
     private suspend fun loadDataInternal(forceRefresh: Boolean) {
-        if (userPreferencesRepository.localModeEnabledFlow.first() || !YouTube.hasLoginCookie()) {
+        if (!YouTube.hasLoginCookie()) {
             stage2Job?.cancel()
             stage3Job?.cancel()
             _uiState.update { it.copy(isLoading = false, isRefreshing = false, error = null) }
@@ -726,7 +723,7 @@ class ExploreViewModel @Inject constructor(
     }
 
     fun loadMore() {
-        if (!YouTube.hasLoginCookie() || com.saurav.pixelmusic.data.preferences.UserPreferencesRepository.isLocalModeActive) return
+        if (!YouTube.hasLoginCookie()) return
         val currentState = _uiState.value
         val continuation = currentState.homePageContinuation
 
@@ -802,7 +799,7 @@ class ExploreViewModel @Inject constructor(
     }
 
     fun setChartCountry(countryName: String, countryCode: String?) {
-        if (!YouTube.hasLoginCookie() || com.saurav.pixelmusic.data.preferences.UserPreferencesRepository.isLocalModeActive) return
+        if (!YouTube.hasLoginCookie()) return
         val cacheKey = countryCode ?: "GLOBAL"
         val cached = chartsCache[cacheKey]
         if (cached != null && cached.sections.isNotEmpty()) {
@@ -848,7 +845,7 @@ class ExploreViewModel @Inject constructor(
     // ─────────────────────────────────────────────────────────────────────
 
     fun setSelectedMood(mood: String?) {
-        if (!YouTube.hasLoginCookie() || com.saurav.pixelmusic.data.preferences.UserPreferencesRepository.isLocalModeActive) return
+        if (!YouTube.hasLoginCookie()) return
         if (mood == null) {
             _uiState.update { it.copy(selectedMood = null, moodSections = emptyList(), isMoodLoading = false) }
             return
@@ -972,7 +969,7 @@ class ExploreViewModel @Inject constructor(
     // ─────────────────────────────────────────────────────────────────────
 
     fun retryCharts() {
-        if (!YouTube.hasLoginCookie() || com.saurav.pixelmusic.data.preferences.UserPreferencesRepository.isLocalModeActive) return
+        if (!YouTube.hasLoginCookie()) return
         if (_uiState.value.isChartsLoading) return
         viewModelScope.launch {
             _uiState.update { it.copy(isChartsLoading = true) }

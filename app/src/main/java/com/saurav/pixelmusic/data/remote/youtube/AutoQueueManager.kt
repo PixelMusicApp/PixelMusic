@@ -1128,8 +1128,7 @@ object AutoQueueManager {
             }
 
             // 2. Discover related tracks (first priority is online YouTube Music when logged in, and local related for offline/logged-out)
-            val isLocalMode = com.saurav.pixelmusic.data.preferences.UserPreferencesRepository.isLocalModeActive
-            val isDeviceOnly = isLocalMode || !YouTube.hasLoginCookie()
+            val isDeviceOnly = !YouTube.hasLoginCookie()
             val isOnline = !isDeviceOnly && (connectivityStateHolder?.isOnline?.value ?: true)
             var discovered = emptyList<Song>()
             
@@ -1665,7 +1664,7 @@ object AutoQueueManager {
             // Only the songs actually selected by refillQueueLoop's interleave logic
             // (via addToAddedVideoIds in the batch loop) should be tracked.
             // Adding ALL fetched local songs here causes premature exhaustion of candidates.
-            val isDeviceOnly = com.saurav.pixelmusic.data.preferences.UserPreferencesRepository.isLocalModeActive || !YouTube.hasLoginCookie()
+            val isDeviceOnly = !YouTube.hasLoginCookie()
             val finalFiltered = if (isDeviceOnly) {
                 filtered.filter { it.sourceType == 0 || (it.filePath.isNotBlank() && java.io.File(it.filePath).exists()) }
             } else {

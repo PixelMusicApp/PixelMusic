@@ -117,9 +117,8 @@ class DailyMixStateHolder @Inject constructor(
         localSongs: List<Song>,
         forceRefresh: Boolean
     ): List<Song> = coroutineScope {
-        val isLocalMode = userPreferencesRepository.localModeEnabledFlow.first()
         val isYtLoggedIn = YouTube.hasLoginCookie()
-        if (isLocalMode || !isYtLoggedIn) {
+        if (!isYtLoggedIn) {
             return@coroutineScope localSongs.filter(::isDeviceOrDownloadedSong)
         }
         val pureYtMusicOnly = userPreferencesRepository.pureYtMusicOnlyFlow.first()
@@ -376,7 +375,7 @@ class DailyMixStateHolder @Inject constructor(
      * Load persisted daily mix from storage using cached JSON or direct DB queries by IDs.
      */
     fun loadPersistedDailyMix() {
-        val deviceOnly = UserPreferencesRepository.isLocalModeActive || !YouTube.hasLoginCookie()
+        val deviceOnly = !YouTube.hasLoginCookie()
 
         // Load Daily Mix
         scope?.launch {

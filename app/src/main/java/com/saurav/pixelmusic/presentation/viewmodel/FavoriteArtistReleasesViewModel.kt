@@ -43,7 +43,7 @@ class FavoriteArtistReleasesViewModel @Inject constructor(
     }
 
     fun loadReleases() {
-        if (!InnerTubeYouTube.hasLoginCookie() || com.saurav.pixelmusic.data.preferences.UserPreferencesRepository.isLocalModeActive) {
+        if (!InnerTubeYouTube.hasLoginCookie()) {
             _releases.value = emptyList()
             _isLoading.value = false
             return

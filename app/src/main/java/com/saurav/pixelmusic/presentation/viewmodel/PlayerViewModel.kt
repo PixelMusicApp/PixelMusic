@@ -357,24 +357,6 @@ class PlayerViewModel @Inject constructor(
             initialValue = persistentListOf()
         )
 
-    val localModeEnabled: StateFlow<Boolean> = userPreferencesRepository.localModeEnabledFlow.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.Eagerly,
-        initialValue = com.saurav.pixelmusic.data.preferences.UserPreferencesRepository.isLocalModeActive
-    )
-
-    fun setLocalModeEnabled(enabled: Boolean, onSaved: (() -> Unit)? = null) {
-        viewModelScope.launch {
-            userPreferencesRepository.setLocalModeEnabled(enabled)
-            if (enabled) {
-                libraryStateHolder.setStorageFilter(com.saurav.pixelmusic.data.model.StorageFilter.OFFLINE)
-            } else {
-                libraryStateHolder.setStorageFilter(com.saurav.pixelmusic.data.model.StorageFilter.ALL)
-            }
-            onSaved?.invoke()
-        }
-    }
-
     val searchSource: StateFlow<com.saurav.pixelmusic.data.preferences.SearchSource> = userPreferencesRepository.searchSourceFlow.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
@@ -921,11 +903,6 @@ class PlayerViewModel @Inject constructor(
     private var lastPixelJamTrackStartAtMs: Long = 0L
 
     fun openPixelJamSheet() {
-        if (com.saurav.pixelmusic.data.preferences.UserPreferencesRepository.isLocalModeActive) {
-            _showPixelJamSheet.value = false
-            sendToast("Turn off Local Mode and log in to YouTube Music to use PixelJam")
-            return
-        }
         if (!YouTube.hasLoginCookie()) {
             _showPixelJamSheet.value = false
             sendToast("Log in to YouTube Music to use PixelJam")
@@ -2260,20 +2237,9 @@ class PlayerViewModel @Inject constructor(
 
     fun shuffleRandomArtist() {
         viewModelScope.launch {
-            val isLocalMode = com.saurav.pixelmusic.data.preferences.UserPreferencesRepository.isLocalModeActive
             val allArtists = libraryStateHolder.artists.value.shuffled()
             for (randomArtist in allArtists) {
-                val rawSongs = musicRepository.getSongsForArtist(randomArtist.id).first()
-                val artistSongs = if (isLocalMode) {
-                    rawSongs.filter { s ->
-                        (!s.contentUriString.startsWith("youtube://", ignoreCase = true) &&
-                            !s.contentUriString.startsWith("http://", ignoreCase = true) &&
-                            !s.contentUriString.startsWith("https://", ignoreCase = true)) ||
-                            (s.path.isNotBlank() && java.io.File(s.path).exists())
-                    }
-                } else {
-                    rawSongs
-                }
+                val artistSongs = musicRepository.getSongsForArtist(randomArtist.id).first()
                 if (artistSongs.isNotEmpty()) {
                     playSongsShuffled(artistSongs, randomArtist.name, startAtZero = true)
                     break
@@ -3026,18 +2992,11 @@ class PlayerViewModel @Inject constructor(
 
     fun toggleStorageFilter() {
         val current = _playerUiState.value.currentStorageFilter
-        val next = if (localModeEnabled.value) {
-            when (current) {
-                com.saurav.pixelmusic.data.model.StorageFilter.OFFLINE -> com.saurav.pixelmusic.data.model.StorageFilter.DOWNLOADED_ONLY
-                else -> com.saurav.pixelmusic.data.model.StorageFilter.OFFLINE
-            }
-        } else {
-            when (current) {
-                com.saurav.pixelmusic.data.model.StorageFilter.ALL -> com.saurav.pixelmusic.data.model.StorageFilter.ONLINE
-                com.saurav.pixelmusic.data.model.StorageFilter.ONLINE -> com.saurav.pixelmusic.data.model.StorageFilter.OFFLINE
-                com.saurav.pixelmusic.data.model.StorageFilter.OFFLINE -> com.saurav.pixelmusic.data.model.StorageFilter.DOWNLOADED_ONLY
-                com.saurav.pixelmusic.data.model.StorageFilter.DOWNLOADED_ONLY -> com.saurav.pixelmusic.data.model.StorageFilter.ALL
-            }
+        val next = when (current) {
+            com.saurav.pixelmusic.data.model.StorageFilter.ALL -> com.saurav.pixelmusic.data.model.StorageFilter.ONLINE
+            com.saurav.pixelmusic.data.model.StorageFilter.ONLINE -> com.saurav.pixelmusic.data.model.StorageFilter.OFFLINE
+            com.saurav.pixelmusic.data.model.StorageFilter.OFFLINE -> com.saurav.pixelmusic.data.model.StorageFilter.DOWNLOADED_ONLY
+            com.saurav.pixelmusic.data.model.StorageFilter.DOWNLOADED_ONLY -> com.saurav.pixelmusic.data.model.StorageFilter.ALL
         }
         setStorageFilter(next)
     }
@@ -3209,9 +3168,7 @@ class PlayerViewModel @Inject constructor(
     }
 
     private suspend fun resolveTrackToYoutubeSongForMix(track: LastFmTrack): Song? {
-        if (com.saurav.pixelmusic.data.preferences.UserPreferencesRepository.isLocalModeActive ||
-            !YouTube.hasLoginCookie()
-        ) {
+        if (!YouTube.hasLoginCookie()) {
             return null
         }
         return try {
@@ -3462,7 +3419,7 @@ class PlayerViewModel @Inject constructor(
         viewModelScope.launch {
             _playerUiState.update { it.copy(isLoadingInitialSongs = true) }
             try {
-                val effectiveIsOnline = isOnline && !com.saurav.pixelmusic.data.preferences.UserPreferencesRepository.isLocalModeActive && YouTube.hasLoginCookie()
+                val effectiveIsOnline = isOnline && YouTube.hasLoginCookie()
                 val allArtistSongs = initialArtistSongs.toMutableList()
 
                 if (effectiveIsOnline && songsMoreEndpoint != null) {

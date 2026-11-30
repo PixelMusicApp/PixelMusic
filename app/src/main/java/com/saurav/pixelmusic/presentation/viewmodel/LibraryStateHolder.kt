@@ -93,10 +93,9 @@ class LibraryStateHolder @Inject constructor(
         combine(
             _currentStorageFilter,
             userPreferencesRepository.hideLocalMediaFlow,
-            userPreferencesRepository.localModeEnabledFlow,
             saurav.shru.pixelmusic.innertube.YouTube.authStateFlow.map { it.hasLoginCookie }.distinctUntilChanged()
-        ) { filter, hideLocal, localMode, hasLogin ->
-            val deviceOnly = localMode || !hasLogin
+        ) { filter, hideLocal, hasLogin ->
+            val deviceOnly = !hasLogin
             when {
                 deviceOnly && filter == StorageFilter.DOWNLOADED_ONLY -> StorageFilter.DOWNLOADED_ONLY
                 deviceOnly -> StorageFilter.OFFLINE
@@ -132,10 +131,9 @@ class LibraryStateHolder @Inject constructor(
     val artistsPagingFlow: Flow<androidx.paging.PagingData<Artist>> =
         combine(
             _currentArtistSortOption,
-            userPreferencesRepository.localModeEnabledFlow,
             saurav.shru.pixelmusic.innertube.YouTube.authStateFlow.map { it.hasLoginCookie }.distinctUntilChanged()
-        ) { sortOption, localMode, hasLogin ->
-            sortOption to (localMode || !hasLogin)
+        ) { sortOption, hasLogin ->
+            sortOption to !hasLogin
         }.flatMapLatest { (sortOption, deviceOnly) ->
             if (deviceOnly) {
                 musicRepository.getPaginatedArtists(sortOption, StorageFilter.OFFLINE)

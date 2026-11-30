@@ -150,8 +150,6 @@ data class SettingsUiState(
     val autoQueueEnabled: Boolean = true,
     val avoidRepetitiveSongs: Boolean = false,
     val playerStreamClient: PlayerStreamClient = PlayerStreamClient.ANDROID_VR,
-    val localModeEnabled: Boolean = false,
-    val localModeAllowOnlineLyrics: Boolean = true,
     val pureYtMusicOnly: Boolean = false,
     val contentLanguage: String = "en",
     val contentCountry: String = "US",
@@ -1008,17 +1006,6 @@ class SettingsViewModel @Inject constructor(
         }
 
         viewModelScope.launch {
-            userPreferencesRepository.localModeEnabledFlow.collect { enabled ->
-                _uiState.update { it.copy(localModeEnabled = enabled) }
-            }
-        }
-        viewModelScope.launch {
-            userPreferencesRepository.localModeAllowOnlineLyricsFlow.collect { allowed ->
-                _uiState.update { it.copy(localModeAllowOnlineLyrics = allowed) }
-            }
-        }
-
-        viewModelScope.launch {
             userPreferencesRepository.pureYtMusicOnlyFlow.collect { enabled ->
                 _uiState.update { it.copy(pureYtMusicOnly = enabled) }
             }
@@ -1093,19 +1080,6 @@ class SettingsViewModel @Inject constructor(
             userPreferencesRepository.userProfileFlow.collect { profile ->
                 _uiState.update { it.copy(userProfile = profile) }
             }
-        }
-    }
-
-    fun setLocalModeEnabled(enabled: Boolean, onSaved: (() -> Unit)? = null) {
-        viewModelScope.launch {
-            userPreferencesRepository.setLocalModeEnabled(enabled)
-            onSaved?.invoke()
-        }
-    }
-
-    fun setLocalModeAllowOnlineLyrics(allowed: Boolean) {
-        viewModelScope.launch {
-            userPreferencesRepository.setLocalModeAllowOnlineLyrics(allowed)
         }
     }
 
