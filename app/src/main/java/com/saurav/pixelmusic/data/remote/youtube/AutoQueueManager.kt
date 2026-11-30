@@ -1041,7 +1041,10 @@ object AutoQueueManager {
 
             val currentQueueIds = withContext(Dispatchers.Main) {
                 if (playerRef == null) emptySet()
-                else (0 until player.mediaItemCount).mapNotNull { player.getMediaItemAt(it).mediaId }.toSet()
+                else {
+                    val startIdx = player.currentMediaItemIndex.coerceAtLeast(0)
+                    (startIdx until player.mediaItemCount).mapNotNull { player.getMediaItemAt(it).mediaId }.toSet()
+                }
             }
 
             val highlyRotatedIds = mutableSetOf<String>()
@@ -1075,7 +1078,7 @@ object AutoQueueManager {
             val avoidIds = if (settings.avoidRepetitiveSongs) {
                 highlyRotatedIds + recentlyPlayedIds + activeSkips
             } else {
-                highlyRotatedIds + activeSkips
+                activeSkips
             }
 
             // Batch resolve title & artist keys for all avoid IDs to ensure strict title/artist deduplication!
@@ -1095,12 +1098,15 @@ object AutoQueueManager {
 
             val currentQueueKeys = withContext(Dispatchers.Main) {
                 if (playerRef == null) emptySet()
-                else (0 until player.mediaItemCount).mapNotNull { index ->
-                    val item = player.getMediaItemAt(index)
-                    val title = item.mediaMetadata.title?.toString()?.lowercase()?.trim() ?: ""
-                    val artist = item.mediaMetadata.artist?.toString()?.lowercase()?.trim() ?: ""
-                    if (title.isNotEmpty() && artist.isNotEmpty()) "$title|$artist" else null
-                }.toSet()
+                else {
+                    val startIdx = player.currentMediaItemIndex.coerceAtLeast(0)
+                    (startIdx until player.mediaItemCount).mapNotNull { index ->
+                        val item = player.getMediaItemAt(index)
+                        val title = item.mediaMetadata.title?.toString()?.lowercase()?.trim() ?: ""
+                        val artist = item.mediaMetadata.artist?.toString()?.lowercase()?.trim() ?: ""
+                        if (title.isNotEmpty() && artist.isNotEmpty()) "$title|$artist" else null
+                    }.toSet()
+                }
             }
 
             val songsToAdd = mutableListOf<Song>()
@@ -1372,6 +1378,45 @@ object AutoQueueManager {
                             if (finalSongsToAdd.size >= 8) break
                         }
                     }
+                }
+            }
+
+            if (finalSongsToAdd.isEmpty()) {
+                // All songs have been played/queued in this cycle (common for small downloaded libraries).
+                // Reset addedVideoIds and recycle eligible songs so the queue keeps lining up.
+                synchronized(addedVideoIds) {
+                    addedVideoIds.clear()
+                    addedVideoIds.add(activeId)
+                }
+                val recyclePool = dao.getAllSongsList()
+                    .let { list -> if (isDeviceOnly) list.filter(::isStorageBackedEntity) else list }
+                    .map { it.toSong() }
+                    .filter { song ->
+                        if (minSongDurationMs > 0 && song.duration > 0 && song.duration < minSongDurationMs) return@filter false
+                        val songIdStr = song.id
+                        val isNotInterested = synchronized(notInterestedSongIds) {
+                            notInterestedSongIds.any { isSameSong(it, songIdStr) }
+                        }
+                        if (isNotInterested) return@filter false
+                        if (activeSkips.any { isSameSong(it, songIdStr) }) return@filter false
+                        true
+                    }
+
+                val notInUpcoming = recyclePool.filter { song ->
+                    currentQueueIds.none { isSameSong(it, song.id) }
+                }.shuffled()
+
+                val recycled = if (notInUpcoming.isNotEmpty()) {
+                    notInUpcoming.take(12)
+                } else {
+                    // Tiny library (e.g., 1-2 songs total): allow lining up library tracks again excluding currentId if alternatives exist
+                    val otherThanCurrent = recyclePool.filterNot { isSameSong(it.id, currentId) }.shuffled()
+                    (otherThanCurrent.ifEmpty { recyclePool }).take(12)
+                }
+
+                recycled.forEach { s ->
+                    finalSongsToAdd.add(s)
+                    addToAddedVideoIds(s.id)
                 }
             }
 
