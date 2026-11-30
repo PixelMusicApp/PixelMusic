@@ -159,14 +159,15 @@ class ArtistDetailViewModel @Inject constructor(
     init {
         combine(
             savedStateHandle.getStateFlow<String?>("artistId", null),
-            userPreferencesRepository.localModeEnabledFlow
-        ) { idString, isLocalMode ->
-            idString to isLocalMode
+            userPreferencesRepository.localModeEnabledFlow,
+            InnerTubeYouTube.authStateFlow.map { it.hasLoginCookie }.distinctUntilChanged()
+        ) { idString, isLocalMode, hasLogin ->
+            idString to (isLocalMode || !hasLogin)
         }
             .distinctUntilChanged()
-            .onEach { (idString, isLocalMode) ->
+            .onEach { (idString, isDeviceOnly) ->
                 if (idString != null) {
-                    loadArtistData(idString, isLocalMode)
+                    loadArtistData(idString, isDeviceOnly)
                 } else {
                     _uiState.update { it.copy(error = context.getString(R.string.artist_id_not_found), isLoading = false) }
                 }

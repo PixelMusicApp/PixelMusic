@@ -738,10 +738,14 @@ fun HomeScreen(
                             contentType = "your_mix_landscape_row"
                         ) {
                             val onAiCreateMixClick: () -> Unit = {
-                                if (localModeEnabled) {
+                                if (localModeEnabled || !isYtLoggedIn) {
                                     Toast.makeText(
                                         context,
-                                        "AI Playlist requires YouTube Music integration. Turn off Local Mode to use it.",
+                                        if (localModeEnabled) {
+                                            "AI Playlist requires YouTube Music integration. Turn off Local Mode to use it."
+                                        } else {
+                                            "Please sign in to YouTube Music to use AI Playlist."
+                                        },
                                         Toast.LENGTH_SHORT
                                     ).show()
                                 } else if (hasActiveAiProviderApiKey) {
@@ -794,10 +798,14 @@ fun HomeScreen(
                             YourMixHeader(
                                 subtitle = yourMixSong,
                                 onAiCreateClick = {
-                                    if (localModeEnabled) {
+                                    if (localModeEnabled || !isYtLoggedIn) {
                                         Toast.makeText(
                                             context,
-                                            "AI Playlist requires YouTube Music integration. Turn off Local Mode to use it.",
+                                            if (localModeEnabled) {
+                                                "AI Playlist requires YouTube Music integration. Turn off Local Mode to use it."
+                                            } else {
+                                                "Please sign in to YouTube Music to use AI Playlist."
+                                            },
                                             Toast.LENGTH_SHORT
                                         ).show()
                                     } else if (hasActiveAiProviderApiKey) {

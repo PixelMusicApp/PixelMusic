@@ -121,7 +121,8 @@ class SearchStateHolder @Inject constructor(
                     }
 
                     val isLocalMode = userPreferencesRepository.localModeEnabledFlow.first()
-                    val source = if (isLocalMode) SearchSource.LOCAL else userPreferencesRepository.searchSourceFlow.first()
+                    val isDeviceOnly = isLocalMode || !YouTube.hasLoginCookie()
+                    val source = if (isDeviceOnly) SearchSource.LOCAL else userPreferencesRepository.searchSourceFlow.first()
                     val cacheKey = buildCacheKey(source, filter, query)
 
                     if (source == SearchSource.LOCAL) {
@@ -218,7 +219,7 @@ class SearchStateHolder @Inject constructor(
     }
 
     fun loadMoreSearch() {
-        if (com.saurav.pixelmusic.data.preferences.UserPreferencesRepository.isLocalModeActive) return
+        if (com.saurav.pixelmusic.data.preferences.UserPreferencesRepository.isLocalModeActive || !YouTube.hasLoginCookie()) return
         val token = lastContinuationToken
         val query = activeSearchQuery
         val filter = activeFilterType

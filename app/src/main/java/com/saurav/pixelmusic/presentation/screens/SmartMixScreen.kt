@@ -152,7 +152,8 @@ fun SmartMixScreen(
             }
         }
     ) { innerPadding ->
-        if (localModeEnabled) {
+        val isYtLoggedIn = remember { saurav.shru.pixelmusic.innertube.YouTube.hasLoginCookie() }
+        if (localModeEnabled || !isYtLoggedIn) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -178,7 +179,11 @@ fun SmartMixScreen(
                 }
                 Spacer(modifier = Modifier.height(20.dp))
                 Text(
-                    text = "Smart Mix is unavailable in Local Mode",
+                    text = if (localModeEnabled) {
+                        "Smart Mix is unavailable in Local Mode"
+                    } else {
+                        "Sign in to use Smart Mix"
+                    },
                     fontFamily = GoogleSansRounded,
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold,
@@ -187,7 +192,11 @@ fun SmartMixScreen(
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = "Turn off Local Mode to generate Smart Mix playlists using YouTube Music.",
+                    text = if (localModeEnabled) {
+                        "Turn off Local Mode to generate Smart Mix playlists using YouTube Music."
+                    } else {
+                        "Sign in to your YouTube Music account to generate Smart Mix playlists."
+                    },
                     fontFamily = GoogleSansRounded,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -195,11 +204,17 @@ fun SmartMixScreen(
                 )
                 Spacer(modifier = Modifier.height(22.dp))
                 Button(
-                    onClick = { playerViewModel.setLocalModeEnabled(false) },
+                    onClick = {
+                        if (localModeEnabled) {
+                            playerViewModel.setLocalModeEnabled(false)
+                        } else {
+                            navController.navigate(com.saurav.pixelmusic.presentation.navigation.Screen.YoutubeAuth.createRoute(addAccount = false))
+                        }
+                    },
                     shape = CircleShape
                 ) {
                     Text(
-                        text = "Turn Off Local Mode",
+                        text = if (localModeEnabled) "Turn Off Local Mode" else "Sign In",
                         fontFamily = GoogleSansRounded,
                         fontWeight = FontWeight.SemiBold
                     )

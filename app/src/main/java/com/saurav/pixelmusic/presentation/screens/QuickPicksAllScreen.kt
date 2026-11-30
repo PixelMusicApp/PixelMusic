@@ -136,9 +136,13 @@ fun QuickPicksAllScreen(
 
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val statusBarTopPadding = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val isYtLoggedIn = androidx.compose.runtime.remember {
+        saurav.shru.pixelmusic.innertube.YouTube.hasLoginCookie()
+    }
+    val isDeviceOnly = com.saurav.pixelmusic.data.preferences.UserPreferencesRepository.isLocalModeActive || !isYtLoggedIn
     val subtitleText = when {
-        isLoading -> "Fetching from YouTube..."
-        songs.isNotEmpty() -> "${songs.size} songs from YouTube"
+        isLoading -> if (isDeviceOnly) "Loading device songs..." else "Fetching from YouTube..."
+        songs.isNotEmpty() -> if (isDeviceOnly) "${songs.size} songs from device" else "${songs.size} songs from YouTube"
         else -> ""
     }
 
@@ -466,15 +470,17 @@ private fun QuickPicksAllHeader(songCount: Int, isLoading: Boolean, onRefresh: (
                     )
                 }
             }
+            val isDeviceOnlyHeader = com.saurav.pixelmusic.data.preferences.UserPreferencesRepository.isLocalModeActive ||
+                !saurav.shru.pixelmusic.innertube.YouTube.hasLoginCookie()
             if (!isLoading && songCount > 0) {
                 Text(
-                    text = "$songCount songs from YouTube",
+                    text = if (isDeviceOnlyHeader) "$songCount songs from device" else "$songCount songs from YouTube",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             } else if (isLoading) {
                 Text(
-                    text = "Fetching from YouTube...",
+                    text = if (isDeviceOnlyHeader) "Loading device songs..." else "Fetching from YouTube...",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

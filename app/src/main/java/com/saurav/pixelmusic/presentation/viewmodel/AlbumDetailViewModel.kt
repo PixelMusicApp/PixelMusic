@@ -49,12 +49,13 @@ class AlbumDetailViewModel @Inject constructor(
         if (albumIdString != null) {
             viewModelScope.launch {
                 val isLocalMode = userPreferencesRepository.localModeEnabledFlow.first()
+                val isDeviceOnly = isLocalMode || !InnerTubeYouTube.hasLoginCookie()
                 val albumId = albumIdString.toLongOrNull()
-                val mappedBrowseId = if (isLocalMode) null else albumId?.let { SearchStateHolder.albumIdMap[it] }
+                val mappedBrowseId = if (isDeviceOnly) null else albumId?.let { SearchStateHolder.albumIdMap[it] }
                 when {
                     mappedBrowseId != null -> loadOnlineAlbumData(mappedBrowseId)
-                    albumId != null -> loadAlbumData(albumId, isLocalMode)
-                    !isLocalMode -> loadOnlineAlbumData(albumIdString)
+                    albumId != null -> loadAlbumData(albumId, isDeviceOnly)
+                    !isDeviceOnly -> loadOnlineAlbumData(albumIdString)
                     else -> _uiState.update {
                         it.copy(error = context.getString(R.string.album_not_found), isLoading = false)
                     }

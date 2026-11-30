@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
@@ -92,11 +93,13 @@ class LibraryStateHolder @Inject constructor(
         combine(
             _currentStorageFilter,
             userPreferencesRepository.hideLocalMediaFlow,
-            userPreferencesRepository.localModeEnabledFlow
-        ) { filter, hideLocal, localMode ->
+            userPreferencesRepository.localModeEnabledFlow,
+            saurav.shru.pixelmusic.innertube.YouTube.authStateFlow.map { it.hasLoginCookie }.distinctUntilChanged()
+        ) { filter, hideLocal, localMode, hasLogin ->
+            val deviceOnly = localMode || !hasLogin
             when {
-                localMode && filter == StorageFilter.DOWNLOADED_ONLY -> StorageFilter.DOWNLOADED_ONLY
-                localMode -> StorageFilter.OFFLINE
+                deviceOnly && filter == StorageFilter.DOWNLOADED_ONLY -> StorageFilter.DOWNLOADED_ONLY
+                deviceOnly -> StorageFilter.OFFLINE
                 hideLocal -> StorageFilter.ONLINE
                 else -> filter
             }
@@ -127,10 +130,14 @@ class LibraryStateHolder @Inject constructor(
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val artistsPagingFlow: Flow<androidx.paging.PagingData<Artist>> =
-        combine(_currentArtistSortOption, userPreferencesRepository.localModeEnabledFlow) { sortOption, localMode ->
-            sortOption to localMode
-        }.flatMapLatest { (sortOption, localMode) ->
-            if (localMode) {
+        combine(
+            _currentArtistSortOption,
+            userPreferencesRepository.localModeEnabledFlow,
+            saurav.shru.pixelmusic.innertube.YouTube.authStateFlow.map { it.hasLoginCookie }.distinctUntilChanged()
+        ) { sortOption, localMode, hasLogin ->
+            sortOption to (localMode || !hasLogin)
+        }.flatMapLatest { (sortOption, deviceOnly) ->
+            if (deviceOnly) {
                 musicRepository.getPaginatedArtists(sortOption, StorageFilter.OFFLINE)
             } else {
                 // Show only YouTube Music artists — individual artists from the user's YT library/subscriptions.

@@ -3197,6 +3197,11 @@ class PlayerViewModel @Inject constructor(
     }
 
     private suspend fun resolveTrackToYoutubeSongForMix(track: LastFmTrack): Song? {
+        if (com.saurav.pixelmusic.data.preferences.UserPreferencesRepository.isLocalModeActive ||
+            !YouTube.hasLoginCookie()
+        ) {
+            return null
+        }
         return try {
             val query = "${track.name} ${track.artist}"
             val result = YouTube.search(query, YouTube.SearchFilter.FILTER_SONG).getOrNull()
@@ -3445,7 +3450,7 @@ class PlayerViewModel @Inject constructor(
         viewModelScope.launch {
             _playerUiState.update { it.copy(isLoadingInitialSongs = true) }
             try {
-                val effectiveIsOnline = isOnline && !com.saurav.pixelmusic.data.preferences.UserPreferencesRepository.isLocalModeActive
+                val effectiveIsOnline = isOnline && !com.saurav.pixelmusic.data.preferences.UserPreferencesRepository.isLocalModeActive && YouTube.hasLoginCookie()
                 val allArtistSongs = initialArtistSongs.toMutableList()
 
                 if (effectiveIsOnline && songsMoreEndpoint != null) {
