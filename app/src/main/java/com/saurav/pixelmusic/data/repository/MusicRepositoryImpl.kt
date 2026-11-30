@@ -115,9 +115,11 @@ class MusicRepositoryImpl @Inject constructor(
     private val directoryScanMutex = Mutex()
     private val repositoryScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private val defaultLibraryPagingConfig = PagingConfig(
-        pageSize = 50,
+        pageSize = 80,
+        prefetchDistance = 80,
+        initialLoadSize = 120,
         enablePlaceholders = true,
-        maxSize = 250
+        maxSize = 1500
     )
     // Tracks the active prefetch job so a new flow emission cancels the previous one.
     @Volatile private var prefetchJob: Job? = null

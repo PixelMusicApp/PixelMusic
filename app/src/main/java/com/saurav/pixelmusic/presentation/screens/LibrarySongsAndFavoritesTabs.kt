@@ -253,7 +253,11 @@ fun LibraryFavoritesTab(
                         ) { index ->
                             val song = favoriteSongs[index]
                             val itemShape = expressiveGroupedCardShape(index, favoriteSongs.itemCount)
-                            val itemModifier = Modifier.animateItem().expressiveListItemScrollAnimation(listState)
+                            val itemModifier = if (favoriteSongs.itemCount <= 150) {
+                                Modifier.animateItem().expressiveListItemScrollAnimation(listState)
+                            } else {
+                                Modifier
+                            }
                             if (song != null) {
                                 LibraryPlaybackAwareSongItem(
                                     song = song,
@@ -450,7 +454,11 @@ fun LibrarySongsTabPaginated(
                             ) { index ->
                                 val song = paginatedSongs[index]
                                 val itemShape = expressiveGroupedCardShape(index, paginatedSongs.itemCount)
-                                val itemModifier = Modifier.animateItem().expressiveListItemScrollAnimation(listState)
+                                val itemModifier = if (paginatedSongs.itemCount <= 150) {
+                                    Modifier.animateItem().expressiveListItemScrollAnimation(listState)
+                                } else {
+                                    Modifier
+                                }
                                 if (song != null) {
                                     val isPlayingThisSong = song.id == stablePlayerState.currentSong?.id && stablePlayerState.isPlaying
 

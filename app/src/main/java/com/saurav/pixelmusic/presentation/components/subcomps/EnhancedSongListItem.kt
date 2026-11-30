@@ -59,9 +59,7 @@ import com.saurav.pixelmusic.presentation.components.AutoScrollingTextOnDemand
 import com.saurav.pixelmusic.presentation.components.ShimmerBox
 import com.saurav.pixelmusic.R
 import com.saurav.pixelmusic.presentation.components.SmartImage
-import com.saurav.pixelmusic.presentation.components.SmartImageEntryPoint
-import dagger.hilt.android.EntryPointAccessors
-import androidx.compose.runtime.collectAsState
+import com.saurav.pixelmusic.presentation.components.SmartImageCache
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 
@@ -111,22 +109,21 @@ fun EnhancedSongListItem(
     onMoreOptionsClick: (Song) -> Unit,
     onClick: () -> Unit
 ) {
-    val context = LocalContext.current
-    val appContext = context.applicationContext
-    val entryPoint = remember(appContext) {
-        EntryPointAccessors.fromApplication(appContext, SmartImageEntryPoint::class.java)
-    }
-    val userPreferencesRepository = entryPoint.userPreferencesRepository()
-    val performanceModeEnabled by userPreferencesRepository.performanceModeEnabledFlow.collectAsState(initial = false)
+    val performanceModeEnabled = SmartImageCache.performanceModeEnabled
 
     val albumArtTargetSizePx = with(LocalDensity.current) { albumArtSize.roundToPx() }
     val isHighlighted = isCurrentSong && !isLoading
+
+    var hasEverAnimated by remember { mutableStateOf(isHighlighted || isSelected) }
+    if (isHighlighted || isSelected) {
+        hasEverAnimated = true
+    }
 
     val highlightProgress: Float
     val selectionVisualProgress: Float
     val selectionScaleProgress: Float
 
-    if (performanceModeEnabled) {
+    if (performanceModeEnabled || !hasEverAnimated) {
         highlightProgress = if (isHighlighted) 1f else 0f
         selectionVisualProgress = if (isSelected) 1f else 0f
         selectionScaleProgress = if (isSelected) 1f else 0f

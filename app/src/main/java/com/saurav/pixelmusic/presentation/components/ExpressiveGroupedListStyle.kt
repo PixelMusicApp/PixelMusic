@@ -104,6 +104,11 @@ class ExpressiveMorphingCardShape(
 fun Modifier.expressiveListItemScrollAnimation(
     listState: LazyListState? = null
 ): Modifier = composed {
+    if (SmartImageCache.performanceModeEnabled ||
+        (listState != null && listState.layoutInfo.totalItemsCount > 150)
+    ) {
+        return@composed this
+    }
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val bottomTriggerInsetPx = remember(density) { with(density) { 84.dp.toPx() } }

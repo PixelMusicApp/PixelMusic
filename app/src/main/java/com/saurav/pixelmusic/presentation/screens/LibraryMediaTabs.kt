@@ -357,7 +357,11 @@ fun LibraryAlbumsTab(
                                 ) { index ->
                                     val album = albums[index]
                                     val itemShape = expressiveGroupedCardShape(index, albums.itemCount)
-                                    val itemModifier = Modifier.animateItem().expressiveListItemScrollAnimation(listState)
+                                    val itemModifier = if (albums.itemCount <= 150) {
+                                        Modifier.animateItem().expressiveListItemScrollAnimation(listState)
+                                    } else {
+                                        Modifier
+                                    }
                                     if (album != null) {
                                         val albumSpecificColorSchemeFlow =
                                             playerViewModel.themeStateHolder.getAlbumColorSchemeFlow(album.albumArtUriString ?: "")
@@ -656,7 +660,11 @@ fun LibraryArtistsTab(
                             ) { index ->
                                 val artist = artists[index]
                                 val itemShape = expressiveGroupedCardShape(index, artists.itemCount)
-                                val itemModifier = Modifier.animateItem().expressiveListItemScrollAnimation(listState)
+                                val itemModifier = if (artists.itemCount <= 150) {
+                                    Modifier.animateItem().expressiveListItemScrollAnimation(listState)
+                                } else {
+                                    Modifier
+                                }
                                 if (artist != null) {
                                     val rememberedOnClick = remember(artist.id, onArtistClick) {
                                         { onArtistClick(artist.id) }

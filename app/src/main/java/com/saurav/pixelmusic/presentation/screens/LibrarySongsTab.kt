@@ -332,7 +332,11 @@ fun LibrarySongsTab(
                             ) { index ->
                                 val song = songs[index]
                                 val itemShape = expressiveGroupedCardShape(index, songs.itemCount)
-                                val itemModifier = Modifier.animateItem().expressiveListItemScrollAnimation(listState)
+                                val itemModifier = if (songs.itemCount <= 150) {
+                                    Modifier.animateItem().expressiveListItemScrollAnimation(listState)
+                                } else {
+                                    Modifier
+                                }
                                 
                                 if (song != null) {
                                     val isSelected = selectedSongIds.contains(song.id)
