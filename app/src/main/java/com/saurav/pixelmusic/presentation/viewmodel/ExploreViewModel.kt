@@ -58,12 +58,7 @@ data class ExploreUiState(
 
     // ── Extra Curated Showcase Shelves ─────────────────────────────────
     val videoSpotlightItems: List<SongItem> = emptyList(),
-    val podcastPlaylists: List<PlaylistItem> = emptyList(),
-
-    // ── Local Mode Device Explore Data ─────────────────────────────────
-    val localSongs: List<com.saurav.pixelmusic.data.model.Song> = emptyList(),
-    val localAlbums: List<com.saurav.pixelmusic.data.model.Album> = emptyList(),
-    val localArtists: List<com.saurav.pixelmusic.data.model.Artist> = emptyList()
+    val podcastPlaylists: List<PlaylistItem> = emptyList()
 )
 
 @HiltViewModel
@@ -101,35 +96,10 @@ class ExploreViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
-            YouTube.authStateFlow.map { it.hasLoginCookie }.distinctUntilChanged().collect { hasLogin ->
-                if (!hasLogin) {
-                    stage2Job?.cancel()
-                    stage3Job?.cancel()
-                    _uiState.update {
-                        it.copy(
-                            homePageSections = emptyList(),
-                            homePageContinuation = null,
-                            newReleaseAlbums = emptyList(),
-                            chartsPage = null,
-                            selectedMood = null,
-                            moodSections = emptyList(),
-                            isMoodLoading = false,
-                            moodsAndGenresSections = emptyList(),
-                            isChartsLoading = false,
-                            videoSpotlightItems = emptyList(),
-                            podcastPlaylists = emptyList()
-                        )
-                    }
-                    loadLocalDeviceExploreData()
-                } else {
-                    if (_uiState.value.homePageSections.isEmpty()) {
-                        withContext(Dispatchers.IO) {
-                            restoreFromCache()
-                        }
-                    }
-                    loadDataInternal(forceRefresh = false)
-                }
+            withContext(Dispatchers.IO) {
+                restoreFromCache()
             }
+            loadDataInternal(forceRefresh = false)
         }
         viewModelScope.launch {
             playlistPreferencesRepository.userPlaylistsFlow.collect { playlists ->
@@ -193,72 +163,9 @@ class ExploreViewModel @Inject constructor(
         }
     }
 
-    private fun loadLocalDeviceExploreData() {
-        viewModelScope.launch(Dispatchers.IO) {
-            runCatching {
-                val allEntities = musicDao.getAllSongsList()
-                val storageSongs = allEntities
-                    .filter { it.sourceType == 0 || (it.filePath.isNotBlank() && java.io.File(it.filePath).exists()) }
-                    .sortedByDescending { it.dateAdded }
-                    .map { it.toSong() }
-
-                val groupedAlbums = storageSongs
-                    .filter { !it.album.trim().equals("YouTube Music", ignoreCase = true) }
-                    .groupBy { it.albumId }
-                    .map { (albumId, songsInAlbum) ->
-                        val first = songsInAlbum.first()
-                        com.saurav.pixelmusic.data.model.Album(
-                            id = albumId,
-                            title = first.album.ifBlank { "Unknown Album" },
-                            artist = first.albumArtist?.takeIf { it.isNotBlank() } ?: first.artist,
-                            songCount = songsInAlbum.size,
-                            albumArtUriString = songsInAlbum.firstNotNullOfOrNull { it.albumArtUriString },
-                            year = first.year,
-                            dateAdded = songsInAlbum.maxOf { it.dateAdded }
-                        )
-                    }
-                    .sortedByDescending { it.dateAdded }
-                    .take(24)
-
-                val groupedArtists = storageSongs
-                    .filter { it.artist.isNotBlank() }
-                    .groupBy { it.artist.trim().lowercase() }
-                    .map { (_, songsByArtist) ->
-                        val first = songsByArtist.first()
-                        com.saurav.pixelmusic.data.model.Artist(
-                            id = first.artistId,
-                            name = first.artist.trim(),
-                            songCount = songsByArtist.size,
-                            imageUrl = songsByArtist.firstNotNullOfOrNull { it.albumArtUriString }
-                        )
-                    }
-                    .sortedByDescending { it.songCount }
-                    .take(24)
-
-                _uiState.update {
-                    it.copy(
-                        isLoading = false,
-                        isRefreshing = false,
-                        error = null,
-                        localSongs = storageSongs,
-                        localAlbums = groupedAlbums,
-                        localArtists = groupedArtists
-                    )
-                }
-            }.onFailure { e ->
-                Timber.e(e, "Failed to load local device explore data")
-                _uiState.update { it.copy(isLoading = false, isRefreshing = false) }
-            }
-        }
-    }
-
     fun loadData(forceRefresh: Boolean = false) {
         viewModelScope.launch {
-            if (!YouTube.hasLoginCookie()) {
-                loadLocalDeviceExploreData()
-            } else {
-                loadDataInternal(forceRefresh)
-            }
+            loadDataInternal(forceRefresh)
         }
     }
 
@@ -271,12 +178,6 @@ class ExploreViewModel @Inject constructor(
     }
 
     private suspend fun loadDataInternal(forceRefresh: Boolean) {
-        if (!YouTube.hasLoginCookie()) {
-            stage2Job?.cancel()
-            stage3Job?.cancel()
-            _uiState.update { it.copy(isLoading = false, isRefreshing = false, error = null) }
-            return
-        }
         stage2Job?.cancel()
         stage3Job?.cancel()
 
@@ -723,7 +624,6 @@ class ExploreViewModel @Inject constructor(
     }
 
     fun loadMore() {
-        if (!YouTube.hasLoginCookie()) return
         val currentState = _uiState.value
         val continuation = currentState.homePageContinuation
 
@@ -799,7 +699,6 @@ class ExploreViewModel @Inject constructor(
     }
 
     fun setChartCountry(countryName: String, countryCode: String?) {
-        if (!YouTube.hasLoginCookie()) return
         val cacheKey = countryCode ?: "GLOBAL"
         val cached = chartsCache[cacheKey]
         if (cached != null && cached.sections.isNotEmpty()) {
@@ -845,7 +744,6 @@ class ExploreViewModel @Inject constructor(
     // ─────────────────────────────────────────────────────────────────────
 
     fun setSelectedMood(mood: String?) {
-        if (!YouTube.hasLoginCookie()) return
         if (mood == null) {
             _uiState.update { it.copy(selectedMood = null, moodSections = emptyList(), isMoodLoading = false) }
             return
@@ -969,7 +867,6 @@ class ExploreViewModel @Inject constructor(
     // ─────────────────────────────────────────────────────────────────────
 
     fun retryCharts() {
-        if (!YouTube.hasLoginCookie()) return
         if (_uiState.value.isChartsLoading) return
         viewModelScope.launch {
             _uiState.update { it.copy(isChartsLoading = true) }

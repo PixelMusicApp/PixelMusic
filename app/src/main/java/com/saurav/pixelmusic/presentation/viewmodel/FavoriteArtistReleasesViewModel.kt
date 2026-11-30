@@ -33,21 +33,9 @@ class FavoriteArtistReleasesViewModel @Inject constructor(
 
     init {
         loadReleases()
-        viewModelScope.launch {
-            InnerTubeYouTube.authStateFlow
-                .map { it.hasLoginCookie }
-                .distinctUntilChanged()
-                .drop(1)
-                .collect { loadReleases() }
-        }
     }
 
     fun loadReleases() {
-        if (!InnerTubeYouTube.hasLoginCookie()) {
-            _releases.value = emptyList()
-            _isLoading.value = false
-            return
-        }
         viewModelScope.launch {
             _isLoading.value = true
             try {

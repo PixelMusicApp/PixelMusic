@@ -92,16 +92,9 @@ class LibraryStateHolder @Inject constructor(
     private val effectiveStorageFilter: Flow<StorageFilter> =
         combine(
             _currentStorageFilter,
-            userPreferencesRepository.hideLocalMediaFlow,
-            saurav.shru.pixelmusic.innertube.YouTube.authStateFlow.map { it.hasLoginCookie }.distinctUntilChanged()
-        ) { filter, hideLocal, hasLogin ->
-            val deviceOnly = !hasLogin
-            when {
-                deviceOnly && filter == StorageFilter.DOWNLOADED_ONLY -> StorageFilter.DOWNLOADED_ONLY
-                deviceOnly -> StorageFilter.OFFLINE
-                hideLocal -> StorageFilter.ONLINE
-                else -> filter
-            }
+            userPreferencesRepository.hideLocalMediaFlow
+        ) { filter, hideLocal ->
+            if (hideLocal) StorageFilter.ONLINE else filter
         }
 
     // --- Paging flows wired to the local Room DB ---
@@ -129,18 +122,9 @@ class LibraryStateHolder @Inject constructor(
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val artistsPagingFlow: Flow<androidx.paging.PagingData<Artist>> =
-        combine(
-            _currentArtistSortOption,
-            saurav.shru.pixelmusic.innertube.YouTube.authStateFlow.map { it.hasLoginCookie }.distinctUntilChanged()
-        ) { sortOption, hasLogin ->
-            sortOption to !hasLogin
-        }.flatMapLatest { (sortOption, deviceOnly) ->
-            if (deviceOnly) {
-                musicRepository.getPaginatedArtists(sortOption, StorageFilter.OFFLINE)
-            } else {
-                // Show only YouTube Music artists — individual artists from the user's YT library/subscriptions.
-                musicRepository.getPaginatedYouTubeOnlyArtists(sortOption)
-            }
+        _currentArtistSortOption.flatMapLatest { sortOption ->
+            // Show only YouTube Music artists — individual artists from the user's YT library/subscriptions.
+            musicRepository.getPaginatedYouTubeOnlyArtists(sortOption)
         }.flowOn(Dispatchers.IO)
 
     @OptIn(ExperimentalCoroutinesApi::class)

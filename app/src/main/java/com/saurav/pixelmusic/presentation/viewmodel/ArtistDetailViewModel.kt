@@ -158,72 +158,53 @@ class ArtistDetailViewModel @Inject constructor(
     }
 
     init {
-        combine(
-            savedStateHandle.getStateFlow<String?>("artistId", null),
-            InnerTubeYouTube.authStateFlow.map { it.hasLoginCookie }.distinctUntilChanged()
-        ) { idString, hasLogin ->
-            idString to !hasLogin
+        val artistIdStr: String? = savedStateHandle.get("artistId")
+        if (artistIdStr != null) {
+            loadArtistData(artistIdStr)
+        } else {
+            _uiState.update { it.copy(error = context.getString(R.string.artist_id_not_found), isLoading = false) }
         }
-            .distinctUntilChanged()
-            .onEach { (idString, isDeviceOnly) ->
-                if (idString != null) {
-                    loadArtistData(idString, isDeviceOnly)
-                } else {
-                    _uiState.update { it.copy(error = context.getString(R.string.artist_id_not_found), isLoading = false) }
-                }
-            }
-            .launchIn(viewModelScope)
     }
 
     private var currentLoadJob: Job? = null
 
-    private fun isStorageBackedSong(song: Song): Boolean {
-        if (!song.contentUriString.startsWith("youtube://", ignoreCase = true) &&
-            !song.contentUriString.startsWith("http://", ignoreCase = true) &&
-            !song.contentUriString.startsWith("https://", ignoreCase = true)
-        ) return true
-        return song.path.isNotBlank() && java.io.File(song.path).exists()
-    }
-
-    private fun loadArtistData(artistIdStr: String, isLocalMode: Boolean) {
+    private fun loadArtistData(artistIdStr: String) {
         currentLoadJob?.cancel()
         currentLoadJob = viewModelScope.launch {
-            Log.d("ArtistDebug", "loadArtistData: idStr=$artistIdStr, isLocalMode=$isLocalMode")
+            Log.d("ArtistDebug", "loadArtistData: idStr=$artistIdStr")
             _uiState.update { it.copy(isLoading = true, error = null) }
             try {
                 val numericId = artistIdStr.toLongOrNull()
                 var browseId: String? = null
-                if (!isLocalMode) {
-                    if (numericId == null || artistIdStr.startsWith("UC") || artistIdStr.startsWith("LA") || artistIdStr.startsWith("MPLA")) {
-                        browseId = artistIdStr
+                if (numericId == null || artistIdStr.startsWith("UC") || artistIdStr.startsWith("LA") || artistIdStr.startsWith("MPLA")) {
+                    browseId = artistIdStr
+                } else {
+                    val mappedChannelId = SearchStateHolder.artistIdMap[numericId]?.takeIf { it.isNotBlank() }
+                    val localArtist = musicRepository.getArtistById(numericId).first()
+                    val directChannelId = mappedChannelId ?: localArtist?.channelId?.takeIf { it.isNotBlank() }
+                    if (directChannelId != null) {
+                        browseId = directChannelId
                     } else {
-                        val mappedChannelId = SearchStateHolder.artistIdMap[numericId]?.takeIf { it.isNotBlank() }
-                        val localArtist = musicRepository.getArtistById(numericId).first()
-                        val directChannelId = mappedChannelId ?: localArtist?.channelId?.takeIf { it.isNotBlank() }
-                        if (directChannelId != null) {
-                            browseId = directChannelId
-                        } else {
-                            val candidateName = localArtist?.name?.takeIf { it.isNotBlank() }
-                                ?: SearchStateHolder.artistNameMap[numericId]?.takeIf { it.isNotBlank() }
-                            if (candidateName != null) {
-                                val primaryArtistName = candidateName.split(
-                                    ", ", " & ", " feat.", " feat ", " Feat.", " Feat ", " FT.", " FT ", " ft.", " ft "
-                                ).firstOrNull()?.trim() ?: candidateName
+                        val candidateName = localArtist?.name?.takeIf { it.isNotBlank() }
+                            ?: SearchStateHolder.artistNameMap[numericId]?.takeIf { it.isNotBlank() }
+                        if (candidateName != null) {
+                            val primaryArtistName = candidateName.split(
+                                ", ", " & ", " feat.", " feat ", " Feat.", " Feat ", " FT.", " FT ", " ft.", " ft "
+                            ).firstOrNull()?.trim() ?: candidateName
 
-                                val searchResult = withContext(Dispatchers.IO) {
-                                    InnerTubeYouTube.search(primaryArtistName, InnerTubeYouTube.SearchFilter.FILTER_ARTIST).getOrNull()
-                                }
-                                val artistItem = searchResult?.items?.find { it is ArtistItem } as? ArtistItem
-                                browseId = artistItem?.id
-                                if (browseId != null) {
-                                    SearchStateHolder.artistIdMap[numericId] = browseId
-                                }
+                            val searchResult = withContext(Dispatchers.IO) {
+                                InnerTubeYouTube.search(primaryArtistName, InnerTubeYouTube.SearchFilter.FILTER_ARTIST).getOrNull()
+                            }
+                            val artistItem = searchResult?.items?.find { it is ArtistItem } as? ArtistItem
+                            browseId = artistItem?.id
+                            if (browseId != null) {
+                                SearchStateHolder.artistIdMap[numericId] = browseId
                             }
                         }
                     }
                 }
 
-                if (!isLocalMode && browseId != null && (browseId.startsWith("UC") || browseId.startsWith("LA") || browseId.startsWith("MPLA") || numericId == null)) {
+                if (browseId != null && (browseId.startsWith("UC") || browseId.startsWith("LA") || browseId.startsWith("MPLA") || numericId == null)) {
                     val artistPageResult = withContext(Dispatchers.IO) {
                         InnerTubeYouTube.artist(browseId)
                     }
@@ -379,100 +360,6 @@ class ArtistDetailViewModel @Inject constructor(
                             }
                         }
                     }
-                } else if (isLocalMode) {
-                    val resolvedInitialArtist = withContext(Dispatchers.IO) {
-                        when {
-                            numericId != null -> musicRepository.getArtistById(numericId).first()
-                            else -> musicDao.getArtistByChannelId(artistIdStr)?.toArtist()
-                        }
-                    }
-                    val resolvedId = resolvedInitialArtist?.id ?: numericId ?: -1L
-                    val initialArtistName = resolvedInitialArtist?.name?.trim().orEmpty()
-                        .ifBlank { numericId?.let { SearchStateHolder.artistNameMap[it]?.trim() }.orEmpty() }
-
-                    if (resolvedId == -1L && initialArtistName.isBlank()) {
-                        _uiState.value = ArtistDetailUiState(
-                            error = context.getString(R.string.could_not_find_artist),
-                            isLoading = false,
-                            isOnlineArtist = false
-                        )
-                        return@launch
-                    }
-
-                    val artistDetailsFlow = if (resolvedId != -1L) {
-                        musicRepository.getArtistById(resolvedId)
-                    } else {
-                        kotlinx.coroutines.flow.flowOf(resolvedInitialArtist)
-                    }
-                    val localArtistSongsFlow = musicDao.getLocalSongsForArtist(resolvedId, initialArtistName)
-
-                    combine(artistDetailsFlow, localArtistSongsFlow) { artist, songEntities ->
-                        artist to songEntities.map { it.toSong() }
-                    }
-                        .catch { e ->
-                            _uiState.update {
-                                it.copy(
-                                    error = context.getString(R.string.error_loading_artist, e.localizedMessage ?: ""),
-                                    isLoading = false
-                                )
-                            }
-                        }
-                        .collect { (artist, songs) ->
-                            val visibleSongs = songs
-                                .filter(::isStorageBackedSong)
-                                .distinctBy { it.id }
-                                .sortedWith(compareBy<Song> { it.title.lowercase() })
-
-                            val baseArtist = artist ?: resolvedInitialArtist ?: visibleSongs.firstOrNull()?.let { first ->
-                                Artist(
-                                    id = resolvedId,
-                                    name = first.artist.ifBlank { "Unknown Artist" },
-                                    songCount = visibleSongs.size,
-                                    imageUrl = first.albumArtUriString
-                                )
-                            }
-                            if (baseArtist == null) {
-                                _uiState.update {
-                                    it.copy(error = context.getString(R.string.could_not_find_artist), isLoading = false)
-                                }
-                                return@collect
-                            }
-
-                            val effectiveUrl = baseArtist.customImageUri?.takeIf { it.isNotBlank() }
-                                ?: visibleSongs.firstNotNullOfOrNull { it.albumArtUriString }
-                                ?: baseArtist.imageUrl
-
-                            val newScheme = if (!effectiveUrl.isNullOrBlank()) {
-                                try {
-                                    themeStateHolder.getOrGenerateColorScheme(effectiveUrl)
-                                } catch (e: Exception) {
-                                    Log.w("ArtistDebug", "Color scheme pre-warm failed: ${e.message}")
-                                    null
-                                }
-                            } else null
-
-                            _artistColorScheme.value = newScheme
-                            _uiState.value = ArtistDetailUiState(
-                                artist = baseArtist.copy(
-                                    songCount = visibleSongs.size,
-                                    imageUrl = if (baseArtist.customImageUri.isNullOrBlank()) effectiveUrl else baseArtist.imageUrl,
-                                    channelId = null
-                                ),
-                                songs = visibleSongs,
-                                popularSongs = emptyList(),
-                                albumSections = emptyList(),
-                                singlesAndEPs = emptyList(),
-                                effectiveImageUrl = effectiveUrl,
-                                isLoading = false,
-                                isOnlineArtist = false,
-                                artistDescription = null,
-                                subscriberCount = null,
-                                browseId = null,
-                                albumsMoreEndpoint = null,
-                                singlesMoreEndpoint = null,
-                                songsMoreEndpoint = null
-                            )
-                        }
                 } else {
                     val id = numericId ?: return@launch
                     val artistDetailsFlow = musicRepository.getArtistById(id)

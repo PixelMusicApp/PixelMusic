@@ -1127,9 +1127,8 @@ object AutoQueueManager {
                 }
             }
 
-            // 2. Discover related tracks (first priority is online YouTube Music when logged in, and local related for offline/logged-out)
-            val isDeviceOnly = !YouTube.hasLoginCookie()
-            val isOnline = !isDeviceOnly && (connectivityStateHolder?.isOnline?.value ?: true)
+            // 2. Discover related tracks (first priority is online YouTube Music for online tracks, and local related for offline tracks)
+            val isOnline = connectivityStateHolder?.isOnline?.value ?: true
             var discovered = emptyList<Song>()
             
             if (isOnline && !isLocal && resolvedVideoId.isNotBlank()) {
@@ -1151,23 +1150,16 @@ object AutoQueueManager {
                 discovered = fetchLocalRelated(currentId, currentQueueIds)
             }
 
-            fun isStorageBackedEntity(entity: com.saurav.pixelmusic.data.database.SongEntity): Boolean =
-                entity.sourceType == 0 || (entity.filePath.isNotBlank() && java.io.File(entity.filePath).exists())
-
             // 3. Extract same-artist and same-genre local pools
             val sameArtistSongs = if (currentSongEntity?.artistName != null || currentArtist.isNotBlank()) {
                 val artistToQuery = currentSongEntity?.artistName ?: currentArtist
-                dao.getSongsByArtistName(artistToQuery, 20)
-                    .let { list -> if (isDeviceOnly) list.filter(::isStorageBackedEntity) else list }
-                    .map { it.toSong() }
+                dao.getSongsByArtistName(artistToQuery, 20).map { it.toSong() }
             } else {
                 emptyList()
             }
 
             val sameGenreSongs = if (!resolvedGenre.isNullOrBlank() && !resolvedGenre.equals("YouTube", ignoreCase = true)) {
-                dao.getSongsByGenre(resolvedGenre, currentSongLongId ?: 0L, 50)
-                    .let { list -> if (isDeviceOnly) list.filter(::isStorageBackedEntity) else list }
-                    .map { it.toSong() }
+                dao.getSongsByGenre(resolvedGenre, currentSongLongId ?: 0L, 50).map { it.toSong() }
             } else {
                 emptyList()
             }
@@ -1183,14 +1175,6 @@ object AutoQueueManager {
             // Helper to check artist limits and session mood to ensure acoustic consistency & diversity
             val activeMood = getActiveSessionMood()
             fun canAddSong(song: Song): Boolean {
-                if (isDeviceOnly) {
-                    val isRemoteUri = song.contentUriString.startsWith("youtube://", ignoreCase = true) ||
-                        song.contentUriString.startsWith("http://", ignoreCase = true) ||
-                        song.contentUriString.startsWith("https://", ignoreCase = true) ||
-                        song.id.startsWith("youtube_")
-                    val hasDiskFile = song.path.isNotBlank() && java.io.File(song.path).exists()
-                    if (isRemoteUri && !hasDiskFile) return false
-                }
                 if (minSongDurationMs > 0 && song.duration > 0 && song.duration < minSongDurationMs) return false
                 val songIdStr = song.id
                 val isNotInterested = synchronized(notInterestedSongIds) {
@@ -1388,7 +1372,6 @@ object AutoQueueManager {
                     addedVideoIds.add(activeId)
                 }
                 val recyclePool = dao.getAllSongsList()
-                    .let { list -> if (isDeviceOnly) list.filter(::isStorageBackedEntity) else list }
                     .map { it.toSong() }
                     .filter { song ->
                         if (minSongDurationMs > 0 && song.duration > 0 && song.duration < minSongDurationMs) return@filter false
@@ -1664,13 +1647,7 @@ object AutoQueueManager {
             // Only the songs actually selected by refillQueueLoop's interleave logic
             // (via addToAddedVideoIds in the batch loop) should be tracked.
             // Adding ALL fetched local songs here causes premature exhaustion of candidates.
-            val isDeviceOnly = !YouTube.hasLoginCookie()
-            val finalFiltered = if (isDeviceOnly) {
-                filtered.filter { it.sourceType == 0 || (it.filePath.isNotBlank() && java.io.File(it.filePath).exists()) }
-            } else {
-                filtered
-            }
-            return finalFiltered.map { it.toSong() }
+            return filtered.map { it.toSong() }
         } catch (e: Exception) {
             printe("AutoQueueManager: Exception fetching local related songs: ${e.message}")
             return emptyList()

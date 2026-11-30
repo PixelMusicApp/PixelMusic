@@ -47,31 +47,26 @@ class AlbumDetailViewModel @Inject constructor(
     init {
         val albumIdString: String? = savedStateHandle.get("albumId")
         if (albumIdString != null) {
-            viewModelScope.launch {
-                val isDeviceOnly = !InnerTubeYouTube.hasLoginCookie()
-                val albumId = albumIdString.toLongOrNull()
-                val mappedBrowseId = if (isDeviceOnly) null else albumId?.let { SearchStateHolder.albumIdMap[it] }
-                when {
-                    mappedBrowseId != null -> loadOnlineAlbumData(mappedBrowseId)
-                    albumId != null -> loadAlbumData(albumId, isDeviceOnly)
-                    !isDeviceOnly -> loadOnlineAlbumData(albumIdString)
-                    else -> _uiState.update {
-                        it.copy(error = context.getString(R.string.album_not_found), isLoading = false)
-                    }
-                }
+            val albumId = albumIdString.toLongOrNull()
+            val mappedBrowseId = albumId?.let { SearchStateHolder.albumIdMap[it] }
+            if (mappedBrowseId != null) {
+                loadOnlineAlbumData(mappedBrowseId)
+            } else if (albumId != null) {
+                loadAlbumData(albumId)
+            } else {
+                loadOnlineAlbumData(albumIdString)
             }
         } else {
             _uiState.update { it.copy(error = context.getString(R.string.album_id_not_found), isLoading = false) }
         }
     }
 
-    private fun loadAlbumData(id: Long, isLocalMode: Boolean) {
+    private fun loadAlbumData(id: Long) {
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, error = null) }
             try {
                 val localAlbum = musicRepository.getAlbumById(id).first()
                 val localSongs = musicRepository.getSongsForAlbum(id).first()
-                if (!isLocalMode) {
                 // Check if any song in this album already carries a YouTube album browseId
                 val songBrowseId = localSongs.firstNotNullOfOrNull { it.albumBrowseId?.takeIf { b -> b.isNotBlank() } }
                     ?: SearchStateHolder.albumIdMap[id]
@@ -108,22 +103,11 @@ class AlbumDetailViewModel @Inject constructor(
                         }
                     }
                 }
-                }
-
                 val albumDetailsFlow = musicRepository.getAlbumById(id)
                 val albumSongsFlow = musicRepository.getSongsForAlbum(id)
 
                 combine(albumDetailsFlow, albumSongsFlow) { album, songs ->
-                    val visibleSongs = if (isLocalMode) {
-                        songs.filter { s ->
-                            (!s.contentUriString.startsWith("youtube://", ignoreCase = true) &&
-                                !s.contentUriString.startsWith("http://", ignoreCase = true) &&
-                                !s.contentUriString.startsWith("https://", ignoreCase = true)) ||
-                                (s.path.isNotBlank() && java.io.File(s.path).exists())
-                        }
-                    } else {
-                        songs
-                    }
+                    val visibleSongs = songs
                     val resolvedAlbum = album ?: visibleSongs.firstOrNull()?.let { first ->
                         Album(
                             id = id,

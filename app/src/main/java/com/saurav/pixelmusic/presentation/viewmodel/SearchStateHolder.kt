@@ -120,8 +120,7 @@ class SearchStateHolder @Inject constructor(
                         return@collectLatest
                     }
 
-                    val isDeviceOnly = !YouTube.hasLoginCookie()
-                    val source = if (isDeviceOnly) SearchSource.LOCAL else userPreferencesRepository.searchSourceFlow.first()
+                    val source = userPreferencesRepository.searchSourceFlow.first()
                     val cacheKey = buildCacheKey(source, filter, query)
 
                     if (source == SearchSource.LOCAL) {
@@ -158,22 +157,18 @@ class SearchStateHolder @Inject constructor(
                         _isSearching.value = true
                     }
 
-                    if (YouTube.hasLoginCookie()) {
-                        scope?.launch(Dispatchers.IO) {
-                            val suggestions = runCatching {
-                                YouTube.searchSuggestions(query).getOrNull()?.queries
-                                    ?.map { it.trim() }
-                                    ?.filter { it.isNotEmpty() && !it.equals(query, ignoreCase = true) }
-                                    ?.distinct()
-                                    ?.take(8)
-                                    .orEmpty()
-                            }.getOrDefault(emptyList())
-                            if (request.requestId == latestSearchRequestId.get()) {
-                                _searchSuggestions.value = suggestions.toImmutableList()
-                            }
+                    scope?.launch(Dispatchers.IO) {
+                        val suggestions = runCatching {
+                            YouTube.searchSuggestions(query).getOrNull()?.queries
+                                ?.map { it.trim() }
+                                ?.filter { it.isNotEmpty() && !it.equals(query, ignoreCase = true) }
+                                ?.distinct()
+                                ?.take(8)
+                                .orEmpty()
+                        }.getOrDefault(emptyList())
+                        if (request.requestId == latestSearchRequestId.get()) {
+                            _searchSuggestions.value = suggestions.toImmutableList()
                         }
-                    } else {
-                        _searchSuggestions.value = persistentListOf()
                     }
 
                     try {
@@ -218,7 +213,6 @@ class SearchStateHolder @Inject constructor(
     }
 
     fun loadMoreSearch() {
-        if (!YouTube.hasLoginCookie()) return
         val token = lastContinuationToken
         val query = activeSearchQuery
         val filter = activeFilterType

@@ -902,14 +902,7 @@ class PlayerViewModel @Inject constructor(
     private var lastPixelJamSeekAtMs: Long = 0L
     private var lastPixelJamTrackStartAtMs: Long = 0L
 
-    fun openPixelJamSheet() {
-        if (!YouTube.hasLoginCookie()) {
-            _showPixelJamSheet.value = false
-            sendToast("Log in to YouTube Music to use PixelJam")
-            return
-        }
-        _showPixelJamSheet.value = true
-    }
+    fun openPixelJamSheet() { _showPixelJamSheet.value = true }
     fun closePixelJamSheet() { _showPixelJamSheet.value = false }
     fun setPendingPixelJamCode(code: String?) { _pendingPixelJamCode.value = code }
     fun savePixelJamDisplayName(name: String) {
@@ -3168,9 +3161,6 @@ class PlayerViewModel @Inject constructor(
     }
 
     private suspend fun resolveTrackToYoutubeSongForMix(track: LastFmTrack): Song? {
-        if (!YouTube.hasLoginCookie()) {
-            return null
-        }
         return try {
             val query = "${track.name} ${track.artist}"
             val result = YouTube.search(query, YouTube.SearchFilter.FILTER_SONG).getOrNull()
@@ -3419,7 +3409,7 @@ class PlayerViewModel @Inject constructor(
         viewModelScope.launch {
             _playerUiState.update { it.copy(isLoadingInitialSongs = true) }
             try {
-                val effectiveIsOnline = isOnline && YouTube.hasLoginCookie()
+                val effectiveIsOnline = isOnline
                 val allArtistSongs = initialArtistSongs.toMutableList()
 
                 if (effectiveIsOnline && songsMoreEndpoint != null) {
