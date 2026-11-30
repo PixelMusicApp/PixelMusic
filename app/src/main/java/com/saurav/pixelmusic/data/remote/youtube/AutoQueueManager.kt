@@ -1121,9 +1121,10 @@ object AutoQueueManager {
                 }
             }
 
-            // 2. Discover related tracks (first priority is online YouTube Music for online tracks, and local related for offline tracks)
+            // 2. Discover related tracks (first priority is online YouTube Music when logged in, and local related for offline/logged-out)
             val isLocalMode = com.saurav.pixelmusic.data.preferences.UserPreferencesRepository.isLocalModeActive
-            val isOnline = !isLocalMode && (connectivityStateHolder?.isOnline?.value ?: true)
+            val isDeviceOnly = isLocalMode || !YouTube.hasLoginCookie()
+            val isOnline = !isDeviceOnly && (connectivityStateHolder?.isOnline?.value ?: true)
             var discovered = emptyList<Song>()
             
             if (isOnline && !isLocal && resolvedVideoId.isNotBlank()) {
@@ -1152,7 +1153,7 @@ object AutoQueueManager {
             val sameArtistSongs = if (currentSongEntity?.artistName != null || currentArtist.isNotBlank()) {
                 val artistToQuery = currentSongEntity?.artistName ?: currentArtist
                 dao.getSongsByArtistName(artistToQuery, 20)
-                    .let { list -> if (isLocalMode) list.filter(::isStorageBackedEntity) else list }
+                    .let { list -> if (isDeviceOnly) list.filter(::isStorageBackedEntity) else list }
                     .map { it.toSong() }
             } else {
                 emptyList()
@@ -1160,7 +1161,7 @@ object AutoQueueManager {
 
             val sameGenreSongs = if (!resolvedGenre.isNullOrBlank() && !resolvedGenre.equals("YouTube", ignoreCase = true)) {
                 dao.getSongsByGenre(resolvedGenre, currentSongLongId ?: 0L, 50)
-                    .let { list -> if (isLocalMode) list.filter(::isStorageBackedEntity) else list }
+                    .let { list -> if (isDeviceOnly) list.filter(::isStorageBackedEntity) else list }
                     .map { it.toSong() }
             } else {
                 emptyList()
@@ -1177,7 +1178,7 @@ object AutoQueueManager {
             // Helper to check artist limits and session mood to ensure acoustic consistency & diversity
             val activeMood = getActiveSessionMood()
             fun canAddSong(song: Song): Boolean {
-                if (isLocalMode) {
+                if (isDeviceOnly) {
                     val isRemoteUri = song.contentUriString.startsWith("youtube://", ignoreCase = true) ||
                         song.contentUriString.startsWith("http://", ignoreCase = true) ||
                         song.contentUriString.startsWith("https://", ignoreCase = true) ||
@@ -1619,8 +1620,8 @@ object AutoQueueManager {
             // Only the songs actually selected by refillQueueLoop's interleave logic
             // (via addToAddedVideoIds in the batch loop) should be tracked.
             // Adding ALL fetched local songs here causes premature exhaustion of candidates.
-            val isLocalModeActive = com.saurav.pixelmusic.data.preferences.UserPreferencesRepository.isLocalModeActive
-            val finalFiltered = if (isLocalModeActive) {
+            val isDeviceOnly = com.saurav.pixelmusic.data.preferences.UserPreferencesRepository.isLocalModeActive || !YouTube.hasLoginCookie()
+            val finalFiltered = if (isDeviceOnly) {
                 filtered.filter { it.sourceType == 0 || (it.filePath.isNotBlank() && java.io.File(it.filePath).exists()) }
             } else {
                 filtered

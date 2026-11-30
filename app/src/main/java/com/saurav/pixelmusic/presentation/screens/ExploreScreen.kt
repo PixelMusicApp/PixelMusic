@@ -255,6 +255,12 @@ fun ExploreScreen(
     playlistViewModel: PlaylistViewModel = hiltViewModel()
 ) {
     val localModeEnabled by playerViewModel.localModeEnabled.collectAsStateWithLifecycle()
+    val isYtLoggedIn by remember {
+        YouTube.authStateFlow
+            .map { it.hasLoginCookie }
+            .distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = YouTube.hasLoginCookie())
+    val isDeviceOnlyExplore = localModeEnabled || !isYtLoggedIn
     val userProfile by playerViewModel.userProfile.collectAsStateWithLifecycle()
     val userLocalAvatar by playerViewModel.currentUserLocalAvatar.collectAsStateWithLifecycle()
     val ytUsername by playerViewModel.currentYtUsername.collectAsStateWithLifecycle()
@@ -289,9 +295,9 @@ fun ExploreScreen(
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     val localListState = rememberLazyListState()
-    val isScrolled by remember(localModeEnabled) {
+    val isScrolled by remember(isDeviceOnlyExplore) {
         derivedStateOf {
-            val activeState = if (localModeEnabled) localListState else listState
+            val activeState = if (isDeviceOnlyExplore) localListState else listState
             activeState.firstVisibleItemIndex > 0 || activeState.firstVisibleItemScrollOffset > 0
         }
     }
@@ -423,7 +429,7 @@ fun ExploreScreen(
                         .then(if (isCustomBackground) Modifier else Modifier.background(backgroundBrush))
                 ) {
                     androidx.compose.animation.AnimatedContent(
-                        targetState = localModeEnabled,
+                        targetState = isDeviceOnlyExplore,
                         transitionSpec = {
                             (androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(260)) +
                                 androidx.compose.animation.scaleIn(
@@ -499,14 +505,18 @@ fun ExploreScreen(
                                             }
                                             Column(modifier = Modifier.weight(1f)) {
                                                 Text(
-                                                    text = "Local Mode",
+                                                    text = if (localModeEnabled) "Local Mode" else "Device Explore",
                                                     fontFamily = GoogleSansRounded,
                                                     style = MaterialTheme.typography.titleMedium,
                                                     fontWeight = FontWeight.Bold,
                                                     color = colorScheme.onSecondaryContainer
                                                 )
                                                 Text(
-                                                    text = "${localSongs.size} tracks ready offline",
+                                                    text = if (localModeEnabled) {
+                                                        "${localSongs.size} tracks ready offline"
+                                                    } else {
+                                                        "${localSongs.size} tracks on device • Sign in for YouTube"
+                                                    },
                                                     fontFamily = GoogleSansRounded,
                                                     style = MaterialTheme.typography.bodySmall,
                                                     color = colorScheme.onSecondaryContainer.copy(alpha = 0.8f)
@@ -515,31 +525,35 @@ fun ExploreScreen(
                                             val exploreContext = androidx.compose.ui.platform.LocalContext.current
                                             Button(
                                                 onClick = {
-                                                    playerViewModel.setLocalModeEnabled(false) {
-                                                        com.saurav.pixelmusic.presentation.components.PixelToast.makeText(
-                                                            exploreContext,
-                                                            "Switching to Online Mode…",
-                                                            android.widget.Toast.LENGTH_SHORT
-                                                        ).show()
-                                                        val launchIntent = exploreContext.packageManager
-                                                            .getLaunchIntentForPackage(exploreContext.packageName)
-                                                            ?.apply {
-                                                                addFlags(
-                                                                    android.content.Intent.FLAG_ACTIVITY_NEW_TASK or
-                                                                        android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK
-                                                                )
+                                                    if (localModeEnabled) {
+                                                        playerViewModel.setLocalModeEnabled(false) {
+                                                            com.saurav.pixelmusic.presentation.components.PixelToast.makeText(
+                                                                exploreContext,
+                                                                "Switching to Online Mode…",
+                                                                android.widget.Toast.LENGTH_SHORT
+                                                            ).show()
+                                                            val launchIntent = exploreContext.packageManager
+                                                                .getLaunchIntentForPackage(exploreContext.packageName)
+                                                                ?.apply {
+                                                                    addFlags(
+                                                                        android.content.Intent.FLAG_ACTIVITY_NEW_TASK or
+                                                                            android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK
+                                                                    )
+                                                                }
+                                                            if (launchIntent != null) {
+                                                                exploreContext.startActivity(launchIntent)
+                                                                Runtime.getRuntime().exit(0)
                                                             }
-                                                        if (launchIntent != null) {
-                                                            exploreContext.startActivity(launchIntent)
-                                                            Runtime.getRuntime().exit(0)
                                                         }
+                                                    } else {
+                                                        navController.navigateSafely(Screen.YoutubeAuth.createRoute(addAccount = false))
                                                     }
                                                 },
                                                 shape = CircleShape,
                                                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
                                             ) {
                                                 Text(
-                                                    text = "Go Online",
+                                                    text = if (localModeEnabled) "Go Online" else "Sign In",
                                                     fontFamily = GoogleSansRounded,
                                                     style = MaterialTheme.typography.labelMedium,
                                                     fontWeight = FontWeight.SemiBold

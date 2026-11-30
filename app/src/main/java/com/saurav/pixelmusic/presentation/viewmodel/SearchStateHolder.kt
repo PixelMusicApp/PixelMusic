@@ -158,18 +158,22 @@ class SearchStateHolder @Inject constructor(
                         _isSearching.value = true
                     }
 
-                    scope?.launch(Dispatchers.IO) {
-                        val suggestions = runCatching {
-                            YouTube.searchSuggestions(query).getOrNull()?.queries
-                                ?.map { it.trim() }
-                                ?.filter { it.isNotEmpty() && !it.equals(query, ignoreCase = true) }
-                                ?.distinct()
-                                ?.take(8)
-                                .orEmpty()
-                        }.getOrDefault(emptyList())
-                        if (request.requestId == latestSearchRequestId.get()) {
-                            _searchSuggestions.value = suggestions.toImmutableList()
+                    if (YouTube.hasLoginCookie()) {
+                        scope?.launch(Dispatchers.IO) {
+                            val suggestions = runCatching {
+                                YouTube.searchSuggestions(query).getOrNull()?.queries
+                                    ?.map { it.trim() }
+                                    ?.filter { it.isNotEmpty() && !it.equals(query, ignoreCase = true) }
+                                    ?.distinct()
+                                    ?.take(8)
+                                    .orEmpty()
+                            }.getOrDefault(emptyList())
+                            if (request.requestId == latestSearchRequestId.get()) {
+                                _searchSuggestions.value = suggestions.toImmutableList()
+                            }
                         }
+                    } else {
+                        _searchSuggestions.value = persistentListOf()
                     }
 
                     try {

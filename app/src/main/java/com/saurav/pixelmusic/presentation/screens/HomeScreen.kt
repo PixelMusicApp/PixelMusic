@@ -306,6 +306,13 @@ fun HomeScreen(
     }
 
     val localModeEnabled by playerViewModel.localModeEnabled.collectAsStateWithLifecycle()
+    val isYtLoggedIn by remember {
+        YouTube.authStateFlow
+            .map { it.hasLoginCookie }
+            .distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = YouTube.hasLoginCookie())
+    val isDeviceOnlySuggestions = localModeEnabled || !isYtLoggedIn
+
     val recentlyPlayedSongs = remember(latestRecentlyPlayedSongs, localModeEnabled) {
         if (!localModeEnabled) latestRecentlyPlayedSongs
         else latestRecentlyPlayedSongs.filter { entry ->
@@ -394,15 +401,15 @@ fun HomeScreen(
         return song.path.isNotBlank() && java.io.File(song.path).exists()
     }
 
-    val filteredQuickPicks = remember(quickPicks, notInterestedSongIds, interestedSongIds, localModeEnabled) {
+    val filteredQuickPicks = remember(quickPicks, notInterestedSongIds, interestedSongIds, localModeEnabled, isYtLoggedIn) {
         if (localModeEnabled) emptyList()
-        else quickPicks.filter { it.id !in notInterestedSongIds }
+        else quickPicks.filter { it.id !in notInterestedSongIds && (isYtLoggedIn || isStorageBackedHomeSong(it)) }
             .sortedByDescending { it.id in interestedSongIds }
     }
-    val filteredYourMixSongs = remember(yourMixSongs, homeMixPreviewSongs, notInterestedSongIds, interestedSongIds, localModeEnabled) {
+    val filteredYourMixSongs = remember(yourMixSongs, homeMixPreviewSongs, notInterestedSongIds, interestedSongIds, isDeviceOnlySuggestions) {
         val primary = yourMixSongs
-            .filter { it.id !in notInterestedSongIds && (!localModeEnabled || isStorageBackedHomeSong(it)) }
-        val resolved = if (localModeEnabled && primary.isEmpty()) {
+            .filter { it.id !in notInterestedSongIds && (!isDeviceOnlySuggestions || isStorageBackedHomeSong(it)) }
+        val resolved = if (isDeviceOnlySuggestions && primary.isEmpty()) {
             homeMixPreviewSongs.filter { it.id !in notInterestedSongIds && isStorageBackedHomeSong(it) }
         } else {
             primary
@@ -411,9 +418,9 @@ fun HomeScreen(
             .sortedByDescending { it.id in interestedSongIds }
             .toImmutableList()
     }
-    val filteredDailyMixSongs = remember(dailyMixSongs, notInterestedSongIds, interestedSongIds, localModeEnabled) {
+    val filteredDailyMixSongs = remember(dailyMixSongs, notInterestedSongIds, interestedSongIds, localModeEnabled, isYtLoggedIn) {
         if (localModeEnabled) persistentListOf()
-        else dailyMixSongs.filter { it.id !in notInterestedSongIds }
+        else dailyMixSongs.filter { it.id !in notInterestedSongIds && (isYtLoggedIn || isStorageBackedHomeSong(it)) }
             .sortedByDescending { it.id in interestedSongIds }
             .toImmutableList()
     }

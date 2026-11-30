@@ -14,7 +14,10 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -98,10 +101,28 @@ class ExploreViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
-            userPreferencesRepository.localModeEnabledFlow.collect { localMode ->
-                if (localMode) {
+            combine(
+                userPreferencesRepository.localModeEnabledFlow,
+                YouTube.authStateFlow.map { it.hasLoginCookie }.distinctUntilChanged()
+            ) { localMode, hasLogin -> localMode to hasLogin }.collect { (localMode, hasLogin) ->
+                if (localMode || !hasLogin) {
                     stage2Job?.cancel()
                     stage3Job?.cancel()
+                    _uiState.update {
+                        it.copy(
+                            homePageSections = emptyList(),
+                            homePageContinuation = null,
+                            newReleaseAlbums = emptyList(),
+                            chartsPage = null,
+                            selectedMood = null,
+                            moodSections = emptyList(),
+                            isMoodLoading = false,
+                            moodsAndGenresSections = emptyList(),
+                            isChartsLoading = false,
+                            videoSpotlightItems = emptyList(),
+                            podcastPlaylists = emptyList()
+                        )
+                    }
                     loadLocalDeviceExploreData()
                 } else {
                     if (_uiState.value.homePageSections.isEmpty()) {
@@ -236,7 +257,7 @@ class ExploreViewModel @Inject constructor(
 
     fun loadData(forceRefresh: Boolean = false) {
         viewModelScope.launch {
-            if (userPreferencesRepository.localModeEnabledFlow.first()) {
+            if (userPreferencesRepository.localModeEnabledFlow.first() || !YouTube.hasLoginCookie()) {
                 loadLocalDeviceExploreData()
             } else {
                 loadDataInternal(forceRefresh)
@@ -253,7 +274,7 @@ class ExploreViewModel @Inject constructor(
     }
 
     private suspend fun loadDataInternal(forceRefresh: Boolean) {
-        if (userPreferencesRepository.localModeEnabledFlow.first()) {
+        if (userPreferencesRepository.localModeEnabledFlow.first() || !YouTube.hasLoginCookie()) {
             stage2Job?.cancel()
             stage3Job?.cancel()
             _uiState.update { it.copy(isLoading = false, isRefreshing = false, error = null) }
@@ -705,6 +726,7 @@ class ExploreViewModel @Inject constructor(
     }
 
     fun loadMore() {
+        if (!YouTube.hasLoginCookie() || com.saurav.pixelmusic.data.preferences.UserPreferencesRepository.isLocalModeActive) return
         val currentState = _uiState.value
         val continuation = currentState.homePageContinuation
 
@@ -780,6 +802,7 @@ class ExploreViewModel @Inject constructor(
     }
 
     fun setChartCountry(countryName: String, countryCode: String?) {
+        if (!YouTube.hasLoginCookie() || com.saurav.pixelmusic.data.preferences.UserPreferencesRepository.isLocalModeActive) return
         val cacheKey = countryCode ?: "GLOBAL"
         val cached = chartsCache[cacheKey]
         if (cached != null && cached.sections.isNotEmpty()) {
@@ -825,6 +848,7 @@ class ExploreViewModel @Inject constructor(
     // ─────────────────────────────────────────────────────────────────────
 
     fun setSelectedMood(mood: String?) {
+        if (!YouTube.hasLoginCookie() || com.saurav.pixelmusic.data.preferences.UserPreferencesRepository.isLocalModeActive) return
         if (mood == null) {
             _uiState.update { it.copy(selectedMood = null, moodSections = emptyList(), isMoodLoading = false) }
             return
@@ -948,6 +972,7 @@ class ExploreViewModel @Inject constructor(
     // ─────────────────────────────────────────────────────────────────────
 
     fun retryCharts() {
+        if (!YouTube.hasLoginCookie() || com.saurav.pixelmusic.data.preferences.UserPreferencesRepository.isLocalModeActive) return
         if (_uiState.value.isChartsLoading) return
         viewModelScope.launch {
             _uiState.update { it.copy(isChartsLoading = true) }

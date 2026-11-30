@@ -9,6 +9,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -30,9 +33,21 @@ class FavoriteArtistReleasesViewModel @Inject constructor(
 
     init {
         loadReleases()
+        viewModelScope.launch {
+            InnerTubeYouTube.authStateFlow
+                .map { it.hasLoginCookie }
+                .distinctUntilChanged()
+                .drop(1)
+                .collect { loadReleases() }
+        }
     }
 
     fun loadReleases() {
+        if (!InnerTubeYouTube.hasLoginCookie() || com.saurav.pixelmusic.data.preferences.UserPreferencesRepository.isLocalModeActive) {
+            _releases.value = emptyList()
+            _isLoading.value = false
+            return
+        }
         viewModelScope.launch {
             _isLoading.value = true
             try {

@@ -21,7 +21,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -68,11 +71,28 @@ class DailyMixStateHolder @Inject constructor(
     private val _yourMixSongs = MutableStateFlow<ImmutableList<Song>>(persistentListOf())
     val yourMixSongs: StateFlow<ImmutableList<Song>> = _yourMixSongs.asStateFlow()
 
+    private fun isDeviceOrDownloadedSong(song: Song): Boolean {
+        if (!song.contentUriString.startsWith("youtube://", ignoreCase = true) &&
+            !song.contentUriString.startsWith("http://", ignoreCase = true) &&
+            !song.contentUriString.startsWith("https://", ignoreCase = true)
+        ) return true
+        return song.path.isNotBlank() && java.io.File(song.path).exists()
+    }
+
     /**
      * Initialize with coroutine scope from ViewModel.
      */
     fun initialize(coroutineScope: CoroutineScope) {
         scope = coroutineScope
+        coroutineScope.launch {
+            YouTube.authStateFlow
+                .map { it.hasLoginCookie }
+                .distinctUntilChanged()
+                .drop(1)
+                .collect {
+                    updateDailyMix(musicRepository.getFavoriteSongIdsFlow(), forceRefresh = true)
+                }
+        }
     }
 
     /**
@@ -98,13 +118,9 @@ class DailyMixStateHolder @Inject constructor(
         forceRefresh: Boolean
     ): List<Song> = coroutineScope {
         val isLocalMode = userPreferencesRepository.localModeEnabledFlow.first()
-        if (isLocalMode) {
-            return@coroutineScope localSongs.filter { song ->
-                (!song.contentUriString.startsWith("youtube://", ignoreCase = true) &&
-                    !song.contentUriString.startsWith("http://", ignoreCase = true) &&
-                    !song.contentUriString.startsWith("https://", ignoreCase = true)) ||
-                    (song.path.isNotBlank() && java.io.File(song.path).exists())
-            }
+        val isYtLoggedIn = YouTube.hasLoginCookie()
+        if (isLocalMode || !isYtLoggedIn) {
+            return@coroutineScope localSongs.filter(::isDeviceOrDownloadedSong)
         }
         val pureYtMusicOnly = userPreferencesRepository.pureYtMusicOnlyFlow.first()
         val hideExplicit = userPreferencesRepository.hideExplicitFlow.first()
@@ -360,10 +376,13 @@ class DailyMixStateHolder @Inject constructor(
      * Load persisted daily mix from storage using cached JSON or direct DB queries by IDs.
      */
     fun loadPersistedDailyMix() {
+        val deviceOnly = UserPreferencesRepository.isLocalModeActive || !YouTube.hasLoginCookie()
+
         // Load Daily Mix
         scope?.launch {
             if (_dailyMixSongs.value.isEmpty()) {
                 val cached = withContext(Dispatchers.IO) { loadSongsFromCache(KEY_DAILY_MIX_JSON) }
+                    .let { list -> if (deviceOnly) list.filter(::isDeviceOrDownloadedSong) else list }
                 if (cached.isNotEmpty()) {
                     _dailyMixSongs.value = cached.toImmutableList()
                 } else {
@@ -371,7 +390,7 @@ class DailyMixStateHolder @Inject constructor(
                     if (dailyMixIds.isNotEmpty()) {
                         val songs = withContext(Dispatchers.IO) {
                             musicRepository.getSongsByIdsOnce(dailyMixIds)
-                        }
+                        }.let { list -> if (deviceOnly) list.filter(::isDeviceOrDownloadedSong) else list }
                         if (songs.isNotEmpty()) {
                             val songMap = mutableMapOf<String, Song>()
                             songs.forEach { s ->
@@ -390,6 +409,7 @@ class DailyMixStateHolder @Inject constructor(
         scope?.launch {
             if (_yourMixSongs.value.isEmpty()) {
                 val cached = withContext(Dispatchers.IO) { loadSongsFromCache(KEY_YOUR_MIX_JSON) }
+                    .let { list -> if (deviceOnly) list.filter(::isDeviceOrDownloadedSong) else list }
                 if (cached.isNotEmpty()) {
                     _yourMixSongs.value = cached.toImmutableList()
                 } else {
@@ -397,7 +417,7 @@ class DailyMixStateHolder @Inject constructor(
                     if (yourMixIds.isNotEmpty()) {
                         val songs = withContext(Dispatchers.IO) {
                             musicRepository.getSongsByIdsOnce(yourMixIds)
-                        }
+                        }.let { list -> if (deviceOnly) list.filter(::isDeviceOrDownloadedSong) else list }
                         if (songs.isNotEmpty()) {
                             val songMap = mutableMapOf<String, Song>()
                             songs.forEach { s ->

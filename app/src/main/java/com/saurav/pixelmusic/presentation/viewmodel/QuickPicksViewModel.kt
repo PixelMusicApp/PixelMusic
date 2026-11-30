@@ -14,7 +14,10 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -66,33 +69,85 @@ class QuickPicksViewModel @Inject constructor(
     private val prefs by lazy { context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
     private var loadJob: Job? = null
 
+    private fun isDeviceOrDownloadedSong(song: Song): Boolean {
+        if (!song.contentUriString.startsWith("youtube://", ignoreCase = true) &&
+            !song.contentUriString.startsWith("http://", ignoreCase = true) &&
+            !song.contentUriString.startsWith("https://", ignoreCase = true)
+        ) return true
+        return song.path.isNotBlank() && java.io.File(song.path).exists()
+    }
+
     init {
-        // Populate from cache off the Main thread so cold start never stalls UI rendering
-        if (!UserPreferencesRepository.isLocalModeActive) {
+        // Populate from cache off the Main thread only when logged into YouTube Music and not in local mode
+        if (!UserPreferencesRepository.isLocalModeActive && YouTube.hasLoginCookie()) {
             viewModelScope.launch {
                 loadFromCache()
             }
         }
         viewModelScope.launch {
-            userPreferencesRepository.localModeEnabledFlow.collect { localMode ->
+            combine(
+                userPreferencesRepository.localModeEnabledFlow,
+                YouTube.authStateFlow.map { it.hasLoginCookie }.distinctUntilChanged()
+            ) { localMode, hasLogin -> localMode to hasLogin }.collect { (localMode, hasLogin) ->
                 if (localMode) {
                     loadJob?.cancel()
                     _isLoading.value = false
                     _quickPicks.value = emptyList()
+                    _categories.value = listOf("All")
+                    _selectedCategory.value = "All"
+                } else if (!hasLogin) {
+                    loadJob?.cancel()
+                    _categories.value = listOf("All")
+                    _selectedCategory.value = "All"
+                    loadLocalDeviceQuickPicks(forceRefresh = true)
                 } else {
                     if (_quickPicks.value.isEmpty()) {
                         loadFromCache()
                     }
-                    loadQuickPicks(_selectedCategory.value, forceRefresh = false)
+                    loadQuickPicks(_selectedCategory.value, forceRefresh = true)
                 }
             }
         }
         viewModelScope.launch {
             userPreferencesRepository.discoverFlow.collect { _ ->
                 if (_selectedCategory.value == "All" && !UserPreferencesRepository.isLocalModeActive) {
-                    // Changed to prevent auto-refresh on app launch
                     loadQuickPicks("All", forceRefresh = false)
                 }
+            }
+        }
+    }
+
+    private fun loadLocalDeviceQuickPicks(forceRefresh: Boolean = false) {
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch {
+            _isLoading.value = true
+            try {
+                val discover = userPreferencesRepository.discoverFlow.first()
+                if (discover == QuickPicks.DONT_SHOW) {
+                    _quickPicks.value = emptyList()
+                    return@launch
+                }
+                val deviceSongs = withContext(Dispatchers.IO) {
+                    val quickPickCandidates = runCatching {
+                        musicRepository.getQuickPicks(limit = 48).first()
+                    }.getOrDefault(emptyList()).filter(::isDeviceOrDownloadedSong)
+
+                    val allLocalSongs = runCatching {
+                        musicRepository.getAllSongsOnce()
+                    }.getOrDefault(emptyList()).filter(::isDeviceOrDownloadedSong)
+
+                    val combined = if (forceRefresh) {
+                        (quickPickCandidates.shuffled() + allLocalSongs.shuffled())
+                    } else {
+                        (quickPickCandidates + allLocalSongs.sortedByDescending { it.dateAdded })
+                    }
+                    combined.distinctBy { it.id }.take(48)
+                }
+                _quickPicks.value = deviceSongs
+            } catch (e: Exception) {
+                Timber.tag("QuickPicks").e(e, "Error loading device quick picks")
+            } finally {
+                _isLoading.value = false
             }
         }
     }
@@ -208,6 +263,12 @@ class QuickPicksViewModel @Inject constructor(
             loadJob?.cancel()
             _isLoading.value = false
             _quickPicks.value = emptyList()
+            return
+        }
+        if (!YouTube.hasLoginCookie()) {
+            if (forceRefresh || _quickPicks.value.isEmpty() || _quickPicks.value.any { !isDeviceOrDownloadedSong(it) }) {
+                loadLocalDeviceQuickPicks(forceRefresh = forceRefresh)
+            }
             return
         }
         if (!forceRefresh && _quickPicks.value.isNotEmpty()) {
