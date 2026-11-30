@@ -2076,7 +2076,13 @@ fun FullPlayerContent(
 
                             // Material You Expressive Separated Action Cards
                             val isLocalModePlayer by playerViewModel.localModeEnabled.collectAsStateWithLifecycle()
-                            var isDownloaded by remember(song.id) { mutableStateOf(false) }
+                            val isLocalDeviceFile = remember(song.id, song.path, song.contentUriString) {
+                                (!song.contentUriString.startsWith("youtube://", ignoreCase = true) &&
+                                    !song.contentUriString.startsWith("http://", ignoreCase = true) &&
+                                    !song.contentUriString.startsWith("https://", ignoreCase = true)) ||
+                                    (song.path.isNotBlank() && java.io.File(song.path).exists())
+                            }
+                            var isDownloaded by remember(song.id, isLocalDeviceFile) { mutableStateOf(isLocalDeviceFile) }
                             val activeDownloadProgress by com.saurav.pixelmusic.utils.SongDownloader.activeDownloadProgress.collectAsStateWithLifecycle()
                             val downloadNotificationId = remember(song.id, song.youtubeId) { (song.youtubeId ?: song.id).hashCode() }
                             val downloadProgress = activeDownloadProgress[downloadNotificationId]
@@ -2086,14 +2092,18 @@ fun FullPlayerContent(
                                 animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium),
                                 label = "SongDownloadProgress"
                             )
-                            LaunchedEffect(song.id) {
-                                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                    val musicDir = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_MUSIC)
-                                    val pixelMusicDir = java.io.File(musicDir, "PixelMusic")
-                                    val cleanTitle = song.title.replace(Regex("[\\\\/:*?\"<>|]"), "_")
-                                    val cleanArtist = song.displayArtist.replace(Regex("[\\\\/:*?\"<>|]"), "_")
-                                    val targetFile = java.io.File(pixelMusicDir, "$cleanTitle - $cleanArtist.m4a")
-                                    isDownloaded = targetFile.exists()
+                            LaunchedEffect(song.id, song.path, song.contentUriString) {
+                                if (isLocalDeviceFile) {
+                                    isDownloaded = true
+                                } else {
+                                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                        val musicDir = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_MUSIC)
+                                        val pixelMusicDir = java.io.File(musicDir, "PixelMusic")
+                                        val cleanTitle = song.title.replace(Regex("[\\\\/:*?\"<>|]"), "_")
+                                        val cleanArtist = song.displayArtist.replace(Regex("[\\\\/:*?\"<>|]"), "_")
+                                        val targetFile = java.io.File(pixelMusicDir, "$cleanTitle - $cleanArtist.m4a")
+                                        isDownloaded = targetFile.exists()
+                                    }
                                 }
                             }
 
@@ -2170,9 +2180,9 @@ fun FullPlayerContent(
                                             }
                                         } else null,
                                         onClick = {
-                                            if (isLocalModePlayer) {
-                                                com.saurav.pixelmusic.presentation.components.PixelToast.show(context, "Playing from storage")
-                                            } else if (!isDownloaded && !isDownloading) {
+                                            if (isLocalModePlayer || isLocalDeviceFile || isDownloaded) {
+                                                com.saurav.pixelmusic.presentation.components.PixelToast.show(context, "Already saved on device")
+                                            } else if (!isDownloading) {
                                                 fileImportScope.launch {
                                                     var currentLyricsObj = lyricsProvider()
                                                     if (currentLyricsObj == null) {

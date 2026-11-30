@@ -153,7 +153,14 @@ object SongDownloader {
         lyricsText: String? = null,
         playlistProgress: String? = null // New parameter to show "Playlist: 5/200"
     ): Boolean = withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) {
-        
+        val isAlreadyOnDevice = (!song.contentUriString.startsWith("youtube://", ignoreCase = true) &&
+            !song.contentUriString.startsWith("http://", ignoreCase = true) &&
+            !song.contentUriString.startsWith("https://", ignoreCase = true)) ||
+            (song.path.isNotBlank() && File(song.path).exists())
+        if (isAlreadyOnDevice) {
+            return@withContext true
+        }
+
         ensureReceiverRegistered(context)
         isCancelled = false
 
