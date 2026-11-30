@@ -151,64 +151,6 @@ fun SmartMixScreen(
             }
         }
     ) { innerPadding ->
-        val isYtLoggedIn = remember { saurav.shru.pixelmusic.innertube.YouTube.hasLoginCookie() }
-        if (!isYtLoggedIn) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(backgroundBrush)
-                    .padding(innerPadding)
-                    .padding(horizontal = 32.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.secondaryContainer,
-                    modifier = Modifier.size(72.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            painter = painterResource(id = R.drawable.rounded_auto_awesome_24),
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                            modifier = Modifier.size(34.dp)
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.height(20.dp))
-                Text(
-                    text = "Sign in to use Smart Mix",
-                    fontFamily = GoogleSansRounded,
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    textAlign = TextAlign.Center
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = "Sign in to your YouTube Music account to generate Smart Mix playlists.",
-                    fontFamily = GoogleSansRounded,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center
-                )
-                Spacer(modifier = Modifier.height(22.dp))
-                Button(
-                    onClick = {
-                        navController.navigate(com.saurav.pixelmusic.presentation.navigation.Screen.YoutubeAuth.createRoute(addAccount = false))
-                    },
-                    shape = CircleShape
-                ) {
-                    Text(
-                        text = "Sign In",
-                        fontFamily = GoogleSansRounded,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-            }
-            return@Scaffold
-        }
         Box(
             modifier = Modifier
                 .fillMaxSize()

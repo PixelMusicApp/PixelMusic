@@ -1637,10 +1637,8 @@ fun FullPlayerContent(
                     )
                 }
 
-                val authStateTopBar by saurav.shru.pixelmusic.innertube.YouTube.authStateFlow.collectAsStateWithLifecycle()
-                val canUsePixelJam = authStateTopBar.hasLoginCookie
                 val pjUiState by playerViewModel.pixelJamUiState.collectAsStateWithLifecycle()
-                val ltActive = canUsePixelJam && pjUiState is com.saurav.pixelmusic.data.session.PixelJamUiState.InRoom
+                val ltActive = pjUiState is com.saurav.pixelmusic.data.session.PixelJamUiState.InRoom
 
                 Row(
                     modifier = Modifier.padding(end = 14.dp),

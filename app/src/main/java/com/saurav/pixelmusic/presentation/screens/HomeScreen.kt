@@ -305,13 +305,6 @@ fun HomeScreen(
         )
     }
 
-    val isYtLoggedIn by remember {
-        YouTube.authStateFlow
-            .map { it.hasLoginCookie }
-            .distinctUntilChanged()
-    }.collectAsStateWithLifecycle(initialValue = YouTube.hasLoginCookie())
-    val isDeviceOnlySuggestions = !isYtLoggedIn
-
     val recentlyPlayedSongs = latestRecentlyPlayedSongs
 
     val recentlyPlayedQueue = remember(recentlyPlayedSongs) {
@@ -383,23 +376,15 @@ fun HomeScreen(
 
     val activeCollagePattern = CollagePattern.FLUID_BLOB
 
-    fun isStorageBackedHomeSong(song: Song): Boolean {
-        if (!song.contentUriString.startsWith("youtube://", ignoreCase = true) &&
-            !song.contentUriString.startsWith("http://", ignoreCase = true) &&
-            !song.contentUriString.startsWith("https://", ignoreCase = true)
-        ) return true
-        return song.path.isNotBlank() && java.io.File(song.path).exists()
-    }
-
-    val filteredQuickPicks = remember(quickPicks, notInterestedSongIds, interestedSongIds, isYtLoggedIn) {
-        quickPicks.filter { it.id !in notInterestedSongIds && (isYtLoggedIn || isStorageBackedHomeSong(it)) }
+    val filteredQuickPicks = remember(quickPicks, notInterestedSongIds, interestedSongIds) {
+        quickPicks.filter { it.id !in notInterestedSongIds }
             .sortedByDescending { it.id in interestedSongIds }
     }
-    val filteredYourMixSongs = remember(yourMixSongs, homeMixPreviewSongs, notInterestedSongIds, interestedSongIds, isDeviceOnlySuggestions) {
+    val filteredYourMixSongs = remember(yourMixSongs, homeMixPreviewSongs, notInterestedSongIds, interestedSongIds) {
         val primary = yourMixSongs
-            .filter { it.id !in notInterestedSongIds && (!isDeviceOnlySuggestions || isStorageBackedHomeSong(it)) }
-        val resolved = if (isDeviceOnlySuggestions && primary.isEmpty()) {
-            homeMixPreviewSongs.filter { it.id !in notInterestedSongIds && isStorageBackedHomeSong(it) }
+            .filter { it.id !in notInterestedSongIds }
+        val resolved = if (primary.isEmpty()) {
+            homeMixPreviewSongs.filter { it.id !in notInterestedSongIds }
         } else {
             primary
         }
@@ -407,8 +392,8 @@ fun HomeScreen(
             .sortedByDescending { it.id in interestedSongIds }
             .toImmutableList()
     }
-    val filteredDailyMixSongs = remember(dailyMixSongs, notInterestedSongIds, interestedSongIds, isYtLoggedIn) {
-        dailyMixSongs.filter { it.id !in notInterestedSongIds && (isYtLoggedIn || isStorageBackedHomeSong(it)) }
+    val filteredDailyMixSongs = remember(dailyMixSongs, notInterestedSongIds, interestedSongIds) {
+        dailyMixSongs.filter { it.id !in notInterestedSongIds }
             .sortedByDescending { it.id in interestedSongIds }
             .toImmutableList()
     }
@@ -724,13 +709,7 @@ fun HomeScreen(
                             contentType = "your_mix_landscape_row"
                         ) {
                             val onAiCreateMixClick: () -> Unit = {
-                                if (!isYtLoggedIn) {
-                                    Toast.makeText(
-                                        context,
-                                        "Please sign in to YouTube Music to use AI Playlist.",
-                                        Toast.LENGTH_SHORT
-                                    ).show()
-                                } else if (hasActiveAiProviderApiKey) {
+                                if (hasActiveAiProviderApiKey) {
                                     playerViewModel.clearAiPlaylistError()
                                     showCreateAiPlaylistDialog = true
                                 } else {
@@ -780,13 +759,7 @@ fun HomeScreen(
                             YourMixHeader(
                                 subtitle = yourMixSong,
                                 onAiCreateClick = {
-                                    if (!isYtLoggedIn) {
-                                        Toast.makeText(
-                                            context,
-                                            "Please sign in to YouTube Music to use AI Playlist.",
-                                            Toast.LENGTH_SHORT
-                                        ).show()
-                                    } else if (hasActiveAiProviderApiKey) {
+                                    if (hasActiveAiProviderApiKey) {
                                         playerViewModel.clearAiPlaylistError()
                                         showCreateAiPlaylistDialog = true
                                     } else {

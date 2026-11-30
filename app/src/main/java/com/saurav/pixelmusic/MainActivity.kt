@@ -580,13 +580,11 @@ class MainActivity : ComponentActivity() {
                         if (uri.host == "jam" || uri.path?.contains("jam") == true ||
                             uri.host == "listen_together" || uri.path?.contains("listen_together") == true
                         ) {
-                            if (saurav.shru.pixelmusic.innertube.YouTube.hasLoginCookie()) {
-                                val roomCode = uri.getQueryParameter("code") ?: uri.getQueryParameter("room")
-                                if (!roomCode.isNullOrBlank()) {
-                                    playerViewModel.setPendingPixelJamCode(roomCode)
-                                }
-                                playerViewModel.openPixelJamSheet()
+                            val roomCode = uri.getQueryParameter("code") ?: uri.getQueryParameter("room")
+                            if (!roomCode.isNullOrBlank()) {
+                                playerViewModel.setPendingPixelJamCode(roomCode)
                             }
+                            playerViewModel.openPixelJamSheet()
                         } else if (uri.host == "update_download" || uri.path?.contains("update_download") == true) {
                             com.saurav.pixelmusic.utils.InAppUpdater.requestOpenUpdateSheet()
                         }
@@ -1455,11 +1453,8 @@ class MainActivity : ComponentActivity() {
                                     .distinctUntilChanged()
                             }.collectAsStateWithLifecycle(initialValue = null)
 
-                            val authStateMain by saurav.shru.pixelmusic.innertube.YouTube.authStateFlow.collectAsStateWithLifecycle()
-                            val canUsePixelJamMain = authStateMain.hasLoginCookie
                             val pjUiState by playerViewModel.pixelJamUiState.collectAsStateWithLifecycle()
-                            val isLtActive = canUsePixelJamMain &&
-                                pjUiState is com.saurav.pixelmusic.data.session.PixelJamUiState.InRoom
+                            val isLtActive = pjUiState is com.saurav.pixelmusic.data.session.PixelJamUiState.InRoom
 
                             HomeShuffleFab(
                                 isShuffleEnabled = false,

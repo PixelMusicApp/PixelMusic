@@ -208,14 +208,7 @@ fun SearchScreen(
     }.collectAsStateWithLifecycle(initialValue = false)
     val favoriteSongIds by playerViewModel.favoriteSongIds.collectAsStateWithLifecycle()
     val selectedSongForInfo by playerViewModel.selectedSongForInfo.collectAsStateWithLifecycle()
-    val isYtLoggedIn by remember {
-        saurav.shru.pixelmusic.innertube.YouTube.authStateFlow
-            .map { it.hasLoginCookie }
-            .distinctUntilChanged()
-    }.collectAsStateWithLifecycle(initialValue = saurav.shru.pixelmusic.innertube.YouTube.hasLoginCookie())
-    val isDeviceOnlySearch = !isYtLoggedIn
-    val rawSearchSource by playerViewModel.searchSource.collectAsStateWithLifecycle()
-    val searchSource = if (isDeviceOnlySearch) SearchSource.LOCAL else rawSearchSource
+    val searchSource by playerViewModel.searchSource.collectAsStateWithLifecycle()
     val context = androidx.compose.ui.platform.LocalContext.current
     val isMotionBlurEnabled by playerViewModel.userPreferencesRepository.uiMotionBlurEnabledFlow.collectAsStateWithLifecycle(initialValue = true)
     var showSongInfoBottomSheet by remember { mutableStateOf(false) }
@@ -401,49 +394,47 @@ fun SearchScreen(
                             }
                         }
 
-                        // Source Pill Toggle (YouTube Music vs Local Library) — hidden in Local Mode or when logged out
-                        if (!isDeviceOnlySearch) {
-                            Surface(
-                                onClick = { playerViewModel.toggleSearchSource() },
-                                shape = CircleShape,
-                                color = if (searchSource == SearchSource.LOCAL) {
-                                    colorScheme.secondaryContainer
-                                } else {
-                                    colorScheme.primaryContainer.copy(alpha = 0.75f)
-                                },
-                                modifier = Modifier.height(38.dp)
+                        // Source Pill Toggle (YouTube Music vs Local Library)
+                        Surface(
+                            onClick = { playerViewModel.toggleSearchSource() },
+                            shape = CircleShape,
+                            color = if (searchSource == SearchSource.LOCAL) {
+                                colorScheme.secondaryContainer
+                            } else {
+                                colorScheme.primaryContainer.copy(alpha = 0.75f)
+                            },
+                            modifier = Modifier.height(38.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 11.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 11.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                ) {
-                                    if (searchSource == SearchSource.LOCAL) {
-                                        Icon(
-                                            painter = painterResource(id = R.drawable.rounded_library_music_24),
-                                            contentDescription = "Local Library Search",
-                                            tint = colorScheme.onSecondaryContainer,
-                                            modifier = Modifier.size(17.dp)
-                                        )
-                                        Text(
-                                            text = "Local",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = colorScheme.onSecondaryContainer
-                                        )
-                                    } else {
-                                        Image(
-                                            painter = painterResource(id = R.drawable.ic_youtube),
-                                            contentDescription = "YouTube Music Search",
-                                            modifier = Modifier.size(17.dp)
-                                        )
-                                        Text(
-                                            text = "Online",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = colorScheme.onPrimaryContainer
-                                        )
-                                    }
+                                if (searchSource == SearchSource.LOCAL) {
+                                    Icon(
+                                        painter = painterResource(id = R.drawable.rounded_library_music_24),
+                                        contentDescription = "Local Library Search",
+                                        tint = colorScheme.onSecondaryContainer,
+                                        modifier = Modifier.size(17.dp)
+                                    )
+                                    Text(
+                                        text = "Local",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = colorScheme.onSecondaryContainer
+                                    )
+                                } else {
+                                    Image(
+                                        painter = painterResource(id = R.drawable.ic_youtube),
+                                        contentDescription = "YouTube Music Search",
+                                        modifier = Modifier.size(17.dp)
+                                    )
+                                    Text(
+                                        text = "Online",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = colorScheme.onPrimaryContainer
+                                    )
                                 }
                             }
                         }
@@ -514,7 +505,7 @@ fun SearchScreen(
                             onNavigateToMoodsAndGenres = { navController.navigateSafely(Screen.MoodsAndGenres.route) },
                             onNavigateToPodcasts = { navController.navigateSafely(Screen.Podcasts.route) },
                             isMotionBlurEnabled = isMotionBlurEnabled,
-                            showOnlineBrowse = !isDeviceOnlySearch
+                            showOnlineBrowse = true
                         )
                     }
                 } else {

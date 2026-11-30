@@ -136,13 +136,9 @@ fun QuickPicksAllScreen(
 
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val statusBarTopPadding = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    val isYtLoggedIn = androidx.compose.runtime.remember {
-        saurav.shru.pixelmusic.innertube.YouTube.hasLoginCookie()
-    }
-    val isDeviceOnly = !isYtLoggedIn
     val subtitleText = when {
-        isLoading -> if (isDeviceOnly) "Loading device songs..." else "Fetching from YouTube..."
-        songs.isNotEmpty() -> if (isDeviceOnly) "${songs.size} songs from device" else "${songs.size} songs from YouTube"
+        isLoading -> "Fetching from YouTube..."
+        songs.isNotEmpty() -> "${songs.size} songs from YouTube"
         else -> ""
     }
 
@@ -470,16 +466,15 @@ private fun QuickPicksAllHeader(songCount: Int, isLoading: Boolean, onRefresh: (
                     )
                 }
             }
-            val isDeviceOnlyHeader = !saurav.shru.pixelmusic.innertube.YouTube.hasLoginCookie()
             if (!isLoading && songCount > 0) {
                 Text(
-                    text = if (isDeviceOnlyHeader) "$songCount songs from device" else "$songCount songs from YouTube",
+                    text = "$songCount songs from YouTube",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             } else if (isLoading) {
                 Text(
-                    text = if (isDeviceOnlyHeader) "Loading device songs..." else "Fetching from YouTube...",
+                    text = "Fetching from YouTube...",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
