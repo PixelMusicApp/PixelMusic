@@ -817,6 +817,7 @@ fun ExploreScreen(
                 }
             }
         }
+        }
 
         val scrimTopColor = if (isLightTheme) {
             colorScheme.primary.copy(alpha = 0.15f).compositeOver(colorScheme.background)
