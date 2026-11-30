@@ -139,7 +139,7 @@ fun QuickPicksAllScreen(
     val isYtLoggedIn = androidx.compose.runtime.remember {
         saurav.shru.pixelmusic.innertube.YouTube.hasLoginCookie()
     }
-    val isDeviceOnly = com.saurav.pixelmusic.data.preferences.UserPreferencesRepository.isLocalModeActive || !isYtLoggedIn
+    val isDeviceOnly = !isYtLoggedIn
     val subtitleText = when {
         isLoading -> if (isDeviceOnly) "Loading device songs..." else "Fetching from YouTube..."
         songs.isNotEmpty() -> if (isDeviceOnly) "${songs.size} songs from device" else "${songs.size} songs from YouTube"
@@ -470,8 +470,7 @@ private fun QuickPicksAllHeader(songCount: Int, isLoading: Boolean, onRefresh: (
                     )
                 }
             }
-            val isDeviceOnlyHeader = com.saurav.pixelmusic.data.preferences.UserPreferencesRepository.isLocalModeActive ||
-                !saurav.shru.pixelmusic.innertube.YouTube.hasLoginCookie()
+            val isDeviceOnlyHeader = !saurav.shru.pixelmusic.innertube.YouTube.hasLoginCookie()
             if (!isLoading && songCount > 0) {
                 Text(
                     text = if (isDeviceOnlyHeader) "$songCount songs from device" else "$songCount songs from YouTube",

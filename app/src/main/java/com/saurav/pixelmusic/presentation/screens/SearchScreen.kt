@@ -208,13 +208,12 @@ fun SearchScreen(
     }.collectAsStateWithLifecycle(initialValue = false)
     val favoriteSongIds by playerViewModel.favoriteSongIds.collectAsStateWithLifecycle()
     val selectedSongForInfo by playerViewModel.selectedSongForInfo.collectAsStateWithLifecycle()
-    val localModeEnabled by playerViewModel.localModeEnabled.collectAsStateWithLifecycle()
     val isYtLoggedIn by remember {
         saurav.shru.pixelmusic.innertube.YouTube.authStateFlow
             .map { it.hasLoginCookie }
             .distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = saurav.shru.pixelmusic.innertube.YouTube.hasLoginCookie())
-    val isDeviceOnlySearch = localModeEnabled || !isYtLoggedIn
+    val isDeviceOnlySearch = !isYtLoggedIn
     val rawSearchSource by playerViewModel.searchSource.collectAsStateWithLifecycle()
     val searchSource = if (isDeviceOnlySearch) SearchSource.LOCAL else rawSearchSource
     val context = androidx.compose.ui.platform.LocalContext.current

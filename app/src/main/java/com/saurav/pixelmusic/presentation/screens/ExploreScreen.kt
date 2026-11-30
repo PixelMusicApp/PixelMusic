@@ -254,13 +254,12 @@ fun ExploreScreen(
     quickPicksViewModel: QuickPicksViewModel = hiltViewModel(),
     playlistViewModel: PlaylistViewModel = hiltViewModel()
 ) {
-    val localModeEnabled by playerViewModel.localModeEnabled.collectAsStateWithLifecycle()
     val isYtLoggedIn by remember {
         YouTube.authStateFlow
             .map { it.hasLoginCookie }
             .distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = YouTube.hasLoginCookie())
-    val isDeviceOnlyExplore = localModeEnabled || !isYtLoggedIn
+    val isDeviceOnlyExplore = !isYtLoggedIn
     val userProfile by playerViewModel.userProfile.collectAsStateWithLifecycle()
     val userLocalAvatar by playerViewModel.currentUserLocalAvatar.collectAsStateWithLifecycle()
     val ytUsername by playerViewModel.currentYtUsername.collectAsStateWithLifecycle()
@@ -407,9 +406,7 @@ fun ExploreScreen(
                 isRefreshing = uiState.isRefreshing,
                 onRefresh = {
                     exploreViewModel.loadData(forceRefresh = true)
-                    if (!localModeEnabled) {
-                        quickPicksViewModel.refresh()
-                    }
+                    quickPicksViewModel.refresh()
                 },
                 state = pullRefreshState,
                 modifier = Modifier.fillMaxSize(),
@@ -505,55 +502,28 @@ fun ExploreScreen(
                                             }
                                             Column(modifier = Modifier.weight(1f)) {
                                                 Text(
-                                                    text = if (localModeEnabled) "Local Mode" else "Device Explore",
+                                                    text = "Device Explore",
                                                     fontFamily = GoogleSansRounded,
                                                     style = MaterialTheme.typography.titleMedium,
                                                     fontWeight = FontWeight.Bold,
                                                     color = colorScheme.onSecondaryContainer
                                                 )
                                                 Text(
-                                                    text = if (localModeEnabled) {
-                                                        "${localSongs.size} tracks ready offline"
-                                                    } else {
-                                                        "${localSongs.size} tracks on device • Sign in for YouTube"
-                                                    },
+                                                    text = "${localSongs.size} tracks on device • Sign in for YouTube",
                                                     fontFamily = GoogleSansRounded,
                                                     style = MaterialTheme.typography.bodySmall,
                                                     color = colorScheme.onSecondaryContainer.copy(alpha = 0.8f)
                                                 )
                                             }
-                                            val exploreContext = androidx.compose.ui.platform.LocalContext.current
                                             Button(
                                                 onClick = {
-                                                    if (localModeEnabled) {
-                                                        playerViewModel.setLocalModeEnabled(false) {
-                                                            com.saurav.pixelmusic.presentation.components.PixelToast.makeText(
-                                                                exploreContext,
-                                                                "Switching to Online Mode…",
-                                                                android.widget.Toast.LENGTH_SHORT
-                                                            ).show()
-                                                            val launchIntent = exploreContext.packageManager
-                                                                .getLaunchIntentForPackage(exploreContext.packageName)
-                                                                ?.apply {
-                                                                    addFlags(
-                                                                        android.content.Intent.FLAG_ACTIVITY_NEW_TASK or
-                                                                            android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK
-                                                                    )
-                                                                }
-                                                            if (launchIntent != null) {
-                                                                exploreContext.startActivity(launchIntent)
-                                                                Runtime.getRuntime().exit(0)
-                                                            }
-                                                        }
-                                                    } else {
-                                                        navController.navigateSafely(Screen.YoutubeAuth.createRoute(addAccount = false))
-                                                    }
+                                                    navController.navigateSafely(Screen.YoutubeAuth.createRoute(addAccount = false))
                                                 },
                                                 shape = CircleShape,
                                                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
                                             ) {
                                                 Text(
-                                                    text = if (localModeEnabled) "Go Online" else "Sign In",
+                                                    text = "Sign In",
                                                     fontFamily = GoogleSansRounded,
                                                     style = MaterialTheme.typography.labelMedium,
                                                     fontWeight = FontWeight.SemiBold
@@ -1275,7 +1245,7 @@ fun ExploreScreen(
                 onClick = {
                     if (exploreTitleAlpha > 0.05f) {
                         scope.launch {
-                            if (localModeEnabled) {
+                            if (isDeviceOnlyExplore) {
                                 localListState.animateScrollToItem(0)
                             } else {
                                 listState.animateScrollToItem(0)

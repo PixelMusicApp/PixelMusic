@@ -572,83 +572,80 @@ fun SongInfoBottomSheet(
                                             }
                                         }
 
-                                        val isLocalModeSheet by playerViewModel.localModeEnabled.collectAsStateWithLifecycle()
-                                        if (!isLocalModeSheet) {
-                                            val interestedIds by playerViewModel.interestedSongIds.collectAsStateWithLifecycle()
-                                            val notInterestedIds by playerViewModel.notInterestedSongIds.collectAsStateWithLifecycle()
-                                            val isInterested = song.id in interestedIds
-                                            val isNotInterested = song.id in notInterestedIds
+                                        val interestedIds by playerViewModel.interestedSongIds.collectAsStateWithLifecycle()
+                                        val notInterestedIds by playerViewModel.notInterestedSongIds.collectAsStateWithLifecycle()
+                                        val isInterested = song.id in interestedIds
+                                        val isNotInterested = song.id in notInterestedIds
 
-                                            Row(
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(IntrinsicSize.Min),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            FilledTonalButton(
                                                 modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .height(IntrinsicSize.Min),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                                    .weight(0.5f)
+                                                    .heightIn(min = 66.dp),
+                                                colors = ButtonDefaults.filledTonalButtonColors(
+                                                    containerColor = if (isInterested) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                                                    contentColor = if (isInterested) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                                                ),
+                                                shape = CircleShape,
+                                                onClick = {
+                                                    if (isInterested) {
+                                                        playerViewModel.clearSongInterest(song.id)
+                                                        Toast.show(context, R.string.toast_interest_cleared)
+                                                    } else {
+                                                        playerViewModel.markSongInterested(song)
+                                                        Toast.show(context, R.string.toast_marked_interested, type = PixelToastType.FAVORITE)
+                                                    }
+                                                    smoothDismiss(null)
+                                                }
                                             ) {
-                                                FilledTonalButton(
-                                                    modifier = Modifier
-                                                        .weight(0.5f)
-                                                        .heightIn(min = 66.dp),
-                                                    colors = ButtonDefaults.filledTonalButtonColors(
-                                                        containerColor = if (isInterested) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
-                                                        contentColor = if (isInterested) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
-                                                    ),
-                                                    shape = CircleShape,
-                                                    onClick = {
-                                                        if (isInterested) {
-                                                            playerViewModel.clearSongInterest(song.id)
-                                                            Toast.show(context, R.string.toast_interest_cleared)
-                                                        } else {
-                                                            playerViewModel.markSongInterested(song)
-                                                            Toast.show(context, R.string.toast_marked_interested, type = PixelToastType.FAVORITE)
-                                                        }
-                                                        smoothDismiss(null)
-                                                    }
-                                                ) {
-                                                    Icon(
-                                                        imageVector = Icons.Rounded.ThumbUp,
-                                                        contentDescription = stringResource(R.string.action_interested)
-                                                    )
-                                                    Spacer(Modifier.width(8.dp))
-                                                    Text(
-                                                        stringResource(R.string.action_interested),
-                                                        fontFamily = GoogleSansRounded,
-                                                        fontWeight = FontWeight.SemiBold
-                                                    )
-                                                }
+                                                Icon(
+                                                    imageVector = Icons.Rounded.ThumbUp,
+                                                    contentDescription = stringResource(R.string.action_interested)
+                                                )
+                                                Spacer(Modifier.width(8.dp))
+                                                Text(
+                                                    stringResource(R.string.action_interested),
+                                                    fontFamily = GoogleSansRounded,
+                                                    fontWeight = FontWeight.SemiBold
+                                                )
+                                            }
 
-                                                FilledTonalButton(
-                                                    modifier = Modifier
-                                                        .weight(0.5f)
-                                                        .heightIn(min = 66.dp),
-                                                    colors = ButtonDefaults.filledTonalButtonColors(
-                                                        containerColor = if (isNotInterested) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceVariant,
-                                                        contentColor = if (isNotInterested) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurfaceVariant
-                                                    ),
-                                                    shape = CircleShape,
-                                                    onClick = {
-                                                        if (isNotInterested) {
-                                                            playerViewModel.clearSongInterest(song.id)
-                                                            Toast.show(context, R.string.toast_interest_cleared)
-                                                        } else {
-                                                            playerViewModel.markSongNotInterested(song)
-                                                            Toast.show(context, R.string.toast_marked_not_interested)
-                                                        }
-                                                        smoothDismiss(null)
+                                            FilledTonalButton(
+                                                modifier = Modifier
+                                                    .weight(0.5f)
+                                                    .heightIn(min = 66.dp),
+                                                colors = ButtonDefaults.filledTonalButtonColors(
+                                                    containerColor = if (isNotInterested) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceVariant,
+                                                    contentColor = if (isNotInterested) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                                                ),
+                                                shape = CircleShape,
+                                                onClick = {
+                                                    if (isNotInterested) {
+                                                        playerViewModel.clearSongInterest(song.id)
+                                                        Toast.show(context, R.string.toast_interest_cleared)
+                                                    } else {
+                                                        playerViewModel.markSongNotInterested(song)
+                                                        Toast.show(context, R.string.toast_marked_not_interested)
                                                     }
-                                                ) {
-                                                    Icon(
-                                                        painter = painterResource(R.drawable.rounded_thumb_down_24),
-                                                        contentDescription = stringResource(R.string.action_not_interested)
-                                                    )
-                                                    Spacer(Modifier.width(8.dp))
-                                                    Text(
-                                                        stringResource(R.string.action_not_interested),
-                                                        fontFamily = GoogleSansRounded,
-                                                        fontWeight = FontWeight.SemiBold
-                                                    )
+                                                    smoothDismiss(null)
                                                 }
+                                            ) {
+                                                Icon(
+                                                    painter = painterResource(R.drawable.rounded_thumb_down_24),
+                                                    contentDescription = stringResource(R.string.action_not_interested)
+                                                )
+                                                Spacer(Modifier.width(8.dp))
+                                                Text(
+                                                    stringResource(R.string.action_not_interested),
+                                                    fontFamily = GoogleSansRounded,
+                                                    fontWeight = FontWeight.SemiBold
+                                                )
                                             }
                                         }
 

@@ -89,7 +89,6 @@ fun SmartMixScreen(
     playerViewModel: com.saurav.pixelmusic.presentation.viewmodel.PlayerViewModel,
     viewModel: SmartMixViewModel = hiltViewModel()
 ) {
-    val localModeEnabled by playerViewModel.localModeEnabled.collectAsStateWithLifecycle()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
@@ -153,7 +152,7 @@ fun SmartMixScreen(
         }
     ) { innerPadding ->
         val isYtLoggedIn = remember { saurav.shru.pixelmusic.innertube.YouTube.hasLoginCookie() }
-        if (localModeEnabled || !isYtLoggedIn) {
+        if (!isYtLoggedIn) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -179,11 +178,7 @@ fun SmartMixScreen(
                 }
                 Spacer(modifier = Modifier.height(20.dp))
                 Text(
-                    text = if (localModeEnabled) {
-                        "Smart Mix is unavailable in Local Mode"
-                    } else {
-                        "Sign in to use Smart Mix"
-                    },
+                    text = "Sign in to use Smart Mix",
                     fontFamily = GoogleSansRounded,
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold,
@@ -192,11 +187,7 @@ fun SmartMixScreen(
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = if (localModeEnabled) {
-                        "Turn off Local Mode to generate Smart Mix playlists using YouTube Music."
-                    } else {
-                        "Sign in to your YouTube Music account to generate Smart Mix playlists."
-                    },
+                    text = "Sign in to your YouTube Music account to generate Smart Mix playlists.",
                     fontFamily = GoogleSansRounded,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -205,16 +196,12 @@ fun SmartMixScreen(
                 Spacer(modifier = Modifier.height(22.dp))
                 Button(
                     onClick = {
-                        if (localModeEnabled) {
-                            playerViewModel.setLocalModeEnabled(false)
-                        } else {
-                            navController.navigate(com.saurav.pixelmusic.presentation.navigation.Screen.YoutubeAuth.createRoute(addAccount = false))
-                        }
+                        navController.navigate(com.saurav.pixelmusic.presentation.navigation.Screen.YoutubeAuth.createRoute(addAccount = false))
                     },
                     shape = CircleShape
                 ) {
                     Text(
-                        text = if (localModeEnabled) "Turn Off Local Mode" else "Sign In",
+                        text = "Sign In",
                         fontFamily = GoogleSansRounded,
                         fontWeight = FontWeight.SemiBold
                     )

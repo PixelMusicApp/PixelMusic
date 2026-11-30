@@ -1637,9 +1637,8 @@ fun FullPlayerContent(
                     )
                 }
 
-                val isLocalModeTopBar by playerViewModel.localModeEnabled.collectAsStateWithLifecycle()
                 val authStateTopBar by saurav.shru.pixelmusic.innertube.YouTube.authStateFlow.collectAsStateWithLifecycle()
-                val canUsePixelJam = !isLocalModeTopBar && authStateTopBar.hasLoginCookie
+                val canUsePixelJam = authStateTopBar.hasLoginCookie
                 val pjUiState by playerViewModel.pixelJamUiState.collectAsStateWithLifecycle()
                 val ltActive = canUsePixelJam && pjUiState is com.saurav.pixelmusic.data.session.PixelJamUiState.InRoom
 
@@ -2078,7 +2077,6 @@ fun FullPlayerContent(
                             }
 
                             // Material You Expressive Separated Action Cards
-                            val isLocalModePlayer by playerViewModel.localModeEnabled.collectAsStateWithLifecycle()
                             val isLocalDeviceFile = remember(song.id, song.path, song.contentUriString) {
                                 (!song.contentUriString.startsWith("youtube://", ignoreCase = true) &&
                                     !song.contentUriString.startsWith("http://", ignoreCase = true) &&
@@ -2153,14 +2151,12 @@ fun FullPlayerContent(
                                     SongActionRow(
                                         painter = if (isDownloaded) rememberVectorPainter(Icons.Rounded.CheckCircle) else painterResource(R.drawable.rounded_download_24),
                                         title = when {
-                                            isLocalModePlayer -> "Playing from storage"
                                             isDownloaded -> "Downloaded"
                                             isDownloading && downloadProgress >= 0f -> "Downloading · ${(animatedDownloadProgress * 100).toInt()}%"
                                             isDownloading -> "Downloading…"
                                             else -> "Download"
                                         },
                                         subtitle = when {
-                                            isLocalModePlayer -> "Local Mode active"
                                             isDownloaded -> "Saved to device storage"
                                             isDownloading && downloadProgress >= 0f -> "Downloading song · ${(animatedDownloadProgress * 100).toInt()}% complete"
                                             isDownloading -> "Preparing audio download…"
@@ -2183,7 +2179,7 @@ fun FullPlayerContent(
                                             }
                                         } else null,
                                         onClick = {
-                                            if (isLocalModePlayer || isLocalDeviceFile || isDownloaded) {
+                                            if (isLocalDeviceFile || isDownloaded) {
                                                 com.saurav.pixelmusic.presentation.components.PixelToast.show(context, "Already saved on device")
                                             } else if (!isDownloading) {
                                                 fileImportScope.launch {

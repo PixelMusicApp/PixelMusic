@@ -131,7 +131,6 @@ fun ArtistDetailScreen(
         playerViewModel.stablePlayerState.map { it.isPlaying }.distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = false)
     val isSubscribed by viewModel.isSubscribed.collectAsStateWithLifecycle(initialValue = false)
-    val localModeEnabled by playerViewModel.localModeEnabled.collectAsStateWithLifecycle()
     
     // Optimization: Defer heavy list rendering until navigation transition settles
     var isTransitionFinished by remember { mutableStateOf(false) }
@@ -288,7 +287,7 @@ fun ArtistDetailScreen(
                     val popularSongs = uiState.popularSongs
                     val albumSections = uiState.albumSections
                     val singlesAndEPs = uiState.singlesAndEPs
-                    val isOnlineArtist = uiState.isOnlineArtist && !localModeEnabled
+                    val isOnlineArtist = uiState.isOnlineArtist
                     val currentTopBarHeightDp = with(density) { topBarHeight.value.toDp() }
 
                     val expandedSections = remember { mutableStateMapOf<String, Boolean>() }
@@ -482,61 +481,7 @@ fun ArtistDetailScreen(
                             }
                         }
 
-                        // ─── Local Mode: Downloaded songs of this artist only ───
-                        if (localModeEnabled) {
-                            if (songs.isEmpty()) {
-                                item(key = "local_artist_empty", contentType = "empty_state") {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(vertical = 48.dp, horizontal = 16.dp),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(
-                                            text = "No downloaded songs for this artist",
-                                            style = MaterialTheme.typography.bodyLarge,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-                            } else {
-                                val displayedSongs = if (isTransitionFinished) songs else songs.take(12)
-                                itemsIndexed(
-                                    items = displayedSongs,
-                                    key = { idx, song -> "local_artist_song_${song.id}_$idx" },
-                                    contentType = { _, _ -> "local_artist_song" }
-                                ) { idx, song ->
-                                    val isLast = idx == displayedSongs.lastIndex
-                                    val songShape = expressiveGroupedCardShape(idx, displayedSongs.size)
-                                    Box(
-                                        modifier = Modifier
-                                            .animateItem(
-                                                fadeInSpec = tween(durationMillis = 180),
-                                                fadeOutSpec = tween(durationMillis = 120),
-                                                placementSpec = tween(durationMillis = 200)
-                                            )
-                                            .fillMaxWidth()
-                                            .padding(bottom = if (isLast) 0.dp else ExpressiveGroupedCardSpacing)
-                                    ) {
-                                        EnhancedSongListItem(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            song = song,
-                                            isCurrentSong = artistCurrentSongId == song.id,
-                                            isPlaying = artistIsPlaying,
-                                            showAlbumArt = true,
-                                            customShape = songShape,
-                                            onMoreOptionsClick = {
-                                                playerViewModel.selectSongForInfo(song)
-                                                showSongInfoBottomSheet = true
-                                            },
-                                            onClick = {
-                                                playerViewModel.showAndPlaySong(song, songs)
-                                            }
-                                        )
-                                    }
-                                }
-                            }
-                        } else if (!isOnlineArtist) {
+                        if (!isOnlineArtist) {
                             // ─── Local Album Sections (Local Artists only, Online Mode) ───
                             albumSections.forEachIndexed { index, section ->
                                 if (section.songs.isEmpty()) return@forEachIndexed
@@ -643,7 +588,7 @@ fun ArtistDetailScreen(
                             headerHeight = currentTopBarHeightDp,
                             headerImageRequestSize = headerImageRequestSize,
                             hasCustomImage = !artist.customImageUri.isNullOrBlank(),
-                            showSubscribeButton = !localModeEnabled,
+                            showSubscribeButton = true,
                             isSubscribed = isSubscribed,
                             onSubscribeClick = { viewModel.toggleSubscription() },
                             onBackPressed = { navController.popBackStack() },
@@ -665,7 +610,7 @@ fun ArtistDetailScreen(
                             artist = artist,
                             effectiveImageUrl = uiState.effectiveImageUrl,
                             hasCustomImage = !artist.customImageUri.isNullOrBlank(),
-                            showSubscribeButton = !localModeEnabled,
+                            showSubscribeButton = true,
                             isSubscribed = isSubscribed,
                             onSubscribeClick = { viewModel.toggleSubscription() },
                             songsCount = if (isOnlineArtist) artist.songCount else songs.size,

@@ -580,9 +580,7 @@ class MainActivity : ComponentActivity() {
                         if (uri.host == "jam" || uri.path?.contains("jam") == true ||
                             uri.host == "listen_together" || uri.path?.contains("listen_together") == true
                         ) {
-                            if (!com.saurav.pixelmusic.data.preferences.UserPreferencesRepository.isLocalModeActive &&
-                                saurav.shru.pixelmusic.innertube.YouTube.hasLoginCookie()
-                            ) {
+                            if (saurav.shru.pixelmusic.innertube.YouTube.hasLoginCookie()) {
                                 val roomCode = uri.getQueryParameter("code") ?: uri.getQueryParameter("room")
                                 if (!roomCode.isNullOrBlank()) {
                                     playerViewModel.setPendingPixelJamCode(roomCode)
@@ -1435,10 +1433,9 @@ class MainActivity : ComponentActivity() {
                             isNavBarHidden = isNavBarEffectivelyHidden
                         )
 
-                        val isLocalModeMain by playerViewModel.localModeEnabled.collectAsStateWithLifecycle()
                         val isHomeOrExploreRoute = currentRoute == Screen.Home.route ||
-                            (currentRoute == Screen.Explore.route && !isLocalModeMain)
-                        val isFabVisible by remember(currentRoute, isSearchBarActive, isLocalModeMain, isExpandedOrExpanding) {
+                            currentRoute == Screen.Explore.route
+                        val isFabVisible by remember(currentRoute, isSearchBarActive, isExpandedOrExpanding) {
                             derivedStateOf { isHomeOrExploreRoute && !isSearchBarActive && !isExpandedOrExpanding }
                         }
                         androidx.compose.animation.AnimatedVisibility(
@@ -1459,7 +1456,7 @@ class MainActivity : ComponentActivity() {
                             }.collectAsStateWithLifecycle(initialValue = null)
 
                             val authStateMain by saurav.shru.pixelmusic.innertube.YouTube.authStateFlow.collectAsStateWithLifecycle()
-                            val canUsePixelJamMain = !isLocalModeMain && authStateMain.hasLoginCookie
+                            val canUsePixelJamMain = authStateMain.hasLoginCookie
                             val pjUiState by playerViewModel.pixelJamUiState.collectAsStateWithLifecycle()
                             val isLtActive = canUsePixelJamMain &&
                                 pjUiState is com.saurav.pixelmusic.data.session.PixelJamUiState.InRoom
@@ -1474,16 +1471,7 @@ class MainActivity : ComponentActivity() {
                                     if (isExplore) {
                                         navController.navigateSafely(Screen.SmartMix.route)
                                     } else {
-                                        val yourMix = playerViewModel.yourMixSongs.value.let { mix ->
-                                            if (isLocalModeMain) {
-                                                mix.filter { s ->
-                                                    (!s.contentUriString.startsWith("youtube://", ignoreCase = true) &&
-                                                        !s.contentUriString.startsWith("http://", ignoreCase = true) &&
-                                                        !s.contentUriString.startsWith("https://", ignoreCase = true)) ||
-                                                        (s.path.isNotBlank() && java.io.File(s.path).exists())
-                                                }
-                                            } else mix
-                                        }
+                                        val yourMix = playerViewModel.yourMixSongs.value
                                         if (yourMix.isNotEmpty()) {
                                             playerViewModel.playSongsShuffled(yourMix, "Your Mix")
                                         } else {
@@ -1491,7 +1479,7 @@ class MainActivity : ComponentActivity() {
                                         }
                                     }
                                 },
-                                onSwipeUp = if (isLocalModeMain) null else { { showRecognitionDialog = true } },
+                                onSwipeUp = { showRecognitionDialog = true },
                                 onListenTogetherClick = { playerViewModel.openPixelJamSheet() }
                             )
                         }

@@ -117,8 +117,7 @@ class RecognitionOverlayActivity : ComponentActivity() {
                                     }
 
                                     var foundId: String? = null
-                                    val canUseInnertube = !com.saurav.pixelmusic.data.preferences.UserPreferencesRepository.isLocalModeActive &&
-                                        YouTube.hasLoginCookie()
+                                    val canUseInnertube = YouTube.hasLoginCookie()
                                     if (canUseInnertube) for (query in queriesToTry) {
                                         if (foundId != null) break
                                         val atvSearch = runCatching { YouTube.search(query, YouTube.SearchFilter.FILTER_SONG).getOrNull() }.getOrNull()

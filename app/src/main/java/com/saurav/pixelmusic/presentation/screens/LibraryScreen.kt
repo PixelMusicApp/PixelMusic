@@ -790,26 +790,23 @@ fun LibraryScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 modifier = Modifier.padding(end = 12.dp)
                             ) {
-                                val isLocalModeSmartMix by playerViewModel.localModeEnabled.collectAsStateWithLifecycle()
-                                if (!isLocalModeSmartMix) {
-                                    Surface(
-                                        onClick = {
-                                            navController.navigateSafely(Screen.SmartMix.route)
-                                        },
-                                        shape = CircleShape,
-                                        color = MaterialTheme.colorScheme.primaryContainer,
-                                        tonalElevation = 0.dp,
-                                        shadowElevation = 0.dp,
-                                        modifier = Modifier.size(44.dp)
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Icon(
-                                                painter = painterResource(R.drawable.rounded_auto_awesome_24),
-                                                contentDescription = "Smart Mix",
-                                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                                modifier = Modifier.size(22.dp)
-                                            )
-                                        }
+                                Surface(
+                                    onClick = {
+                                        navController.navigateSafely(Screen.SmartMix.route)
+                                    },
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.primaryContainer,
+                                    tonalElevation = 0.dp,
+                                    shadowElevation = 0.dp,
+                                    modifier = Modifier.size(44.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            painter = painterResource(R.drawable.rounded_auto_awesome_24),
+                                            contentDescription = "Smart Mix",
+                                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            modifier = Modifier.size(22.dp)
+                                        )
                                     }
                                 }
                                 val libraryAvatarName = userProfile.effectiveDisplayName(ytUsername, "Guest")
@@ -1298,30 +1295,16 @@ onViewToggleChange = { isChecked ->
             fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
             modifier = Modifier.padding(start = 2.dp, bottom = 8.dp)
         )
-        val isLocalModeLibrary by playerViewModel.localModeEnabled.collectAsStateWithLifecycle()
-        val libraryContext = LocalContext.current
-        Box(modifier = Modifier.graphicsLayer { alpha = if (isLocalModeLibrary) 0.48f else 1f }) {
-            com.saurav.pixelmusic.presentation.components.LibrarySheetToggleCard(
-                label = stringResource(R.string.presentation_batch_d_cloud_only),
-                checked = if (isLocalModeLibrary) false else playerUiState.hideLocalMedia,
-                boxBackgroundColor = if (!isLocalModeLibrary && playerUiState.hideLocalMedia)
-                    MaterialTheme.colorScheme.tertiary
-                else
-                    MaterialTheme.colorScheme.surfaceContainerLow,
-                boxCornerRadius = if (!isLocalModeLibrary && playerUiState.hideLocalMedia) 18.dp else 50.dp,
-                onCheckedChange = { enabled ->
-                    if (isLocalModeLibrary) {
-                        Toast.makeText(
-                            libraryContext,
-                            "This feature requires YouTube Music integration. Turn off Local Mode to use it.",
-                            android.widget.Toast.LENGTH_SHORT
-                        ).show()
-                    } else {
-                        playerViewModel.setHideLocalMedia(enabled)
-                    }
-                }
-            )
-        }
+        com.saurav.pixelmusic.presentation.components.LibrarySheetToggleCard(
+            label = stringResource(R.string.presentation_batch_d_cloud_only),
+            checked = playerUiState.hideLocalMedia,
+            boxBackgroundColor = if (playerUiState.hideLocalMedia)
+                MaterialTheme.colorScheme.tertiary
+            else
+                MaterialTheme.colorScheme.surfaceContainerLow,
+            boxCornerRadius = if (playerUiState.hideLocalMedia) 18.dp else 50.dp,
+            onCheckedChange = { playerViewModel.setHideLocalMedia(it) }
+        )
     }
                                 }
                             )

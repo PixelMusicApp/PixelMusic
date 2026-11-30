@@ -333,22 +333,13 @@ fun SettingsScreen(
                                 if (category == SettingsCategory.EQUALIZER) {
                                     navController.navigateSafely(Screen.Equalizer.route)
                                 } else if (category == SettingsCategory.PIXEL_JAM) {
-                                    when {
-                                        com.saurav.pixelmusic.data.preferences.UserPreferencesRepository.isLocalModeActive -> {
-                                            com.saurav.pixelmusic.presentation.components.PixelToast.show(
-                                                context,
-                                                "Turn off Local Mode and log in to YouTube Music to use PixelJam"
-                                            )
-                                        }
-                                        !saurav.shru.pixelmusic.innertube.YouTube.hasLoginCookie() -> {
-                                            com.saurav.pixelmusic.presentation.components.PixelToast.show(
-                                                context,
-                                                "Log in to YouTube Music to use PixelJam"
-                                            )
-                                        }
-                                        else -> {
-                                            navController.navigateSafely(Screen.PixelJamSettings.route)
-                                        }
+                                    if (!saurav.shru.pixelmusic.innertube.YouTube.hasLoginCookie()) {
+                                        com.saurav.pixelmusic.presentation.components.PixelToast.show(
+                                            context,
+                                            "Log in to YouTube Music to use PixelJam"
+                                        )
+                                    } else {
+                                        navController.navigateSafely(Screen.PixelJamSettings.route)
                                     }
                                 } else {
                                     navController.navigateSafely(Screen.SettingsCategory.createRoute(category.id))

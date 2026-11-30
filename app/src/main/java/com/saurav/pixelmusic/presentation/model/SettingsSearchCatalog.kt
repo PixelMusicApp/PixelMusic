@@ -383,14 +383,8 @@ object SettingsSearchCatalog {
             SettingsCategory.DEVELOPER, Screen.FeatureCompatibility.route),
 
         // ─── Developer & Experimental ───────────────────────────────────────────────
-        SearchableSetting("Local Mode", "Offline & downloaded music only (Network & Local Mode)",
-            listOf("local mode", "offline", "network", "downloaded", "no internet", "airplane", "local only", "developer"),
-            SettingsCategory.DEVELOPER, Screen.SettingsCategory.createRoute(SettingsCategory.DEVELOPER.id)),
-        SearchableSetting("Internet for lyrics", "Fetch online lyrics if not embedded while in Local Mode",
-            listOf("internet for lyrics", "online lyrics", "local mode", "offline", "lyrics", "developer"),
-            SettingsCategory.DEVELOPER, Screen.SettingsCategory.createRoute(SettingsCategory.DEVELOPER.id)),
         SearchableSetting("Rescan library", "Scan local storage for new or updated audio files",
-            listOf("rescan", "rescan library", "scan", "local mode", "refresh", "storage", "audio files", "developer"),
+            listOf("rescan", "rescan library", "scan", "refresh", "storage", "audio files", "developer"),
             SettingsCategory.DEVELOPER, Screen.SettingsCategory.createRoute(SettingsCategory.DEVELOPER.id)),
         SearchableSetting("Test Setup Flow", "Re-launch the onboarding and initial setup flow",
             listOf("setup", "onboarding", "welcome", "test setup", "wizard", "developer"),

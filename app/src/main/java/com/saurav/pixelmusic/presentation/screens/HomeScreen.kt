@@ -305,24 +305,14 @@ fun HomeScreen(
         )
     }
 
-    val localModeEnabled by playerViewModel.localModeEnabled.collectAsStateWithLifecycle()
     val isYtLoggedIn by remember {
         YouTube.authStateFlow
             .map { it.hasLoginCookie }
             .distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = YouTube.hasLoginCookie())
-    val isDeviceOnlySuggestions = localModeEnabled || !isYtLoggedIn
+    val isDeviceOnlySuggestions = !isYtLoggedIn
 
-    val recentlyPlayedSongs = remember(latestRecentlyPlayedSongs, localModeEnabled) {
-        if (!localModeEnabled) latestRecentlyPlayedSongs
-        else latestRecentlyPlayedSongs.filter { entry ->
-            val s = entry.song
-            (!s.contentUriString.startsWith("youtube://", ignoreCase = true) &&
-                !s.contentUriString.startsWith("http://", ignoreCase = true) &&
-                !s.contentUriString.startsWith("https://", ignoreCase = true)) ||
-                (s.path.isNotBlank() && java.io.File(s.path).exists())
-        }
-    }
+    val recentlyPlayedSongs = latestRecentlyPlayedSongs
 
     val recentlyPlayedQueue = remember(recentlyPlayedSongs) {
         recentlyPlayedSongs.map { it.song }.toImmutableList()
@@ -401,9 +391,8 @@ fun HomeScreen(
         return song.path.isNotBlank() && java.io.File(song.path).exists()
     }
 
-    val filteredQuickPicks = remember(quickPicks, notInterestedSongIds, interestedSongIds, localModeEnabled, isYtLoggedIn) {
-        if (localModeEnabled) emptyList()
-        else quickPicks.filter { it.id !in notInterestedSongIds && (isYtLoggedIn || isStorageBackedHomeSong(it)) }
+    val filteredQuickPicks = remember(quickPicks, notInterestedSongIds, interestedSongIds, isYtLoggedIn) {
+        quickPicks.filter { it.id !in notInterestedSongIds && (isYtLoggedIn || isStorageBackedHomeSong(it)) }
             .sortedByDescending { it.id in interestedSongIds }
     }
     val filteredYourMixSongs = remember(yourMixSongs, homeMixPreviewSongs, notInterestedSongIds, interestedSongIds, isDeviceOnlySuggestions) {
@@ -418,9 +407,8 @@ fun HomeScreen(
             .sortedByDescending { it.id in interestedSongIds }
             .toImmutableList()
     }
-    val filteredDailyMixSongs = remember(dailyMixSongs, notInterestedSongIds, interestedSongIds, localModeEnabled, isYtLoggedIn) {
-        if (localModeEnabled) persistentListOf()
-        else dailyMixSongs.filter { it.id !in notInterestedSongIds && (isYtLoggedIn || isStorageBackedHomeSong(it)) }
+    val filteredDailyMixSongs = remember(dailyMixSongs, notInterestedSongIds, interestedSongIds, isYtLoggedIn) {
+        dailyMixSongs.filter { it.id !in notInterestedSongIds && (isYtLoggedIn || isStorageBackedHomeSong(it)) }
             .sortedByDescending { it.id in interestedSongIds }
             .toImmutableList()
     }
@@ -644,10 +632,8 @@ fun HomeScreen(
                 onRefresh = {
                     isRefreshing = true
                     homePlaceholderRefreshGeneration++
-                    if (!localModeEnabled) {
-                        quickPicksViewModel.refresh()
-                        playerViewModel.forceUpdateDailyMix()
-                    }
+                    quickPicksViewModel.refresh()
+                    playerViewModel.forceUpdateDailyMix()
                     scope.launch {
                         delay(1200)
                         isRefreshing = false
@@ -738,14 +724,10 @@ fun HomeScreen(
                             contentType = "your_mix_landscape_row"
                         ) {
                             val onAiCreateMixClick: () -> Unit = {
-                                if (localModeEnabled || !isYtLoggedIn) {
+                                if (!isYtLoggedIn) {
                                     Toast.makeText(
                                         context,
-                                        if (localModeEnabled) {
-                                            "AI Playlist requires YouTube Music integration. Turn off Local Mode to use it."
-                                        } else {
-                                            "Please sign in to YouTube Music to use AI Playlist."
-                                        },
+                                        "Please sign in to YouTube Music to use AI Playlist.",
                                         Toast.LENGTH_SHORT
                                     ).show()
                                 } else if (hasActiveAiProviderApiKey) {
@@ -798,14 +780,10 @@ fun HomeScreen(
                             YourMixHeader(
                                 subtitle = yourMixSong,
                                 onAiCreateClick = {
-                                    if (localModeEnabled || !isYtLoggedIn) {
+                                    if (!isYtLoggedIn) {
                                         Toast.makeText(
                                             context,
-                                            if (localModeEnabled) {
-                                                "AI Playlist requires YouTube Music integration. Turn off Local Mode to use it."
-                                            } else {
-                                                "Please sign in to YouTube Music to use AI Playlist."
-                                            },
+                                            "Please sign in to YouTube Music to use AI Playlist.",
                                             Toast.LENGTH_SHORT
                                         ).show()
                                     } else if (hasActiveAiProviderApiKey) {
