@@ -921,10 +921,14 @@ class PlayerViewModel @Inject constructor(
     private var lastPixelJamTrackStartAtMs: Long = 0L
 
     fun openPixelJamSheet() {
-        if (com.saurav.pixelmusic.data.preferences.UserPreferencesRepository.isLocalModeActive ||
-            !YouTube.hasLoginCookie()
-        ) {
+        if (com.saurav.pixelmusic.data.preferences.UserPreferencesRepository.isLocalModeActive) {
             _showPixelJamSheet.value = false
+            sendToast("Turn off Local Mode and log in to YouTube Music to use PixelJam")
+            return
+        }
+        if (!YouTube.hasLoginCookie()) {
+            _showPixelJamSheet.value = false
+            sendToast("Log in to YouTube Music to use PixelJam")
             return
         }
         _showPixelJamSheet.value = true

@@ -295,17 +295,11 @@ fun SettingsScreen(
     item {
         val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
                 ExpressiveSettingsGroup {
-                    val isLocalModeSettings = com.saurav.pixelmusic.data.preferences.UserPreferencesRepository.isLocalModeActive
-                    val isYtLoggedInSettings = remember {
-                        saurav.shru.pixelmusic.innertube.YouTube.hasLoginCookie()
-                    }
-                    val canUsePixelJamSettings = !isLocalModeSettings && isYtLoggedInSettings
                     val mainCategories = SettingsCategory.entries.filter {
                         it != SettingsCategory.ABOUT && 
                         it != SettingsCategory.DEVICE_CAPABILITIES &&
                         it != SettingsCategory.LASTFM &&
-                        it != SettingsCategory.CONTENT &&
-                        (canUsePixelJamSettings || it != SettingsCategory.PIXEL_JAM)
+                        it != SettingsCategory.CONTENT
                     }
 
                     val totalItems = mainCategories.size + 1
@@ -339,7 +333,23 @@ fun SettingsScreen(
                                 if (category == SettingsCategory.EQUALIZER) {
                                     navController.navigateSafely(Screen.Equalizer.route)
                                 } else if (category == SettingsCategory.PIXEL_JAM) {
-                                    navController.navigateSafely(Screen.PixelJamSettings.route)
+                                    when {
+                                        com.saurav.pixelmusic.data.preferences.UserPreferencesRepository.isLocalModeActive -> {
+                                            com.saurav.pixelmusic.presentation.components.PixelToast.show(
+                                                context,
+                                                "Turn off Local Mode and log in to YouTube Music to use PixelJam"
+                                            )
+                                        }
+                                        !saurav.shru.pixelmusic.innertube.YouTube.hasLoginCookie() -> {
+                                            com.saurav.pixelmusic.presentation.components.PixelToast.show(
+                                                context,
+                                                "Log in to YouTube Music to use PixelJam"
+                                            )
+                                        }
+                                        else -> {
+                                            navController.navigateSafely(Screen.PixelJamSettings.route)
+                                        }
+                                    }
                                 } else {
                                     navController.navigateSafely(Screen.SettingsCategory.createRoute(category.id))
                                 }

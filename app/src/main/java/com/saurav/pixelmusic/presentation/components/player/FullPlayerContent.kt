@@ -1638,12 +1638,8 @@ fun FullPlayerContent(
                 }
 
                 val isLocalModeTopBar by playerViewModel.localModeEnabled.collectAsStateWithLifecycle()
-                val isYtLoggedInTopBar by remember {
-                    saurav.shru.pixelmusic.innertube.YouTube.authStateFlow
-                        .map { it.hasLoginCookie }
-                        .distinctUntilChanged()
-                }.collectAsStateWithLifecycle(initialValue = saurav.shru.pixelmusic.innertube.YouTube.hasLoginCookie())
-                val canUsePixelJam = !isLocalModeTopBar && isYtLoggedInTopBar
+                val authStateTopBar by saurav.shru.pixelmusic.innertube.YouTube.authStateFlow.collectAsStateWithLifecycle()
+                val canUsePixelJam = !isLocalModeTopBar && authStateTopBar.hasLoginCookie
                 val pjUiState by playerViewModel.pixelJamUiState.collectAsStateWithLifecycle()
                 val ltActive = canUsePixelJam && pjUiState is com.saurav.pixelmusic.data.session.PixelJamUiState.InRoom
 
@@ -1698,28 +1694,26 @@ fun FullPlayerContent(
                         }
                     }
 
-                    // 2. PixelJam Button (Expressive rounded square matching Cast & Queue) — hidden in Local Mode or logged out
-                    if (canUsePixelJam) {
-                        Box(
-                            modifier = Modifier
-                                .size(width = 44.dp, height = 48.dp)
-                                .clip(topLtShape)
-                                .background(
-                                    if (ltActive) MaterialTheme.colorScheme.primary else topBarButtonBg,
-                                    topLtShape
-                                )
-                                .clickable(enabled = !aodVisible) {
-                                    playerViewModel.openPixelJamSheet()
-                                },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.rounded_group_24),
-                                contentDescription = stringResource(R.string.pixeljam),
-                                tint = if (ltActive) MaterialTheme.colorScheme.onPrimary else topBarIconColor,
-                                modifier = Modifier.size(24.dp)
+                    // 2. PixelJam Button (Expressive rounded square matching Cast & Queue)
+                    Box(
+                        modifier = Modifier
+                            .size(width = 44.dp, height = 48.dp)
+                            .clip(topLtShape)
+                            .background(
+                                if (ltActive) MaterialTheme.colorScheme.primary else topBarButtonBg,
+                                topLtShape
                             )
-                        }
+                            .clickable(enabled = !aodVisible) {
+                                playerViewModel.openPixelJamSheet()
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.rounded_group_24),
+                            contentDescription = stringResource(R.string.pixeljam),
+                            tint = if (ltActive) MaterialTheme.colorScheme.onPrimary else topBarIconColor,
+                            modifier = Modifier.size(24.dp)
+                        )
                     }
 
                     // 3. Queue Button (D shape D)

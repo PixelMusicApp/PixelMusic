@@ -1458,12 +1458,8 @@ class MainActivity : ComponentActivity() {
                                     .distinctUntilChanged()
                             }.collectAsStateWithLifecycle(initialValue = null)
 
-                            val isYtLoggedInMain by remember {
-                                saurav.shru.pixelmusic.innertube.YouTube.authStateFlow
-                                    .map { it.hasLoginCookie }
-                                    .distinctUntilChanged()
-                            }.collectAsStateWithLifecycle(initialValue = saurav.shru.pixelmusic.innertube.YouTube.hasLoginCookie())
-                            val canUsePixelJamMain = !isLocalModeMain && isYtLoggedInMain
+                            val authStateMain by saurav.shru.pixelmusic.innertube.YouTube.authStateFlow.collectAsStateWithLifecycle()
+                            val canUsePixelJamMain = !isLocalModeMain && authStateMain.hasLoginCookie
                             val pjUiState by playerViewModel.pixelJamUiState.collectAsStateWithLifecycle()
                             val isLtActive = canUsePixelJamMain &&
                                 pjUiState is com.saurav.pixelmusic.data.session.PixelJamUiState.InRoom
@@ -1496,7 +1492,7 @@ class MainActivity : ComponentActivity() {
                                     }
                                 },
                                 onSwipeUp = if (isLocalModeMain) null else { { showRecognitionDialog = true } },
-                                onListenTogetherClick = if (!canUsePixelJamMain) null else { { playerViewModel.openPixelJamSheet() } }
+                                onListenTogetherClick = { playerViewModel.openPixelJamSheet() }
                             )
                         }
 
