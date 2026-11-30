@@ -920,7 +920,15 @@ class PlayerViewModel @Inject constructor(
     private var lastPixelJamSeekAtMs: Long = 0L
     private var lastPixelJamTrackStartAtMs: Long = 0L
 
-    fun openPixelJamSheet() { _showPixelJamSheet.value = true }
+    fun openPixelJamSheet() {
+        if (com.saurav.pixelmusic.data.preferences.UserPreferencesRepository.isLocalModeActive ||
+            !YouTube.hasLoginCookie()
+        ) {
+            _showPixelJamSheet.value = false
+            return
+        }
+        _showPixelJamSheet.value = true
+    }
     fun closePixelJamSheet() { _showPixelJamSheet.value = false }
     fun setPendingPixelJamCode(code: String?) { _pendingPixelJamCode.value = code }
     fun savePixelJamDisplayName(name: String) {

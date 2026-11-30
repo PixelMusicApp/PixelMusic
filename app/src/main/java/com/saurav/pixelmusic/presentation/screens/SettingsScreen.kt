@@ -295,11 +295,17 @@ fun SettingsScreen(
     item {
         val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
                 ExpressiveSettingsGroup {
+                    val isLocalModeSettings = com.saurav.pixelmusic.data.preferences.UserPreferencesRepository.isLocalModeActive
+                    val isYtLoggedInSettings = remember {
+                        saurav.shru.pixelmusic.innertube.YouTube.hasLoginCookie()
+                    }
+                    val canUsePixelJamSettings = !isLocalModeSettings && isYtLoggedInSettings
                     val mainCategories = SettingsCategory.entries.filter {
                         it != SettingsCategory.ABOUT && 
                         it != SettingsCategory.DEVICE_CAPABILITIES &&
                         it != SettingsCategory.LASTFM &&
-                        it != SettingsCategory.CONTENT
+                        it != SettingsCategory.CONTENT &&
+                        (canUsePixelJamSettings || it != SettingsCategory.PIXEL_JAM)
                     }
 
                     val totalItems = mainCategories.size + 1

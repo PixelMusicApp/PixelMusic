@@ -580,11 +580,15 @@ class MainActivity : ComponentActivity() {
                         if (uri.host == "jam" || uri.path?.contains("jam") == true ||
                             uri.host == "listen_together" || uri.path?.contains("listen_together") == true
                         ) {
-                            val roomCode = uri.getQueryParameter("code") ?: uri.getQueryParameter("room")
-                            if (!roomCode.isNullOrBlank()) {
-                                playerViewModel.setPendingPixelJamCode(roomCode)
+                            if (!com.saurav.pixelmusic.data.preferences.UserPreferencesRepository.isLocalModeActive &&
+                                saurav.shru.pixelmusic.innertube.YouTube.hasLoginCookie()
+                            ) {
+                                val roomCode = uri.getQueryParameter("code") ?: uri.getQueryParameter("room")
+                                if (!roomCode.isNullOrBlank()) {
+                                    playerViewModel.setPendingPixelJamCode(roomCode)
+                                }
+                                playerViewModel.openPixelJamSheet()
                             }
-                            playerViewModel.openPixelJamSheet()
                         } else if (uri.host == "update_download" || uri.path?.contains("update_download") == true) {
                             com.saurav.pixelmusic.utils.InAppUpdater.requestOpenUpdateSheet()
                         }
@@ -1454,8 +1458,14 @@ class MainActivity : ComponentActivity() {
                                     .distinctUntilChanged()
                             }.collectAsStateWithLifecycle(initialValue = null)
 
+                            val isYtLoggedInMain by remember {
+                                saurav.shru.pixelmusic.innertube.YouTube.authStateFlow
+                                    .map { it.hasLoginCookie }
+                                    .distinctUntilChanged()
+                            }.collectAsStateWithLifecycle(initialValue = saurav.shru.pixelmusic.innertube.YouTube.hasLoginCookie())
+                            val canUsePixelJamMain = !isLocalModeMain && isYtLoggedInMain
                             val pjUiState by playerViewModel.pixelJamUiState.collectAsStateWithLifecycle()
-                            val isLtActive = !isLocalModeMain &&
+                            val isLtActive = canUsePixelJamMain &&
                                 pjUiState is com.saurav.pixelmusic.data.session.PixelJamUiState.InRoom
 
                             HomeShuffleFab(
@@ -1486,7 +1496,7 @@ class MainActivity : ComponentActivity() {
                                     }
                                 },
                                 onSwipeUp = if (isLocalModeMain) null else { { showRecognitionDialog = true } },
-                                onListenTogetherClick = if (isLocalModeMain) null else { { playerViewModel.openPixelJamSheet() } }
+                                onListenTogetherClick = if (!canUsePixelJamMain) null else { { playerViewModel.openPixelJamSheet() } }
                             )
                         }
 
