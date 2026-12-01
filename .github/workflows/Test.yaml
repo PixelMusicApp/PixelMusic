@@ -51,8 +51,9 @@ jobs:
           # 1. Point the updater at the test channel of the middleman worker
           sed -i 's|pixelmusic-updater.atappu805.workers.dev/updater/check|pixelmusic-updater.atappu805.workers.dev/updater/check?channel=test|g' app/src/main/java/com/saurav/pixelmusic/utils/InAppUpdater.kt
 
-          # 2. Safely change ONLY the main applicationId (will not touch applicationIdSuffix)
-          sed -i 's/applicationId = ".*"/applicationId = "com.saurav.pixelmusic.test"/' app/build.gradle.kts
+          # 2. Safely change BOTH edition applicationIds for test installs
+          sed -i 's/applicationId = "com.saurav.pixelmusic"/applicationId = "com.saurav.pixelmusic.test"/' app/build.gradle.kts
+          sed -i 's/applicationId = "com.saurav.pm.local"/applicationId = "com.saurav.pm.local.test"/' app/build.gradle.kts
           
           # 3. Change App Name to strictly "Test"
           sed -i 's/<string name="app_name">.*<\/string>/<string name="app_name">Test<\/string>/g' app/src/main/res/values/strings.xml
@@ -108,10 +109,15 @@ jobs:
       - name: Rename APKs with Architecture & Version
         run: |
           mkdir -p dist-apk
-          for apk in app/build/outputs/apk/release/app-*-release.apk; do
+          for apk in app/build/outputs/apk/ytm/release/app-ytm-*-release.apk; do
             [ -f "$apk" ] || continue
-            arch=$(basename "$apk" | sed -E 's/^app-(.+)-release\.apk$/\1/')
+            arch=$(basename "$apk" | sed -E 's/^app-ytm-(.+)-release\.apk$/\1/')
             cp "$apk" "dist-apk/PixelMusic-${arch}-test-build-${{ env.NEXT_NUM }}.apk"
+          done
+          for apk in app/build/outputs/apk/offline/release/app-offline-*-release.apk; do
+            [ -f "$apk" ] || continue
+            arch=$(basename "$apk" | sed -E 's/^app-offline-(.+)-release\.apk$/\1/')
+            cp "$apk" "dist-apk/PixelMusic-Offline-${arch}-test-build-${{ env.NEXT_NUM }}.apk"
           done
           ls -lh dist-apk/
 

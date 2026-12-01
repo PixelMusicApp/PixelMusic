@@ -1,0 +1,127 @@
+name: 🚀 Release Build (YTM & Offline Matrix)
+
+on:
+  workflow_dispatch:
+    inputs:
+      ytm_version:
+        description: 'YTM Edition versionName (default: 4.5.2)'
+        required: false
+        default: '4.5.2'
+      offline_version:
+        description: 'Offline Edition versionName (default: 1.5)'
+        required: false
+        default: '1.5'
+
+jobs:
+  build:
+    name: Build ${{ matrix.edition }} Release APK
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    strategy:
+      fail-fast: false
+      matrix:
+        edition: [ytm, offline]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v5
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+          cache: gradle
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Use local JDK for Gradle daemon
+        run: |
+          rm -f gradle/gradle-daemon-jvm.properties
+          echo "org.gradle.java.installations.auto-download=false" >> gradle.properties
+
+      - name: Create Keystore properties
+        run: |
+          echo "storePassword=${{ secrets.KEYSTORE_PASSWORD }}" > keystore.properties
+          echo "keyAlias=${{ secrets.KEY_ALIAS }}" >> keystore.properties
+          echo "keyPassword=${{ secrets.KEY_PASSWORD }}" >> keystore.properties
+
+      - name: Build Signed ${{ matrix.edition }} Release APK
+        run: |
+          if [ "${{ matrix.edition }}" = "ytm" ]; then
+            VERSION_NAME="${{ github.event.inputs.ytm_version || '4.5.2' }}"
+            TASK=":app:assembleYtmRelease"
+          else
+            VERSION_NAME="${{ github.event.inputs.offline_version || '1.5' }}"
+            TASK=":app:assembleOfflineRelease"
+          fi
+          echo "VERSION_NAME=${VERSION_NAME}" >> $GITHUB_ENV
+          ./gradlew "$TASK" -PAPP_VERSION_CODE=33 -PAPP_VERSION_NAME="${VERSION_NAME}"
+
+      - name: Rename APKs with Edition, Architecture & Version
+        run: |
+          mkdir -p dist-apk
+          EDITION="${{ matrix.edition }}"
+          for apk in app/build/outputs/apk/${EDITION}/release/app-${EDITION}-*-release.apk; do
+            [ -f "$apk" ] || continue
+            arch=$(basename "$apk" | sed -E "s/^app-${EDITION}-(.+)-release\\.apk$/\\1/")
+            if [ "$EDITION" = "ytm" ]; then
+              cp "$apk" "dist-apk/PixelMusic-${arch}-v${{ env.VERSION_NAME }}.apk"
+            else
+              cp "$apk" "dist-apk/PixelMusic-Offline-${arch}-v${{ env.VERSION_NAME }}.apk"
+            fi
+          done
+          ls -lh dist-apk/
+
+      - name: Upload Edition APKs
+        uses: actions/upload-artifact@v4
+        with:
+          name: apks-${{ matrix.edition }}
+          path: dist-apk/*.apk
+          retention-days: 14
+
+  publish:
+    name: Publish Dual-Edition Release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download YTM APKs
+        uses: actions/download-artifact@v4
+        with:
+          name: apks-ytm
+          path: dist-apk
+
+      - name: Download Offline APKs
+        uses: actions/download-artifact@v4
+        with:
+          name: apks-offline
+          path: dist-apk
+
+      - name: Prepare Release Notes
+        run: |
+          ls -lh dist-apk/
+          if [ -f changelog.txt ]; then
+            cp changelog.txt release_notes.txt
+          else
+            echo "✨ New PixelMusic release (YTM v${{ github.event.inputs.ytm_version || '4.5.2' }} & Offline v${{ github.event.inputs.offline_version || '1.5' }})." > release_notes.txt
+          fi
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ github.event.inputs.ytm_version || '4.5.2' }}
+          name: PixelMusic v${{ github.event.inputs.ytm_version || '4.5.2' }} (YTM & Offline)
+          make_latest: true
+          body_path: release_notes.txt
+          files: dist-apk/*.apk
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
