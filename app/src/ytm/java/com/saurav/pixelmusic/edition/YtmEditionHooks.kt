@@ -88,12 +88,11 @@ class YtmEditionHooks @Inject constructor(
     private val exoCache: ExoCache,
     private val datastoreRepository: DatastoreRepository,
     private val pixelJamManager: PixelJamManager,
-    private val youtubeLibrarySyncManager: YouTubeLibrarySyncManager,
+    private val youtubeLibrarySyncManager: dagger.Lazy<YouTubeLibrarySyncManager>,
     private val musicDao: MusicDao,
     private val favoritesDao: FavoritesDao,
     private val engagementDao: EngagementDao,
-    private val userPreferencesRepository: UserPreferencesRepository,
-    private val playlistPreferencesRepository: PlaylistPreferencesRepository
+    private val userPreferencesRepository: UserPreferencesRepository
 ) : EditionHooks {
 
     private val hooksScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -364,11 +363,11 @@ class YtmEditionHooks @Inject constructor(
     }
 
     override suspend fun syncYoutubeLibrary(force: Boolean) {
-        youtubeLibrarySyncManager.syncNow()
+        youtubeLibrarySyncManager.get().syncNow()
     }
 
     override suspend fun syncYoutubeLikedSongs() {
-        youtubeLibrarySyncManager.syncNow()
+        youtubeLibrarySyncManager.get().syncNow()
     }
 
     override suspend fun syncYoutubeFullWorker(
@@ -378,7 +377,7 @@ class YtmEditionHooks @Inject constructor(
         playlistPreferencesRepository: PlaylistPreferencesRepository,
         userPreferencesRepository: UserPreferencesRepository
     ) {
-        youtubeLibrarySyncManager.syncNow()
+        youtubeLibrarySyncManager.get().syncNow()
     }
 
     override suspend fun resolveOnlineTrackForAi(query: String): Song? = withContext(Dispatchers.IO) {
@@ -852,7 +851,7 @@ class YtmEditionHooks @Inject constructor(
     override fun onMainViewModelInit(scope: CoroutineScope) {
         scope.launch(Dispatchers.IO) {
             if (hasYoutubeLoginCookie()) {
-                runCatching { youtubeLibrarySyncManager.syncNow() }
+                runCatching { youtubeLibrarySyncManager.get().syncNow() }
             }
         }
     }
@@ -1296,7 +1295,7 @@ class YtmEditionHooks @Inject constructor(
 
     override suspend fun syncYoutubeLikedSongsIfLoggedIn() {
         if (hasYoutubeLoginCookie()) {
-            youtubeLibrarySyncManager.syncNow()
+            youtubeLibrarySyncManager.get().syncNow()
         }
     }
 
