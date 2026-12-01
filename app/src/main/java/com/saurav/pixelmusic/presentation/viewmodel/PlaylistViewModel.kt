@@ -2000,36 +2000,15 @@ class PlaylistViewModel @Inject constructor(
             try {
                 val playlist = playlistPreferencesRepository.userPlaylistsFlow.first().find { it.id == playlistId }
                 if (playlist != null && playlist.source == "YOUTUBE") {
-                    var ytPlaylistResult = YouTube.playlist(playlistId)
-                    var fetchAttempt = 0
-                    while (ytPlaylistResult.isFailure && fetchAttempt < 2) {
-                        fetchAttempt++
-                        kotlinx.coroutines.delay(1500L * fetchAttempt)
-                        ytPlaylistResult = YouTube.playlist(playlistId)
+                    var resolvedTitle = playlist.name
+                    var resolvedThumb: String? = playlist.coverImageUri
+                    val allNativeSongs = mutableListOf<Song>()
+                    val fetched = editionHooks.fetchYoutubePlaylistPageWithSetIds(playlistId) { title, thumb, songs, _ ->
+                        if (title.isNotBlank()) resolvedTitle = title
+                        if (!thumb.isNullOrBlank()) resolvedThumb = thumb
+                        allNativeSongs.addAll(songs)
                     }
-
-                    if (ytPlaylistResult.isSuccess) {
-                        val ytPlaylistPage = ytPlaylistResult.getOrThrow()
-                        val ytPlaylist = ytPlaylistPage.playlist
-                        val allYtSongs = ytPlaylistPage.songs.toMutableList()
-                        var continuation = ytPlaylistPage.songsContinuation ?: ytPlaylistPage.continuation
-                        var pages = 0
-                        while (continuation != null && pages < 20) {
-                            var contResult = YouTube.playlistContinuation(continuation)
-                            if (contResult.isFailure) {
-                                kotlinx.coroutines.delay(1000L)
-                                contResult = YouTube.playlistContinuation(continuation)
-                            }
-                            if (contResult.isSuccess) {
-                                val contPage = contResult.getOrThrow()
-                                allYtSongs.addAll(contPage.songs)
-                                continuation = contPage.continuation
-                                pages++
-                            } else {
-                                break
-                            }
-                        }
-                        val allNativeSongs = allYtSongs.map { it.toNativeSong() }
+                    if (fetched) {
                         
                         val songsToInsert = allNativeSongs.map { song ->
                             val parsedArtists = parseYoutubeArtistNames(song.artist)
@@ -2109,7 +2088,7 @@ class PlaylistViewModel @Inject constructor(
                             songCount = 0,
                             dateAdded = System.currentTimeMillis(),
                             year = 0,
-                            albumArtUriString = ytPlaylist.thumbnail
+                            albumArtUriString = resolvedThumb
                         )
                         
                         musicDao.incrementalSyncMusicData(
@@ -2123,9 +2102,9 @@ class PlaylistViewModel @Inject constructor(
                         val updatedIds = allNativeSongs.map { it.id }
                         playlistPreferencesRepository.updatePlaylist(
                             playlist.copy(
-                                name = ytPlaylist.title,
+                                name = resolvedTitle,
                                 songIds = updatedIds,
-                                coverImageUri = ytPlaylist.thumbnail
+                                coverImageUri = resolvedThumb
                             )
                         )
                         

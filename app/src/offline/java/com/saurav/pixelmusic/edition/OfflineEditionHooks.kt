@@ -406,4 +406,6 @@ class OfflineEditionHooks @Inject constructor() : EditionHooks {
     override fun onServicePlayerChanged(player: Player) = Unit
 
     override fun resetAndReseedAutoQueue() = Unit
+
+    override fun onPlayerSeekTo(song: Song?, positionMs: Long, isPlaying: Boolean) = Unit
 }

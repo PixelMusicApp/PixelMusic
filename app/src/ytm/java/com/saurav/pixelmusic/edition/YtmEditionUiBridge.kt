@@ -26,6 +26,8 @@ import com.saurav.pixelmusic.presentation.components.player.PixelJamSheet
 import com.saurav.pixelmusic.presentation.navigation.Screen
 import com.saurav.pixelmusic.presentation.navigation.navigateSafely
 import com.saurav.pixelmusic.presentation.screens.AccountsScreen
+import com.saurav.pixelmusic.presentation.screens.AdvancedTokenLoginDialog
+import com.saurav.pixelmusic.presentation.screens.youtube.AuthViewModel
 import com.saurav.pixelmusic.presentation.screens.ChartsScreen
 import com.saurav.pixelmusic.presentation.screens.ExploreScreen
 import com.saurav.pixelmusic.presentation.screens.MoodDetailScreen
@@ -222,7 +224,7 @@ class YtmEditionUiBridge @Inject constructor() : EditionUiBridge {
 
     @Composable
     override fun ExpandableAccountCardHost(
-        navController: NavHostController,
+        navController: NavController,
         settingsViewModel: SettingsViewModel
     ) {
         val uiState by settingsViewModel.uiState.collectAsStateWithLifecycle()
@@ -249,6 +251,34 @@ class YtmEditionUiBridge @Inject constructor() : EditionUiBridge {
             onRemoveAccount = { slot -> settingsViewModel.removeYtAccount(slot) },
             onManageAccounts = { navController.navigateSafely(Screen.Accounts.route) }
         )
+    }
+
+    @Composable
+    override fun AdvancedTokenLoginDialogHost(
+        showDialog: Boolean,
+        useAuthViewModel: Boolean,
+        onDismiss: () -> Unit,
+        onTokenSaved: (String) -> Unit
+    ) {
+        if (!showDialog) return
+        if (useAuthViewModel) {
+            val authViewModel: AuthViewModel = hiltViewModel()
+            val fullToken by authViewModel.getFullTokenString().collectAsStateWithLifecycle(initialValue = "")
+            AdvancedTokenLoginDialog(
+                currentCookie = fullToken,
+                onDismiss = onDismiss,
+                onSaveToken = { token ->
+                    authViewModel.saveManualCookie(token)
+                    onTokenSaved(token)
+                }
+            )
+        } else {
+            AdvancedTokenLoginDialog(
+                currentCookie = "",
+                onDismiss = onDismiss,
+                onSaveToken = onTokenSaved
+            )
+        }
     }
 
     @Composable

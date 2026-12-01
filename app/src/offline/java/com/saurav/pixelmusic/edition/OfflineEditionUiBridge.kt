@@ -40,8 +40,16 @@ class OfflineEditionUiBridge @Inject constructor() : EditionUiBridge {
 
     @Composable
     override fun ExpandableAccountCardHost(
-        navController: NavHostController,
+        navController: NavController,
         settingsViewModel: SettingsViewModel
+    ) = Unit
+
+    @Composable
+    override fun AdvancedTokenLoginDialogHost(
+        showDialog: Boolean,
+        useAuthViewModel: Boolean,
+        onDismiss: () -> Unit,
+        onTokenSaved: (String) -> Unit
     ) = Unit
 
     @Composable

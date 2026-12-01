@@ -239,7 +239,7 @@ fun DailyMixScreen(
             removeFromListTrigger = removeFromListTrigger,
             isGeneratingMetadata = isGeneratingAiMetadata,
             aiMetadataSuccess = aiMetadataSuccess,
-            aiError = aiError,
+            aiError = null,
             onRetryMetadata = { playerViewModel.retryLastMetadataGeneration() }
         )
     }

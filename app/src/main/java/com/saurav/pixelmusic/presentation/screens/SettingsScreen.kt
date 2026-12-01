@@ -91,7 +91,7 @@ import com.saurav.pixelmusic.presentation.model.SettingsCategory
 import com.saurav.pixelmusic.utils.AndroidVersionCompat
 import com.saurav.pixelmusic.presentation.navigation.Screen
 import com.saurav.pixelmusic.presentation.navigation.navigateSafely
-import com.saurav.pixelmusic.presentation.screens.youtube.AuthViewModel
+
 import com.saurav.pixelmusic.presentation.viewmodel.PlayerViewModel
 import com.saurav.pixelmusic.presentation.viewmodel.SettingsViewModel
 import com.saurav.pixelmusic.ui.effects.successSweepEffect
@@ -564,21 +564,16 @@ fun SettingsScreen(
             }
         }
 
-        if (showTokenDialog) {
-            val authViewModel: AuthViewModel = hiltViewModel()
-            val fullToken by authViewModel.getFullTokenString().collectAsStateWithLifecycle(initialValue = "")
-
-            AdvancedTokenLoginDialog(
-                currentCookie = fullToken,
-                onDismiss = { showTokenDialog = false },
-                onSaveToken = { token ->
-                    showTokenDialog = false
-                    authViewModel.saveManualCookie(token)
-                    triggerSweepAnimation = true
-                    com.saurav.pixelmusic.presentation.components.PixelToast.makeText(context, "Cookie saved! Syncing library...", com.saurav.pixelmusic.presentation.components.PixelToast.LENGTH_SHORT).show()
-                }
-            )
-        }
+        playerViewModel.editionUiBridge.AdvancedTokenLoginDialogHost(
+            showDialog = showTokenDialog,
+            useAuthViewModel = true,
+            onDismiss = { showTokenDialog = false },
+            onTokenSaved = {
+                showTokenDialog = false
+                triggerSweepAnimation = true
+                com.saurav.pixelmusic.presentation.components.PixelToast.makeText(context, "Cookie saved! Syncing library...", com.saurav.pixelmusic.presentation.components.PixelToast.LENGTH_SHORT).show()
+            }
+        )
     }
     }
 }

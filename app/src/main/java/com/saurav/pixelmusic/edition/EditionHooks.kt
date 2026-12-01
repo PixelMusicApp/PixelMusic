@@ -472,6 +472,8 @@ interface EditionHooks {
     fun onServicePlayerChanged(player: Player)
 
     fun resetAndReseedAutoQueue()
+
+    fun onPlayerSeekTo(song: Song?, positionMs: Long, isPlaying: Boolean)
 }
 
 object EditionHooksRegistry {

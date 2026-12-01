@@ -37,8 +37,16 @@ interface EditionUiBridge {
 
     @Composable
     fun ExpandableAccountCardHost(
-        navController: NavHostController,
+        navController: NavController,
         settingsViewModel: SettingsViewModel
+    )
+
+    @Composable
+    fun AdvancedTokenLoginDialogHost(
+        showDialog: Boolean,
+        useAuthViewModel: Boolean,
+        onDismiss: () -> Unit,
+        onTokenSaved: (String) -> Unit
     )
 
     @Composable

@@ -1179,7 +1179,7 @@ class PlayerViewModel @Inject constructor(
 
         editionHooks.attachPlayerPixelJamBridge(
             object : PlayerPixelJamBridge {
-                override val scope: CoroutineScope get() = viewModelScope
+                override val scope: kotlinx.coroutines.CoroutineScope get() = viewModelScope
                 override fun currentSong(): Song? = playbackStateHolder.stablePlayerState.value.currentSong
                 override fun currentQueue(): List<Song> = _playerUiState.value.currentPlaybackQueue
                 override fun currentPositionMs(): Long = playbackStateHolder.currentPosition.value
@@ -5521,15 +5521,8 @@ class PlayerViewModel @Inject constructor(
             checkAndReconnectMediaController { seekTo(position) }
         }
         playbackStateHolder.seekTo(position)
-        if (pixelJamManager.canControlPlayback() && !sessionSyncBypass) {
-            val st = playbackStateHolder.stablePlayerState.value
-            pixelJamManager.sendPlaybackAction(
-                action = "seek",
-                track = st.currentSong?.toPixelJamTrack(),
-                positionMs = position,
-                isPlaying = st.isPlaying
-            )
-        }
+        val st = playbackStateHolder.stablePlayerState.value
+        editionHooks.onPlayerSeekTo(st.currentSong, position, st.isPlaying)
     }
 
     fun nextSong() {

@@ -1360,4 +1360,26 @@ class YtmEditionHooks @Inject constructor(
     override fun resetAndReseedAutoQueue() {
         AutoQueueManager.resetAndReseedFromCurrentSong()
     }
+
+    override fun onPlayerSeekTo(song: Song?, positionMs: Long, isPlaying: Boolean) {
+        if (pixelJamManager.canControlPlayback()) {
+            val track = song?.let {
+                val ytId = it.youtubeId ?: it.id.removePrefix("youtube_")
+                PixelJamTrack(
+                    id = ytId,
+                    title = it.title,
+                    artist = it.artist,
+                    album = it.album,
+                    artworkUrl = it.albumArtUriString.orEmpty(),
+                    durationMs = it.duration
+                )
+            }
+            pixelJamManager.sendPlaybackAction(
+                action = "seek",
+                track = track,
+                positionMs = positionMs,
+                isPlaying = isPlaying
+            )
+        }
+    }
 }

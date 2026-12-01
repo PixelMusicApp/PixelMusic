@@ -170,7 +170,7 @@ import androidx.navigation.NavController
 import com.saurav.pixelmusic.presentation.navigation.navigateSafely
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.material.icons.rounded.CheckCircle
-import com.saurav.pixelmusic.presentation.screens.AdvancedTokenLoginDialog
+
 import com.saurav.pixelmusic.ui.effects.successSweepEffect
 
 @OptIn(ExperimentalPermissionsApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
@@ -501,18 +501,17 @@ fun SetupScreen(
             }
         }
 
-        if (showAdvancedYtLoginDialog) {
-            AdvancedTokenLoginDialog(
-                currentCookie = "",
-                onDismiss = { showAdvancedYtLoginDialog = false },
-                onSaveToken = { token ->
-                    showAdvancedYtLoginDialog = false
-                    setupViewModel.saveInnerTubeTokens(token, "")
-                    triggerSweepAnimation = true
-                    Toast.makeText(context, "Cookie saved! Linking account...", Toast.LENGTH_SHORT).show()
-                }
-            )
-        }
+        setupViewModel.editionUiBridge.AdvancedTokenLoginDialogHost(
+            showDialog = showAdvancedYtLoginDialog,
+            useAuthViewModel = false,
+            onDismiss = { showAdvancedYtLoginDialog = false },
+            onTokenSaved = { token ->
+                showAdvancedYtLoginDialog = false
+                setupViewModel.saveInnerTubeTokens(token, "")
+                triggerSweepAnimation = true
+                Toast.makeText(context, "Cookie saved! Linking account...", Toast.LENGTH_SHORT).show()
+            }
+        )
 
         val restorePlan = uiState.restorePlan
         if (restorePlan != null && selectedBackupUri != null) {
