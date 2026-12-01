@@ -55,6 +55,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -1026,7 +1027,12 @@ class YtmEditionHooks @Inject constructor(
         }
 
     override fun observeYoutubeProfile(): Flow<YtProfileSummary> =
-        datastoreRepository.ytProfileFlow.map { (name, handle, avatar, isPro) ->
+        combine(
+            datastoreRepository.ytUsername,
+            datastoreRepository.ytHandle,
+            datastoreRepository.ytAvatarUrl,
+            datastoreRepository.ytIsProUser
+        ) { name, handle, avatar, isPro ->
             YtProfileSummary(username = name, handle = handle, avatarUrl = avatar, isPro = isPro)
         }
 
@@ -1259,7 +1265,13 @@ class YtmEditionHooks @Inject constructor(
 
     override suspend fun registerYoutubePlayback(videoId: String, playlistId: String?) {
         withContext(Dispatchers.IO) {
-            runCatching { YouTube.registerPlayback(playlistId = playlistId, playbackTracking = null) }
+            runCatching {
+                val playerResp = YouTube.player(videoId, playlistId).getOrNull()
+                val playbackUrl = playerResp?.playbackTracking?.videostatsPlaybackUrl?.baseUrl
+                if (!playbackUrl.isNullOrBlank()) {
+                    YouTube.registerPlayback(playlistId = playlistId, playbackTracking = playbackUrl)
+                }
+            }
         }
     }
 
