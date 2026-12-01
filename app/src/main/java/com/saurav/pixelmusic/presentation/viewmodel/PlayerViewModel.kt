@@ -1735,6 +1735,10 @@ class PlayerViewModel @Inject constructor(
         dailyMixStateHolder.removeFromDailyMix(songId)
     }
 
+    fun setDailyMixSongs(songs: List<Song>) {
+        dailyMixStateHolder.setDailyMixSongs(songs)
+    }
+
     /**
      * Observes a song by ID from Room DB, combined with the latest favorite status.
      * Uses direct Room query instead of scanning the full in-memory list.

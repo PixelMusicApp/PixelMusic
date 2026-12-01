@@ -127,6 +127,21 @@ private val LASTFM_DAILY_MIX_PHASES = listOf(
     "Updating your Daily Mix songs directly…"
 )
 
+private val LOCAL_DAILY_MIX_HEADLINES = listOf(
+    "Updating your Daily Mix…",
+    "Scanning your device library…",
+    "Analyzing your listening history…",
+    "Balancing favorites & fresh picks…",
+    "Refreshing your Daily Mix queue…"
+)
+
+private val LOCAL_DAILY_MIX_PHASES = listOf(
+    "Reading your device songs & listening stats…",
+    "Scoring favorites, artists & genres…",
+    "Curating a balanced local mix…",
+    "Updating your Daily Mix songs directly…"
+)
+
 @Composable
 fun AiPlaylistSheet(
     onDismiss: () -> Unit,
@@ -153,7 +168,8 @@ fun AiPlaylistSheet(
     onSearchTrack: (String, String) -> Unit = { _, _ -> },
     onSearchArtist: (String) -> Unit = {},
     onLoadTopTracks: () -> Unit = {},
-    onLoadTopArtists: () -> Unit = {}
+    onLoadTopArtists: () -> Unit = {},
+    isLocalMode: Boolean = false
 ) {
     val heroArtworkUris = rememberAiHeroArtworkUris()
 
@@ -171,10 +187,10 @@ fun AiPlaylistSheet(
             status = status,
             error = error,
             heroArtworkUris = heroArtworkUris,
-            customHeadlines = LASTFM_DAILY_MIX_HEADLINES,
-            customPhases = LASTFM_DAILY_MIX_PHASES,
+            customHeadlines = if (isLocalMode) LOCAL_DAILY_MIX_HEADLINES else LASTFM_DAILY_MIX_HEADLINES,
+            customPhases = if (isLocalMode) LOCAL_DAILY_MIX_PHASES else LASTFM_DAILY_MIX_PHASES,
             successHeadline = "Daily Mix Updated!",
-            successSubtitle = "Your Last.fm mix is ready in Daily Mix…",
+            successSubtitle = if (isLocalMode) "Your local mix is ready in Daily Mix…" else "Your Last.fm mix is ready in Daily Mix…",
             preferLiveStatus = true,
             onDismiss = onDismiss
         )
@@ -216,7 +232,8 @@ fun AiPlaylistSheet(
                 onSearchTrack = onSearchTrack,
                 onSearchArtist = onSearchArtist,
                 onLoadTopTracks = onLoadTopTracks,
-                onLoadTopArtists = onLoadTopArtists
+                onLoadTopArtists = onLoadTopArtists,
+                isLocalMode = isLocalMode
             )
         }
     }
@@ -254,7 +271,8 @@ private fun DailyMixLastFmSheetContent(
     onSearchTrack: (String, String) -> Unit,
     onSearchArtist: (String) -> Unit,
     onLoadTopTracks: () -> Unit,
-    onLoadTopArtists: () -> Unit
+    onLoadTopArtists: () -> Unit,
+    isLocalMode: Boolean = false
 ) {
     var selectedMode by rememberSaveable { mutableStateOf("recommendations") }
     var trackCountText by rememberSaveable { mutableStateOf("30") }
@@ -528,7 +546,8 @@ private fun DailyMixLastFmSheetContent(
                     onSearchTrack = onSearchTrack,
                     onSearchArtist = onSearchArtist,
                     onLoadTopTracks = onLoadTopTracks,
-                    onLoadTopArtists = onLoadTopArtists
+                    onLoadTopArtists = onLoadTopArtists,
+                    isLocalMode = isLocalMode
                 )
             }
 
@@ -607,7 +626,8 @@ private fun DailyMixLastFmMainView(
     onSearchTrack: (String, String) -> Unit,
     onSearchArtist: (String) -> Unit,
     onLoadTopTracks: () -> Unit,
-    onLoadTopArtists: () -> Unit
+    onLoadTopArtists: () -> Unit,
+    isLocalMode: Boolean = false
 ) {
     val haptic = LocalHapticFeedback.current
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -633,7 +653,7 @@ private fun DailyMixLastFmMainView(
         Spacer(modifier = Modifier.height(4.dp))
 
         Text(
-            text = "Update your Daily Mix from your Last.fm history",
+            text = if (isLocalMode) "Update your Daily Mix from your device library" else "Update your Daily Mix from your Last.fm history",
             style = MaterialTheme.typography.bodyMedium,
             color = colors.onSurfaceVariant,
             textAlign = TextAlign.Center,
@@ -738,9 +758,10 @@ private fun DailyMixLastFmMainView(
 
                             ExpressiveTopSeedTriggerCard(
                                 text = "Pick From My Top Tracks",
-                                subtitle = "Choose a track from your Last.fm top listens",
+                                subtitle = if (isLocalMode) "Choose a track from your device library" else "Choose a track from your Last.fm top listens",
                                 iconRes = R.drawable.rounded_library_music_24,
                                 isLoading = isSearchingSeeds || isSearchingTopSeeds,
+                                loadingText = if (isLocalMode) "Loading from library…" else "Loading from Last.fm…",
                                 accentColor = colors.primary,
                                 accentContainer = colors.primaryContainer,
                                 onAccentContainer = colors.onPrimaryContainer,
@@ -829,9 +850,10 @@ private fun DailyMixLastFmMainView(
 
                             ExpressiveTopSeedTriggerCard(
                                 text = "Pick From My Top Artists",
-                                subtitle = "Choose an artist from your Last.fm history",
+                                subtitle = if (isLocalMode) "Choose an artist from your device library" else "Choose an artist from your Last.fm history",
                                 iconRes = R.drawable.rounded_people_24,
                                 isLoading = isSearchingSeeds || isSearchingTopSeeds,
+                                loadingText = if (isLocalMode) "Loading from library…" else "Loading from Last.fm…",
                                 accentColor = colors.primary,
                                 accentContainer = colors.primaryContainer,
                                 onAccentContainer = colors.onPrimaryContainer,
@@ -853,7 +875,7 @@ private fun DailyMixLastFmMainView(
                                         ExpressiveSeedBoardItem(
                                             index = idx,
                                             title = artist,
-                                            subtitle = "Last.fm Artist",
+                                            subtitle = if (isLocalMode) "Local Artist" else "Last.fm Artist",
                                             iconRes = R.drawable.rounded_people_24,
                                             isSelected = selected,
                                             accentColor = colors.primary,
@@ -880,7 +902,7 @@ private fun DailyMixLastFmMainView(
                                         ExpressiveSeedBoardItem(
                                             index = idx,
                                             title = artist,
-                                            subtitle = "Top Last.fm Artist",
+                                            subtitle = if (isLocalMode) "Top Local Artist" else "Top Last.fm Artist",
                                             iconRes = R.drawable.rounded_people_24,
                                             isSelected = selected,
                                             accentColor = colors.primary,
@@ -1892,7 +1914,8 @@ internal fun ExpressiveTopSeedTriggerCard(
     accentColor: Color,
     accentContainer: Color,
     onAccentContainer: Color,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    loadingText: String = "Loading from Last.fm…"
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
@@ -1960,7 +1983,7 @@ internal fun ExpressiveTopSeedTriggerCard(
 
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = if (isLoading) "Loading from Last.fm…" else text,
+                    text = if (isLoading) loadingText else text,
                     style = MaterialTheme.typography.titleSmall.copy(
                         fontFamily = GoogleSansRounded,
                         fontWeight = FontWeight.Bold

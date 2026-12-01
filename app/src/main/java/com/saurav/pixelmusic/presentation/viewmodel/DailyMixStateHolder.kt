@@ -410,9 +410,10 @@ class DailyMixStateHolder @Inject constructor(
      */
     fun setDailyMixSongs(songs: List<Song>) {
         _dailyMixSongs.value = songs.toImmutableList()
-        scope?.launch {
+        scope?.launch(Dispatchers.IO) {
             userPreferencesRepository.saveDailyMixSongIds(songs.map { it.id })
             userPreferencesRepository.saveLastDailyMixUpdateTimestamp(System.currentTimeMillis())
+            saveSongsToCache(KEY_DAILY_MIX_JSON, songs)
         }
     }
 
