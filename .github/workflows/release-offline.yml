@@ -1,0 +1,115 @@
+name: 📦 Offline Release Build (Local Only)
+
+on:
+  workflow_dispatch:
+    inputs:
+      version_name:
+        description: 'Optional versionName override (leave blank to auto-bump APP_VERSION_NAME_OFFLINE)'
+        required: false
+        default: ''
+
+jobs:
+  build:
+    name: Build Signed Offline Release APK
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v5
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+
+      - name: Setup Gradle Build Cache
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Use local JDK for Gradle daemon
+        run: |
+          rm -f gradle/gradle-daemon-jvm.properties
+          echo "org.gradle.java.installations.auto-download=false" >> gradle.properties
+
+      - name: Create Keystore properties
+        run: |
+          echo "storePassword=${{ secrets.KEYSTORE_PASSWORD }}" > keystore.properties
+          echo "keyAlias=${{ secrets.KEY_ALIAS }}" >> keystore.properties
+          echo "keyPassword=${{ secrets.KEY_PASSWORD }}" >> keystore.properties
+
+      - name: Bump & Read Offline Version Info
+        run: |
+          VERSION_CODE=$(grep "^APP_VERSION_CODE=" gradle.properties | cut -d'=' -f2 | tr -d '\r' | tr -d ' ')
+          VERSION_CODE=${VERSION_CODE:-33}
+          CURRENT_VERSION=$(grep "^APP_VERSION_NAME_OFFLINE=" gradle.properties | cut -d'=' -f2 | tr -d '\r' | tr -d ' ')
+          INPUT_VER="${{ github.event.inputs.version_name }}"
+
+          if [ -n "$INPUT_VER" ]; then
+            VERSION_NAME="$INPUT_VER"
+          else
+            MAJOR=$(echo "$CURRENT_VERSION" | cut -d'.' -f1)
+            MINOR=$(echo "$CURRENT_VERSION" | cut -d'.' -f2)
+            MAJOR=${MAJOR:-1}
+            MINOR=${MINOR:-5}
+            NEXT_MINOR=$((MINOR + 1))
+            VERSION_NAME="${MAJOR}.${NEXT_MINOR}"
+          fi
+
+          sed -i "s/^APP_VERSION_NAME_OFFLINE=.*/APP_VERSION_NAME_OFFLINE=${VERSION_NAME}/" gradle.properties
+          echo "Offline version ${CURRENT_VERSION} -> v${VERSION_NAME} (code ${VERSION_CODE})"
+          echo "VERSION_CODE=${VERSION_CODE}" >> $GITHUB_ENV
+          echo "VERSION_NAME=${VERSION_NAME}" >> $GITHUB_ENV
+
+      - name: Build Signed Offline Release APK
+        run: ./gradlew :app:assembleOfflineRelease -PAPP_VERSION_CODE="${{ env.VERSION_CODE }}" -PAPP_VERSION_NAME="${{ env.VERSION_NAME }}" --no-daemon
+
+      - name: Rename Offline APKs
+        run: |
+          mkdir -p dist-apk
+          for apk in app/build/outputs/apk/offline/release/app-offline-*-release.apk; do
+            [ -f "$apk" ] || continue
+            arch=$(basename "$apk" | sed -E 's/^app-offline-(.+)-release\.apk$/\1/')
+            cp "$apk" "dist-apk/PixelMusic-Offline-${arch}-v${{ env.VERSION_NAME }}.apk"
+          done
+          ls -lh dist-apk/
+
+      - name: Upload Offline APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: PixelMusic-Offline-v${{ env.VERSION_NAME }}-b${{ github.run_number }}
+          path: dist-apk/*.apk
+          retention-days: 14
+
+      - name: Create GitHub Release (Offline Edition)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: offline-v${{ env.VERSION_NAME }}-b${{ github.run_number }}
+          name: PixelMusic Offline v${{ env.VERSION_NAME }} (Build #${{ github.run_number }})
+          prerelease: false
+          make_latest: false
+          body: |
+            Signed release APK for `com.saurav.pm.local` (v${{ env.VERSION_NAME }}, code ${{ env.VERSION_CODE }}).
+          files: dist-apk/*.apk
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Commit Offline Version Bump
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -- gradle.properties
+          sed -i "s/^APP_VERSION_NAME_OFFLINE=.*/APP_VERSION_NAME_OFFLINE=${{ env.VERSION_NAME }}/" gradle.properties
+          git add gradle.properties
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(offline): bump version to v${{ env.VERSION_NAME }} [skip ci]"
+            git pull --rebase --autostash origin main
+            git push origin main
+          fi
