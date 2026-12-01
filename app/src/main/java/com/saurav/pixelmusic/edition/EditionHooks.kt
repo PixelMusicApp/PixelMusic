@@ -10,9 +10,12 @@ import com.saurav.pixelmusic.data.database.LocalPlaylistDao
 import com.saurav.pixelmusic.data.database.MusicDao
 import com.saurav.pixelmusic.data.model.Album
 import com.saurav.pixelmusic.data.model.Artist
+import android.content.SharedPreferences
+import com.saurav.pixelmusic.data.model.Playlist
 import com.saurav.pixelmusic.data.model.SearchFilterType
 import com.saurav.pixelmusic.data.model.SearchResultItem
 import com.saurav.pixelmusic.data.model.Song
+import kotlinx.coroutines.flow.Flow
 import com.saurav.pixelmusic.data.preferences.UserPreferencesRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.StateFlow
@@ -195,4 +198,19 @@ interface EditionHooks {
     fun openPixelJamSheet()
 
     fun closePixelJamSheet()
+
+    suspend fun insertYoutubeSongsToYtDb(context: Context, songs: List<Song>)
+
+    fun observeYoutubePlaylists(
+        context: Context,
+        coverPrefs: SharedPreferences,
+        getOrCreateTimestamps: (String, Long, String, List<String>) -> Pair<Long, Long>
+    ): Flow<List<Playlist>>
+
+    suspend fun removeSongFromYoutubePlaylist(
+        context: Context,
+        playlistId: String,
+        rawId: String,
+        songIdToRemove: String
+    )
 }

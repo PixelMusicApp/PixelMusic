@@ -61,8 +61,7 @@ import com.saurav.pixelmusic.utils.toHexString
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
-import com.saurav.pixelmusic.data.remote.youtube.SongRepository as YoutubeSongRepository
-import com.saurav.pixelmusic.data.remote.youtube.ApiResult as YoutubeApiResult
+import com.saurav.pixelmusic.edition.EditionHooks
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -102,7 +101,7 @@ class MusicRepositoryImpl @Inject constructor(
     private val favoritesDao: FavoritesDao,
     private val artistImageRepository: ArtistImageRepository,
     private val folderTreeBuilder: FolderTreeBuilder,
-    private val youtubeDatastoreRepository: com.saurav.pixelmusic.data.remote.youtube.DatastoreRepository
+    private val editionHooks: EditionHooks
 ) : MusicRepository {
 
     companion object {
@@ -567,45 +566,7 @@ class MusicRepositoryImpl @Inject constructor(
 
     // --- Métodos de Búsqueda ---
 
-    private fun getYoutubeSearchFlow(query: String): Flow<List<Song>> = flow {
-        if (query.isBlank()) {
-            emit(emptyList())
-            return@flow
-        }
-        try {
-            val youtubeSongRepository = YoutubeSongRepository()
-            youtubeSongRepository.search(query).collect { apiResult ->
-                when (apiResult) {
-                    is YoutubeApiResult.Success -> {
-                        val mappedSongs = apiResult.data.map { ytSong ->
-                            val durationMs = parseYoutubeDuration(ytSong.duration)
-                            Song(
-                                id = "youtube_${ytSong.youtubeId}",
-                                title = ytSong.title,
-                                artist = ytSong.artist,
-                                artistId = -2L,
-                                artists = emptyList(),
-                                album = "YouTube",
-                                albumId = -2L,
-                                path = ytSong.audioFilePath ?: "",
-                                contentUriString = ytSong.audioFilePath ?: "",
-                                albumArtUriString = ytSong.thumbnailPath ?: ytSong.thumbnailHref,
-                                duration = durationMs,
-                                mimeType = "audio/opus",
-                                bitrate = null,
-                                sampleRate = null,
-                                youtubeId = ytSong.youtubeId
-                            )
-                        }
-                        emit(mappedSongs)
-                    }
-                    else -> {}
-                }
-            }
-        } catch (e: Exception) {
-            emit(emptyList())
-        }
-    }
+
 
     private fun parseYoutubeDuration(durationStr: String?): Long {
         if (durationStr.isNullOrBlank()) return 0L
@@ -1176,39 +1137,25 @@ class MusicRepositoryImpl @Inject constructor(
             if (youtubeId != null) {
                 val exists = musicDao.getSongsByIdsListSimple(listOf(id)).isNotEmpty()
                 if (!exists) {
-                    val ytDb = com.saurav.pixelmusic.data.database.youtube.AppDatabase.getInstance(context)
-                    val ytSong = ytDb.songRepository().getSong(youtubeId)
-                    if (ytSong != null) {
+                    val fetchedSong = editionHooks.getSongByYoutubeId(context, youtubeId)
+                    if (fetchedSong != null) {
                         insertYoutubeSongSkeleton(
                             youtubeId = youtubeId,
-                            title = ytSong.title,
-                            artist = ytSong.artist,
-                            thumbnailUrl = ytSong.thumbnailPath ?: ytSong.thumbnailHref,
-                            duration = parseDurationStringToMillis(ytSong.duration),
-                            genre = ytSong.genre ?: "YouTube Music"
+                            title = fetchedSong.title,
+                            artist = fetchedSong.artist,
+                            thumbnailUrl = fetchedSong.albumArtUriString,
+                            duration = fetchedSong.duration,
+                            genre = fetchedSong.genre ?: "YouTube Music"
                         )
                     } else {
-                        try {
-                            val networkSong = com.saurav.pixelmusic.data.remote.youtube.SongDataSource().getSongInfo(youtubeId)
-                            insertYoutubeSongSkeleton(
-                                youtubeId = youtubeId,
-                                title = networkSong.title,
-                                artist = networkSong.artist,
-                                thumbnailUrl = networkSong.thumbnailPath ?: networkSong.thumbnailHref,
-                                duration = parseDurationStringToMillis(networkSong.duration),
-                                genre = networkSong.genre ?: "YouTube Music"
-                            )
-                        } catch (e: Exception) {
-                            Timber.e(e, "Failed to fetch online metadata for liked song $youtubeId")
-                            insertYoutubeSongSkeleton(
-                                youtubeId = youtubeId,
-                                title = "YouTube Video",
-                                artist = "Unknown Artist",
-                                thumbnailUrl = null,
-                                duration = 0L,
-                                genre = "YouTube Music"
-                            )
-                        }
+                        insertYoutubeSongSkeleton(
+                            youtubeId = youtubeId,
+                            title = "YouTube Video",
+                            artist = "Unknown Artist",
+                            thumbnailUrl = null,
+                            duration = 0L,
+                            genre = "YouTube Music"
+                        )
                     }
                 }
             }
@@ -1226,7 +1173,7 @@ class MusicRepositoryImpl @Inject constructor(
         if (youtubeId != null) {
             repositoryScope.launch(Dispatchers.IO) {
                 try {
-                    saurav.shru.pixelmusic.innertube.YouTube.likeVideo(youtubeId, isFavorite)
+                    editionHooks.likeYoutubeVideo(youtubeId, isFavorite)
                 } catch (e: Exception) {
                     Timber.tag("MusicRepository").e(e, "Failed to sync remote favorite to YouTube for $youtubeId")
                 }
@@ -1284,7 +1231,7 @@ class MusicRepositoryImpl @Inject constructor(
         if (youtubeId != null) {
             val syncCall = suspend {
                 try {
-                    saurav.shru.pixelmusic.innertube.YouTube.likeVideo(youtubeId, isFavorite)
+                    editionHooks.likeYoutubeVideo(youtubeId, isFavorite)
                 } catch (e: Exception) {
                     Timber.tag("MusicRepository").e(e, "Failed to sync remote favorite to YouTube for $youtubeId")
                 }
@@ -1546,16 +1493,13 @@ class MusicRepositoryImpl @Inject constructor(
         }
 
     override suspend fun insertYoutubeSongs(songs: List<Song>): Unit = withContext(Dispatchers.IO) {
-        val ytSongs = mutableListOf<com.saurav.pixelmusic.data.model.youtube.Song>()
+        val validSongs = mutableListOf<Song>()
         songs.forEach { song ->
-            val youtubeId = song.youtubeId 
+            val youtubeId = song.youtubeId
                 ?: if (song.id.startsWith("youtube_")) song.id.substringAfter("youtube_")
-                   else if (song.contentUriString.startsWith("youtube://")) song.contentUriString.substringAfter("youtube://")
-                   else null
+                else if (song.contentUriString.startsWith("youtube://")) song.contentUriString.substringAfter("youtube://")
+                else null
             if (youtubeId != null) {
-                val songId = toUnifiedYoutubeSongId(youtubeId)
-                // Always upsert — don't skip if exists, so stale metadata (title/thumbnail/duration)
-                // gets refreshed when the playlist is re-synced
                 insertYoutubeSongSkeleton(
                     youtubeId = youtubeId,
                     title = song.title,
@@ -1569,31 +1513,11 @@ class MusicRepositoryImpl @Inject constructor(
                     trackNumber = song.trackNumber,
                     year = song.year
                 )
-                ytSongs.add(
-                    com.saurav.pixelmusic.data.model.youtube.Song(
-                        youtubeId = youtubeId,
-                        title = song.title,
-                        artist = song.artist,
-                        duration = com.saurav.pixelmusic.utils.formatDuration(song.duration),
-                        thumbnailHref = song.albumArtUriString ?: "",
-                        thumbnailPath = null,
-                        audioFilePath = null
-                    )
-                )
+                validSongs.add(song)
             }
         }
-        if (ytSongs.isNotEmpty()) {
-            try {
-                val songRepo = com.saurav.pixelmusic.data.database.youtube.AppDatabase.getInstance(context).songRepository()
-                val allYtIds = ytSongs.map { it.youtubeId }
-                val existingYtIds = songRepo.getExistingSongIds(allYtIds).toSet()
-                val newYtSongs = ytSongs.filter { it.youtubeId !in existingYtIds }
-                if (newYtSongs.isNotEmpty()) {
-                    songRepo.createAll(newYtSongs)
-                }
-            } catch (e: Exception) {
-                Timber.e(e, "Failed to insert songs into YouTube DB")
-            }
+        if (validSongs.isNotEmpty()) {
+            editionHooks.insertYoutubeSongsToYtDb(context, validSongs)
         }
     }
 

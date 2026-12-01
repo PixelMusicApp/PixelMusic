@@ -20,12 +20,8 @@ import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
 import androidx.media3.transformer.VideoEncoderSettings
 import com.saurav.pixelmusic.data.database.MusicDao
-import com.saurav.pixelmusic.data.database.youtube.AppDatabase
 import com.saurav.pixelmusic.data.model.Song
-import com.saurav.pixelmusic.data.preferences.StreamingAudioQuality
-import com.saurav.pixelmusic.data.remote.jiosaavn.JioSaavnHelper
-import com.saurav.pixelmusic.data.remote.youtube.ExoCache
-import com.saurav.pixelmusic.data.remote.youtube.YoutubeHelper
+import com.saurav.pixelmusic.edition.EditionHooks
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
@@ -38,12 +34,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import saurav.shru.pixelmusic.innertube.YouTube
-import saurav.shru.pixelmusic.innertube.models.YouTubeClient.Companion.ANDROID_MUSIC
-import saurav.shru.pixelmusic.innertube.models.YouTubeClient.Companion.ANDROID_VR_1_61_48
-import saurav.shru.pixelmusic.innertube.models.YouTubeClient.Companion.ANDROID_VR_NO_AUTH
-import saurav.shru.pixelmusic.innertube.models.YouTubeClient.Companion.IOS
-import saurav.shru.pixelmusic.innertube.utils.StreamClientUtils
+
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -60,7 +51,7 @@ object ShareVideoGenerator {
     @EntryPoint
     @InstallIn(SingletonComponent::class)
     interface ShareVideoEntryPoint {
-        fun exoCache(): ExoCache
+        fun editionHooks(): EditionHooks
         fun musicDao(): MusicDao
     }
 
@@ -178,10 +169,9 @@ object ShareVideoGenerator {
 
             // 3A. Check YouTube downloaded audio file in local database
             try {
-                val db = AppDatabase.getInstance(context)
-                val ytSong = db.songRepository().getSong(cleanVideoId)
-                if (ytSong?.audioFilePath != null) {
-                    val f = File(ytSong.audioFilePath)
+                val ytSong = entryPoint?.editionHooks()?.getSongByYoutubeId(context, cleanVideoId)
+                if (!ytSong?.path.isNullOrBlank()) {
+                    val f = File(ytSong!!.path)
                     if (f.exists() && f.length() > 0) {
                         PixelLogger.d(PixelLogger.Category.PLAYER, "ShareVideo", "Found downloaded YouTube audio file: ${f.absolutePath}")
                         onProgress(0.35f, "Found offline audio track…")
@@ -217,9 +207,10 @@ object ShareVideoGenerator {
             }
 
             // 3D. Check if ExoCache (SimpleCache) already has the complete stream buffered from active playback
-            if (entryPoint != null) {
+            val exoCache = entryPoint?.editionHooks()?.getExoCacheOrNull()
+            if (exoCache != null) {
                 val exoExtracted = extractFromExoCacheIfAvailable(
-                    exoCache = entryPoint.exoCache(),
+                    exoCache = exoCache,
                     videoId = cleanVideoId,
                     shareCacheDir = shareCacheDir
                 )
@@ -232,22 +223,16 @@ object ShareVideoGenerator {
 
             // 4. Multi-candidate online stream resolution + download
             onProgress(0.05f, "Connecting to audio stream…")
-            val durationFormatted = formatDurationMillis(song.duration)
-            val ytModelSong = com.saurav.pixelmusic.data.model.youtube.Song(
-                youtubeId = cleanVideoId,
-                title = resolvedTitle,
-                artist = resolvedArtist,
-                duration = durationFormatted
-            )
-
-            val downloadedFile = resolveAndDownloadOnlineAudio(
-                context = context,
-                videoId = cleanVideoId,
-                song = song,
-                ytModelSong = ytModelSong,
-                shareCacheDir = shareCacheDir,
-                onProgress = onProgress
-            )
+            val downloadedFile = entryPoint?.editionHooks()?.let { hooks ->
+                resolveAndDownloadOnlineAudio(
+                    context = context,
+                    videoId = cleanVideoId,
+                    song = song,
+                    editionHooks = hooks,
+                    shareCacheDir = shareCacheDir,
+                    onProgress = onProgress
+                )
+            }
             if (downloadedFile != null && downloadedFile.exists() && downloadedFile.length() > 16_000) {
                 onProgress(0.35f, "Audio track ready…")
                 return@withContext downloadedFile
@@ -273,7 +258,7 @@ object ShareVideoGenerator {
 
         if (resolvedTitle.isNotBlank()) {
             val jioUrl = runCatching {
-                JioSaavnHelper.getFallbackStreamUrl(
+                entryPoint?.editionHooks()?.resolveJioSaavnFallbackUrl(
                     youtubeId = videoId ?: song.id,
                     title = resolvedTitle,
                     artist = resolvedArtist,
@@ -342,12 +327,12 @@ object ShareVideoGenerator {
     }
 
     private fun extractFromExoCacheIfAvailable(
-        exoCache: ExoCache,
+        exoCache: androidx.media3.datasource.cache.Cache,
         videoId: String,
         shareCacheDir: File
     ): File? {
         return try {
-            val simpleCache = exoCache.cache
+            val simpleCache = exoCache
             val contentLength = ContentMetadata.getContentLength(simpleCache.getContentMetadata(videoId))
             val spans = simpleCache.getCachedSpans(videoId)
                 .filter { it.isCached && it.file?.exists() == true && it.length > 0 }
@@ -406,7 +391,7 @@ object ShareVideoGenerator {
         context: Context,
         videoId: String,
         song: Song,
-        ytModelSong: com.saurav.pixelmusic.data.model.youtube.Song,
+        editionHooks: EditionHooks,
         shareCacheDir: File,
         onProgress: (Float, String) -> Unit
     ): File? {
@@ -445,106 +430,30 @@ object ShareVideoGenerator {
             return null
         }
 
-        // Candidate 1: Direct InnerTube M4A (itag 140) from native clients (ANDROID_VR_NO_AUTH / IOS)
-        // Native AAC-in-MP4 streams download without PoToken/Range issues and mux directly in Media3 Transformer
-        val directClients = listOf(ANDROID_VR_NO_AUTH, IOS, ANDROID_VR_1_61_48, ANDROID_MUSIC)
-        for (client in directClients) {
-            val candidate = runCatching {
-                val response = YouTube.player(videoId = videoId, client = client, setLogin = false).getOrNull()
-                val formats = response?.streamingData?.adaptiveFormats
-                    ?.filter { it.isAudio && !it.url.isNullOrBlank() }
-                    .orEmpty()
-                val m4aFormat = formats
-                    .filter { it.itag == 140 || it.mimeType.contains("mp4", ignoreCase = true) }
-                    .maxByOrNull { it.bitrate }
-                    ?: formats.maxByOrNull { it.bitrate }
-                m4aFormat?.url?.let { url ->
-                    StreamCandidate(
-                        label = "YouTube.player(${client.clientName})",
-                        url = url,
-                        headers = mapOf("User-Agent" to client.userAgent),
-                        preferM4a = true
-                    )
-                }
-            }.getOrNull()
-
-            if (candidate != null) {
-                tryCandidate(candidate)?.let { return it }
-            }
+        return editionHooks.resolveShareStreamCandidates(
+            context = context,
+            videoId = videoId,
+            title = song.title,
+            artist = song.displayArtist.ifBlank { song.artist },
+            durationMs = song.duration
+        ) { label, url, headers ->
+            tryCandidate(StreamCandidate(label = label, url = url, headers = headers))
         }
-
-        // Candidate 2: InnerTubeXPlayer with PoToken & Zemer Cipher (including its exact streamHeaders)
-        for (allowBounded in listOf(false, true)) {
-            val candidate = runCatching {
-                InnerTubeXPlayer.initialize(context)
-                val playbackData = InnerTubeXPlayer.playerResponseForPlayback(
-                    videoId = videoId,
-                    audioQuality = StreamingAudioQuality.HIGH,
-                    allowBoundedRange = allowBounded
-                ).getOrNull()
-                playbackData?.let {
-                    StreamCandidate(
-                        label = "InnerTubeX(${it.streamClient}, bounded=$allowBounded)",
-                        url = it.streamUrl,
-                        headers = it.streamHeaders
-                    )
-                }
-            }.getOrNull()
-
-            if (candidate != null) {
-                tryCandidate(candidate)?.let { return it }
-            }
-        }
-
-        // Candidate 3: YoutubeHelper cached/active player URL
-        val playerUrl = runCatching {
-            YoutubeHelper.getSongPlayerUrl(context, ytModelSong, allowLocal = true)
-        }.getOrNull()
-        if (!playerUrl.isNullOrBlank()) {
-            tryCandidate(StreamCandidate("YoutubeHelper.getSongPlayerUrl", playerUrl))?.let { return it }
-        }
-
-        // Candidate 4: YoutubeHelper download URL (after invalidating any stale cache)
-        runCatching { YoutubeHelper.invalidateStreamCache(videoId) }
-        val downloadUrl = runCatching {
-            YoutubeHelper.getDownloadUrl(context, ytModelSong)
-        }.getOrNull()
-        if (!downloadUrl.isNullOrBlank()) {
-            tryCandidate(StreamCandidate("YoutubeHelper.getDownloadUrl", downloadUrl))?.let { return it }
-        }
-
-        // Candidate 5: JioSaavn direct M4A stream fallback
-        val jioUrl = runCatching {
-            JioSaavnHelper.getFallbackStreamUrl(
-                youtubeId = videoId,
-                title = song.title,
-                artist = song.displayArtist.ifBlank { song.artist },
-                durationMs = song.duration,
-                preferKbps = 160
-            )
-        }.getOrNull()
-        if (!jioUrl.isNullOrBlank()) {
-            tryCandidate(StreamCandidate("JioSaavnFallback", jioUrl))?.let { return it }
-        }
-
-        return null
     }
 
-    private fun buildRequestHeaders(url: String, customHeaders: Map<String, String>): Map<String, String> {
+    private fun buildRequestHeaders(
+        url: String,
+        customHeaders: Map<String, String>,
+        editionHooks: EditionHooks? = null
+    ): Map<String, String> {
         val headers = LinkedHashMap<String, String>()
         val isYoutubeCdn = url.contains("googlevideo.com", ignoreCase = true) ||
             url.contains("youtube.com", ignoreCase = true)
 
-        if (isYoutubeCdn) {
-            val profile = StreamClientUtils.resolveRequestProfile(url)
-            headers["User-Agent"] = profile.userAgent
-            if (!profile.origin.isNullOrBlank()) {
-                headers["Origin"] = profile.origin
-            }
-            if (!profile.referer.isNullOrBlank()) {
-                headers["Referer"] = profile.referer
-            }
-        } else {
+        if (isYoutubeCdn && editionHooks != null) {
+            headers.putAll(editionHooks.getYoutubeStreamHeaders(url))
+        }
+        if (!headers.containsKey("User-Agent")) {
             headers["User-Agent"] = "Mozilla/5.0 (Linux; Android 14; Pixel 8 Pro) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
         }
 

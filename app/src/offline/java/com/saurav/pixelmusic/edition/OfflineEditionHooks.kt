@@ -8,14 +8,18 @@ import androidx.media3.datasource.cache.Cache
 import com.saurav.pixelmusic.data.database.FavoritesDao
 import com.saurav.pixelmusic.data.database.LocalPlaylistDao
 import com.saurav.pixelmusic.data.database.MusicDao
+import android.content.SharedPreferences
 import com.saurav.pixelmusic.data.model.Album
+import com.saurav.pixelmusic.data.model.Playlist
 import com.saurav.pixelmusic.data.model.SearchFilterType
 import com.saurav.pixelmusic.data.model.SearchResultItem
 import com.saurav.pixelmusic.data.model.Song
 import com.saurav.pixelmusic.data.preferences.UserPreferencesRepository
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.flowOf
 import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -190,4 +194,19 @@ class OfflineEditionHooks @Inject constructor() : EditionHooks {
     override fun openPixelJamSheet() = Unit
 
     override fun closePixelJamSheet() = Unit
+
+    override suspend fun insertYoutubeSongsToYtDb(context: Context, songs: List<Song>) = Unit
+
+    override fun observeYoutubePlaylists(
+        context: Context,
+        coverPrefs: SharedPreferences,
+        getOrCreateTimestamps: (String, Long, String, List<String>) -> Pair<Long, Long>
+    ): Flow<List<Playlist>> = flowOf(emptyList())
+
+    override suspend fun removeSongFromYoutubePlaylist(
+        context: Context,
+        playlistId: String,
+        rawId: String,
+        songIdToRemove: String
+    ) = Unit
 }

@@ -4,14 +4,12 @@ package com.saurav.pixelmusic.data.ai
 import com.saurav.pixelmusic.data.DailyMixManager
 import com.saurav.pixelmusic.data.model.Song
 import com.saurav.pixelmusic.data.preferences.AiPreferencesRepository
-import com.saurav.pixelmusic.data.remote.youtube.toNativeSong
 import com.saurav.pixelmusic.data.repository.MusicRepository
+import com.saurav.pixelmusic.edition.EditionHooks
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.Json
 import org.json.JSONArray
 import org.json.JSONObject
-import saurav.shru.pixelmusic.innertube.YouTube
-import saurav.shru.pixelmusic.innertube.models.SongItem
 import timber.log.Timber
 import javax.inject.Inject
 import kotlin.math.max
@@ -39,7 +37,8 @@ class AiPlaylistGenerator @Inject constructor(
     private val digestGenerator: UserProfileDigestGenerator,
     private val preferencesRepo: AiPreferencesRepository,
     private val json: Json,
-    private val musicRepository: MusicRepository
+    private val musicRepository: MusicRepository,
+    private val editionHooks: EditionHooks
 ) {
 
     suspend fun generate(
@@ -158,14 +157,8 @@ class AiPlaylistGenerator @Inject constructor(
         val trimmed = query.trim()
         if (trimmed.isBlank()) return null
         return try {
-            val searchResult = YouTube.search(
-                query = trimmed,
-                filter = YouTube.SearchFilter.FILTER_SONG
-            ).getOrNull()
-
-            val songItem = searchResult?.items?.filterIsInstance<SongItem>()?.firstOrNull()
-            if (songItem != null) {
-                val nativeSong = songItem.toNativeSong()
+            val nativeSong = editionHooks.resolveOnlineTrackForAi(trimmed)
+            if (nativeSong != null) {
                 musicRepository.insertYoutubeSongs(listOf(nativeSong))
                 nativeSong
             } else {
