@@ -274,8 +274,7 @@ class MusicService : MediaLibraryService() {
             oldPlayer.removeListener(playerListener)
             session.player = player
             player.addListener(playerListener)
-            AutoQueueManager.updatePlayer(player)
-            QueuePreloadManager.updatePlayer(player)
+            editionHooks.onServicePlayerChanged(player)
         }
 
         Timber.tag("MusicService").d(logMessage)
@@ -881,8 +880,7 @@ class MusicService : MediaLibraryService() {
 
         var lastAutoQueueEnabled: Boolean? = null
         serviceScope.launch {
-            youtubeDatastoreRepository.settings
-                .map { it.autoQueueEnabled }
+            editionHooks.observeYoutubeAutoQueueEnabled()
                 .distinctUntilChanged()
                 .collect { enabled ->
                     val wasDisabled = lastAutoQueueEnabled == false
@@ -898,9 +896,7 @@ class MusicService : MediaLibraryService() {
                                 }
                             }
                         }
-                        // resetAndReseedFromCurrentSong clears addedVideoIds fully,
-                        // then seeds a fresh related-songs queue from the current song.
-                        AutoQueueManager.resetAndReseedFromCurrentSong()
+                        editionHooks.resetAndReseedAutoQueue()
                     }
                 }
         }

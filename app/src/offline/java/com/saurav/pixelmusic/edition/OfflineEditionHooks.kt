@@ -398,4 +398,12 @@ class OfflineEditionHooks @Inject constructor() : EditionHooks {
     override suspend fun likeYoutubeVideoResult(youtubeId: String, isFavorite: Boolean): Boolean = false
 
     override suspend fun addToYoutubePlaylistResult(playlistId: String, videoId: String): String? = null
+
+    override suspend fun deleteYoutubeLocalPlaylist(context: Context, playlistId: String) = Unit
+
+    override suspend fun renameYoutubeLocalPlaylist(context: Context, playlistId: String, newName: String): Boolean = false
+
+    override fun onServicePlayerChanged(player: Player) = Unit
+
+    override fun resetAndReseedAutoQueue() = Unit
 }

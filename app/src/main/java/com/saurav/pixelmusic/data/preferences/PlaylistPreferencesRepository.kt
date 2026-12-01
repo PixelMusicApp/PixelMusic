@@ -164,11 +164,7 @@ class PlaylistPreferencesRepository @Inject constructor(
             nm?.cancel(com.saurav.pixelmusic.data.ai.AiNotificationManager.LEGACY_COMPLETION_NOTIFICATION_ID)
         }
         localPlaylistDao.deletePlaylistCompletely(playlistId)
-        try {
-            val ytPlaylistRepo = AppDatabase.getInstance(context).playlistRepository()
-            ytPlaylistRepo.deletePlaylistById(playlistId)
-            ytPlaylistRepo.deleteCrossRefsByPlaylistId(playlistId)
-        } catch (_: Exception) {}
+        editionHooks.deleteYoutubeLocalPlaylist(context, playlistId)
         clearPlaylistSongOrderMode(playlistId)
         coverPrefs.edit().apply {
             remove("${playlistId}_coverImageUri")
@@ -184,11 +180,8 @@ class PlaylistPreferencesRepository @Inject constructor(
 
     suspend fun renamePlaylist(playlistId: String, newName: String) {
         ensureMigratedIfNeeded()
-        val ytPlaylist = AppDatabase.getInstance(context).playlistRepository().getPlaylistById(playlistId)
-        if (ytPlaylist != null) {
-            val updatedInfo = ytPlaylist.info.copy(title = newName)
-            AppDatabase.getInstance(context).playlistRepository().insertPlaylist(updatedInfo)
-        } else {
+        val renamedYt = editionHooks.renameYoutubeLocalPlaylist(context, playlistId, newName)
+        if (!renamedYt) {
             val existing = userPlaylistsFlow.first().find { it.id == playlistId } ?: return
             val updated = existing.copy(
                 name = newName,

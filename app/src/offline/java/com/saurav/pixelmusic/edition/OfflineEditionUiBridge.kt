@@ -46,7 +46,7 @@ class OfflineEditionUiBridge @Inject constructor() : EditionUiBridge {
 
     @Composable
     override fun HomeFavoriteArtistReleasesHost(
-        navController: NavHostController,
+        navController: NavController,
         playerViewModel: PlayerViewModel
     ) = Unit
 

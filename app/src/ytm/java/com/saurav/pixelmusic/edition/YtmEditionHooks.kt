@@ -1331,4 +1331,33 @@ class YtmEditionHooks @Inject constructor(
         withContext(Dispatchers.IO) {
             YouTube.addToPlaylist(playlistId, videoId).getOrNull()?.toString()
         }
+
+    override suspend fun deleteYoutubeLocalPlaylist(context: Context, playlistId: String) {
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val ytPlaylistRepo = AppDatabase.getInstance(context).playlistRepository()
+                ytPlaylistRepo.deletePlaylistById(playlistId)
+                ytPlaylistRepo.deleteCrossRefsByPlaylistId(playlistId)
+            }
+        }
+    }
+
+    override suspend fun renameYoutubeLocalPlaylist(context: Context, playlistId: String, newName: String): Boolean =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val repo = AppDatabase.getInstance(context).playlistRepository()
+                val ytPlaylist = repo.getPlaylistById(playlistId) ?: return@withContext false
+                repo.insertPlaylist(ytPlaylist.info.copy(title = newName))
+                true
+            }.getOrDefault(false)
+        }
+
+    override fun onServicePlayerChanged(player: Player) {
+        AutoQueueManager.updatePlayer(player)
+        QueuePreloadManager.updatePlayer(player)
+    }
+
+    override fun resetAndReseedAutoQueue() {
+        AutoQueueManager.resetAndReseedFromCurrentSong()
+    }
 }

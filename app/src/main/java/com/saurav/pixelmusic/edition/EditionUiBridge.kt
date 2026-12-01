@@ -43,7 +43,7 @@ interface EditionUiBridge {
 
     @Composable
     fun HomeFavoriteArtistReleasesHost(
-        navController: NavHostController,
+        navController: NavController,
         playerViewModel: PlayerViewModel
     )
 

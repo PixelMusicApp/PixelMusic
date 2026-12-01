@@ -464,6 +464,14 @@ interface EditionHooks {
     suspend fun likeYoutubeVideoResult(youtubeId: String, isFavorite: Boolean): Boolean
 
     suspend fun addToYoutubePlaylistResult(playlistId: String, videoId: String): String?
+
+    suspend fun deleteYoutubeLocalPlaylist(context: Context, playlistId: String)
+
+    suspend fun renameYoutubeLocalPlaylist(context: Context, playlistId: String, newName: String): Boolean
+
+    fun onServicePlayerChanged(player: Player)
+
+    fun resetAndReseedAutoQueue()
 }
 
 object EditionHooksRegistry {

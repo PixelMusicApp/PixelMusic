@@ -136,6 +136,8 @@ android {
             buildConfigField("boolean", "IS_OFFLINE_EDITION", "true")
             buildConfigField("String", "EDITION", "\"offline\"")
             buildConfigField("String", "UPDATE_CHANNEL", "\"offline\"")
+            buildConfigField("String", "LASTFM_API_KEY", "\"\"")
+            buildConfigField("String", "LASTFM_SECRET", "\"\"")
         }
     }
 

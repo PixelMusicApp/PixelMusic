@@ -17,6 +17,7 @@ import com.saurav.pixelmusic.data.preferences.QuickPicksDisplayMode
 import com.saurav.pixelmusic.data.preferences.QuickPicksSectionStyle
 import com.saurav.pixelmusic.data.remote.youtube.YtAccount
 import com.saurav.pixelmusic.data.remote.youtube.toNativeSong
+import com.saurav.pixelmusic.presentation.components.AiPlaylistSheet
 import com.saurav.pixelmusic.presentation.components.ExpandableAccountCard
 import com.saurav.pixelmusic.presentation.components.FavoriteArtistReleasesSection
 import com.saurav.pixelmusic.presentation.components.MusicRecognitionOverlay
@@ -39,6 +40,7 @@ import com.saurav.pixelmusic.presentation.viewmodel.FavoriteArtistReleasesViewMo
 import com.saurav.pixelmusic.presentation.viewmodel.PlayerViewModel
 import com.saurav.pixelmusic.presentation.viewmodel.QuickPicksViewModel
 import com.saurav.pixelmusic.presentation.viewmodel.SettingsViewModel
+import com.saurav.pixelmusic.presentation.viewmodel.SmartMixViewModel
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import javax.inject.Inject
@@ -251,7 +253,7 @@ class YtmEditionUiBridge @Inject constructor() : EditionUiBridge {
 
     @Composable
     override fun HomeFavoriteArtistReleasesHost(
-        navController: NavHostController,
+        navController: NavController,
         playerViewModel: PlayerViewModel
     ) {
         val viewModel: FavoriteArtistReleasesViewModel = hiltViewModel()
@@ -273,7 +275,56 @@ class YtmEditionUiBridge @Inject constructor() : EditionUiBridge {
         playerViewModel: PlayerViewModel,
         showSheet: Boolean,
         onDismiss: () -> Unit
-    ) = Unit
+    ) {
+        if (!showSheet) return
+        val smartMixViewModel: SmartMixViewModel = hiltViewModel()
+        val isGenerating by smartMixViewModel.dailyMixGenGenerating.collectAsStateWithLifecycle()
+        val status by smartMixViewModel.dailyMixGenProgress.collectAsStateWithLifecycle()
+        val error by smartMixViewModel.dailyMixGenError.collectAsStateWithLifecycle()
+        val success by smartMixViewModel.dailyMixGenSuccess.collectAsStateWithLifecycle()
+        val smartMixUiState by smartMixViewModel.uiState.collectAsStateWithLifecycle()
+        AiPlaylistSheet(
+            onDismiss = {
+                smartMixViewModel.dismissDailyMixGenSheet()
+                onDismiss()
+            },
+            onGenerateClick = { mode, count, timePeriod, seedTrack, seedArtist, seedArtistInput, tag ->
+                smartMixViewModel.generateDailyMixLastFm(
+                    mode = mode,
+                    trackCount = count,
+                    timePeriod = timePeriod,
+                    seedTrackName = seedTrack,
+                    seedArtistName = seedArtist,
+                    seedArtistInput = seedArtistInput,
+                    tagInput = tag
+                )
+            },
+            isGenerating = isGenerating,
+            isSuccess = success,
+            status = status,
+            error = error,
+            onRetry = {
+                smartMixViewModel.dismissDailyMixGenSheet()
+            },
+            topTracks = smartMixUiState.topTracksForSeed,
+            topArtists = smartMixUiState.topArtistsForSeed,
+            searchTrackResults = smartMixUiState.searchTrackResults,
+            searchArtistResults = smartMixUiState.searchArtistResults,
+            isSearchingSeeds = smartMixUiState.isSearchingSeed,
+            isSearchingTopSeeds = smartMixUiState.isSearchingTopSeeds,
+            onSearchTrack = { track, artist ->
+                smartMixViewModel.setSeedTrackName(track)
+                smartMixViewModel.setSeedArtistName(artist)
+                smartMixViewModel.searchSeedTrack()
+            },
+            onSearchArtist = { artist ->
+                smartMixViewModel.setSeedArtistInput(artist)
+                smartMixViewModel.searchSeedArtist()
+            },
+            onLoadTopTracks = { smartMixViewModel.loadTopTracksForSeed() },
+            onLoadTopArtists = { smartMixViewModel.loadTopArtistsForSeed() }
+        )
+    }
 
     @Composable
     override fun HomeQuickPicksHost(
