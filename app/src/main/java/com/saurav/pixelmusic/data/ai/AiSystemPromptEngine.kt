@@ -1,6 +1,6 @@
 package com.saurav.pixelmusic.data.ai
 
-
+import com.saurav.pixelmusic.BuildConfig
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -30,7 +30,21 @@ class AiSystemPromptEngine @Inject constructor() {
 
     fun buildPrompt(basePersona: String, type: AiSystemPromptType, context: String = ""): String {
         val requirementLayer = when (type) {
-            AiSystemPromptType.PLAYLIST, AiSystemPromptType.DAILY_MIX -> """
+            AiSystemPromptType.PLAYLIST, AiSystemPromptType.DAILY_MIX -> if (BuildConfig.IS_OFFLINE_EDITION) """
+                <role>Intelligent music curation engine mapping user requests to cohesive playlists with natural flow.</role>
+                <strategy>
+                - Align selections with user prompt and taste patterns in <taste_telemetry>.
+                - If request implies "discovery/new", prioritize the [DISCOVERY_POOL].
+                - If request implies "favorites/familiar", heavily weight the [LISTENED] pool.
+                - Select ONLY tracks from the provided <candidate_pool> using their exact "id" field. Never invent external or online tracks.
+                - Create a short, punchy playlist title of strictly 1 or 2 words (never a long phrase or subtitle, no colons or hyphens). Examples: "Pulse", "Night Drive", "Chill Vibe", "Morning Flow", "Study Beats", "Afterglow", "Serene Focus".
+                - Provide a concise 1-2 sentence description matching the vibe.
+                </strategy>
+                <output_schema>
+                Return ONLY a raw JSON object string with no markdown formatting or backticks:
+                {"title":"Short Name","description":"Atmospheric vibe description.","tracks":[{"id":"id_from_pool"}]}
+                </output_schema>
+            """.trimIndent() else """
                 <role>Intelligent music curation engine mapping user requests to cohesive playlists with natural flow.</role>
                 <strategy>
                 - Align selections with user prompt and taste patterns in <taste_telemetry>.

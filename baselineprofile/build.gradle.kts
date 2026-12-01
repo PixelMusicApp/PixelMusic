@@ -21,6 +21,15 @@ android {
 
     targetProjectPath = ":app"
 
+    flavorDimensions += "edition"
+    productFlavors {
+        create("ytm") {
+            dimension = "edition"
+        }
+        create("offline") {
+            dimension = "edition"
+        }
+    }
 }
 
 baselineProfile {

@@ -95,23 +95,48 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.saurav.pixelmusic"
         minSdk = 29
         targetSdk = 37
         // Frozen at 33 (matches live v4.4.8) for GitHub-only distribution so users can upgrade or downgrade in-place without uninstalling
         versionCode = 33
-        versionName = (project.findProperty("APP_VERSION_NAME") as? String) ?: "1.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
 
-        val lastfmApiKey = localProperties.getProperty("LASTFM_API_KEY")?.takeIf { it.isNotBlank() }
-            ?: System.getenv("LASTFM_API_KEY")?.takeIf { it.isNotBlank() }
-            ?: "ffb648875fdb97a786630e887320dcd7"
-        val lastfmSecret = localProperties.getProperty("LASTFM_SECRET")?.takeIf { it.isNotBlank() }
-            ?: System.getenv("LASTFM_SECRET")?.takeIf { it.isNotBlank() }
-            ?: "eb27ad1aca46257cbf18f0f663b0a38d"
-        buildConfigField("String", "LASTFM_API_KEY", "\"$lastfmApiKey\"")
-        buildConfigField("String", "LASTFM_SECRET", "\"$lastfmSecret\"")
+    flavorDimensions += "edition"
+    productFlavors {
+        create("ytm") {
+            dimension = "edition"
+            applicationId = "com.saurav.pixelmusic"
+            versionCode = 33
+            versionName = (project.findProperty("APP_VERSION_NAME") as? String)
+                ?: (project.findProperty("APP_VERSION_NAME_YTM") as? String)
+                ?: "4.5.2"
+            buildConfigField("boolean", "IS_OFFLINE_EDITION", "false")
+            buildConfigField("String", "EDITION", "\"ytm\"")
+            buildConfigField("String", "UPDATE_CHANNEL", "\"\"")
+
+            val lastfmApiKey = localProperties.getProperty("LASTFM_API_KEY")?.takeIf { it.isNotBlank() }
+                ?: System.getenv("LASTFM_API_KEY")?.takeIf { it.isNotBlank() }
+                ?: "ffb648875fdb97a786630e887320dcd7"
+            val lastfmSecret = localProperties.getProperty("LASTFM_SECRET")?.takeIf { it.isNotBlank() }
+                ?: System.getenv("LASTFM_SECRET")?.takeIf { it.isNotBlank() }
+                ?: "eb27ad1aca46257cbf18f0f663b0a38d"
+            buildConfigField("String", "LASTFM_API_KEY", "\"$lastfmApiKey\"")
+            buildConfigField("String", "LASTFM_SECRET", "\"$lastfmSecret\"")
+        }
+
+        create("offline") {
+            dimension = "edition"
+            applicationId = "com.saurav.pm.local"
+            versionCode = 33
+            versionName = (project.findProperty("APP_VERSION_NAME") as? String)
+                ?: (project.findProperty("APP_VERSION_NAME_OFFLINE") as? String)
+                ?: "1.5"
+            buildConfigField("boolean", "IS_OFFLINE_EDITION", "true")
+            buildConfigField("String", "EDITION", "\"offline\"")
+            buildConfigField("String", "UPDATE_CHANNEL", "\"offline\"")
+        }
     }
 
     val keystoreExists = rootProject.file("keystore.properties").exists() && rootProject.file("vz-pixelmusic.jks").exists()
@@ -219,15 +244,21 @@ kotlin {
 
 dependencies {
     coreLibraryDesugaring(libs.desugar.jdk.libs)
-    // InnerTube dependencies merged
+    // Shared networking
     implementation(libs.ktor.client.core)
-    implementation("dev.turingcomplete:kotlin-onetimepassword:2.4.1")
     implementation(libs.ktor.client.okhttp)
     implementation(libs.okhttp.dnsoverhttps)
     implementation(libs.ktor.client.content.negotiation)
     implementation(libs.ktor.serialization.json)
     implementation(libs.ktor.client.encoding)
-    implementation(libs.innertubex)
+
+    // YTM-only dependencies
+    "ytmImplementation"(libs.innertubex)
+    "ytmImplementation"("dev.turingcomplete:kotlin-onetimepassword:2.4.1")
+    "ytmImplementation"("androidx.webkit:webkit:1.16.0")
+    "ytmImplementation"(libs.androidx.media3.exoplayer.hls)
+    "ytmImplementation"("com.github.TeamNewPipe:NewPipeExtractor:v0.26.5")
+    "ytmImplementation"("com.github.TeamNewPipe:nanojson:e9d656ddb49a412a5a0a5d5ef20ca7ef09549996")
 
 
 
@@ -254,7 +285,6 @@ dependencies {
     implementation(libs.androidx.ui.text.google.fonts)
     implementation(libs.material)
     implementation(libs.androidx.appcompat)
-    implementation("androidx.webkit:webkit:1.16.0")
     implementation(libs.ktor.server.core)
     implementation(libs.ktor.server.cio)
 
@@ -295,7 +325,6 @@ dependencies {
     implementation(libs.vorbisjava.core)
 
     // Networking & Serialization
-    implementation(libs.androidx.media3.exoplayer.hls)
     implementation(libs.retrofit)
     implementation(libs.converter.gson)
     implementation(libs.okhttp)
@@ -303,8 +332,6 @@ dependencies {
     implementation(libs.gson)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.collections.immutable)
-    implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.26.5")
-    implementation("com.github.TeamNewPipe:nanojson:e9d656ddb49a412a5a0a5d5ef20ca7ef09549996")
 
     // Background
     implementation(libs.kotlinx.coroutines.play.services)

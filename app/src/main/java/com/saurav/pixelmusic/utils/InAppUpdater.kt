@@ -6,6 +6,7 @@ import android.os.Environment
 import android.util.Log
 import androidx.core.content.FileProvider
 import com.google.gson.annotations.SerializedName
+import com.saurav.pixelmusic.BuildConfig
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -174,6 +175,17 @@ object InAppUpdater {
         return "PixelMusic-$arch-$cleanVer.apk"
     }
 
+    private fun extractVersionParts(raw: String): List<Int> {
+        val normalized = raw.trim().removePrefix("v").removePrefix("V")
+        val core = normalized
+            .substringBefore("-")
+            .substringBefore("+")
+            .replace(Regex("[^0-9.]"), "")
+            .trim('.')
+        if (core.isBlank()) return emptyList()
+        return core.split('.').mapNotNull { it.toIntOrNull() }
+    }
+
     fun isNewerVersion(latest: String?, current: String?): Boolean {
         if (latest.isNullOrBlank() || current.isNullOrBlank()) return false
 
@@ -190,14 +202,10 @@ object InAppUpdater {
             return false
         }
 
-        val cleanL = latest.replace(Regex("[^0-9.]"), "").trim('.')
-        val cleanC = current.replace(Regex("[^0-9.]"), "").trim('.')
+        val partsL = extractVersionParts(latest)
+        val partsC = extractVersionParts(current)
 
-        if (cleanL.isBlank() || cleanC.isBlank()) return false
-        if (cleanL == cleanC) return false
-
-        val partsL = cleanL.split('.').mapNotNull { it.toIntOrNull() }
-        val partsC = cleanC.split('.').mapNotNull { it.toIntOrNull() }
+        if (partsL.isEmpty() || partsC.isEmpty()) return false
 
         val maxLen = maxOf(partsL.size, partsC.size)
         for (i in 0 until maxLen) {
@@ -218,6 +226,8 @@ object InAppUpdater {
                 UPDATE_CHECK_URL
             } else if (currentVersion.contains("test-build", ignoreCase = true)) {
                 "$UPDATE_CHECK_URL?channel=test"
+            } else if (BuildConfig.UPDATE_CHANNEL.isNotBlank()) {
+                "$UPDATE_CHECK_URL?channel=${BuildConfig.UPDATE_CHANNEL}"
             } else {
                 UPDATE_CHECK_URL
             }
