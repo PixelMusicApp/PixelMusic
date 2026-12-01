@@ -170,8 +170,8 @@ object ShareVideoGenerator {
             // 3A. Check YouTube downloaded audio file in local database
             try {
                 val ytSong = entryPoint?.editionHooks()?.getSongByYoutubeId(context, cleanVideoId)
-                if (!ytSong?.path.isNullOrBlank()) {
-                    val f = File(ytSong!!.path)
+                if (ytSong != null && ytSong.path.isNotBlank()) {
+                    val f = File(ytSong.path)
                     if (f.exists() && f.length() > 0) {
                         PixelLogger.d(PixelLogger.Category.PLAYER, "ShareVideo", "Found downloaded YouTube audio file: ${f.absolutePath}")
                         onProgress(0.35f, "Found offline audio track…")

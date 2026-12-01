@@ -1119,7 +1119,6 @@ class MainActivity : ComponentActivity() {
                     val onRailProfileClick: () -> Unit = remember(navController) {
                         {
                             navController.navigateToSettingsSafely()
-                            Unit
                         }
                     }
                     Row(

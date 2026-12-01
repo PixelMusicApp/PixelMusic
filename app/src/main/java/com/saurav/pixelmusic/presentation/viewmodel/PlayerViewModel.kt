@@ -4568,7 +4568,7 @@ class PlayerViewModel @Inject constructor(
                 viewModelScope.launch(Dispatchers.IO) {
                     val videoId = startingUri.toString().substringAfter("youtube://")
                     val ytSong = editionHooks.getSongByYoutubeId(context, videoId)
-                    if (!ytSong?.path.isNullOrBlank() && java.io.File(ytSong!!.path).exists()) {
+                    if (ytSong != null && ytSong.path.isNotBlank() && java.io.File(ytSong.path).exists()) {
                         dualPlayerEngine.registerLocalPath(startingUri.toString(), ytSong.path)
                     }
                     dualPlayerEngine.resolveCloudUri(startingUri, effectiveStartSong.title, effectiveStartSong.artist)
@@ -4629,7 +4629,7 @@ class PlayerViewModel @Inject constructor(
         if (finalUri.scheme == "youtube") {
             val videoId = finalUri.toString().substringAfter("youtube://")
             val ytSong = editionHooks.getSongByYoutubeId(context, videoId)
-            if (!ytSong?.path.isNullOrBlank() && java.io.File(ytSong!!.path).exists()) {
+            if (ytSong != null && ytSong.path.isNotBlank() && java.io.File(ytSong.path).exists()) {
                 dualPlayerEngine.registerLocalPath(finalUri.toString(), ytSong.path)
                 return mediaItem.buildUpon().setUri(Uri.fromFile(java.io.File(ytSong.path))).build()
             }

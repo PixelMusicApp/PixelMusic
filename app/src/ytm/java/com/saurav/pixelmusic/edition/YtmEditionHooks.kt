@@ -397,7 +397,7 @@ class YtmEditionHooks @Inject constructor(
             val page = YouTube.playlist(listId).getOrNull() ?: return@withContext null
             val songs = page.songs.map { it.toNativeSong() }
             onProgress(songs.size, songs.size)
-            (page.playlist.title ?: "Imported Playlist") to songs
+            page.playlist.title.ifBlank { "Imported Playlist" } to songs
         }.getOrNull()
     }
 
@@ -806,8 +806,9 @@ class YtmEditionHooks @Inject constructor(
         runCatching {
             val page = YouTube.playlist(playlistId).getOrNull() ?: return@withContext null
             val songs = page.songs.map { it.toNativeSong() }
-            onProgress(songs.size, songs.size, page.playlist.title ?: "YouTube Playlist", "")
-            Triple(page.playlist.title ?: "YouTube Playlist", songs, page.playlist.thumbnail.orEmpty())
+            val resolvedTitle = page.playlist.title.ifBlank { "YouTube Playlist" }
+            onProgress(songs.size, songs.size, resolvedTitle, "")
+            Triple(resolvedTitle, songs, page.playlist.thumbnail.orEmpty())
         }.getOrNull()
     }
 
@@ -1127,13 +1128,14 @@ class YtmEditionHooks @Inject constructor(
             val page = YouTube.playlist(playlistId).getOrNull() ?: return@withContext false
             val songs = page.songs.map { it.toNativeSong() }
             val setIds = page.songs.map { it.setVideoId.orEmpty() }
-            onPage(page.playlist.title ?: "Playlist", page.playlist.thumbnail, songs, setIds)
+            val resolvedTitle = page.playlist.title.ifBlank { "Playlist" }
+            onPage(resolvedTitle, page.playlist.thumbnail, songs, setIds)
             var continuation = page.songsContinuation
             while (continuation != null) {
                 val next = YouTube.playlistContinuation(continuation).getOrNull() ?: break
                 val nextSongs = next.songs.map { it.toNativeSong() }
                 val nextSetIds = next.songs.map { it.setVideoId.orEmpty() }
-                onPage(page.playlist.title ?: "Playlist", page.playlist.thumbnail, nextSongs, nextSetIds)
+                onPage(resolvedTitle, page.playlist.thumbnail, nextSongs, nextSetIds)
                 continuation = next.continuation
             }
             true
@@ -1336,7 +1338,7 @@ class YtmEditionHooks @Inject constructor(
 
     override suspend fun addToYoutubePlaylistResult(playlistId: String, videoId: String): String? =
         withContext(Dispatchers.IO) {
-            YouTube.addToPlaylist(playlistId, videoId).getOrNull()?.toString()
+            YouTube.addToPlaylist(playlistId, videoId).getOrNull()
         }
 
     override suspend fun deleteYoutubeLocalPlaylist(context: Context, playlistId: String) {
