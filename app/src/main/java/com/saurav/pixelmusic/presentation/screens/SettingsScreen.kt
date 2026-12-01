@@ -280,26 +280,20 @@ fun SettingsScreen(
         }
     }
     item {
-        com.saurav.pixelmusic.presentation.components.ExpandableAccountCard(
-            uiState = uiState,
-            accounts = ytAccounts,
-            isPro = isProUser,
-            onLoginNew = { showLoginOptionsDialog = true },
-            onSwitchAccount = { settingsViewModel.switchYtAccount(it) },
-            onRemoveAccount = { settingsViewModel.removeYtAccount(it) },
-            onManageAccounts = { navController.navigateSafely(Screen.Accounts.route) },
-            onEditProfile = { navController.navigateSafely(Screen.Profile.route) },
-            modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp)
+        playerViewModel.editionUiBridge.ExpandableAccountCardHost(
+            navController = navController,
+            settingsViewModel = settingsViewModel
         )
     }
     item {
         val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
                 ExpressiveSettingsGroup {
                     val mainCategories = SettingsCategory.entries.filter {
-                        it != SettingsCategory.ABOUT && 
+                        it != SettingsCategory.ABOUT &&
                         it != SettingsCategory.DEVICE_CAPABILITIES &&
                         it != SettingsCategory.LASTFM &&
-                        it != SettingsCategory.CONTENT
+                        it != SettingsCategory.CONTENT &&
+                        (!com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION || it != SettingsCategory.PIXEL_JAM)
                     }
 
                     val totalItems = mainCategories.size + 1

@@ -899,12 +899,20 @@ fun SettingsCategoryScreen(
                                     ThemeSelectorItem(
                                         label = stringResource(R.string.setcat_default_tab_label),
                                         description = stringResource(R.string.setcat_default_tab_desc),
-                                        options = linkedMapOf(
-                                            LaunchTab.HOME to stringResource(R.string.setcat_tab_home),
-                                            LaunchTab.EXPLORE to stringResource(R.string.setcat_tab_explore),
-                                            LaunchTab.LIBRARY to stringResource(R.string.setcat_tab_library),
-                                            LaunchTab.SEARCH to stringResource(R.string.setcat_tab_search)
-                                        ),
+                                        options = if (com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
+                                            linkedMapOf(
+                                                LaunchTab.HOME to stringResource(R.string.setcat_tab_home),
+                                                LaunchTab.LIBRARY to stringResource(R.string.setcat_tab_library),
+                                                LaunchTab.SEARCH to stringResource(R.string.setcat_tab_search)
+                                            )
+                                        } else {
+                                            linkedMapOf(
+                                                LaunchTab.HOME to stringResource(R.string.setcat_tab_home),
+                                                LaunchTab.EXPLORE to stringResource(R.string.setcat_tab_explore),
+                                                LaunchTab.LIBRARY to stringResource(R.string.setcat_tab_library),
+                                                LaunchTab.SEARCH to stringResource(R.string.setcat_tab_search)
+                                            )
+                                        },
                                         selectedKey = when (uiState.launchTab) {
                                             LaunchTab.EXPLORE, LaunchTab.LIBRARY, LaunchTab.SEARCH -> uiState.launchTab
                                             else -> LaunchTab.HOME
@@ -2032,26 +2040,23 @@ fun SettingsCategoryScreen(
                                     val token = pendingWebToken ?: return@LaunchedEffect
                                     while (pendingWebToken == token) {
                                         delay(3000L)
-                                        com.saurav.pixelmusic.data.lastfm.LastFM.initialize(
+                                        val sessionResult = playerViewModel.editionHooks.pollLastFmSession(
                                             com.saurav.pixelmusic.BuildConfig.LASTFM_API_KEY,
-                                            com.saurav.pixelmusic.BuildConfig.LASTFM_SECRET
+                                            com.saurav.pixelmusic.BuildConfig.LASTFM_SECRET,
+                                            token
                                         )
-                                        val sessionResult = com.saurav.pixelmusic.data.lastfm.LastFM.getSession(token)
                                         sessionResult.fold(
-                                            onSuccess = { authSession ->
-                                                val sk = authSession.session.key
-                                                val name = authSession.session.name
+                                            onSuccess = { (sk, name) ->
                                                 settingsViewModel.setLastfmSession(sk)
                                                 settingsViewModel.setLastfmUsername(name)
-                                                com.saurav.pixelmusic.data.lastfm.LastFM.sessionKey = sk
                                                 pendingWebToken = null
                                                 Toast.makeText(context, context.getString(R.string.lastfm_login_success), Toast.LENGTH_SHORT).show()
                                             },
                                             onFailure = { throwable ->
-                                                val lastFmErr = throwable as? com.saurav.pixelmusic.data.lastfm.LastFM.LastFmException
-                                                if (lastFmErr != null && lastFmErr.code != 14) {
+                                                val msg = throwable.localizedMessage
+                                                if (!msg.isNullOrBlank() && !msg.contains("14")) {
                                                     pendingWebToken = null
-                                                    Toast.makeText(context, lastFmErr.message, Toast.LENGTH_SHORT).show()
+                                                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                                                 }
                                             }
                                         )
@@ -2098,21 +2103,20 @@ fun SettingsCategoryScreen(
                                                 pendingWebToken = null
                                                 settingsViewModel.setLastfmSession("")
                                                 settingsViewModel.setLastfmUsername("")
-                                                com.saurav.pixelmusic.data.lastfm.LastFM.sessionKey = null
+                                                playerViewModel.editionHooks.clearLastFmSession()
                                                 Toast.makeText(context, "Logged out from Last.fm", Toast.LENGTH_SHORT).show()
                                             } else if (!isStartingBrowserAuth) {
                                                 isStartingBrowserAuth = true
                                                 loginCoroutineScope.launch {
-                                                    com.saurav.pixelmusic.data.lastfm.LastFM.initialize(
+                                                    val authResult = playerViewModel.editionHooks.startLastFmAuth(
                                                         com.saurav.pixelmusic.BuildConfig.LASTFM_API_KEY,
                                                         com.saurav.pixelmusic.BuildConfig.LASTFM_SECRET
                                                     )
-                                                    val tokenResult = com.saurav.pixelmusic.data.lastfm.LastFM.getToken()
-                                                    tokenResult.fold(
-                                                        onSuccess = { tokenResponse ->
+                                                    authResult.fold(
+                                                        onSuccess = { tokenAndUrl ->
                                                             isStartingBrowserAuth = false
-                                                            pendingWebToken = tokenResponse.token
-                                                            val authUrl = com.saurav.pixelmusic.data.lastfm.LastFM.getAuthUrl(tokenResponse.token)
+                                                            val (token, authUrl) = tokenAndUrl.split("|", limit = 2)
+                                                            pendingWebToken = token
                                                             runCatching {
                                                                 context.startActivity(Intent(Intent.ACTION_VIEW, authUrl.toUri()))
                                                             }.onFailure {

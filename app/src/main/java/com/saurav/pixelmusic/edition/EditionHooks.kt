@@ -450,4 +450,12 @@ interface EditionHooks {
     suspend fun markYoutubeSongDownloaded(context: Context, videoId: String)
 
     suspend fun syncYoutubeLikedSongsIfLoggedIn()
+
+    suspend fun startLastFmAuth(apiKey: String, apiSecret: String): Result<String>
+
+    suspend fun pollLastFmSession(apiKey: String, apiSecret: String, token: String): Result<Pair<String, String>>
+
+    fun clearLastFmSession()
+
+    fun refreshQuickPicks()
 }

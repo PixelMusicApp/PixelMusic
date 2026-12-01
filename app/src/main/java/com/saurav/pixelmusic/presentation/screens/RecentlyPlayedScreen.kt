@@ -112,8 +112,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
 import androidx.compose.ui.res.stringResource
-import com.saurav.pixelmusic.data.remote.youtube.toNativeSong
-import saurav.shru.pixelmusic.innertube.YouTube
+
 import com.saurav.pixelmusic.ui.modifiers.scrollMotionBlur
 
 
@@ -153,24 +152,15 @@ fun RecentlyPlayedScreen(
     var ytHistorySongs by remember { mutableStateOf<List<RecentlyPlayedSongUiModel>?>(null) }
 
     LaunchedEffect(Unit) {
-        if (YouTube.hasLoginCookie()) {
-            val result = YouTube.musicHistory().getOrNull()
-            if (result != null) {
-                val songsList = result.sections?.flatMapIndexed { sectionIndex, section ->
-                    section.songs.mapIndexed { songIndex, songItem ->
-                        val virtualTimestamp = System.currentTimeMillis() - (sectionIndex * 86400000L) - (songIndex * 60000L)
-                        RecentlyPlayedSongUiModel(
-                            song = songItem.toNativeSong(),
-                            lastPlayedTimestamp = virtualTimestamp
-                        )
-                    }
-                }.orEmpty()
-                ytHistorySongs = songsList
-            } else {
-                ytHistorySongs = emptyList()
+        ytHistorySongs = if (playerViewModel.editionHooks.hasYoutubeLoginCookie()) {
+            playerViewModel.editionHooks.fetchYoutubeHistory().mapIndexed { index, song ->
+                RecentlyPlayedSongUiModel(
+                    song = song,
+                    lastPlayedTimestamp = System.currentTimeMillis() - (index * 60000L)
+                )
             }
         } else {
-            ytHistorySongs = emptyList()
+            emptyList()
         }
     }
 
@@ -242,7 +232,7 @@ fun RecentlyPlayedScreen(
             .fillMaxSize()
             .background(backgroundBrush)
     ) {
-        val isLoaded = if (YouTube.hasLoginCookie()) ytHistorySongs != null && recentlyPlayedSourceSongs != null else recentlyPlayedSourceSongs != null
+        val isLoaded = if (playerViewModel.editionHooks.hasYoutubeLoginCookie()) ytHistorySongs != null && recentlyPlayedSourceSongs != null else recentlyPlayedSourceSongs != null
         if (!isLoaded) {
             Box(
                 modifier = Modifier.fillMaxSize(),

@@ -790,23 +790,25 @@ fun LibraryScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 modifier = Modifier.padding(end = 12.dp)
                             ) {
-                                Surface(
-                                    onClick = {
-                                        navController.navigateSafely(Screen.SmartMix.route)
-                                    },
-                                    shape = CircleShape,
-                                    color = MaterialTheme.colorScheme.primaryContainer,
-                                    tonalElevation = 0.dp,
-                                    shadowElevation = 0.dp,
-                                    modifier = Modifier.size(44.dp)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            painter = painterResource(R.drawable.rounded_auto_awesome_24),
-                                            contentDescription = "Smart Mix",
-                                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                            modifier = Modifier.size(22.dp)
-                                        )
+                                if (!com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
+                                    Surface(
+                                        onClick = {
+                                            navController.navigateSafely(Screen.SmartMix.route)
+                                        },
+                                        shape = CircleShape,
+                                        color = MaterialTheme.colorScheme.primaryContainer,
+                                        tonalElevation = 0.dp,
+                                        shadowElevation = 0.dp,
+                                        modifier = Modifier.size(44.dp)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                painter = painterResource(R.drawable.rounded_auto_awesome_24),
+                                                contentDescription = "Smart Mix",
+                                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                modifier = Modifier.size(22.dp)
+                                            )
+                                        }
                                     }
                                 }
                                 val libraryAvatarName = userProfile.effectiveDisplayName(ytUsername, "Guest")
@@ -821,13 +823,22 @@ fun LibraryScreen(
                                     modifier = Modifier.size(44.dp)
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
-                                        com.saurav.pixelmusic.presentation.components.ProfileAvatar(
-                                            avatarSpec = userLocalAvatar,
-                                            displayName = libraryAvatarName,
-                                            size = 38.dp,
-                                            cacheKey = userProfile.updatedAt,
-                                            fallbackInitial = "G"
-                                        )
+                                        if (com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
+                                            Icon(
+                                                painter = painterResource(R.drawable.rounded_settings_24),
+                                                contentDescription = stringResource(R.string.presentation_batch_d_open_settings_cd),
+                                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                modifier = Modifier.size(22.dp)
+                                            )
+                                        } else {
+                                            com.saurav.pixelmusic.presentation.components.ProfileAvatar(
+                                                avatarSpec = userLocalAvatar,
+                                                displayName = libraryAvatarName,
+                                                size = 38.dp,
+                                                cacheKey = userProfile.updatedAt,
+                                                fallbackInitial = "G"
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -4305,7 +4316,7 @@ private fun ImportPlaylistLinkBottomSheet(
     var activeTaskId by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
 
     val importProgress by playlistViewModel.importProgress.collectAsStateWithLifecycle()
-    val isLoggedIn = androidx.compose.runtime.remember { saurav.shru.pixelmusic.innertube.YouTube.hasLoginCookie() }
+    val isLoggedIn by playlistViewModel.youtubeLoggedInFlow.collectAsStateWithLifecycle(initialValue = false)
 
     fun resetState() {
         uploadJob?.cancel()

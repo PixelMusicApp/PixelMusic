@@ -378,8 +378,8 @@ fun PlaylistDetailScreen(
                                     if (playlistIsShuffleEnabled) playerViewModel.toggleShuffle()
                                 } else if (currentPlaylist.source == "YOUTUBE") {
                                     playerViewModel.playRadio(
-                                        saurav.shru.pixelmusic.innertube.models.WatchEndpoint(playlistId = currentPlaylist.id),
-                                        currentPlaylist.name
+                                        playlistId = currentPlaylist.id,
+                                        title = currentPlaylist.name
                                     )
                                 }
                             },

@@ -171,7 +171,6 @@ import com.saurav.pixelmusic.presentation.navigation.navigateSafely
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.material.icons.rounded.CheckCircle
 import com.saurav.pixelmusic.presentation.screens.AdvancedTokenLoginDialog
-import com.saurav.pixelmusic.presentation.screens.youtube.AuthViewModel
 import com.saurav.pixelmusic.ui.effects.successSweepEffect
 
 @OptIn(ExperimentalPermissionsApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
@@ -503,15 +502,12 @@ fun SetupScreen(
         }
 
         if (showAdvancedYtLoginDialog) {
-            val authViewModel: AuthViewModel = hiltViewModel()
-            val fullToken by authViewModel.getFullTokenString().collectAsStateWithLifecycle(initialValue = "")
-
             AdvancedTokenLoginDialog(
-                currentCookie = fullToken,
+                currentCookie = "",
                 onDismiss = { showAdvancedYtLoginDialog = false },
                 onSaveToken = { token ->
                     showAdvancedYtLoginDialog = false
-                    authViewModel.saveManualCookie(token)
+                    setupViewModel.saveInnerTubeTokens(token, "")
                     triggerSweepAnimation = true
                     Toast.makeText(context, "Cookie saved! Linking account...", Toast.LENGTH_SHORT).show()
                 }
@@ -887,7 +883,9 @@ private fun buildSetupPages(sdkInt: Int): List<SetupPage> {
     }
 
     pages += SetupPage.BackupRestore
-    pages += SetupPage.Login
+    if (!com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
+        pages += SetupPage.Login
+    }
     pages += SetupPage.DirectorySelection
     pages += SetupPage.ThemeSelection
     pages += SetupPage.PaletteSelection

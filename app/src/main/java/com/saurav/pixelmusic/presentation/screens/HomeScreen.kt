@@ -125,18 +125,14 @@ import androidx.navigation.NavController
 import com.saurav.pixelmusic.R
 import com.saurav.pixelmusic.data.model.Song
 import com.saurav.pixelmusic.data.preferences.CollagePattern
-import com.saurav.pixelmusic.data.remote.youtube.toNativeSong
 import com.saurav.pixelmusic.presentation.components.AlbumArtCollage
 import com.saurav.pixelmusic.presentation.components.BetaInfoBottomSheet
 import com.saurav.pixelmusic.presentation.components.ChangelogBottomSheet
 import com.saurav.pixelmusic.presentation.components.DailyMixSection
-import com.saurav.pixelmusic.presentation.components.FavoriteArtistReleasesSection
 import com.saurav.pixelmusic.presentation.components.HomeOptionsBottomSheet
 import com.saurav.pixelmusic.presentation.components.HomeShuffleFab
 import com.saurav.pixelmusic.presentation.components.MiniPlayerHeight
-import com.saurav.pixelmusic.presentation.components.MusicRecognitionOverlay
 import androidx.compose.foundation.layout.navigationBars
-import com.saurav.pixelmusic.presentation.components.QuickPicksSection
 import com.saurav.pixelmusic.presentation.components.RecentlyPlayedSection
 import com.saurav.pixelmusic.presentation.components.SongInfoBottomSheet
 import com.saurav.pixelmusic.presentation.components.PlaylistBottomSheet
@@ -160,12 +156,8 @@ import com.saurav.pixelmusic.presentation.navigation.navigateSafely
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import com.saurav.pixelmusic.presentation.navigation.navigateSafelyReplacing
-import com.saurav.pixelmusic.presentation.viewmodel.AccountsViewModel
-import com.saurav.pixelmusic.presentation.viewmodel.ExternalServiceAccount
-import com.saurav.pixelmusic.presentation.viewmodel.FavoriteArtistReleasesViewModel
 import com.saurav.pixelmusic.presentation.viewmodel.PlayerViewModel
 import com.saurav.pixelmusic.presentation.viewmodel.PlaylistViewModel
-import com.saurav.pixelmusic.presentation.viewmodel.QuickPicksViewModel
 import com.saurav.pixelmusic.presentation.viewmodel.SettingsViewModel
 import com.saurav.pixelmusic.presentation.viewmodel.StatsViewModel
 import com.saurav.pixelmusic.ui.effects.successSweepEffect
@@ -182,8 +174,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
 import com.saurav.pixelmusic.ui.modifiers.scrollMotionBlur
-import saurav.shru.pixelmusic.innertube.YouTube
-import saurav.shru.pixelmusic.innertube.models.SongItem
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -206,9 +197,6 @@ fun HomeScreen(
     playerViewModel: PlayerViewModel = hiltViewModel(),
     settingsViewModel: SettingsViewModel = hiltViewModel(),
     statsViewModel: StatsViewModel = hiltViewModel(),
-    quickPicksViewModel: QuickPicksViewModel = hiltViewModel(),
-    favoriteArtistReleasesViewModel: FavoriteArtistReleasesViewModel = hiltViewModel(),
-    accountsViewModel: AccountsViewModel = hiltViewModel(),
     playlistViewModel: PlaylistViewModel = hiltViewModel(),
     onOpenSidebar: () -> Unit
 ) {
@@ -217,13 +205,12 @@ fun HomeScreen(
         (context as? android.app.Activity)?.intent?.getBooleanExtra("is_benchmark", false) ?: false
     }
     val settingsUiState by settingsViewModel.uiState.collectAsStateWithLifecycle()
-    val accountsUiState by accountsViewModel.uiState.collectAsStateWithLifecycle()
-    val userName = remember(settingsUiState.userProfile.displayName, accountsUiState) {
+    val userName = remember(settingsUiState.userProfile.displayName, settingsUiState.ytUsername) {
         val customProfileName = settingsUiState.userProfile.displayName.trim()
         if (customProfileName.isNotEmpty()) {
             customProfileName
         } else {
-            val rawName = accountsUiState.userName
+            val rawName = settingsUiState.ytUsername.takeIf { it.isNotBlank() }
             if (!rawName.isNullOrBlank()) {
                 val cleanName = if (rawName.startsWith("@")) rawName.substring(1) else rawName
                 val baseName = if (!cleanName.contains("@")) {
@@ -343,7 +330,6 @@ fun HomeScreen(
     val scope = rememberCoroutineScope()
 
     val homeStatsOverview by statsViewModel.homeOverview.collectAsStateWithLifecycle()
-    val quickPicks by quickPicksViewModel.quickPicks.collectAsStateWithLifecycle()
     val homeQuickPicksStyle by playerViewModel.homeQuickPicksStyle.collectAsStateWithLifecycle()
     val favoriteSongIds by playerViewModel.favoriteSongIds.collectAsStateWithLifecycle()
     val interestedSongIds by playerViewModel.interestedSongIds.collectAsStateWithLifecycle()
@@ -353,7 +339,6 @@ fun HomeScreen(
     var showSongInfoBottomSheet by remember { mutableStateOf(false) }
     var showPlaylistBottomSheet by remember { mutableStateOf(false) }
     var playlistSheetSongs by remember { mutableStateOf<List<Song>>(emptyList()) }
-    val artistReleases by favoriteArtistReleasesViewModel.releases.collectAsStateWithLifecycle()
     var isRefreshing by remember { mutableStateOf(false) }
 
     val hasActiveAiProviderApiKey by playerViewModel.hasActiveAiProviderApiKey.collectAsStateWithLifecycle()
@@ -376,10 +361,7 @@ fun HomeScreen(
 
     val activeCollagePattern = CollagePattern.FLUID_BLOB
 
-    val filteredQuickPicks = remember(quickPicks, notInterestedSongIds, interestedSongIds) {
-        quickPicks.filter { it.id !in notInterestedSongIds }
-            .sortedByDescending { it.id in interestedSongIds }
-    }
+
     val filteredYourMixSongs = remember(yourMixSongs, homeMixPreviewSongs, notInterestedSongIds, interestedSongIds) {
         val primary = yourMixSongs
             .filter { it.id !in notInterestedSongIds }
@@ -617,7 +599,7 @@ fun HomeScreen(
                 onRefresh = {
                     isRefreshing = true
                     homePlaceholderRefreshGeneration++
-                    quickPicksViewModel.refresh()
+                    playerViewModel.editionHooks.refreshQuickPicks()
                     playerViewModel.forceUpdateDailyMix()
                     scope.launch {
                         delay(1200)
@@ -662,26 +644,44 @@ fun HomeScreen(
                         HomeGreetingHeader(userName = userName)
                     }
 
-                    if (filteredQuickPicks.isNotEmpty()) {
+                    if (com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
+                        if (filteredYourMixSongs.isNotEmpty()) {
+                            item(
+                                key = "local_expressive_carousel",
+                                contentType = "local_expressive_carousel"
+                            ) {
+                                com.saurav.pixelmusic.presentation.components.LocalExpressiveCarouselSection(
+                                    songs = filteredYourMixSongs,
+                                    currentSongId = currentSong?.id,
+                                    onSongClick = { song ->
+                                        if (usesFallbackHomeMix) {
+                                            playerViewModel.showAndPlaySongFromLibrary(song, queueName = "Picked for You")
+                                        } else {
+                                            playerViewModel.showAndPlaySong(song, filteredYourMixSongs, "Picked for You")
+                                        }
+                                    },
+                                    onMoreOptionsClick = { song ->
+                                        playerViewModel.selectSongForInfo(song)
+                                        showSongInfoBottomSheet = true
+                                    }
+                                )
+                            }
+                        }
+                    } else {
                         item(
                             key = "quick_picks_section",
                             contentType = "quick_picks_section"
                         ) {
-                            QuickPicksSection(
-                                songs = filteredQuickPicks,
-                                onSongClick = { song ->
-                                    playerViewModel.showAndPlaySong(song, filteredQuickPicks, "Quick Picks")
-                                },
-                                onSeeAllClick = {
-                                    navController.navigateSafely(Screen.QuickPicksAll.route)
-                                },
-                                onMoreOptionsClick = { song ->
+                            playerViewModel.editionUiBridge.HomeQuickPicksHost(
+                                navController = navController,
+                                playerViewModel = playerViewModel,
+                                displayMode = quickPicksDisplayMode,
+                                sectionStyle = homeQuickPicksStyle,
+                                notInterestedSongIds = notInterestedSongIds,
+                                onOpenSongInfo = { song ->
                                     playerViewModel.selectSongForInfo(song)
                                     showSongInfoBottomSheet = true
-                                },
-                                currentSongId = currentSong?.id,
-                                displayMode = quickPicksDisplayMode,
-                                sectionStyle = homeQuickPicksStyle
+                                }
                             )
                         }
                     }
@@ -853,20 +853,14 @@ fun HomeScreen(
                         }
                     }
 
-                    if (artistReleases.isNotEmpty()) {
+                    if (!com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
                         item(
                             key = "favorite_artist_releases_section",
                             contentType = "favorite_artist_releases_section"
                         ) {
-                            FavoriteArtistReleasesSection(
-                                releases = artistReleases,
-                                onSongClick = { songItem ->
-                                    val nativeSong = songItem.toNativeSong()
-                                    playerViewModel.showAndPlaySong(nativeSong)
-                                },
-                                onAlbumClick = { albumItem ->
-                                    navController.navigateSafely(Screen.AlbumDetail.createRoute(albumItem.browseId))
-                                }
+                            playerViewModel.editionUiBridge.HomeFavoriteArtistReleasesHost(
+                                navController = navController,
+                                playerViewModel = playerViewModel
                             )
                         }
                     }
@@ -1020,17 +1014,26 @@ fun HomeScreen(
                     }
                 },
                 shape = CircleShape,
-                color = headerPillColor,
+                color = if (com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) MaterialTheme.colorScheme.primaryContainer else headerPillColor,
                 modifier = Modifier.size(48.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    com.saurav.pixelmusic.presentation.components.ProfileAvatar(
-                        avatarSpec = homeAvatarSpec,
-                        displayName = homeAvatarName,
-                        size = 40.dp,
-                        cacheKey = settingsUiState.userProfile.updatedAt,
-                        fallbackInitial = "G"
-                    )
+                    if (com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
+                        Icon(
+                            painter = painterResource(R.drawable.rounded_settings_24),
+                            contentDescription = stringResource(R.string.presentation_batch_d_open_settings_cd),
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    } else {
+                        com.saurav.pixelmusic.presentation.components.ProfileAvatar(
+                            avatarSpec = homeAvatarSpec,
+                            displayName = homeAvatarName,
+                            size = 40.dp,
+                            cacheKey = settingsUiState.userProfile.updatedAt,
+                            fallbackInitial = "G"
+                        )
+                    }
                 }
             }
         }
@@ -1120,9 +1123,7 @@ fun HomeScreen(
                 showSongInfoBottomSheet = false
             },
             onPlaySong = {
-                if (quickPicks.isNotEmpty()) {
-                    playerViewModel.playSongs(quickPicks, song, "Quick Picks")
-                }
+                playerViewModel.showAndPlaySongFromLibrary(song)
                 showSongInfoBottomSheet = false
             },
             onAddToQueue = {

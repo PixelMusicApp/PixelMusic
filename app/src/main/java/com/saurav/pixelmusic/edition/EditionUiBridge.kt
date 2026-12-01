@@ -2,6 +2,7 @@ package com.saurav.pixelmusic.edition
 
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.Composable
+import androidx.navigation.NavController
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import com.saurav.pixelmusic.data.model.Song
@@ -51,5 +52,15 @@ interface EditionUiBridge {
         playerViewModel: PlayerViewModel,
         showSheet: Boolean,
         onDismiss: () -> Unit
+    )
+
+    @Composable
+    fun HomeQuickPicksHost(
+        navController: NavController,
+        playerViewModel: PlayerViewModel,
+        displayMode: com.saurav.pixelmusic.data.preferences.QuickPicksDisplayMode,
+        sectionStyle: com.saurav.pixelmusic.data.preferences.HomeQuickPicksStyle,
+        notInterestedSongIds: Set<String>,
+        onOpenSongInfo: (Song) -> Unit
     )
 }

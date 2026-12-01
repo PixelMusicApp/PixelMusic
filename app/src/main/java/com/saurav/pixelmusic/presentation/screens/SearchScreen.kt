@@ -129,7 +129,7 @@ import com.saurav.pixelmusic.data.model.SearchResultItem
 import com.saurav.pixelmusic.data.model.Song
 import com.saurav.pixelmusic.data.preferences.AppBackgroundStyle
 import com.saurav.pixelmusic.data.preferences.SearchSource
-import com.saurav.pixelmusic.data.remote.youtube.toNativeSong
+
 import com.saurav.pixelmusic.presentation.components.ExpressiveGroupedCardSpacing
 import com.saurav.pixelmusic.presentation.components.ExpressiveSingleCardShape
 import com.saurav.pixelmusic.presentation.components.MiniPlayerHeight
@@ -1412,52 +1412,21 @@ fun SearchResultsList(
                                     val playlistId = item.playlist.id
                                     coroutineScope.launch {
                                         if (playlistId.startsWith("PL") || playlistId.startsWith("VL") || playlistId.toLongOrNull() == null) {
-                                            val ytPlaylistResult = withContext(Dispatchers.IO) {
-                                                saurav.shru.pixelmusic.innertube.YouTube.playlist(playlistId)
+                                            val songs = withContext(Dispatchers.IO) {
+                                                playerViewModel.editionHooks.fetchYoutubePlaylistSongs(playlistId)
                                             }
-                                            if (ytPlaylistResult.isSuccess) {
-                                                val ytPlaylistPage = ytPlaylistResult.getOrThrow()
-                                                val firstPageSongs = ytPlaylistPage.songs.map { it.toNativeSong() }
-
-                                                if (firstPageSongs.isNotEmpty()) {
-                                                    playerViewModel.insertYoutubeSongs(firstPageSongs)
-                                                    playerViewModel.playSongs(
-                                                        firstPageSongs,
-                                                        firstPageSongs.first(),
-                                                        item.playlist.name
-                                                    )
-                                                    if (searchIsShuffleEnabled) playerViewModel.toggleShuffle()
-                                                    onItemSelected()
-
-                                                    coroutineScope.launch(Dispatchers.IO) {
-                                                        var continuation = ytPlaylistPage.songsContinuation ?: ytPlaylistPage.continuation
-                                                        var pages = 0
-                                                        while (continuation != null && pages < 10) {
-                                                            val contResult = saurav.shru.pixelmusic.innertube.YouTube.playlistContinuation(continuation)
-                                                            if (contResult.isSuccess) {
-                                                                val contPage = contResult.getOrThrow()
-                                                                val contSongs = contPage.songs.map { it.toNativeSong() }
-                                                                if (contSongs.isNotEmpty()) {
-                                                                    playerViewModel.insertYoutubeSongs(contSongs)
-                                                                    withContext(Dispatchers.Main) {
-                                                                        contSongs.forEach { playerViewModel.addSongToQueue(it) }
-                                                                    }
-                                                                }
-                                                                continuation = contPage.continuation
-                                                                pages++
-                                                            } else {
-                                                                break
-                                                            }
-                                                        }
-                                                    }
-                                                } else {
-                                                    playerViewModel.sendToast("Empty playlist")
-                                                    onItemSelected()
-                                                }
+                                            if (songs.isNotEmpty()) {
+                                                playerViewModel.insertYoutubeSongs(songs)
+                                                playerViewModel.playSongs(
+                                                    songs,
+                                                    songs.first(),
+                                                    item.playlist.name
+                                                )
+                                                if (searchIsShuffleEnabled) playerViewModel.toggleShuffle()
                                             } else {
-                                                playerViewModel.sendToast("Failed to fetch playlist")
-                                                onItemSelected()
+                                                playerViewModel.sendToast("Empty playlist")
                                             }
+                                            onItemSelected()
                                         } else {
                                             val songs = playerViewModel.getSongs(item.playlist.songIds)
                                             if (songs.isNotEmpty()) {
