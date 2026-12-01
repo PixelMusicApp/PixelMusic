@@ -59,6 +59,28 @@ data class ArtistItemsPageResult(
     val continuation: String? = null
 )
 
+data class YtAccountSummary(
+    val slot: Int,
+    val name: String,
+    val handle: String,
+    val avatarUrl: String,
+    val isPro: Boolean
+)
+
+data class YtQueueSettingsSummary(
+    val preloadQueueEnabled: Boolean = false,
+    val preloadQueueSize: Int = 3,
+    val autoQueueEnabled: Boolean = true,
+    val avoidRepetitiveSongs: Boolean = true
+)
+
+data class YtProfileSummary(
+    val username: String = "",
+    val handle: String = "",
+    val avatarUrl: String = "",
+    val isPro: Boolean = false
+)
+
 interface EditionHooks {
     fun onAppCreate(
         app: Application,
@@ -298,4 +320,48 @@ interface EditionHooks {
     suspend fun fetchYoutubeArtistItems(ref: ArtistBrowseMoreRef): ArtistItemsPageResult?
 
     suspend fun fetchYoutubeArtistItemsContinuation(continuation: String): ArtistItemsPageResult?
+
+    fun observeHasYoutubeLoginCookie(): Flow<Boolean>
+
+    fun observeYoutubeQueueSettings(): Flow<YtQueueSettingsSummary>
+
+    fun observeYoutubeProfile(): Flow<YtProfileSummary>
+
+    fun observeYoutubeAccounts(): Flow<List<YtAccountSummary>>
+
+    suspend fun switchYtAccount(slot: Int)
+
+    suspend fun removeYtAccount(slot: Int): Boolean
+
+    suspend fun getActiveYtAccountSlot(): Int
+
+    suspend fun setYoutubePreloadQueueEnabled(enabled: Boolean)
+
+    suspend fun setYoutubePreloadQueueSize(size: Int)
+
+    suspend fun setYoutubeAutoQueueEnabled(enabled: Boolean)
+
+    suspend fun setYoutubeAvoidRepetitiveSongs(enabled: Boolean)
+
+    suspend fun createYoutubePlaylist(name: String, videoIds: List<String>? = null): Result<String>
+
+    suspend fun deleteYoutubePlaylist(playlistId: String)
+
+    suspend fun renameYoutubePlaylist(playlistId: String, newName: String)
+
+    suspend fun addToYoutubePlaylist(playlistId: String, videoId: String)
+
+    suspend fun removeFromYoutubePlaylistByVideoId(playlistId: String, videoId: String)
+
+    suspend fun moveYoutubePlaylistSong(
+        playlistId: String,
+        setVideoId: String,
+        successorSetVideoId: String?,
+        predecessorSetVideoId: String?
+    )
+
+    suspend fun fetchYoutubePlaylistPageWithSetIds(
+        playlistId: String,
+        onPage: suspend (title: String, thumbnail: String?, songs: List<Song>, setVideoIds: List<String>) -> Unit
+    ): Boolean
 }

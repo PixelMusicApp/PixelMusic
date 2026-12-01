@@ -273,4 +273,49 @@ class OfflineEditionHooks @Inject constructor() : EditionHooks {
     override suspend fun fetchYoutubeArtistItems(ref: ArtistBrowseMoreRef): ArtistItemsPageResult? = null
 
     override suspend fun fetchYoutubeArtistItemsContinuation(continuation: String): ArtistItemsPageResult? = null
+
+    override fun observeHasYoutubeLoginCookie(): Flow<Boolean> = flowOf(false)
+
+    override fun observeYoutubeQueueSettings(): Flow<YtQueueSettingsSummary> = flowOf(YtQueueSettingsSummary())
+
+    override fun observeYoutubeProfile(): Flow<YtProfileSummary> = flowOf(YtProfileSummary())
+
+    override fun observeYoutubeAccounts(): Flow<List<YtAccountSummary>> = flowOf(emptyList())
+
+    override suspend fun switchYtAccount(slot: Int) = Unit
+
+    override suspend fun removeYtAccount(slot: Int): Boolean = false
+
+    override suspend fun getActiveYtAccountSlot(): Int = 0
+
+    override suspend fun setYoutubePreloadQueueEnabled(enabled: Boolean) = Unit
+
+    override suspend fun setYoutubePreloadQueueSize(size: Int) = Unit
+
+    override suspend fun setYoutubeAutoQueueEnabled(enabled: Boolean) = Unit
+
+    override suspend fun setYoutubeAvoidRepetitiveSongs(enabled: Boolean) = Unit
+
+    override suspend fun createYoutubePlaylist(name: String, videoIds: List<String>?): Result<String> =
+        Result.failure(UnsupportedOperationException("Not available in offline edition"))
+
+    override suspend fun deleteYoutubePlaylist(playlistId: String) = Unit
+
+    override suspend fun renameYoutubePlaylist(playlistId: String, newName: String) = Unit
+
+    override suspend fun addToYoutubePlaylist(playlistId: String, videoId: String) = Unit
+
+    override suspend fun removeFromYoutubePlaylistByVideoId(playlistId: String, videoId: String) = Unit
+
+    override suspend fun moveYoutubePlaylistSong(
+        playlistId: String,
+        setVideoId: String,
+        successorSetVideoId: String?,
+        predecessorSetVideoId: String?
+    ) = Unit
+
+    override suspend fun fetchYoutubePlaylistPageWithSetIds(
+        playlistId: String,
+        onPage: suspend (title: String, thumbnail: String?, songs: List<Song>, setVideoIds: List<String>) -> Unit
+    ): Boolean = false
 }

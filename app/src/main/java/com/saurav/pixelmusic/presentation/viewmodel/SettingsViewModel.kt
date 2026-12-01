@@ -39,8 +39,8 @@ import com.saurav.pixelmusic.data.repository.MusicRepository
 import com.saurav.pixelmusic.data.model.LyricsSourcePreference
 import com.saurav.pixelmusic.data.worker.SyncManager
 import com.saurav.pixelmusic.data.worker.SyncProgress
-import com.saurav.pixelmusic.data.remote.youtube.DatastoreRepository
-import com.saurav.pixelmusic.data.remote.youtube.YtAccount
+import com.saurav.pixelmusic.edition.EditionHooks
+import com.saurav.pixelmusic.edition.YtAccountSummary
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.delay
@@ -276,8 +276,7 @@ class SettingsViewModel @Inject constructor(
     private val lyricsRepository: LyricsRepository,
     private val musicRepository: MusicRepository,
     private val backupManager: BackupManager,
-    private val datastoreRepository: DatastoreRepository,
-    private val exoCache: com.saurav.pixelmusic.data.remote.youtube.ExoCache,
+    private val editionHooks: EditionHooks,
     @ApplicationContext private val context: Context
 ) : ViewModel() {
 
@@ -630,7 +629,7 @@ class SettingsViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
-            datastoreRepository.settings.collect { settings ->
+            editionHooks.observeYoutubeQueueSettings().collect { settings ->
                 _uiState.update {
                     it.copy(
                         preloadQueueEnabled = settings.preloadQueueEnabled,
@@ -1057,23 +1056,15 @@ class SettingsViewModel @Inject constructor(
             }
         }
         viewModelScope.launch {
-            datastoreRepository.ytUsername.collect { value ->
-                _uiState.update { it.copy(ytUsername = value) }
-            }
-        }
-        viewModelScope.launch {
-            datastoreRepository.ytHandle.collect { value ->
-                _uiState.update { it.copy(ytHandle = value) }
-            }
-        }
-        viewModelScope.launch {
-            datastoreRepository.ytAvatarUrl.collect { value ->
-                _uiState.update { it.copy(ytAvatarUrl = value) }
-            }
-        }
-        viewModelScope.launch {
-            datastoreRepository.ytIsProUser.collect { value ->
-                _uiState.update { it.copy(ytIsProUser = value) }
+            editionHooks.observeYoutubeProfile().collect { profile ->
+                _uiState.update {
+                    it.copy(
+                        ytUsername = profile.username,
+                        ytHandle = profile.handle,
+                        ytAvatarUrl = profile.avatarUrl,
+                        ytIsProUser = profile.isPro
+                    )
+                }
             }
         }
         viewModelScope.launch {
@@ -1090,34 +1081,24 @@ class SettingsViewModel @Inject constructor(
     }
 
     /** YouTube accounts for the multi-account switcher, active account first. */
-    val ytAccounts: StateFlow<List<YtAccount>> = datastoreRepository.ytAccounts
+    val ytAccounts: StateFlow<List<YtAccountSummary>> = editionHooks.observeYoutubeAccounts()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    /**
-     * Switches the active YouTube account. The DataStore write is atomic, so
-     * the UI, the innertube singleton and all request helpers follow
-     * immediately; a library re-sync then refreshes content for the new
-     * account in the background.
-     */
     fun switchYtAccount(slot: Int) {
         viewModelScope.launch {
-            datastoreRepository.setActiveYtAccount(slot)
+            editionHooks.switchYtAccount(slot)
             syncManager.fullSync()
         }
     }
 
-    /**
-     * Removes a YouTube account. If another account remains it becomes active;
-     * if it was the last one, downloads are cleared like a full logout.
-     */
     fun removeYtAccount(slot: Int) {
         viewModelScope.launch {
-            val remaining = datastoreRepository.removeYtAccount(slot)
+            val remaining = editionHooks.removeYtAccount(slot)
             if (remaining) {
                 syncManager.fullSync()
             } else {
                 withContext(Dispatchers.IO) {
-                    com.saurav.pixelmusic.data.database.youtube.AppDatabase.clearDownloads(context)
+                    editionHooks.clearYoutubeDownloads(context)
                 }
             }
         }
@@ -1125,7 +1106,7 @@ class SettingsViewModel @Inject constructor(
 
     fun logoutYoutube() {
         viewModelScope.launch {
-            removeYtAccount(datastoreRepository.activeYtAccount.first())
+            removeYtAccount(editionHooks.getActiveYtAccountSlot())
         }
     }
 
@@ -1233,7 +1214,7 @@ class SettingsViewModel @Inject constructor(
                 dirSizeBytes(context.getExternalFilesDir(null))
 
             // 1. Clear ExoPlayer RAM/Disk Cache
-            try { exoCache.clearAllCache() } catch (e: Exception) { e.printStackTrace() }
+            try { editionHooks.clearAllYoutubeStreamCaches() } catch (e: Exception) { e.printStackTrace() }
 
             // 2. Clear Coil Image Cache
             try {
@@ -1241,12 +1222,9 @@ class SettingsViewModel @Inject constructor(
                 context.imageLoader.memoryCache?.clear()
             } catch (e: Exception) { e.printStackTrace() }
 
-            // 3. Delete Rows AND Reclaim SQLite Storage Bloat (Crucial for the 1.48GB)
+            // 3. Delete Rows AND Reclaim SQLite Storage Bloat
             try {
-                com.saurav.pixelmusic.data.database.youtube.AppDatabase.clearDownloads(context)
-                val db = com.saurav.pixelmusic.data.database.youtube.AppDatabase.getInstance(context)
-                db.query(androidx.sqlite.db.SimpleSQLiteQuery("VACUUM"))
-                db.query(androidx.sqlite.db.SimpleSQLiteQuery("PRAGMA wal_checkpoint(TRUNCATE)"))
+                editionHooks.clearYoutubeDownloads(context)
             } catch (e: Exception) { e.printStackTrace() }
 
             // 4. Nuclear Sweep of Internal Files (Catches extensionless files & ExoPlayer bugs)
@@ -2132,25 +2110,25 @@ fun setVerboseLoggingEnabled(enabled: Boolean) {
 
     fun setPreloadQueueEnabled(enabled: Boolean) {
         viewModelScope.launch {
-            datastoreRepository.save(DatastoreRepository.PreferenceKeys.PRELOAD_QUEUE_ENABLED, enabled)
+            editionHooks.setYoutubePreloadQueueEnabled(enabled)
         }
     }
 
     fun setPreloadQueueSize(size: Int) {
         viewModelScope.launch {
-            datastoreRepository.save(DatastoreRepository.PreferenceKeys.PRELOAD_QUEUE_SIZE, size)
+            editionHooks.setYoutubePreloadQueueSize(size)
         }
     }
 
     fun setAutoQueueEnabled(enabled: Boolean) {
         viewModelScope.launch {
-            datastoreRepository.save(DatastoreRepository.PreferenceKeys.AUTO_QUEUE_ENABLED, enabled)
+            editionHooks.setYoutubeAutoQueueEnabled(enabled)
         }
     }
 
     fun setAvoidRepetitiveSongs(enabled: Boolean) {
         viewModelScope.launch {
-            datastoreRepository.save(DatastoreRepository.PreferenceKeys.AVOID_REPETITIVE_SONGS, enabled)
+            editionHooks.setYoutubeAvoidRepetitiveSongs(enabled)
         }
     }
 
