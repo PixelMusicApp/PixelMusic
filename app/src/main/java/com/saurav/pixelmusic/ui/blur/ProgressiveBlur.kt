@@ -148,7 +148,14 @@ object GlassBackdropRegistry {
     }
 
     fun discardAll() {
-        val snapshot = synchronized(states) { states.toList() }
+        val snapshot = synchronized(states) {
+            buildList {
+                val it = states.iterator()
+                while (it.hasNext()) {
+                    add(it.next())
+                }
+            }
+        }
         snapshot.forEach { it.discard() }
     }
 }
