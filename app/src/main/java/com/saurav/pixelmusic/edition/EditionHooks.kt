@@ -250,4 +250,18 @@ interface EditionHooks {
         songs: List<Song>,
         onProgress: (Int, Int) -> Unit
     ): Result<String>
+
+    fun onMainViewModelInit(scope: CoroutineScope)
+
+    suspend fun fetchYoutubeLyrics(song: Song): String?
+
+    fun onPlaybackSkip(songId: String)
+
+    suspend fun resolveOnlineAlbumIdByQuery(albumTitle: String, artistName: String): String?
+
+    suspend fun subscribeYoutubeChannel(browseId: String, subscribe: Boolean)
+
+    suspend fun searchYoutubeArtistBrowseId(artistName: String): String?
+
+    suspend fun loadYoutubeArtistMoreItems(browseId: String?, params: String?): List<Any>
 }

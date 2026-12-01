@@ -42,7 +42,8 @@ class ListeningStatsTracker @Inject constructor(
     private val dailyMixManager: DailyMixManager,
     private val playbackStatsRepository: PlaybackStatsRepository,
     private val engagementDao: EngagementDao,
-    private val musicDao: MusicDao
+    private val musicDao: MusicDao,
+    private val editionHooks: com.saurav.pixelmusic.edition.EditionHooks
 ) {
     private var currentSession: ActiveSession? = null
     private var pendingVoluntarySongId: String? = null
@@ -300,7 +301,7 @@ class ListeningStatsTracker @Inject constructor(
             )
         } else if (listened >= 1000L) {
             // Log as negative feedback skip signal if song was started but skipped before 15 seconds.
-            com.saurav.pixelmusic.data.remote.youtube.AutoQueueManager.registerSkip(session.songId)
+            editionHooks.onPlaybackSkip(session.songId)
         }
         currentSession = null
         if (pendingVoluntarySongId == session.songId) {

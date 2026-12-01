@@ -54,7 +54,8 @@ interface LyricsLoadCallback {
 class LyricsStateHolder @Inject constructor(
     private val musicRepository: MusicRepository,
     private val userPreferencesRepository: UserPreferencesRepository,
-    private val songMetadataEditor: SongMetadataEditor
+    private val songMetadataEditor: SongMetadataEditor,
+    private val editionHooks: com.saurav.pixelmusic.edition.EditionHooks
 ) {
     private var scope: CoroutineScope? = null
     private var loadingJob: Job? = null
@@ -114,30 +115,8 @@ class LyricsStateHolder @Inject constructor(
      * @param song The song to load lyrics for
      * @param sourcePreference The preferred source for lyrics
      */
-    private suspend fun fetchYouTubeLyrics(song: Song): String? {
-        val videoId = song.youtubeId?.takeIf { it.isNotBlank() }
-            ?: song.id.removePrefix("youtube_").takeIf { it.length == 11 && it.matches(Regex("^[a-zA-Z0-9_-]{11}$")) }
-            ?: song.contentUriString.removePrefix("youtube://").takeIf { it.length == 11 && it.matches(Regex("^[a-zA-Z0-9_-]{11}$")) }
-            ?: run {
-                val query = "${song.title} ${song.artist}".trim()
-                if (query.isBlank()) return@run null
-                val searchResult = saurav.shru.pixelmusic.innertube.YouTube.search(
-                    query,
-                    saurav.shru.pixelmusic.innertube.YouTube.SearchFilter.FILTER_SONG
-                ).getOrNull()
-                searchResult?.items?.filterIsInstance<saurav.shru.pixelmusic.innertube.models.SongItem>()?.firstOrNull()?.id
-            }
-            ?: return null
-
-        return runCatching {
-            val nextResult = saurav.shru.pixelmusic.innertube.YouTube.next(
-                saurav.shru.pixelmusic.innertube.models.WatchEndpoint(videoId = videoId)
-            ).getOrNull()
-            nextResult?.lyricsEndpoint?.let { endpoint ->
-                saurav.shru.pixelmusic.innertube.YouTube.lyrics(endpoint).getOrNull()
-            }
-        }.getOrNull()?.takeIf { it.isNotBlank() }
-    }
+    private suspend fun fetchYouTubeLyrics(song: Song): String? =
+        editionHooks.fetchYoutubeLyrics(song)
 
     fun loadLyricsForSong(song: Song, sourcePreference: LyricsSourcePreference) {
         loadingJob?.cancel()

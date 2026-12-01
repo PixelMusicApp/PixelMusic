@@ -6,7 +6,7 @@ import com.saurav.pixelmusic.data.preferences.UserPreferencesRepository
 import com.saurav.pixelmusic.data.repository.MusicRepository
 import com.saurav.pixelmusic.data.worker.SyncManager
 import com.saurav.pixelmusic.data.worker.SyncProgress
-import com.saurav.pixelmusic.data.worker.YouTubeLibrarySyncManager
+import com.saurav.pixelmusic.edition.EditionHooks
 import com.saurav.pixelmusic.utils.LogUtils
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
@@ -20,8 +20,7 @@ import com.saurav.pixelmusic.data.preferences.PlaylistPreferencesRepository
 @HiltViewModel
 class MainViewModel @Inject constructor(
     private val syncManager: SyncManager,
-    private val youTubeLibrarySyncManager: YouTubeLibrarySyncManager,
-    private val datastoreRepository: com.saurav.pixelmusic.data.remote.youtube.DatastoreRepository,
+    private val editionHooks: EditionHooks,
     private val playlistPreferencesRepository: PlaylistPreferencesRepository,
     musicRepository: MusicRepository,
     userPreferencesRepository: UserPreferencesRepository
@@ -31,42 +30,7 @@ class MainViewModel @Inject constructor(
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             playlistPreferencesRepository.pruneExpiredPlaylists()
         }
-        viewModelScope.launch {
-            datastoreRepository.cookies.collect { cookies ->
-                val rawCookie = cookies.toRawCookie()
-                saurav.shru.pixelmusic.innertube.YouTube.cookie = rawCookie
-                LogUtils.d(this@MainViewModel, "MainViewModel: Syncing cookies to YouTube singleton. Size = ${rawCookie.length}")
-                if (rawCookie.isNotEmpty()) {
-                    viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                        try {
-                            saurav.shru.pixelmusic.innertube.YouTube.accountInfo()
-                                .onSuccess { info ->
-                                    datastoreRepository.saveYtProfile(
-                                        name = info.name,
-                                        handle = info.channelHandle ?: "",
-                                        avatarUrl = info.thumbnailUrl ?: ""
-                                    )
-                                }
-                                .onFailure { e ->
-                                    LogUtils.e(this@MainViewModel, e, "Failed to fetch YouTube account info")
-                                }
-                        } catch (e: Exception) {
-                            LogUtils.e(this@MainViewModel, e, "Error fetching YouTube account info")
-                        }
-                    }
-                } else {
-                    viewModelScope.launch {
-                        datastoreRepository.saveYtProfile("", "", "")
-                    }
-                }
-            }
-        }
-        viewModelScope.launch {
-            datastoreRepository.dataSyncId.collect { id ->
-                saurav.shru.pixelmusic.innertube.YouTube.dataSyncId = id
-                LogUtils.d(this@MainViewModel, "MainViewModel: Syncing dataSyncId to YouTube singleton.")
-            }
-        }
+        editionHooks.onMainViewModelInit(viewModelScope)
     }
 
     val isSetupComplete: StateFlow<Boolean?> = userPreferencesRepository.initialSetupDoneFlow
@@ -131,7 +95,7 @@ class MainViewModel @Inject constructor(
             if (isSetupComplete.value == true) {
                 syncManager.sync()
                 // Also sync YouTube library (subscribed artists + liked songs) in background
-                youTubeLibrarySyncManager.syncNow()
+                editionHooks.syncYoutubeLibrary(force = false)
             }
         }
     }

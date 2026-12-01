@@ -253,4 +253,18 @@ class OfflineEditionHooks @Inject constructor() : EditionHooks {
         songs: List<Song>,
         onProgress: (Int, Int) -> Unit
     ): Result<String> = Result.failure(UnsupportedOperationException("Not available in offline edition"))
+
+    override fun onMainViewModelInit(scope: CoroutineScope) = Unit
+
+    override suspend fun fetchYoutubeLyrics(song: Song): String? = null
+
+    override fun onPlaybackSkip(songId: String) = Unit
+
+    override suspend fun resolveOnlineAlbumIdByQuery(albumTitle: String, artistName: String): String? = null
+
+    override suspend fun subscribeYoutubeChannel(browseId: String, subscribe: Boolean) = Unit
+
+    override suspend fun searchYoutubeArtistBrowseId(artistName: String): String? = null
+
+    override suspend fun loadYoutubeArtistMoreItems(browseId: String?, params: String?): List<Any> = emptyList()
 }

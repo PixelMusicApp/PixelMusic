@@ -8,9 +8,7 @@ import com.saurav.pixelmusic.data.model.Album
 import com.saurav.pixelmusic.data.model.Song
 import com.saurav.pixelmusic.data.preferences.UserPreferencesRepository
 import com.saurav.pixelmusic.data.repository.MusicRepository // Importar MusicRepository
-import com.saurav.pixelmusic.data.remote.youtube.toNativeSong
-import saurav.shru.pixelmusic.innertube.YouTube as InnerTubeYouTube
-import saurav.shru.pixelmusic.innertube.models.AlbumItem
+import com.saurav.pixelmusic.edition.EditionHooks
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.saurav.pixelmusic.R
@@ -38,6 +36,7 @@ class AlbumDetailViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val musicRepository: MusicRepository,
     private val userPreferencesRepository: UserPreferencesRepository,
+    private val editionHooks: EditionHooks,
     savedStateHandle: SavedStateHandle
 ) : ViewModel() {
 
@@ -83,22 +82,12 @@ class AlbumDetailViewModel @Inject constructor(
                     val albumTitle = nameAndArtist?.first?.trim()
                     val artistName = nameAndArtist?.second?.trim().orEmpty()
                     if (!albumTitle.isNullOrBlank() && !albumTitle.equals("YouTube Music", ignoreCase = true)) {
-                        val query = if (artistName.isNotBlank() && !artistName.equals("Unknown Artist", ignoreCase = true)) {
-                            "$albumTitle $artistName"
-                        } else {
-                            albumTitle
+                        val matchedBrowseId = withContext(Dispatchers.IO) {
+                            editionHooks.resolveOnlineAlbumIdByQuery(albumTitle, artistName)
                         }
-                        val searchResult = withContext(Dispatchers.IO) {
-                            InnerTubeYouTube.search(query, InnerTubeYouTube.SearchFilter.FILTER_ALBUM).getOrNull()
-                        }
-                        val matchedAlbum = searchResult?.items?.filterIsInstance<AlbumItem>()?.let { candidates ->
-                            candidates.firstOrNull { it.title.equals(albumTitle, ignoreCase = true) }
-                                ?: candidates.firstOrNull { it.title.contains(albumTitle, ignoreCase = true) || albumTitle.contains(it.title, ignoreCase = true) }
-                                ?: candidates.firstOrNull()
-                        }
-                        if (matchedAlbum != null) {
-                            SearchStateHolder.albumIdMap[id] = matchedAlbum.browseId
-                            loadOnlineAlbumData(matchedAlbum.browseId, fallbackAlbum = localAlbum, fallbackSongs = localSongs)
+                        if (matchedBrowseId != null) {
+                            SearchStateHolder.albumIdMap[id] = matchedBrowseId
+                            loadOnlineAlbumData(matchedBrowseId, fallbackAlbum = localAlbum, fallbackSongs = localSongs)
                             return@launch
                         }
                     }
@@ -177,53 +166,34 @@ class AlbumDetailViewModel @Inject constructor(
             _uiState.update { it.copy(isLoading = true, error = null) }
             try {
                 val result = withContext(Dispatchers.IO) {
-                    InnerTubeYouTube.album(browseId)
+                    editionHooks.fetchYoutubeAlbumSongs(browseId)
                 }
-                result.onSuccess { albumPage ->
-                    val albumItem = albumPage.album
-                    val artistText = albumItem.artists?.joinToString { it.name }
-                        ?.takeIf { it.isNotBlank() }
-                        ?: fallbackAlbum?.artist
-                        ?: ""
-                    val albumModel = Album(
-                        id = albumItem.browseId.hashCode().toLong(),
-                        title = albumItem.title,
-                        artist = artistText,
-                        year = albumItem.year ?: fallbackAlbum?.year ?: 0,
-                        dateAdded = System.currentTimeMillis(),
-                        albumArtUriString = albumItem.thumbnail,
-                        songCount = albumPage.songs.size,
-                        albumArtist = artistText
-                    )
-                    val songsModels = albumPage.songs.mapIndexed { index, songItem ->
-                        songItem.toNativeSong().copy(
-                            trackNumber = index + 1,
-                            year = albumItem.year ?: 0
-                        )
-                    }
+                if (result != null) {
+                    val (albumModel, songsModels) = result
                     val effectiveSongs = songsModels.ifEmpty { fallbackSongs }
-
+                    val resolvedAlbum = albumModel ?: fallbackAlbum
                     if (songsModels.isNotEmpty()) {
                         musicRepository.insertYoutubeSongs(songsModels)
                     }
-
-                    _uiState.value = AlbumDetailUiState(
-                        album = albumModel,
-                        songs = effectiveSongs,
-                        isLoading = false,
-                        error = null
-                    )
-                }.onFailure { e ->
-                    if (fallbackAlbum != null && fallbackSongs.isNotEmpty()) {
+                    if (resolvedAlbum != null) {
                         _uiState.value = AlbumDetailUiState(
-                            album = fallbackAlbum,
-                            songs = fallbackSongs,
+                            album = resolvedAlbum,
+                            songs = effectiveSongs,
                             isLoading = false,
                             error = null
                         )
                     } else {
-                        _uiState.update { it.copy(error = e.localizedMessage ?: "Failed to load online album", isLoading = false) }
+                        _uiState.update { it.copy(error = "Failed to load online album", isLoading = false) }
                     }
+                } else if (fallbackAlbum != null && fallbackSongs.isNotEmpty()) {
+                    _uiState.value = AlbumDetailUiState(
+                        album = fallbackAlbum,
+                        songs = fallbackSongs,
+                        isLoading = false,
+                        error = null
+                    )
+                } else {
+                    _uiState.update { it.copy(error = "Failed to load online album", isLoading = false) }
                 }
             } catch (e: Exception) {
                 if (fallbackAlbum != null && fallbackSongs.isNotEmpty()) {

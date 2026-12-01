@@ -5,8 +5,8 @@ import com.saurav.pixelmusic.data.DailyMixManager
 import com.saurav.pixelmusic.data.database.EngagementDao
 import com.saurav.pixelmusic.data.model.Song
 import com.saurav.pixelmusic.data.preferences.UserPreferencesRepository
-import com.saurav.pixelmusic.data.remote.youtube.toNativeSong
 import com.saurav.pixelmusic.data.repository.MusicRepository
+import com.saurav.pixelmusic.edition.EditionHooks
 import com.saurav.pixelmusic.data.stats.PlaybackStatsRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.collections.immutable.ImmutableList
@@ -29,12 +29,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
-import saurav.shru.pixelmusic.innertube.YouTube
-import saurav.shru.pixelmusic.innertube.models.SongItem
-import saurav.shru.pixelmusic.innertube.models.WatchEndpoint
-import saurav.shru.pixelmusic.innertube.models.filterDuration
-import saurav.shru.pixelmusic.innertube.models.filterExplicit
-import saurav.shru.pixelmusic.innertube.models.filterVideo
+
 import java.util.Calendar
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -59,7 +54,8 @@ class DailyMixStateHolder @Inject constructor(
     private val userPreferencesRepository: UserPreferencesRepository,
     private val musicRepository: MusicRepository,
     private val playbackStatsRepository: PlaybackStatsRepository,
-    private val engagementDao: EngagementDao
+    private val engagementDao: EngagementDao,
+    private val editionHooks: EditionHooks
 ) {
     private var scope: CoroutineScope? = null
     private var updateJob: Job? = null
@@ -168,44 +164,18 @@ class DailyMixStateHolder @Inject constructor(
             if (forceRefresh && seeds.size > 1) seeds.take(12).shuffled() else seeds
         }
 
-        // Fetch related YouTube radio songs from up to 3 seeds + YT Home recommendations
-        val radioSongsDeferred = distinctSeeds.take(3).map { videoId ->
-            async(Dispatchers.IO) {
-                runCatching {
-                    val nextRes = YouTube.next(WatchEndpoint(videoId = videoId, playlistId = "RDAMVM$videoId")).getOrNull()
-                    val radioItems = nextRes?.items
-                        ?.filterIsInstance<SongItem>()
-                        ?.filter { it.id != videoId }
-                        ?.filterExplicit(hideExplicit)
-                        ?.filterVideo(shouldFilterVideos)
-                        ?.filterDuration(minDurationSec)
-                        .orEmpty()
-                    val relatedItems = nextRes?.relatedEndpoint?.let { ep ->
-                        YouTube.related(ep).getOrNull()?.songs
-                            ?.filterExplicit(hideExplicit)
-                            ?.filterVideo(shouldFilterVideos)
-                            ?.filterDuration(minDurationSec)
-                    }.orEmpty()
-                    val combined = (radioItems + relatedItems).map { it.toNativeSong() }
-                    if (forceRefresh) combined.shuffled() else combined
-                }.getOrDefault(emptyList())
-            }
+        val seedSong = historySongs.firstOrNull() ?: localSongs.firstOrNull()
+        val discoveredSongs = if (seedSong != null) {
+            editionHooks.fetchDailyMixYoutubeSupplement(
+                seedSong = seedSong,
+                existingIds = localSongs.map { it.id }.toSet(),
+                limit = 25,
+                hideExplicit = hideExplicit,
+                hideVideo = shouldFilterVideos
+            ).let { if (forceRefresh) it.shuffled() else it }
+        } else {
+            emptyList()
         }
-
-        val ytHomeDeferred = async(Dispatchers.IO) {
-            runCatching {
-                YouTube.home().getOrNull()?.sections
-                    ?.flatMap { it.items.filterIsInstance<SongItem>() }
-                    ?.filterExplicit(hideExplicit)
-                    ?.filterVideo(shouldFilterVideos)
-                    ?.filterDuration(minDurationSec)
-                    ?.map { it.toNativeSong() }
-                    ?.let { if (forceRefresh) it.shuffled() else it }
-                    .orEmpty()
-            }.getOrDefault(emptyList())
-        }
-
-        val discoveredSongs = radioSongsDeferred.flatMap { it.await() } + ytHomeDeferred.await()
 
         (discoveredSongs + historySongs + localSongs)
             .distinctBy { song ->
