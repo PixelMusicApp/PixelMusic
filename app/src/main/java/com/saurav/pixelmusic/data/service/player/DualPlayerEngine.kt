@@ -670,7 +670,7 @@ class DualPlayerEngine @Inject constructor(
                     } else {
                         resolvedUriCache.evictAll()
                         activePlaybackResolvedUris.clear()
-                        com.saurav.pixelmusic.data.remote.youtube.YoutubeHelper.clearAllStreamCaches()
+                        editionHooks.clearAllYoutubeStreamCaches()
                         kotlinx.coroutines.withContext(Dispatchers.Main) {
                             if (!transitionRunning) {
                                 cancelNext()

@@ -458,4 +458,15 @@ interface EditionHooks {
     fun clearLastFmSession()
 
     fun refreshQuickPicks()
+
+    fun savePixelJamDisplayName(name: String)
+
+    suspend fun likeYoutubeVideoResult(youtubeId: String, isFavorite: Boolean): Boolean
+
+    suspend fun addToYoutubePlaylistResult(playlistId: String, videoId: String): String?
+}
+
+object EditionHooksRegistry {
+    @Volatile
+    var instance: EditionHooks? = null
 }

@@ -454,17 +454,7 @@ class MainActivity : ComponentActivity() {
                                             }
                                         )
                                     }
-                                    composable(
-                                        route = Screen.YoutubeAuth.route,
-                                        arguments = listOf(navArgument("addAccount") {
-                                            type = NavType.BoolType
-                                            defaultValue = false
-                                        })
-                                    ) {
-                                        com.saurav.pixelmusic.presentation.screens.youtube.AuthScreen(
-                                            onBack = { setupNavController.popBackStack() }
-                                        )
-                                    }
+                                    editionUiBridge.registerSetupAuthRoute(this, setupNavController)
                                 }
                             } else {
                                 MainAppContent(playerViewModel, mainViewModel)

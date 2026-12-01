@@ -7,8 +7,8 @@ import com.saurav.pixelmusic.data.database.toArtist
 import com.saurav.pixelmusic.data.model.Artist
 import com.saurav.pixelmusic.data.model.Song
 import com.saurav.pixelmusic.utils.AudioMeta
+import com.saurav.pixelmusic.edition.EditionHooks
 import com.saurav.pixelmusic.utils.AudioMetaUtils
-import saurav.shru.pixelmusic.innertube.YouTube
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -18,7 +18,8 @@ import kotlinx.coroutines.launch
 
 @HiltViewModel
 class SongInfoBottomSheetViewModel @Inject constructor(
-    private val musicDao: MusicDao
+    private val musicDao: MusicDao,
+    private val editionHooks: EditionHooks
 ) : ViewModel() {
 
     data class SongLocationInfo(
@@ -100,8 +101,8 @@ class SongInfoBottomSheetViewModel @Inject constructor(
             return
         }
         viewModelScope.launch {
-            val result = YouTube.likeVideo(videoId, like)
-            onResult(result.isSuccess)
+            val ok = editionHooks.likeYoutubeVideoResult(videoId, like)
+            onResult(ok)
         }
     }
 
@@ -115,10 +116,10 @@ class SongInfoBottomSheetViewModel @Inject constructor(
             return
         }
         viewModelScope.launch {
-            val result = YouTube.addToPlaylist(playlistId, videoId)
-            onResult(result.getOrNull())
+            val res = editionHooks.addToYoutubePlaylistResult(playlistId, videoId)
+            onResult(res)
         }
     }
 
-    fun isLoggedIn(): Boolean = YouTube.hasLoginCookie()
+    fun isLoggedIn(): Boolean = editionHooks.hasYoutubeLoginCookie()
 }

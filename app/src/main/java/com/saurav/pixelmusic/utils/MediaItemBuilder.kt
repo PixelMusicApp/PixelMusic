@@ -176,11 +176,7 @@ object MediaItemBuilder {
         if (!isLikelyLocalMedia) {
             if (contentUriString.startsWith("youtube://")) {
                 val videoId = contentUriString.removePrefix("youtube://")
-                val cachedMime = com.saurav.pixelmusic.data.remote.youtube.YoutubeHelper.streamMimeTypeLruCache.let { cache ->
-                    cache.get("${videoId}_high")
-                        ?: cache.get("${videoId}_low")
-                        ?: cache.snapshot().keys.find { it.startsWith("${videoId}_") }?.let { cache.get(it) }
-                }
+                val cachedMime = com.saurav.pixelmusic.edition.EditionHooksRegistry.instance?.getCachedStreamMimeType(videoId)
                 return cachedMime ?: "audio/opus"
             }
             return mimeType

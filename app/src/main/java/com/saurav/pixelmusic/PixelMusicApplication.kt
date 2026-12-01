@@ -159,7 +159,9 @@ startupScope.launch {
         smartImageEntryPoint.userPreferencesRepository()
     )
 
-        editionHooks.get().onAppCreate(this, startupScope, userPreferencesRepository.get())
+        val hooks = editionHooks.get()
+        com.saurav.pixelmusic.edition.EditionHooksRegistry.instance = hooks
+        hooks.onAppCreate(this, startupScope, userPreferencesRepository.get())
 
         // Benchmark variant intentionally restarts/kills app process during tests.
         // Avoid persisting those events as user-facing crash reports.

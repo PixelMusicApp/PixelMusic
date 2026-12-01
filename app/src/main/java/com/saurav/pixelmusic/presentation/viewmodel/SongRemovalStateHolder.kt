@@ -13,15 +13,16 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.first
+import com.saurav.pixelmusic.edition.EditionHooks
 import kotlin.math.absoluteValue
-import saurav.shru.pixelmusic.innertube.YouTube
 
 @ViewModelScoped
 class SongRemovalStateHolder @Inject constructor(
     private val musicRepository: MusicRepository,
     private val metadataEditStateHolder: MetadataEditStateHolder,
     private val playlistPreferencesRepository: PlaylistPreferencesRepository,
-    private val libraryStateHolder: LibraryStateHolder
+    private val libraryStateHolder: LibraryStateHolder,
+    private val editionHooks: EditionHooks
 ) {
     suspend fun showDeleteConfirmation(activity: Activity, song: Song): Boolean {
         return withContext(Dispatchers.Main) {
@@ -102,11 +103,7 @@ class SongRemovalStateHolder @Inject constructor(
                 try {
                     withContext(Dispatchers.IO) {
                         val cleanPlaylistId = playlist.id.removePrefix("VL")
-                        val setVideoIds = YouTube.playlistEntrySetVideoIds(cleanPlaylistId, cleanVideoId).getOrNull()
-                            ?: YouTube.playlistEntrySetVideoIds(playlist.id, cleanVideoId).getOrNull()
-                        setVideoIds?.forEach { setVideoId ->
-                            YouTube.removeFromPlaylist(cleanPlaylistId, cleanVideoId, setVideoId)
-                        }
+                        editionHooks.removeFromYoutubePlaylistByVideoId(cleanPlaylistId, cleanVideoId)
                     }
                 } catch (e: Exception) {
                     Log.e("SongRemoval", "Failed to sync song removal to YouTube playlist ${playlist.id}", e)
