@@ -660,26 +660,6 @@
             android:grantUriPermissions="true" />
 
         <!-- Quick Settings Tiles -->
-        <activity
-            android:name=".presentation.screens.RecognitionOverlayActivity"
-            android:theme="@android:style/Theme.Translucent.NoTitleBar"
-            android:exported="false"
-            android:excludeFromRecents="true"
-            android:autoRemoveFromRecents="true"
-            android:taskAffinity=""
-            android:launchMode="singleInstance" />
-
-        <service
-            android:name=".data.service.tile.MusicRecognitionTileService"
-            android:exported="true"
-            android:label="Recognize Music"
-            android:icon="@drawable/ic_music_recognition"
-            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
-            <intent-filter>
-                <action android:name="android.service.quicksettings.action.QS_TILE" />
-            </intent-filter>
-        </service>
-
         <service
             android:name=".data.service.tile.AodScreenTileService"
             android:exported="true"
