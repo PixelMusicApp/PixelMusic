@@ -119,6 +119,7 @@ import com.saurav.pixelmusic.data.session.PixelJamTrack
 import com.saurav.pixelmusic.data.session.PixelJamUiState
 import com.saurav.pixelmusic.presentation.components.LocalSmoothDismiss
 import com.saurav.pixelmusic.presentation.components.SmoothModalBottomSheet
+import com.saurav.pixelmusic.edition.YtmEditionHooks
 import com.saurav.pixelmusic.presentation.viewmodel.PlayerViewModel
 import kotlinx.coroutines.delay
 import kotlin.math.max
@@ -144,23 +145,24 @@ fun PixelJamSheet(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val ytmHooks = remember(viewModel) { viewModel.editionHooks as YtmEditionHooks }
 
-    val uiState by viewModel.pixelJamUiState.collectAsStateWithLifecycle()
-    val connectionState by viewModel.pixelJamConnectionState.collectAsStateWithLifecycle()
-    val playbackState by viewModel.pixelJamPlaybackState.collectAsStateWithLifecycle()
-    val sharedQueue by viewModel.pixelJamSharedQueue.collectAsStateWithLifecycle()
-    val chatMessages by viewModel.pixelJamChatMessages.collectAsStateWithLifecycle()
-    val suggestions by viewModel.pixelJamSuggestions.collectAsStateWithLifecycle()
-    val publicRooms by viewModel.pixelJamPublicRooms.collectAsStateWithLifecycle()
-    val cooldownUntilMs by viewModel.pixelJamCooldownUntilMs.collectAsStateWithLifecycle()
-    val rttMs by viewModel.pixelJamRttMs.collectAsStateWithLifecycle()
-    val syncDriftMs by viewModel.pixelJamSyncDriftMs.collectAsStateWithLifecycle()
-    val pendingCode by viewModel.pendingPixelJamCode.collectAsStateWithLifecycle()
+    val uiState by ytmHooks.pixelJamUiState.collectAsStateWithLifecycle()
+    val connectionState by ytmHooks.pixelJamConnectionState.collectAsStateWithLifecycle()
+    val playbackState by ytmHooks.pixelJamPlaybackState.collectAsStateWithLifecycle()
+    val sharedQueue by ytmHooks.pixelJamSharedQueue.collectAsStateWithLifecycle()
+    val chatMessages by ytmHooks.pixelJamChatMessages.collectAsStateWithLifecycle()
+    val suggestions by ytmHooks.pixelJamSuggestions.collectAsStateWithLifecycle()
+    val publicRooms by ytmHooks.pixelJamPublicRooms.collectAsStateWithLifecycle()
+    val cooldownUntilMs by ytmHooks.pixelJamCooldownUntilMs.collectAsStateWithLifecycle()
+    val rttMs by ytmHooks.pixelJamRttMs.collectAsStateWithLifecycle()
+    val syncDriftMs by ytmHooks.pixelJamSyncDriftMs.collectAsStateWithLifecycle()
+    val pendingCode by ytmHooks.pendingPixelJamCode.collectAsStateWithLifecycle()
     val ytUsername by viewModel.currentYtUsername.collectAsStateWithLifecycle()
     val userProfile by viewModel.userProfile.collectAsStateWithLifecycle()
     val userAvatarUrl by viewModel.currentUserLocalAvatar.collectAsStateWithLifecycle()
 
-    val savedName by viewModel.pixelJamSavedDisplayName.collectAsStateWithLifecycle()
+    val savedName by ytmHooks.pixelJamSavedDisplayName.collectAsStateWithLifecycle()
 
     var displayName by remember { mutableStateOf("") }
     var roomCodeInput by remember { mutableStateOf("") }
@@ -170,7 +172,7 @@ fun PixelJamSheet(
     LaunchedEffect(Unit) {
         // Let the sheet open animation finish cleanly before fetching public rooms
         delay(280L)
-        viewModel.refreshPixelJamPublicRooms()
+        ytmHooks.refreshPixelJamPublicRooms()
     }
 
     LaunchedEffect(userProfile.displayName, savedName, ytUsername) {
@@ -184,12 +186,12 @@ fun PixelJamSheet(
         if (!code.isNullOrBlank()) {
             roomCodeInput = code.trim().uppercase()
             selectedLobbyTab = LobbyTab.JOIN
-            viewModel.setPendingPixelJamCode(null)
+            ytmHooks.setPendingPixelJamCodeOrNull(null)
         }
     }
 
     fun persistDisplayName(name: String) {
-        viewModel.savePixelJamDisplayName(name)
+        ytmHooks.savePixelJamDisplayName(name)
     }
 
     SmoothModalBottomSheet(
@@ -239,7 +241,7 @@ fun PixelJamSheet(
                         cooldownUntilMs = cooldownUntilMs,
                         rttMs = rttMs,
                         syncDriftMs = syncDriftMs,
-                        inviteUrl = viewModel.getPixelJamInviteUrl(),
+                        inviteUrl = ytmHooks.getPixelJamInviteUrl(),
                         onCopyCode = { code ->
                             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                             cm.setPrimaryClip(ClipData.newPlainText("PixelJam Code", code))
@@ -253,17 +255,17 @@ fun PixelJamSheet(
                             }
                             context.startActivity(Intent.createChooser(intent, "Share PixelJam"))
                         },
-                        onToggleRoomMode = { newMode -> viewModel.changePixelJamRoomMode(newMode) },
-                        onGrantCoHost = { uid -> viewModel.grantPixelJamCoHost(uid) },
-                        onRevokeCoHost = { uid -> viewModel.revokePixelJamCoHost(uid) },
-                        onSendChat = { text, replyId -> viewModel.sendPixelJamChat(text, replyId) },
-                        onSuggestTrack = { query -> viewModel.suggestPixelJamTrack(query) },
-                        onApproveSuggestion = { id -> viewModel.approvePixelJamSuggestion(id) },
-                        onRejectSuggestion = { id -> viewModel.rejectPixelJamSuggestion(id) },
-                        onResync = { viewModel.syncPixelJamNow() },
+                        onToggleRoomMode = { newMode -> ytmHooks.changePixelJamRoomMode(newMode) },
+                        onGrantCoHost = { uid -> ytmHooks.grantPixelJamCoHost(uid) },
+                        onRevokeCoHost = { uid -> ytmHooks.revokePixelJamCoHost(uid) },
+                        onSendChat = { text, replyId -> ytmHooks.sendPixelJamChat(text, replyId) },
+                        onSuggestTrack = { query -> ytmHooks.suggestPixelJamTrack(query) },
+                        onApproveSuggestion = { id -> ytmHooks.approvePixelJamSuggestion(id) },
+                        onRejectSuggestion = { id -> ytmHooks.rejectPixelJamSuggestion(id) },
+                        onResync = { ytmHooks.syncPixelJamNow() },
                         onLeave = {
                             smoothDismiss {
-                                viewModel.leavePixelJamRoom()
+                                ytmHooks.leavePixelJamRoom()
                             }
                         }
                     )
@@ -284,14 +286,14 @@ fun PixelJamSheet(
                         onStartRoom = {
                             val effectiveName = displayName.trim().ifBlank { "DJ" }
                             persistDisplayName(effectiveName)
-                            viewModel.createPixelJamRoom(effectiveName, selectedRoomMode)
+                            ytmHooks.createPixelJamRoom(effectiveName, selectedRoomMode)
                         },
                         onJoinRoom = { code ->
                             val effectiveName = displayName.trim().ifBlank { "Listener" }
                             persistDisplayName(effectiveName)
-                            viewModel.joinPixelJamRoom(code, effectiveName)
+                            ytmHooks.joinPixelJamRoom(code, effectiveName)
                         },
-                        onDismissError = { viewModel.dismissPixelJamError() }
+                        onDismissError = { ytmHooks.dismissPixelJamError() }
                     )
                 }
             }

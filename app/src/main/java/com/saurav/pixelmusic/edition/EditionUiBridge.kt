@@ -59,7 +59,7 @@ interface EditionUiBridge {
         navController: NavController,
         playerViewModel: PlayerViewModel,
         displayMode: com.saurav.pixelmusic.data.preferences.QuickPicksDisplayMode,
-        sectionStyle: com.saurav.pixelmusic.data.preferences.HomeQuickPicksStyle,
+        sectionStyle: com.saurav.pixelmusic.data.preferences.QuickPicksSectionStyle,
         notInterestedSongIds: Set<String>,
         onOpenSongInfo: (Song) -> Unit
     )

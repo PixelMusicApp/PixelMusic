@@ -33,12 +33,6 @@ import java.util.UUID
 import kotlin.math.absoluteValue
 import timber.log.Timber
 
-data class LastFmTrack(
-    val name: String,
-    val artist: String,
-    val imageUrl: String = ""
-)
-
 data class SmartMixUiState(
     val isLastfmLoggedIn: Boolean = false,
     val username: String = "",
