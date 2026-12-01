@@ -881,8 +881,8 @@ class MainActivity : ComponentActivity() {
             if (com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
                 persistentListOf(
                     BottomNavItem("Home", R.drawable.rounded_home_24, R.drawable.home_24_rounded_filled, Screen.Home),
-                    BottomNavItem("Library", R.drawable.rounded_library_music_24, R.drawable.round_library_music_24, Screen.Library),
-                    BottomNavItem("Search", R.drawable.rounded_search_24, R.drawable.rounded_search_24, Screen.Search)
+                    BottomNavItem("Search", R.drawable.rounded_search_24, R.drawable.rounded_search_24, Screen.Search),
+                    BottomNavItem("Library", R.drawable.rounded_library_music_24, R.drawable.round_library_music_24, Screen.Library)
                 )
             } else {
                 persistentListOf(
@@ -1483,15 +1483,15 @@ class MainActivity : ComponentActivity() {
                                         }
                                     }
                                 },
-                                onSwipeUp = {
-                                    if (!com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
-                                        showRecognitionDialog = true
-                                    }
+                                onSwipeUp = if (com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
+                                    null
+                                } else {
+                                    { showRecognitionDialog = true }
                                 },
-                                onListenTogetherClick = {
-                                    if (!com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
-                                        playerViewModel.openPixelJamSheet()
-                                    }
+                                onListenTogetherClick = if (com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
+                                    null
+                                } else {
+                                    { playerViewModel.openPixelJamSheet() }
                                 }
                             )
                         }

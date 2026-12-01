@@ -946,7 +946,7 @@ fun PlaylistDetailScreen(
                         }
                     )
 
-                    if (currentPlaylist != null) {
+                    if (!com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION && currentPlaylist != null) {
                         PlaylistActionItem(
                             icon = if (isPlaylistFullyDownloaded) rememberVectorPainter(Icons.Rounded.Check) else painterResource(R.drawable.rounded_download_24),
                             label = if (isPlaylistFullyDownloaded) "Playlist downloaded" else downloadPlaylistLabel,

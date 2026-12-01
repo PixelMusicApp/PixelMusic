@@ -11,8 +11,8 @@ internal fun isMainRootRoute(route: String?): Boolean = when (route) {
 internal fun mainRootRouteIndex(route: String?): Int? = if (com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
     when (route) {
         Screen.Home.route -> 0
-        Screen.Library.route -> 1
-        Screen.Search.route -> 2
+        Screen.Search.route -> 1
+        Screen.Library.route -> 2
         else -> null
     }
 } else {

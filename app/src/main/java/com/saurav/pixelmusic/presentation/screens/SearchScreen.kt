@@ -208,7 +208,29 @@ fun SearchScreen(
     }.collectAsStateWithLifecycle(initialValue = false)
     val favoriteSongIds by playerViewModel.favoriteSongIds.collectAsStateWithLifecycle()
     val selectedSongForInfo by playerViewModel.selectedSongForInfo.collectAsStateWithLifecycle()
-    val searchSource by playerViewModel.searchSource.collectAsStateWithLifecycle()
+    val rawSearchSource by playerViewModel.searchSource.collectAsStateWithLifecycle()
+    val searchSource = if (com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
+        SearchSource.LOCAL
+    } else {
+        rawSearchSource
+    }
+    val allDeviceSongs by playerViewModel.allSongsFlow.collectAsStateWithLifecycle()
+    val deviceQuickSearches = remember(allDeviceSongs) {
+        if (!com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION || allDeviceSongs.isEmpty()) {
+            emptyList()
+        } else {
+            buildList {
+                allDeviceSongs.take(40).forEach { song ->
+                    val title = song.title.trim()
+                    if (title.isNotEmpty() && title.length <= 28) add(title)
+                    val artist = song.displayArtist.trim()
+                    if (artist.isNotEmpty() && !artist.equals("<unknown>", ignoreCase = true) && artist.length <= 24) {
+                        add(artist)
+                    }
+                }
+            }.distinct().take(10)
+        }
+    }
     val context = androidx.compose.ui.platform.LocalContext.current
     val isMotionBlurEnabled by playerViewModel.userPreferencesRepository.uiMotionBlurEnabledFlow.collectAsStateWithLifecycle(initialValue = true)
     var showSongInfoBottomSheet by remember { mutableStateOf(false) }
@@ -394,59 +416,84 @@ fun SearchScreen(
                             }
                         }
 
-                        // Source Pill Toggle (YouTube Music vs Local Library)
-                        Surface(
-                            onClick = { playerViewModel.toggleSearchSource() },
-                            shape = CircleShape,
-                            color = if (searchSource == SearchSource.LOCAL) {
-                                colorScheme.secondaryContainer
-                            } else {
-                                colorScheme.primaryContainer.copy(alpha = 0.75f)
-                            },
-                            modifier = Modifier.height(38.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 11.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
-                            ) {
-                                if (searchSource == SearchSource.LOCAL) {
-                                    Icon(
-                                        painter = painterResource(id = R.drawable.rounded_library_music_24),
-                                        contentDescription = "Local Library Search",
-                                        tint = colorScheme.onSecondaryContainer,
-                                        modifier = Modifier.size(17.dp)
-                                    )
-                                    Text(
-                                        text = "Local",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = colorScheme.onSecondaryContainer
-                                    )
+                        if (!com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
+                            // Source Pill Toggle (YouTube Music vs Local Library)
+                            Surface(
+                                onClick = { playerViewModel.toggleSearchSource() },
+                                shape = CircleShape,
+                                color = if (searchSource == SearchSource.LOCAL) {
+                                    colorScheme.secondaryContainer
                                 } else {
-                                    Image(
-                                        painter = painterResource(id = R.drawable.ic_youtube),
-                                        contentDescription = "YouTube Music Search",
-                                        modifier = Modifier.size(17.dp)
-                                    )
-                                    Text(
-                                        text = "Online",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = colorScheme.onPrimaryContainer
-                                    )
+                                    colorScheme.primaryContainer.copy(alpha = 0.75f)
+                                },
+                                modifier = Modifier.height(38.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 11.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    if (searchSource == SearchSource.LOCAL) {
+                                        Icon(
+                                            painter = painterResource(id = R.drawable.rounded_library_music_24),
+                                            contentDescription = "Local Library Search",
+                                            tint = colorScheme.onSecondaryContainer,
+                                            modifier = Modifier.size(17.dp)
+                                        )
+                                        Text(
+                                            text = "Local",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = colorScheme.onSecondaryContainer
+                                        )
+                                    } else {
+                                        Image(
+                                            painter = painterResource(id = R.drawable.ic_youtube),
+                                            contentDescription = "YouTube Music Search",
+                                            modifier = Modifier.size(17.dp)
+                                        )
+                                        Text(
+                                            text = "Online",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = colorScheme.onPrimaryContainer
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
                 }
 
+                val isDarkSearchHeader = com.saurav.pixelmusic.ui.theme.LocalPixelMusicDarkTheme.current
+                val searchSettingsColor = if (com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
+                    if (isDarkSearchHeader) {
+                        androidx.compose.ui.graphics.lerp(
+                            colorScheme.surfaceContainer,
+                            colorScheme.primaryContainer,
+                            0.22f
+                        ).copy(alpha = 0.90f)
+                    } else {
+                        androidx.compose.ui.graphics.lerp(
+                            colorScheme.surfaceContainerLowest,
+                            colorScheme.primaryContainer,
+                            0.22f
+                        ).copy(alpha = 0.90f)
+                    }
+                } else {
+                    colorScheme.primaryContainer
+                }
+                val searchSettingsContentColor = if (com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
+                    colorScheme.primary
+                } else {
+                    colorScheme.onPrimaryContainer
+                }
                 FilledIconButton(
                     modifier = Modifier.size(56.dp),
                     shape = CircleShape,
                     colors = IconButtonDefaults.filledIconButtonColors(
-                        containerColor = colorScheme.primaryContainer,
-                        contentColor = colorScheme.onPrimaryContainer
+                        containerColor = searchSettingsColor,
+                        contentColor = searchSettingsContentColor
                     ),
                     onClick = {
                         navController.navigateSafely(Screen.Settings.route)
@@ -505,7 +552,8 @@ fun SearchScreen(
                             onNavigateToMoodsAndGenres = { navController.navigateSafely(Screen.MoodsAndGenres.route) },
                             onNavigateToPodcasts = { navController.navigateSafely(Screen.Podcasts.route) },
                             isMotionBlurEnabled = isMotionBlurEnabled,
-                            showOnlineBrowse = true
+                            showOnlineBrowse = !com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION,
+                            deviceQuickSearches = deviceQuickSearches
                         )
                     }
                 } else {
@@ -556,9 +604,9 @@ fun SearchScreen(
                             }
                         }
 
-                        // Live autocomplete suggestions row (when online suggestions exist)
+                        // Live autocomplete suggestions row
                         AnimatedVisibility(
-                            visible = searchSource == SearchSource.ONLINE && searchSuggestions.isNotEmpty()
+                            visible = searchSuggestions.isNotEmpty()
                         ) {
                             LazyRow(
                                 modifier = Modifier.fillMaxWidth(),
@@ -829,7 +877,8 @@ fun SearchHistoryList(
     onNavigateToMoodsAndGenres: () -> Unit = {},
     onNavigateToPodcasts: () -> Unit = {},
     isMotionBlurEnabled: Boolean = true,
-    showOnlineBrowse: Boolean = true
+    showOnlineBrowse: Boolean = true,
+    deviceQuickSearches: List<String> = emptyList()
 ) {
     val historyListState = rememberLazyListState()
     val colorScheme = MaterialTheme.colorScheme
@@ -906,6 +955,55 @@ fun SearchHistoryList(
                         modifier = Modifier.weight(1f),
                         onClick = onNavigateToPodcasts
                     )
+                }
+            }
+        }
+        } else if (deviceQuickSearches.isNotEmpty()) {
+        item(key = "quick_search_device_header") {
+            Text(
+                text = "Quick Search",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = colorScheme.onSurface,
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
+            )
+        }
+
+        item(key = "quick_search_device_chips") {
+            LazyRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(deviceQuickSearches, key = { "quick_$it" }) { suggestion ->
+                    Surface(
+                        onClick = { onHistoryClick(suggestion) },
+                        shape = RoundedCornerShape(14.dp),
+                        color = colorScheme.surfaceContainer,
+                        border = BorderStroke(
+                            width = 1.dp,
+                            color = colorScheme.outlineVariant.copy(alpha = 0.45f)
+                        )
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Search,
+                                contentDescription = null,
+                                tint = colorScheme.primary.copy(alpha = 0.85f),
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Text(
+                                text = suggestion,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
                 }
             }
         }

@@ -116,11 +116,14 @@ class SearchStateHolder @Inject constructor(
                         return@collectLatest
                     }
 
-                    val source = userPreferencesRepository.searchSourceFlow.first()
+                    val source = if (com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
+                        SearchSource.LOCAL
+                    } else {
+                        userPreferencesRepository.searchSourceFlow.first()
+                    }
                     val cacheKey = buildCacheKey(source, filter, query)
 
                     if (source == SearchSource.LOCAL) {
-                        _searchSuggestions.value = persistentListOf()
                         lastContinuationToken = null
                         val cachedLocal = searchResultCache.get(cacheKey)
                         if (cachedLocal != null) {
@@ -132,6 +135,19 @@ class SearchStateHolder @Inject constructor(
                                 val immutable = results.toImmutableList()
                                 _searchResults.value = immutable
                                 searchResultCache.put(cacheKey, immutable)
+                                val localSuggestions = results.flatMap { item ->
+                                    when (item) {
+                                        is SearchResultItem.SongItem -> listOf(item.song.title, item.song.displayArtist)
+                                        is SearchResultItem.ArtistItem -> listOf(item.artist.name)
+                                        is SearchResultItem.AlbumItem -> listOf(item.album.title)
+                                        is SearchResultItem.PlaylistItem -> listOf(item.playlist.name)
+                                    }
+                                }
+                                    .map { it.trim() }
+                                    .filter { it.isNotEmpty() && !it.equals(query, ignoreCase = true) && !it.equals("<unknown>", ignoreCase = true) }
+                                    .distinct()
+                                    .take(8)
+                                _searchSuggestions.value = localSuggestions.toImmutableList()
                             }
                         } catch (_: CancellationException) {
                             throw CancellationException()

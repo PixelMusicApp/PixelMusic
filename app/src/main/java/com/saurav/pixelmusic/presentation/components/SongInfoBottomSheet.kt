@@ -410,7 +410,7 @@ fun SongInfoBottomSheet(
                                                         .fillMaxHeight(),
                                                     onClick = {
                                                         try {
-                                                            val isYtSong = !song.youtubeId.isNullOrEmpty()
+                                                            val isYtSong = !com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION && !song.youtubeId.isNullOrEmpty()
                                                             val link = if (isYtSong) {
                                                                 "https://music.youtube.com/watch?v=${song.youtubeId}"
                                                             } else {
@@ -649,7 +649,7 @@ fun SongInfoBottomSheet(
                                             }
                                         }
 
-                                        if (song.youtubeId != null) {
+                                        if (!com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION && song.youtubeId != null) {
                                             val isYouTubeSong = !song.youtubeId.isNullOrEmpty() ||
                                                     song.contentUriString.startsWith("youtube://") ||
                                                     song.id.startsWith("youtube_")

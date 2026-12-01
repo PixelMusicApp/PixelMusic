@@ -2181,76 +2181,78 @@ fun FullPlayerContent(
                                     )
                                 }
 
-                                // Card 2: Download
-                                Surface(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    shape = middleCardShape,
-                                    color = cardColor,
-                                    tonalElevation = 0.dp,
-                                    shadowElevation = 0.dp
-                                ) {
-                                    SongActionRow(
-                                        painter = if (isDownloaded) rememberVectorPainter(Icons.Rounded.CheckCircle) else painterResource(R.drawable.rounded_download_24),
-                                        title = when {
-                                            isDownloaded -> "Downloaded"
-                                            isDownloading && downloadProgress >= 0f -> "Downloading · ${(animatedDownloadProgress * 100).toInt()}%"
-                                            isDownloading -> "Downloading…"
-                                            else -> "Download"
-                                        },
-                                        subtitle = when {
-                                            isDownloaded -> "Saved to device storage"
-                                            isDownloading && downloadProgress >= 0f -> "Downloading song · ${(animatedDownloadProgress * 100).toInt()}% complete"
-                                            isDownloading -> "Preparing audio download…"
-                                            else -> null
-                                        },
-                                        iconTint = if (isDownloaded) LocalMaterialTheme.current.onPrimaryContainer else defaultIconTint,
-                                        iconBgColor = if (isDownloaded) LocalMaterialTheme.current.primaryContainer else defaultIconBg,
-                                        trailingContent = if (isDownloading) {
-                                            {
-                                                if (downloadProgress < 0f) {
-                                                    CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.5.dp)
-                                                } else {
-                                                    CircularProgressIndicator(
-                                                        progress = { animatedDownloadProgress },
-                                                        modifier = Modifier.size(24.dp),
-                                                        strokeWidth = 2.5.dp,
-                                                        trackColor = LocalMaterialTheme.current.onSurface.copy(alpha = 0.10f)
-                                                    )
-                                                }
-                                            }
-                                        } else null,
-                                        onClick = {
-                                            if (isLocalDeviceFile || isDownloaded) {
-                                                com.saurav.pixelmusic.presentation.components.PixelToast.show(context, "Already saved on device")
-                                            } else if (!isDownloading) {
-                                                fileImportScope.launch {
-                                                    var currentLyricsObj = lyricsProvider()
-                                                    if (currentLyricsObj == null) {
-                                                        currentLyricsObj = playerViewModel.stablePlayerState.value.lyrics
-                                                    }
-
-                                                    val lyricsText = if (!currentLyricsObj?.synced.isNullOrEmpty()) {
-                                                        currentLyricsObj.synced.joinToString("\n") { it.line }
+                                // Card 2: Download (online edition only)
+                                if (!com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
+                                    Surface(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        shape = middleCardShape,
+                                        color = cardColor,
+                                        tonalElevation = 0.dp,
+                                        shadowElevation = 0.dp
+                                    ) {
+                                        SongActionRow(
+                                            painter = if (isDownloaded) rememberVectorPainter(Icons.Rounded.CheckCircle) else painterResource(R.drawable.rounded_download_24),
+                                            title = when {
+                                                isDownloaded -> "Downloaded"
+                                                isDownloading && downloadProgress >= 0f -> "Downloading · ${(animatedDownloadProgress * 100).toInt()}%"
+                                                isDownloading -> "Downloading…"
+                                                else -> "Download"
+                                            },
+                                            subtitle = when {
+                                                isDownloaded -> "Saved to device storage"
+                                                isDownloading && downloadProgress >= 0f -> "Downloading song · ${(animatedDownloadProgress * 100).toInt()}% complete"
+                                                isDownloading -> "Preparing audio download…"
+                                                else -> null
+                                            },
+                                            iconTint = if (isDownloaded) LocalMaterialTheme.current.onPrimaryContainer else defaultIconTint,
+                                            iconBgColor = if (isDownloaded) LocalMaterialTheme.current.primaryContainer else defaultIconBg,
+                                            trailingContent = if (isDownloading) {
+                                                {
+                                                    if (downloadProgress < 0f) {
+                                                        CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.5.dp)
                                                     } else {
-                                                        currentLyricsObj?.plain?.toString()
+                                                        CircularProgressIndicator(
+                                                            progress = { animatedDownloadProgress },
+                                                            modifier = Modifier.size(24.dp),
+                                                            strokeWidth = 2.5.dp,
+                                                            trackColor = LocalMaterialTheme.current.onSurface.copy(alpha = 0.10f)
+                                                        )
                                                     }
-
-                                                    if (lyricsText.isNullOrBlank()) {
-                                                        withContext(kotlinx.coroutines.Dispatchers.Main) {
-                                                            com.saurav.pixelmusic.presentation.components.PixelToast.show(context, "Note: Downloading without lyrics (None found)")
+                                                }
+                                            } else null,
+                                            onClick = {
+                                                if (isLocalDeviceFile || isDownloaded) {
+                                                    com.saurav.pixelmusic.presentation.components.PixelToast.show(context, "Already saved on device")
+                                                } else if (!isDownloading) {
+                                                    fileImportScope.launch {
+                                                        var currentLyricsObj = lyricsProvider()
+                                                        if (currentLyricsObj == null) {
+                                                            currentLyricsObj = playerViewModel.stablePlayerState.value.lyrics
                                                         }
-                                                    }
 
-                                                    val success = com.saurav.pixelmusic.utils.SongDownloader.downloadAndTagSong(
-                                                        context = context,
-                                                        song = song,
-                                                        lyricsText = lyricsText
-                                                    )
-                                                    if (success) isDownloaded = true
+                                                        val lyricsText = if (!currentLyricsObj?.synced.isNullOrEmpty()) {
+                                                            currentLyricsObj.synced.joinToString("\n") { it.line }
+                                                        } else {
+                                                            currentLyricsObj?.plain?.toString()
+                                                        }
+
+                                                        if (lyricsText.isNullOrBlank()) {
+                                                            withContext(kotlinx.coroutines.Dispatchers.Main) {
+                                                                com.saurav.pixelmusic.presentation.components.PixelToast.show(context, "Note: Downloading without lyrics (None found)")
+                                                            }
+                                                        }
+
+                                                        val success = com.saurav.pixelmusic.utils.SongDownloader.downloadAndTagSong(
+                                                            context = context,
+                                                            song = song,
+                                                            lyricsText = lyricsText
+                                                        )
+                                                        if (success) isDownloaded = true
+                                                    }
                                                 }
                                             }
-                                        }
-                                    )
+                                        )
+                                    }
                                 }
 
                                 // Card 3: Share to Stories

@@ -181,9 +181,11 @@ fun PlayerInternalNavigationBar(
     val fontScale = LocalDensity.current.fontScale
     val screenWidth = configuration.screenWidthDp
 
-    // Main pill contains Home, Explore, and Library; Search is separated into the detached button.
-    val mainItems = remember(navItems) {
-        navItems.filter { it.screen.route != Screen.Search.route }.toImmutableList()
+    // Online pill contains Home, Explore, and Library (Search is detached); offline pill contains Home, Search, and Library.
+    val isOfflineNav = com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION
+    val mainItems = remember(navItems, isOfflineNav) {
+        if (isOfflineNav) navItems.toImmutableList()
+        else navItems.filter { it.screen.route != Screen.Search.route }.toImmutableList()
     }
 
     val isLargeFont = fontScale > 1.25f

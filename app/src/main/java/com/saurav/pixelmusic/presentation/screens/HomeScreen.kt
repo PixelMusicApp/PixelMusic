@@ -1014,7 +1014,7 @@ fun HomeScreen(
                     }
                 },
                 shape = CircleShape,
-                color = if (com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) MaterialTheme.colorScheme.primaryContainer else headerPillColor,
+                color = headerPillColor,
                 modifier = Modifier.size(48.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
@@ -1022,7 +1022,7 @@ fun HomeScreen(
                         Icon(
                             painter = painterResource(R.drawable.rounded_settings_24),
                             contentDescription = stringResource(R.string.presentation_batch_d_open_settings_cd),
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(22.dp)
                         )
                     } else {

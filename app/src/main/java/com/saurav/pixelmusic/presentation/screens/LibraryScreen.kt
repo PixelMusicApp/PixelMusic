@@ -812,12 +812,26 @@ fun LibraryScreen(
                                     }
                                 }
                                 val libraryAvatarName = userProfile.effectiveDisplayName(ytUsername, "Guest")
+                                val isDarkLibraryHeader = com.saurav.pixelmusic.ui.theme.LocalPixelMusicDarkTheme.current
+                                val libraryHeaderPillColor = if (isDarkLibraryHeader) {
+                                    androidx.compose.ui.graphics.lerp(
+                                        MaterialTheme.colorScheme.surfaceContainer,
+                                        MaterialTheme.colorScheme.primaryContainer,
+                                        0.22f
+                                    ).copy(alpha = 0.90f)
+                                } else {
+                                    androidx.compose.ui.graphics.lerp(
+                                        MaterialTheme.colorScheme.surfaceContainerLowest,
+                                        MaterialTheme.colorScheme.primaryContainer,
+                                        0.22f
+                                    ).copy(alpha = 0.90f)
+                                }
                                 Surface(
                                     onClick = {
                                         navController.navigateSafely(Screen.Settings.route)
                                     },
                                     shape = CircleShape,
-                                    color = MaterialTheme.colorScheme.primaryContainer,
+                                    color = if (com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) libraryHeaderPillColor else MaterialTheme.colorScheme.primaryContainer,
                                     tonalElevation = 0.dp,
                                     shadowElevation = 0.dp,
                                     modifier = Modifier.size(44.dp)
@@ -827,7 +841,7 @@ fun LibraryScreen(
                                             Icon(
                                                 painter = painterResource(R.drawable.rounded_settings_24),
                                                 contentDescription = stringResource(R.string.presentation_batch_d_open_settings_cd),
-                                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                tint = MaterialTheme.colorScheme.primary,
                                                 modifier = Modifier.size(22.dp)
                                             )
                                         } else {
@@ -2542,71 +2556,73 @@ private fun ImportPlaylistSheet(
             Spacer(Modifier.height(4.dp))
 
             // 1. Featured Option: Import from Link
-            ImportOptionCard(
-                title = importLinkLabel,
-                subtitle = importLinkDesc,
-                badgeColor = MaterialTheme.colorScheme.primaryContainer,
-                icon = {
-                    Icon(
-                        painter = painterResource(R.drawable.rounded_link_24),
-                        contentDescription = null,
-                        modifier = Modifier.size(24.dp),
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                },
-                tags = {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.8f)
+            if (!com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
+                ImportOptionCard(
+                    title = importLinkLabel,
+                    subtitle = importLinkDesc,
+                    badgeColor = MaterialTheme.colorScheme.primaryContainer,
+                    icon = {
+                        Icon(
+                            painter = painterResource(R.drawable.rounded_link_24),
+                            contentDescription = null,
+                            modifier = Modifier.size(24.dp),
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    },
+                    tags = {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.8f)
                             ) {
-                                Icon(
-                                    painter = painterResource(R.drawable.ic_yt_music),
-                                    contentDescription = "YouTube Music",
-                                    tint = Color.Unspecified,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Text(
-                                    text = "YT Music",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_yt_music),
+                                        contentDescription = "YouTube Music",
+                                        tint = Color.Unspecified,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        text = "YT Music",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.8f)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_spotify),
+                                        contentDescription = "Spotify",
+                                        tint = Color.Unspecified,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        text = "Spotify",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
                         }
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.8f)
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
-                            ) {
-                                Icon(
-                                    painter = painterResource(R.drawable.ic_spotify),
-                                    contentDescription = "Spotify",
-                                    tint = Color.Unspecified,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Text(
-                                    text = "Spotify",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
-                },
-                onClick = onImportLink
-            )
+                    },
+                    onClick = onImportLink
+                )
+            }
 
             // 2. Import M3U
             ImportOptionCard(
@@ -4845,7 +4861,7 @@ private fun ImportPlaylistLinkBottomSheet(
                                 Text("Add to Library", fontWeight = FontWeight.SemiBold)
                             }
 
-                            if (isLoggedIn) {
+                            if (isLoggedIn && !com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
                                 OutlinedButton(
                                     onClick = { uploadToYouTubeMusic() },
                                     modifier = Modifier.fillMaxWidth(),

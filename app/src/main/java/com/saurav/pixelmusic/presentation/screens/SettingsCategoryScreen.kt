@@ -465,6 +465,7 @@ fun SettingsCategoryScreen(
                                     )
                                 }
 
+                                if (!com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
                                 SettingsSubsection(title = "Online Content & Sources") {
                                     ThemeSelectorItem(
                                         label = stringResource(R.string.settings_content_language_title),
@@ -578,6 +579,7 @@ fun SettingsCategoryScreen(
                                         }
                                     )
                                 }
+                                }
 
                                 SettingsSubsection(title = stringResource(R.string.setcat_filtering)) {
                                     SliderSettingsItem(
@@ -622,36 +624,38 @@ fun SettingsCategoryScreen(
                                         },
                                         valueText = { value -> "${value.toInt()} MB" }
                                     )
-                                    SliderSettingsItem(
-                                        label = stringResource(R.string.setcat_music_storage_limit_desc),
-                                        value = storageLimitDraft,
-                                        valueRange = 0f..10240f,
-                                        steps = 20,
-                                        onValueChange = { storageLimitDraft = it },
-                                        onValueChangeFinished = {
-                                            val selectedLimit = storageLimitDraft.toInt()
-                                            if (selectedLimit != uiState.storageLimitMb) {
-                                                settingsViewModel.setStorageLimitMb(selectedLimit)
+                                    if (!com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
+                                        SliderSettingsItem(
+                                            label = stringResource(R.string.setcat_music_storage_limit_desc),
+                                            value = storageLimitDraft,
+                                            valueRange = 0f..10240f,
+                                            steps = 20,
+                                            onValueChange = { storageLimitDraft = it },
+                                            onValueChangeFinished = {
+                                                val selectedLimit = storageLimitDraft.toInt()
+                                                if (selectedLimit != uiState.storageLimitMb) {
+                                                    settingsViewModel.setStorageLimitMb(selectedLimit)
+                                                }
+                                            },
+                                            valueText = { value ->
+                                                if (value.toInt() == 0) "Unlimited"
+                                                else if (value >= 1024) "${(value / 1024).toInt()} GB"
+                                                else "${value.toInt()} MB"
                                             }
-                                        },
-                                        valueText = { value ->
-                                            if (value.toInt() == 0) "Unlimited"
-                                            else if (value >= 1024) "${(value / 1024).toInt()} GB"
-                                            else "${value.toInt()} MB"
-                                        }
-                                    )
-                                    ActionSettingsItem(
-                                        title = "Clear Streaming Cache",
-                                        subtitle = "Delete all temporary streaming data from your device.",
-                                        icon = {
-                                            Icon(Icons.Rounded.Delete, null, tint = MaterialTheme.colorScheme.secondary)
-                                        },
-                                        primaryActionLabel = "Clear Cache",
-                                        onPrimaryAction = {
-                                            settingsViewModel.clearExoPlayerCache()
-                                            Toast.makeText(context, "Streaming cache cleared!", Toast.LENGTH_SHORT).show()
-                                        }
-                                    )
+                                        )
+                                        ActionSettingsItem(
+                                            title = "Clear Streaming Cache",
+                                            subtitle = "Delete all temporary streaming data from your device.",
+                                            icon = {
+                                                Icon(Icons.Rounded.Delete, null, tint = MaterialTheme.colorScheme.secondary)
+                                            },
+                                            primaryActionLabel = "Clear Cache",
+                                            onPrimaryAction = {
+                                                settingsViewModel.clearExoPlayerCache()
+                                                Toast.makeText(context, "Streaming cache cleared!", Toast.LENGTH_SHORT).show()
+                                            }
+                                        )
+                                    }
                                 }
 
                                 SettingsSubsection(title = stringResource(R.string.setcat_sync_scanning)) {
@@ -1344,6 +1348,7 @@ fun SettingsCategoryScreen(
                                     )
                                 }
 
+                                if (!com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
                                 SettingsSubsection(title = stringResource(R.string.setcat_streaming_title)) {
                                     ThemeSelectorItem(
                                         label = stringResource(R.string.setcat_streaming_audio_quality_wifi_title),
@@ -1424,6 +1429,7 @@ fun SettingsCategoryScreen(
                                     )
                                 }
 
+                                }
                                 SettingsSubsection(title = "Queue Settings") {
                                     SwitchSettingItem(
                                         title = stringResource(R.string.setcat_persistent_shuffle_title),
@@ -1443,59 +1449,62 @@ fun SettingsCategoryScreen(
                                             Icon(painterResource(R.drawable.rounded_queue_music_24), null, tint = MaterialTheme.colorScheme.secondary)
                                         }
                                     )
-                                    SwitchSettingItem(
-                                        title = stringResource(R.string.setcat_auto_queue_enabled_title),
-                                        subtitle = stringResource(R.string.setcat_auto_queue_enabled_desc),
-                                        checked = uiState.autoQueueEnabled,
-                                        onCheckedChange = { settingsViewModel.setAutoQueueEnabled(it) },
-                                        leadingIcon = {
-                                            Icon(painterResource(R.drawable.rounded_queue_music_24), null, tint = MaterialTheme.colorScheme.secondary)
-                                        }
-                                    )
-                                    SwitchSettingItem(
-                                        title = stringResource(R.string.setcat_avoid_repetitive_songs_title),
-                                        subtitle = stringResource(R.string.setcat_avoid_repetitive_songs_desc),
-                                        checked = uiState.avoidRepetitiveSongs,
-                                        onCheckedChange = { settingsViewModel.setAvoidRepetitiveSongs(it) },
-                                        leadingIcon = {
-                                            Icon(painterResource(R.drawable.rounded_shuffle_24), null, tint = MaterialTheme.colorScheme.secondary)
-                                        }
-                                    )
-                                    SwitchSettingItem(
-                                        title = stringResource(R.string.setcat_preload_queue_enabled_title),
-                                        subtitle = stringResource(R.string.setcat_preload_queue_enabled_desc),
-                                        checked = uiState.preloadQueueEnabled,
-                                        onCheckedChange = { settingsViewModel.setPreloadQueueEnabled(it) },
-                                        leadingIcon = {
-                                            Icon(painterResource(R.drawable.rounded_queue_music_24), null, tint = MaterialTheme.colorScheme.secondary)
-                                        }
-                                    )
-                                    AnimatedVisibility(
-                                        visible = uiState.preloadQueueEnabled,
-                                        enter = expandVertically() + fadeIn(),
-                                        exit = shrinkVertically() + fadeOut()
-                                    ) {
-                                        ThemeSelectorItem(
-                                            label = stringResource(R.string.setcat_preload_queue_size_title),
-                                            description = stringResource(R.string.setcat_preload_queue_size_desc),
-                                            options = mapOf(
-                                                "1" to "1 song",
-                                                "2" to "2 songs",
-                                                "3" to "3 songs",
-                                                "5" to "5 songs",
-                                                "10" to "10 songs"
-                                            ),
-                                            selectedKey = uiState.preloadQueueSize.toString(),
-                                            onSelectionChanged = { key ->
-                                                settingsViewModel.setPreloadQueueSize(key.toInt())
-                                            },
+                                    if (!com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
+                                        SwitchSettingItem(
+                                            title = stringResource(R.string.setcat_auto_queue_enabled_title),
+                                            subtitle = stringResource(R.string.setcat_auto_queue_enabled_desc),
+                                            checked = uiState.autoQueueEnabled,
+                                            onCheckedChange = { settingsViewModel.setAutoQueueEnabled(it) },
                                             leadingIcon = {
                                                 Icon(painterResource(R.drawable.rounded_queue_music_24), null, tint = MaterialTheme.colorScheme.secondary)
                                             }
                                         )
+                                        SwitchSettingItem(
+                                            title = stringResource(R.string.setcat_avoid_repetitive_songs_title),
+                                            subtitle = stringResource(R.string.setcat_avoid_repetitive_songs_desc),
+                                            checked = uiState.avoidRepetitiveSongs,
+                                            onCheckedChange = { settingsViewModel.setAvoidRepetitiveSongs(it) },
+                                            leadingIcon = {
+                                                Icon(painterResource(R.drawable.rounded_shuffle_24), null, tint = MaterialTheme.colorScheme.secondary)
+                                            }
+                                        )
+                                        SwitchSettingItem(
+                                            title = stringResource(R.string.setcat_preload_queue_enabled_title),
+                                            subtitle = stringResource(R.string.setcat_preload_queue_enabled_desc),
+                                            checked = uiState.preloadQueueEnabled,
+                                            onCheckedChange = { settingsViewModel.setPreloadQueueEnabled(it) },
+                                            leadingIcon = {
+                                                Icon(painterResource(R.drawable.rounded_queue_music_24), null, tint = MaterialTheme.colorScheme.secondary)
+                                            }
+                                        )
+                                        AnimatedVisibility(
+                                            visible = uiState.preloadQueueEnabled,
+                                            enter = expandVertically() + fadeIn(),
+                                            exit = shrinkVertically() + fadeOut()
+                                        ) {
+                                            ThemeSelectorItem(
+                                                label = stringResource(R.string.setcat_preload_queue_size_title),
+                                                description = stringResource(R.string.setcat_preload_queue_size_desc),
+                                                options = mapOf(
+                                                    "1" to "1 song",
+                                                    "2" to "2 songs",
+                                                    "3" to "3 songs",
+                                                    "5" to "5 songs",
+                                                    "10" to "10 songs"
+                                                ),
+                                                selectedKey = uiState.preloadQueueSize.toString(),
+                                                onSelectionChanged = { key ->
+                                                    settingsViewModel.setPreloadQueueSize(key.toInt())
+                                                },
+                                                leadingIcon = {
+                                                    Icon(painterResource(R.drawable.rounded_queue_music_24), null, tint = MaterialTheme.colorScheme.secondary)
+                                                }
+                                            )
+                                        }
                                     }
                                 }
 
+                                if (!com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
                                 SettingsSubsection(title = "Download Management") {
                                     ThemeSelectorItem(
                                         label = "Download Audio Quality",
@@ -1551,6 +1560,7 @@ fun SettingsCategoryScreen(
                                             Icon(painterResource(R.drawable.rounded_music_note_24), null, tint = MaterialTheme.colorScheme.secondary)
                                         }
                                     )
+                                }
                                 }
                             }
 
