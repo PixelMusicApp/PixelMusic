@@ -34,6 +34,7 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 import java.io.File
 import com.saurav.pixelmusic.edition.EditionHooks
+import com.saurav.pixelmusic.edition.EditionUiBridge
 
 
 
@@ -74,6 +75,7 @@ class SetupViewModel @Inject constructor(
     private val userPreferencesRepository: UserPreferencesRepository,
     private val themePreferencesRepository: ThemePreferencesRepository,
     private val editionHooks: EditionHooks,
+    val editionUiBridge: EditionUiBridge,
     private val syncManager: SyncManager,
     private val backupManager: BackupManager,
     private val musicRepository: MusicRepository,
@@ -145,13 +147,13 @@ class SetupViewModel @Inject constructor(
         }
 
         viewModelScope.launch {
-            datastoreRepository.ytUsername.collect { value ->
-                _uiState.update { it.copy(ytUsername = value) }
-            }
-        }
-        viewModelScope.launch {
-            datastoreRepository.ytAvatarUrl.collect { value ->
-                _uiState.update { it.copy(ytAvatarUrl = value) }
+            editionHooks.observeYoutubeProfile().collect { profile ->
+                _uiState.update {
+                    it.copy(
+                        ytUsername = profile.username,
+                        ytAvatarUrl = profile.avatarUrl
+                    )
+                }
             }
         }
     }

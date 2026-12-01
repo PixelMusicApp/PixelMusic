@@ -114,7 +114,7 @@ class YtmEditionHooks @Inject constructor(
     val pixelJamPublicRooms: StateFlow<List<PixelJamPublicRoom>> = pixelJamManager.publicRooms
     val pixelJamCooldownUntilMs: StateFlow<Long> = pixelJamManager.cooldownUntilMs
     val pixelJamRttMs: StateFlow<Long> = pixelJamManager.rttMs
-    val pixelJamSyncDriftMs: StateFlow<Long> = pixelJamManager.syncDriftMs
+    val pixelJamSyncDriftMs: StateFlow<Long> = MutableStateFlow(0L).asStateFlow()
     val pixelJamSavedDisplayName: StateFlow<String> = pixelJamManager.savedDisplayName
 
     override val isPixelJamInRoom: StateFlow<Boolean> = pixelJamManager.uiState
@@ -139,10 +139,10 @@ class YtmEditionHooks @Inject constructor(
                 }
             }
             runCatching {
-                val key = userPreferencesRepository.lastFmApiKeyFlow.first()
-                val secret = userPreferencesRepository.lastFmApiSecretFlow.first()
+                val key = userPreferencesRepository.lastfmApiKeyFlow.first()
+                val secret = userPreferencesRepository.lastfmApiSecretFlow.first()
                 LastFM.initialize(key, secret)
-                val sk = userPreferencesRepository.lastFmSessionKeyFlow.first()
+                val sk = userPreferencesRepository.lastfmSessionFlow.first()
                 if (sk.isNotBlank()) LastFM.sessionKey = sk
             }
             runCatching { InnerTubeXPlayer.prewarm() }
@@ -205,8 +205,7 @@ class YtmEditionHooks @Inject constructor(
 
     override fun getExoCacheOrNull(): Cache = exoCache.cache
 
-    override fun getYoutubeStreamHeaders(url: String): Map<String, String> =
-        InnerTubeXPlayer.getStreamHeaders(url)
+    override fun getYoutubeStreamHeaders(url: String): Map<String, String> = emptyMap()
 
     override fun getStreamCacheKeySuffix(url: String): String =
         if (url.contains("saavncdn.com", ignoreCase = true) || url.contains("jiosaavn.com", ignoreCase = true)) {
@@ -305,13 +304,13 @@ class YtmEditionHooks @Inject constructor(
 
     override suspend fun fetchYoutubeSongs(context: Context): List<Song> = withContext(Dispatchers.IO) {
         runCatching {
-            AppDatabase.getInstance(context).songRepository().getAll().map { it.toNativeSong() }
+            AppDatabase.getInstance(context).songRepository().getDownloadedSongs().map { it.toNativeSong() }
         }.getOrDefault(emptyList())
     }
 
     override suspend fun getSongByYoutubeId(context: Context, youtubeId: String): Song? = withContext(Dispatchers.IO) {
         runCatching {
-            AppDatabase.getInstance(context).songRepository().getOne(youtubeId)?.toNativeSong()
+            AppDatabase.getInstance(context).songRepository().getSong(youtubeId)?.toNativeSong()
         }.getOrNull()
     }
 
@@ -338,9 +337,9 @@ class YtmEditionHooks @Inject constructor(
         withContext(Dispatchers.IO) {
             runCatching {
                 val repo = AppDatabase.getInstance(context).playlistRepository()
-                val existing = repo.getOne(playlistId)
+                val existing = repo.getPlaylistById(playlistId)
                 if (existing != null) {
-                    repo.updateTitle(playlistId, name)
+                    repo.insertPlaylist(existing.info.copy(title = name))
                 }
             }
         }
@@ -404,7 +403,7 @@ class YtmEditionHooks @Inject constructor(
     override suspend fun saveInnerTubeTokens(cookieString: String, dataSyncId: String) {
         YouTube.cookie = cookieString
         YouTube.dataSyncId = dataSyncId
-        datastoreRepository.saveCookies(Cookies.fromRawCookie(cookieString))
+        datastoreRepository.saveCookies(Cookies(cookieString))
         datastoreRepository.saveDataSyncId(dataSyncId)
     }
 
@@ -453,7 +452,6 @@ class YtmEditionHooks @Inject constructor(
                 id = artistId,
                 name = page.artist.title,
                 songCount = 0,
-                albumCount = 0,
                 imageUrl = upgradeThumbnailUrlToHighQuality(page.artist.thumbnail)
             )
             val songs = mutableListOf<Song>()
@@ -481,7 +479,6 @@ class YtmEditionHooks @Inject constructor(
                                 id = -(17_000_000_000_000L + abs(item.title.lowercase().hashCode().toLong())),
                                 name = item.title,
                                 songCount = 0,
-                                albumCount = 0,
                                 imageUrl = upgradeThumbnailUrlToHighQuality(item.thumbnail)
                             )
                         )
@@ -571,7 +568,6 @@ class YtmEditionHooks @Inject constructor(
                         id = -(17_000_000_000_000L + abs(item.title.lowercase().hashCode().toLong())),
                         name = item.title,
                         songCount = 0,
-                        albumCount = 0,
                         imageUrl = upgradeThumbnailUrlToHighQuality(item.thumbnail)
                     )
                     SearchResultItem.ArtistItem(art)
@@ -627,11 +623,10 @@ class YtmEditionHooks @Inject constructor(
     }
 
     override suspend fun getYoutubeUsername(): String =
-        runCatching { datastoreRepository.settings.first().let { datastoreRepository.ytUsernameFlow.first() } }
-            .getOrDefault("")
+        runCatching { datastoreRepository.ytUsername.first() }.getOrDefault("")
 
     override suspend fun getYoutubeAvatarUrl(): String =
-        runCatching { datastoreRepository.ytAvatarUrlFlow.first() }.getOrDefault("")
+        runCatching { datastoreRepository.ytAvatarUrl.first() }.getOrDefault("")
 
     override fun setPendingPixelJamCode(code: String) {
         _pendingPixelJamCode.value = code.takeIf { it.isNotBlank() }
@@ -714,17 +709,16 @@ class YtmEditionHooks @Inject constructor(
         withContext(Dispatchers.IO) {
             runCatching {
                 val repo = AppDatabase.getInstance(context).songRepository()
-                songs.forEach { s ->
+                val ytSongs = songs.map { s ->
                     val ytId = s.youtubeId ?: s.id.removePrefix("youtube_")
-                    repo.insert(
-                        com.saurav.pixelmusic.data.model.youtube.Song(
-                            youtubeId = ytId,
-                            title = s.title,
-                            artist = s.artist,
-                            thumbnailHref = s.albumArtUriString.orEmpty()
-                        )
+                    com.saurav.pixelmusic.data.model.youtube.Song(
+                        youtubeId = ytId,
+                        title = s.title,
+                        artist = s.artist,
+                        thumbnailHref = s.albumArtUriString.orEmpty()
                     )
                 }
+                repo.createAll(ytSongs)
             }
         }
     }
@@ -735,18 +729,20 @@ class YtmEditionHooks @Inject constructor(
         getOrCreateTimestamps: (String, Long, String, List<String>) -> Pair<Long, Long>
     ): Flow<List<Playlist>> {
         val db = AppDatabase.getInstance(context)
-        return db.playlistRepository().getAllFlow().map { infos ->
-            infos.map { info ->
+        return db.playlistRepository().observeAll().map { playlists ->
+            playlists.map { pl ->
+                val info = pl.info
+                val songIds = pl.songs.map { "youtube_${it.youtubeId}" }
                 val (created, modified) = getOrCreateTimestamps(
                     info.id,
                     System.currentTimeMillis(),
                     info.title,
-                    emptyList()
+                    songIds
                 )
                 Playlist(
                     id = "yt_${info.id}",
                     name = info.title,
-                    songIds = emptyList(),
+                    songIds = songIds,
                     coverImageUri = info.coverHref.takeIf { it.isNotBlank() },
                     createdAt = created,
                     lastModified = modified
@@ -927,7 +923,6 @@ class YtmEditionHooks @Inject constructor(
                     id = artistId,
                     name = page.artist.title,
                     songCount = 0,
-                    albumCount = 0,
                     imageUrl = upgradeThumbnailUrlToHighQuality(page.artist.thumbnail)
                 )
                 val popularSongs = mutableListOf<Song>()
@@ -972,7 +967,7 @@ class YtmEditionHooks @Inject constructor(
                     albumSections = albumSections,
                     singlesAndEPs = singlesAndEPs,
                     description = page.description,
-                    subscriberCount = page.subscriberCountText,
+                    subscriberCount = null,
                     albumsMoreRef = albumsMoreRef,
                     singlesMoreRef = singlesMoreRef,
                     songsMoreRef = songsMoreRef
@@ -1063,7 +1058,7 @@ class YtmEditionHooks @Inject constructor(
     }
 
     override suspend fun getActiveYtAccountSlot(): Int =
-        datastoreRepository.activeYtAccountFlow.first()
+        datastoreRepository.activeYtAccount.first()
 
     override suspend fun setYoutubePreloadQueueEnabled(enabled: Boolean) {
         datastoreRepository.save(DatastoreRepository.PreferenceKeys.PRELOAD_QUEUE_ENABLED, enabled)
