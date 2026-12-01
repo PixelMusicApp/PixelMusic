@@ -1,0 +1,56 @@
+package com.saurav.pixelmusic.edition
+
+import androidx.compose.runtime.Composable
+import androidx.navigation.NavGraphBuilder
+import androidx.navigation.NavHostController
+import com.saurav.pixelmusic.data.model.Song
+import com.saurav.pixelmusic.presentation.viewmodel.PlayerViewModel
+import com.saurav.pixelmusic.presentation.viewmodel.SettingsViewModel
+import javax.inject.Inject
+import javax.inject.Singleton
+
+@Singleton
+class OfflineEditionUiBridge @Inject constructor() : EditionUiBridge {
+    override fun registerYtmRoutes(
+        builder: NavGraphBuilder,
+        navController: NavHostController,
+        playerViewModel: PlayerViewModel
+    ) = Unit
+
+    override fun registerSetupAuthRoute(
+        builder: NavGraphBuilder,
+        setupNavController: NavHostController
+    ) = Unit
+
+    @Composable
+    override fun PixelJamSheetHost(
+        playerViewModel: PlayerViewModel,
+        onDismiss: () -> Unit
+    ) = Unit
+
+    @Composable
+    override fun MusicRecognitionOverlayHost(
+        visible: Boolean,
+        onDismiss: () -> Unit,
+        onSongRecognized: (Song) -> Unit
+    ) = Unit
+
+    @Composable
+    override fun ExpandableAccountCardHost(
+        navController: NavHostController,
+        settingsViewModel: SettingsViewModel
+    ) = Unit
+
+    @Composable
+    override fun HomeFavoriteArtistReleasesHost(
+        navController: NavHostController,
+        playerViewModel: PlayerViewModel
+    ) = Unit
+
+    @Composable
+    override fun DailyMixGenSheetHost(
+        playerViewModel: PlayerViewModel,
+        showSheet: Boolean,
+        onDismiss: () -> Unit
+    ) = Unit
+}

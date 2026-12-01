@@ -1,0 +1,198 @@
+package com.saurav.pixelmusic.edition
+
+import android.app.Application
+import android.content.Context
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.datasource.cache.Cache
+import com.saurav.pixelmusic.data.database.FavoritesDao
+import com.saurav.pixelmusic.data.database.LocalPlaylistDao
+import com.saurav.pixelmusic.data.database.MusicDao
+import com.saurav.pixelmusic.data.model.Album
+import com.saurav.pixelmusic.data.model.Artist
+import com.saurav.pixelmusic.data.model.SearchFilterType
+import com.saurav.pixelmusic.data.model.SearchResultItem
+import com.saurav.pixelmusic.data.model.Song
+import com.saurav.pixelmusic.data.preferences.UserPreferencesRepository
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.StateFlow
+import java.io.File
+
+data class YoutubeArtistDetailsResult(
+    val artist: Artist,
+    val songs: List<Song>,
+    val albums: List<Album>,
+    val singles: List<Album>,
+    val relatedArtists: List<Artist>
+)
+
+interface EditionHooks {
+    fun onAppCreate(
+        app: Application,
+        startupScope: CoroutineScope,
+        userPreferencesRepository: UserPreferencesRepository
+    )
+
+    fun onServiceCreate(
+        player: Player,
+        context: Context,
+        serviceScope: CoroutineScope
+    )
+
+    fun onServicePlayerStateChanged(
+        isPlaying: Boolean,
+        mediaItem: MediaItem?,
+        durationMs: Long
+    )
+
+    fun onServiceDestroy(player: Player)
+
+    fun leavePixelJamIfActive()
+
+    fun getExoCacheOrNull(): Cache?
+
+    fun getYoutubeStreamHeaders(url: String): Map<String, String>
+
+    fun getStreamCacheKeySuffix(url: String): String
+
+    fun evictExoCacheSpans(cleanYtId: String)
+
+    fun clearAllYoutubeStreamCaches()
+
+    fun invalidateYoutubeStreamCache(ytId: String)
+
+    fun invalidateAndRefreshYoutubeSession(ytId: String)
+
+    suspend fun resolveYoutubePlayerUrl(
+        context: Context,
+        youtubeId: String,
+        title: String,
+        artist: String,
+        allowLocal: Boolean = true
+    ): String?
+
+    suspend fun resolveJioSaavnFallbackUrl(
+        youtubeId: String,
+        title: String,
+        artist: String,
+        durationMs: Long,
+        preferKbps: Int = 160
+    ): String?
+
+    suspend fun resolveShareStreamCandidates(
+        context: Context,
+        videoId: String,
+        title: String,
+        artist: String,
+        durationMs: Long,
+        tryCandidate: suspend (label: String, url: String, headers: Map<String, String>) -> File?
+    ): File?
+
+    fun registerLocalFilePath(youtubeId: String, path: String)
+
+    fun getCachedStreamMimeType(videoId: String): String?
+
+    fun getHighResThumbnailUrl(url: String?): String?
+
+    suspend fun fetchYoutubeSongs(context: Context): List<Song>
+
+    suspend fun getSongByYoutubeId(context: Context, youtubeId: String): Song?
+
+    suspend fun likeYoutubeVideo(youtubeId: String, isFavorite: Boolean)
+
+    suspend fun updateYoutubePlaylist(
+        context: Context,
+        playlistId: String,
+        name: String,
+        songIds: List<String>,
+        coverImageUri: String?,
+        coverColorArgb: Int?,
+        coverIconName: String?,
+        coverShapeType: String?,
+        coverShapeDetail1: Float?,
+        coverShapeDetail2: Float?,
+        coverShapeDetail3: Float?,
+        coverShapeDetail4: Float?
+    )
+
+    suspend fun addSongsToYoutubePlaylist(
+        context: Context,
+        playlistId: String,
+        songIdsToAdd: List<String>,
+        musicDao: MusicDao
+    ): Boolean
+
+    suspend fun syncYoutubeLibrary(force: Boolean = false)
+
+    suspend fun syncYoutubeLikedSongs()
+
+    suspend fun syncYoutubeFullWorker(
+        context: Context,
+        musicDao: MusicDao,
+        favoritesDao: FavoritesDao,
+        localPlaylistDao: LocalPlaylistDao,
+        userPreferencesRepository: UserPreferencesRepository
+    )
+
+    suspend fun resolveOnlineTrackForAi(query: String): Song?
+
+    suspend fun fetchRemotePlaylist(
+        url: String,
+        onProgress: (Int, Int) -> Unit
+    ): Pair<String, List<Song>>?
+
+    suspend fun saveInnerTubeTokens(cookieString: String, dataSyncId: String)
+
+    fun hasYoutubeLoginCookie(): Boolean
+
+    suspend fun fetchYoutubeHistory(): List<Song>
+
+    suspend fun fetchYoutubePlaylistSongs(playlistId: String): List<Song>
+
+    suspend fun fetchYoutubeAlbumSongs(browseId: String): Pair<Album?, List<Song>>?
+
+    suspend fun fetchYoutubeArtistDetails(browseId: String): YoutubeArtistDetailsResult?
+
+    suspend fun fetchDailyMixYoutubeSupplement(
+        seedSong: Song,
+        existingIds: Set<String>,
+        limit: Int,
+        hideExplicit: Boolean,
+        hideVideo: Boolean
+    ): List<Song>
+
+    suspend fun searchYoutube(
+        query: String,
+        filter: SearchFilterType,
+        limit: Int = 20
+    ): List<SearchResultItem>
+
+    suspend fun getSearchSuggestions(query: String): List<String>
+
+    suspend fun loadMoreSearch(
+        query: String,
+        filter: SearchFilterType
+    ): List<SearchResultItem>
+
+    suspend fun prefetchTopYoutubeSong(context: Context, song: Song)
+
+    suspend fun getYoutubePlayableSong(videoId: String): Song?
+
+    suspend fun getRadioQueueSongs(videoId: String?, playlistId: String?): List<Song>
+
+    suspend fun getRelatedSongs(videoId: String): List<Song>
+
+    suspend fun clearYoutubeDownloads(context: Context)
+
+    suspend fun getYoutubeUsername(): String
+
+    suspend fun getYoutubeAvatarUrl(): String
+
+    val isPixelJamInRoom: StateFlow<Boolean>
+
+    fun setPendingPixelJamCode(code: String)
+
+    fun openPixelJamSheet()
+
+    fun closePixelJamSheet()
+}
