@@ -31,6 +31,34 @@ data class YoutubeArtistDetailsResult(
     val relatedArtists: List<Artist>
 )
 
+data class ArtistBrowseMoreRef(val browseId: String, val params: String? = null)
+
+data class ArtistAlbumSectionData(
+    val albumId: Long,
+    val title: String,
+    val year: Int?,
+    val albumArtUriString: String?,
+    val browseId: String?
+)
+
+data class ArtistFullPageResult(
+    val artist: Artist,
+    val popularSongs: List<Song>,
+    val albumSections: List<ArtistAlbumSectionData>,
+    val singlesAndEPs: List<ArtistAlbumSectionData>,
+    val description: String?,
+    val subscriberCount: String?,
+    val albumsMoreRef: ArtistBrowseMoreRef?,
+    val singlesMoreRef: ArtistBrowseMoreRef?,
+    val songsMoreRef: ArtistBrowseMoreRef?
+)
+
+data class ArtistItemsPageResult(
+    val albums: List<ArtistAlbumSectionData> = emptyList(),
+    val songs: List<Song> = emptyList(),
+    val continuation: String? = null
+)
+
 interface EditionHooks {
     fun onAppCreate(
         app: Application,
@@ -264,4 +292,10 @@ interface EditionHooks {
     suspend fun searchYoutubeArtistBrowseId(artistName: String): String?
 
     suspend fun loadYoutubeArtistMoreItems(browseId: String?, params: String?): List<Any>
+
+    suspend fun fetchFullYoutubeArtistPage(browseId: String): ArtistFullPageResult?
+
+    suspend fun fetchYoutubeArtistItems(ref: ArtistBrowseMoreRef): ArtistItemsPageResult?
+
+    suspend fun fetchYoutubeArtistItemsContinuation(continuation: String): ArtistItemsPageResult?
 }
