@@ -16,7 +16,9 @@ import com.saurav.pixelmusic.data.model.SearchFilterType
 import com.saurav.pixelmusic.data.model.SearchResultItem
 import com.saurav.pixelmusic.data.model.Song
 import kotlinx.coroutines.flow.Flow
+import com.saurav.pixelmusic.data.preferences.PlaylistPreferencesRepository
 import com.saurav.pixelmusic.data.preferences.UserPreferencesRepository
+import com.saurav.pixelmusic.data.repository.MusicRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.StateFlow
 import java.io.File
@@ -133,7 +135,7 @@ interface EditionHooks {
         context: Context,
         musicDao: MusicDao,
         favoritesDao: FavoritesDao,
-        localPlaylistDao: LocalPlaylistDao,
+        playlistPreferencesRepository: PlaylistPreferencesRepository,
         userPreferencesRepository: UserPreferencesRepository
     )
 
@@ -213,4 +215,39 @@ interface EditionHooks {
         rawId: String,
         songIdToRemove: String
     )
+
+    suspend fun fetchYoutubeSongDetailsForImport(
+        youtubeId: String,
+        fallbackTitle: String,
+        fallbackArtist: String,
+        fallbackDuration: Long = 0L,
+        fallbackAlbum: String = "YouTube Music"
+    ): Song
+
+    suspend fun searchYoutubeSongForImport(
+        title: String,
+        artist: String,
+        fallbackDuration: Long = 0L,
+        fallbackAlbum: String = "YouTube Music"
+    ): Song?
+
+    suspend fun fetchYouTubeLinkPlaylistForImport(
+        playlistId: String,
+        musicRepository: MusicRepository,
+        onProgress: (Int, Int, String, String) -> Unit
+    ): Triple<String, List<Song>, String>?
+
+    suspend fun fetchSpotifyLinkPlaylistForImport(
+        playlistId: String,
+        isAlbum: Boolean,
+        isTrack: Boolean,
+        musicRepository: MusicRepository,
+        onProgress: (Int, Int, String, String) -> Unit
+    ): Triple<String, List<Song>, Int>?
+
+    suspend fun uploadPlaylistToYouTubeMusic(
+        name: String,
+        songs: List<Song>,
+        onProgress: (Int, Int) -> Unit
+    ): Result<String>
 }

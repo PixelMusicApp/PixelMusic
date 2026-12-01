@@ -14,7 +14,9 @@ import com.saurav.pixelmusic.data.model.Playlist
 import com.saurav.pixelmusic.data.model.SearchFilterType
 import com.saurav.pixelmusic.data.model.SearchResultItem
 import com.saurav.pixelmusic.data.model.Song
+import com.saurav.pixelmusic.data.preferences.PlaylistPreferencesRepository
 import com.saurav.pixelmusic.data.preferences.UserPreferencesRepository
+import com.saurav.pixelmusic.data.repository.MusicRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -129,7 +131,7 @@ class OfflineEditionHooks @Inject constructor() : EditionHooks {
         context: Context,
         musicDao: MusicDao,
         favoritesDao: FavoritesDao,
-        localPlaylistDao: LocalPlaylistDao,
+        playlistPreferencesRepository: PlaylistPreferencesRepository,
         userPreferencesRepository: UserPreferencesRepository
     ) = Unit
 
@@ -209,4 +211,46 @@ class OfflineEditionHooks @Inject constructor() : EditionHooks {
         rawId: String,
         songIdToRemove: String
     ) = Unit
+
+    override suspend fun fetchYoutubeSongDetailsForImport(
+        youtubeId: String,
+        fallbackTitle: String,
+        fallbackArtist: String,
+        fallbackDuration: Long,
+        fallbackAlbum: String
+    ): Song = Song.emptySong().copy(
+        id = "youtube_$youtubeId",
+        title = fallbackTitle,
+        artist = fallbackArtist,
+        album = fallbackAlbum,
+        duration = fallbackDuration,
+        youtubeId = youtubeId
+    )
+
+    override suspend fun searchYoutubeSongForImport(
+        title: String,
+        artist: String,
+        fallbackDuration: Long,
+        fallbackAlbum: String
+    ): Song? = null
+
+    override suspend fun fetchYouTubeLinkPlaylistForImport(
+        playlistId: String,
+        musicRepository: MusicRepository,
+        onProgress: (Int, Int, String, String) -> Unit
+    ): Triple<String, List<Song>, String>? = null
+
+    override suspend fun fetchSpotifyLinkPlaylistForImport(
+        playlistId: String,
+        isAlbum: Boolean,
+        isTrack: Boolean,
+        musicRepository: MusicRepository,
+        onProgress: (Int, Int, String, String) -> Unit
+    ): Triple<String, List<Song>, Int>? = null
+
+    override suspend fun uploadPlaylistToYouTubeMusic(
+        name: String,
+        songs: List<Song>,
+        onProgress: (Int, Int) -> Unit
+    ): Result<String> = Result.failure(UnsupportedOperationException("Not available in offline edition"))
 }

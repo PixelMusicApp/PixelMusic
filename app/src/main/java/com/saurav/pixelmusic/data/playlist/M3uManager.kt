@@ -10,12 +10,7 @@ import java.io.BufferedReader
 import java.io.InputStreamReader
 import javax.inject.Inject
 import javax.inject.Singleton
-import saurav.shru.pixelmusic.innertube.YouTube
-import saurav.shru.pixelmusic.innertube.models.SongItem
-import saurav.shru.pixelmusic.innertube.models.filterVideo
-import com.saurav.pixelmusic.data.remote.youtube.YoutubeHelper
-import com.saurav.pixelmusic.data.remote.youtube.YoutubeRequestHelper
-import com.saurav.pixelmusic.data.remote.youtube.toNativeSong
+import com.saurav.pixelmusic.edition.EditionHooks
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -26,7 +21,8 @@ import kotlinx.coroutines.withContext
 @Singleton
 class M3uManager @Inject constructor(
     @ApplicationContext private val context: Context,
-    private val musicRepository: MusicRepository
+    private val musicRepository: MusicRepository,
+    private val editionHooks: EditionHooks
 ) {
 
     private fun getSongExportPath(song: Song): String {
@@ -67,86 +63,25 @@ class M3uManager @Inject constructor(
         fallbackArtist: String,
         fallbackDuration: Long = 0L,
         fallbackAlbum: String = "YouTube Music"
-    ): Song {
-        // 1. Try Next API to get full metadata (album, art, artists)
-        try {
-            val nextResult = YouTube.next(
-                saurav.shru.pixelmusic.innertube.models.WatchEndpoint(videoId = youtubeId)
-            ).getOrNull()
-            val songItem = nextResult?.items?.firstOrNull { it.id == youtubeId }
-            if (songItem != null) {
-                val ySong = songItem.toNativeSong()
-                return ySong.copy(
-                    title = if (fallbackTitle != "YouTube Song" && fallbackTitle.isNotBlank()) fallbackTitle else ySong.title,
-                    artist = if (fallbackArtist != "Unknown Artist" && fallbackArtist.isNotBlank()) fallbackArtist else ySong.artist,
-                    duration = if (fallbackDuration > 0) fallbackDuration else ySong.duration,
-                    album = if (fallbackAlbum != "YouTube Music" && fallbackAlbum.isNotBlank()) fallbackAlbum else ySong.album
-                )
-            }
-        } catch (e: Exception) {
-            // ignore and fallback
-        }
-
-        // 2. Try Player API
-        return try {
-            val jsonString = YoutubeRequestHelper.getPlayerInfo(youtubeId)
-            val ySong = YoutubeHelper.extractSongInfo(jsonString).toNativeSong()
-            ySong.copy(
-                title = if (fallbackTitle != "YouTube Song" && fallbackTitle.isNotBlank()) fallbackTitle else ySong.title,
-                artist = if (fallbackArtist != "Unknown Artist" && fallbackArtist.isNotBlank()) fallbackArtist else ySong.artist,
-                duration = if (fallbackDuration > 0) fallbackDuration else ySong.duration,
-                album = if (fallbackAlbum != "YouTube Music" && fallbackAlbum.isNotBlank()) fallbackAlbum else ySong.album
-            )
-        } catch (e: Exception) {
-            val songId = "youtube_$youtubeId"
-            val artistId = -(17_000_000_000_000L + kotlin.math.abs(fallbackArtist.lowercase().hashCode().toLong()))
-            val albumId = -(16_000_000_000_000L + kotlin.math.abs(fallbackAlbum.lowercase().hashCode().toLong()))
-            Song(
-                id = songId,
-                title = fallbackTitle,
-                artist = fallbackArtist,
-                artistId = artistId,
-                album = fallbackAlbum,
-                albumId = albumId,
-                path = "",
-                contentUriString = "youtube://$youtubeId",
-                albumArtUriString = "https://i.ytimg.com/vi/$youtubeId/hqdefault.jpg",
-                duration = fallbackDuration,
-                genre = "YouTube",
-                mimeType = "audio/webm",
-                bitrate = 128,
-                sampleRate = 44100,
-                youtubeId = youtubeId
-            )
-        }
-    }
+    ): Song = editionHooks.fetchYoutubeSongDetailsForImport(
+        youtubeId = youtubeId,
+        fallbackTitle = fallbackTitle,
+        fallbackArtist = fallbackArtist,
+        fallbackDuration = fallbackDuration,
+        fallbackAlbum = fallbackAlbum
+    )
 
     private suspend fun searchAndFetchYoutubeSong(
         title: String,
         artist: String,
         fallbackDuration: Long = 0L,
         fallbackAlbum: String = "YouTube Music"
-    ): Song? {
-        val songItem = try {
-            val query = "$title $artist"
-            val result = YouTube.search(query, YouTube.SearchFilter.FILTER_SONG).getOrNull()
-            val songsList = result?.items?.filterIsInstance<SongItem>()?.filterVideo(true).orEmpty()
-            // Prefer ATV (official audio tracks)
-            songsList.firstOrNull {
-                val musicVideoType = it.endpoint?.watchEndpointMusicSupportedConfigs?.watchEndpointMusicConfig?.musicVideoType
-                musicVideoType == "MUSIC_VIDEO_TYPE_ATV"
-            } ?: songsList.firstOrNull()
-        } catch (e: Exception) {
-            null
-        } ?: return null
-
-        return songItem.toNativeSong().copy(
-            title = if (title.isNotBlank()) title else songItem.toNativeSong().title,
-            artist = if (artist.isNotBlank()) artist else songItem.toNativeSong().artist,
-            duration = if (fallbackDuration > 0) fallbackDuration else songItem.toNativeSong().duration,
-            album = if (fallbackAlbum != "YouTube Music" && fallbackAlbum.isNotBlank()) fallbackAlbum else songItem.toNativeSong().album
-        )
-    }
+    ): Song? = editionHooks.searchYoutubeSongForImport(
+        title = title,
+        artist = artist,
+        fallbackDuration = fallbackDuration,
+        fallbackAlbum = fallbackAlbum
+    )
 
     // ---------- Playlist link import ----------
 
@@ -309,7 +244,7 @@ class M3uManager @Inject constructor(
             currentUrl = "https://$currentUrl"
         }
 
-        val client = YoutubeHelper.client.newBuilder()
+        val client = okhttp3.OkHttpClient.Builder()
             .followRedirects(true)
             .followSslRedirects(true)
             .build()
@@ -444,39 +379,13 @@ class M3uManager @Inject constructor(
         playlistId: String,
         onProgress: (Int, Int, String, String) -> Unit,
     ): LinkImportResult {
-        val cleanId = playlistId.removePrefix("VL")
-        if (cleanId.startsWith("MPREb_")) {
-            val albumPage = YouTube.album(cleanId).getOrThrow()
-            val songs = albumPage.songs.map { it.toNativeSong() }
-            if (songs.isNotEmpty()) musicRepository.insertYoutubeSongs(songs)
-            return LinkImportResult(
-                name = albumPage.album.title.ifBlank { "Imported Album" },
-                songs = songs,
-                failedCount = 0,
-                sourceLabel = "YouTube Music Album"
-            )
-        }
-
-        val first = YouTube.playlist(cleanId).getOrThrow()
-        val items = first.songs.toMutableList()
-        onProgress(items.size, -1, first.playlist.title, "")
-        var continuation = first.songsContinuation?.takeUnless { it.isBlank() }
-            ?: first.continuation?.takeUnless { it.isBlank() }
-        var pages = 1
-        while (continuation != null && pages < 20) {
-            val page = YouTube.playlistContinuation(continuation).getOrThrow()
-            items += page.songs
-            onProgress(items.size, -1, first.playlist.title, "")
-            continuation = page.continuation?.takeUnless { it.isBlank() }
-            pages++
-        }
-        val songs = items.map { it.toNativeSong() }
-        if (songs.isNotEmpty()) musicRepository.insertYoutubeSongs(songs)
+        val result = editionHooks.fetchYouTubeLinkPlaylistForImport(playlistId, musicRepository, onProgress)
+            ?: throw IllegalArgumentException("YouTube playlist import is not available in this edition.")
         return LinkImportResult(
-            name = first.playlist.title.ifBlank { "Imported Playlist" },
-            songs = songs,
+            name = result.first,
+            songs = result.second,
             failedCount = 0,
-            sourceLabel = "YouTube Music",
+            sourceLabel = result.third,
         )
     }
 
@@ -486,38 +395,13 @@ class M3uManager @Inject constructor(
         isTrack: Boolean = false,
         onProgress: (Int, Int, String, String) -> Unit,
     ): LinkImportResult {
-        val spotify = com.saurav.pixelmusic.data.remote.spotify.SpotifyPlaylistClient(YoutubeHelper.client)
-        val (name, tracks) = spotify.fetchPlaylist(playlistId, isAlbum, isTrack)
-        val total = tracks.size
-        val resolvedSongs = arrayOfNulls<Song>(total)
-        val failedCount = java.util.concurrent.atomic.AtomicInteger(0)
-        val semaphore = Semaphore(5)
-        withContext(Dispatchers.IO) {
-            val deferreds = tracks.mapIndexed { index, track ->
-                async {
-                    semaphore.withPermit {
-                        val song = try {
-                            searchAndFetchYoutubeSong(track.title, track.artist, track.durationMs)
-                        } catch (_: Exception) { null }
-                        if (song != null) {
-                            resolvedSongs[index] = song
-                        } else {
-                            failedCount.incrementAndGet()
-                        }
-                        onProgress(index + 1, total, track.title, track.artist)
-                    }
-                }
-            }
-            deferreds.awaitAll()
-        }
-        val songs = resolvedSongs.filterNotNull()
-        if (songs.isNotEmpty()) musicRepository.insertYoutubeSongs(songs)
-        val defaultName = if (isTrack) "Spotify Track" else if (isAlbum) "Spotify Album" else "Spotify Playlist"
+        val result = editionHooks.fetchSpotifyLinkPlaylistForImport(playlistId, isAlbum, isTrack, musicRepository, onProgress)
+            ?: throw IllegalArgumentException("Spotify playlist import is not available in this edition.")
         val label = if (isTrack) "Spotify Track" else if (isAlbum) "Spotify Album" else "Spotify"
         return LinkImportResult(
-            name = name.ifBlank { defaultName },
-            songs = songs,
-            failedCount = failedCount.get(),
+            name = result.first,
+            songs = result.second,
+            failedCount = result.third,
             sourceLabel = label,
         )
     }
@@ -530,23 +414,7 @@ class M3uManager @Inject constructor(
         name: String,
         songs: List<Song>,
         onProgress: (current: Int, total: Int) -> Unit = { _, _ -> },
-    ): Result<String> = withContext(Dispatchers.IO) {
-        runCatching {
-            val remoteId = YouTube.createPlaylist(name).getOrThrow()
-            val videoIds = songs.mapNotNull { song ->
-                song.youtubeId
-                    ?: song.id.takeIf { it.startsWith("youtube_") }?.substringAfter("youtube_")
-                    ?: song.contentUriString.takeIf { it.startsWith("youtube://") }?.substringAfter("youtube://")
-            }.distinct()
-            videoIds.forEachIndexed { index, videoId ->
-                try {
-                    YouTube.addToPlaylist(remoteId, videoId)
-                } catch (_: Exception) { }
-                onProgress(index + 1, videoIds.size)
-            }
-            remoteId
-        }
-    }
+    ): Result<String> = editionHooks.uploadPlaylistToYouTubeMusic(name, songs, onProgress)
 
     suspend fun parseM3u(
         uri: Uri,

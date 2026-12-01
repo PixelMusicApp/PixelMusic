@@ -1592,7 +1592,11 @@ private fun ShareableCard(
             ShareThemeStyle.BLURRED_ARTWORK -> {
                 Box(modifier = Modifier.fillMaxSize()) {
                     SmartImage(
-                        model = com.saurav.pixelmusic.data.remote.youtube.YoutubeHelper.getHighResThumbnailUrl(song.albumArtUriString) ?: song.albumArtUriString,
+                        model = song.albumArtUriString?.let { url ->
+                            if (url.contains("googleusercontent.com") || url.contains("yt3.ggpht.com")) {
+                                url.replace(Regex("=w\\d+-h\\d+[^&]*"), "=w1080-h1080-l90-rj").replace(Regex("=s\\d+[^&]*"), "=s1080")
+                            } else url
+                        } ?: song.albumArtUriString,
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
                         targetSize = Size.ORIGINAL,
@@ -1617,7 +1621,11 @@ private fun ShareableCard(
             ShareThemeStyle.ARTWORK_CLEAN -> {
                 Box(modifier = Modifier.fillMaxSize()) {
                     SmartImage(
-                        model = com.saurav.pixelmusic.data.remote.youtube.YoutubeHelper.getHighResThumbnailUrl(song.albumArtUriString) ?: song.albumArtUriString,
+                        model = song.albumArtUriString?.let { url ->
+                            if (url.contains("googleusercontent.com") || url.contains("yt3.ggpht.com")) {
+                                url.replace(Regex("=w\\d+-h\\d+[^&]*"), "=w1080-h1080-l90-rj").replace(Regex("=s\\d+[^&]*"), "=s1080")
+                            } else url
+                        } ?: song.albumArtUriString,
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
                         targetSize = Size.ORIGINAL,
@@ -1860,7 +1868,11 @@ private fun SongMiniCard(
             contentAlignment = Alignment.Center
         ) {
             SmartImage(
-                model = com.saurav.pixelmusic.data.remote.youtube.YoutubeHelper.getHighResThumbnailUrl(song.albumArtUriString) ?: song.albumArtUriString,
+                model = song.albumArtUriString?.let { url ->
+                    if (url.contains("googleusercontent.com") || url.contains("yt3.ggpht.com")) {
+                        url.replace(Regex("=w\\d+-h\\d+[^&]*"), "=w1080-h1080-l90-rj").replace(Regex("=s\\d+[^&]*"), "=s1080")
+                    } else url
+                } ?: song.albumArtUriString,
                 contentDescription = "Tap to change shape",
                 contentScale = ContentScale.Crop,
                 targetSize = Size.ORIGINAL,
