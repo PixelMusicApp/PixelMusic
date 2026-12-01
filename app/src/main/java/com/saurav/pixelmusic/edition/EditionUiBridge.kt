@@ -1,5 +1,6 @@
 package com.saurav.pixelmusic.edition
 
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.Composable
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
@@ -11,7 +12,8 @@ interface EditionUiBridge {
     fun registerYtmRoutes(
         builder: NavGraphBuilder,
         navController: NavHostController,
-        playerViewModel: PlayerViewModel
+        playerViewModel: PlayerViewModel,
+        paddingValues: PaddingValues
     )
 
     fun registerSetupAuthRoute(

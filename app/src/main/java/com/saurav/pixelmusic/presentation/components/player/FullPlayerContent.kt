@@ -1641,8 +1641,7 @@ fun FullPlayerContent(
                     )
                 }
 
-                val pjUiState by playerViewModel.pixelJamUiState.collectAsStateWithLifecycle()
-                val ltActive = pjUiState is com.saurav.pixelmusic.data.session.PixelJamUiState.InRoom
+                val ltActive by playerViewModel.isPixelJamInRoom.collectAsStateWithLifecycle()
 
                 Row(
                     modifier = Modifier.padding(end = 14.dp),
@@ -1695,26 +1694,28 @@ fun FullPlayerContent(
                         }
                     }
 
-                    // 2. PixelJam Button (Expressive rounded square matching Cast & Queue)
-                    Box(
-                        modifier = Modifier
-                            .size(width = 44.dp, height = 48.dp)
-                            .clip(topLtShape)
-                            .background(
-                                if (ltActive) MaterialTheme.colorScheme.primary else topBarButtonBg,
-                                topLtShape
+                    // 2. PixelJam Button (YTM edition only)
+                    if (!com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
+                        Box(
+                            modifier = Modifier
+                                .size(width = 44.dp, height = 48.dp)
+                                .clip(topLtShape)
+                                .background(
+                                    if (ltActive) MaterialTheme.colorScheme.primary else topBarButtonBg,
+                                    topLtShape
+                                )
+                                .clickable(enabled = !aodVisible) {
+                                    playerViewModel.openPixelJamSheet()
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.rounded_group_24),
+                                contentDescription = stringResource(R.string.pixeljam),
+                                tint = if (ltActive) MaterialTheme.colorScheme.onPrimary else topBarIconColor,
+                                modifier = Modifier.size(24.dp)
                             )
-                            .clickable(enabled = !aodVisible) {
-                                playerViewModel.openPixelJamSheet()
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.rounded_group_24),
-                            contentDescription = stringResource(R.string.pixeljam),
-                            tint = if (ltActive) MaterialTheme.colorScheme.onPrimary else topBarIconColor,
-                            modifier = Modifier.size(24.dp)
-                        )
+                        }
                     }
 
                     // 3. Queue Button (D shape D)

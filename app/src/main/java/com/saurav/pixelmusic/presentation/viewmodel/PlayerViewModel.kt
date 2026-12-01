@@ -19,6 +19,7 @@ import com.saurav.pixelmusic.data.database.serializeArtistRefs
 import com.saurav.pixelmusic.data.database.MusicDao
 import com.saurav.pixelmusic.edition.ArtistBrowseMoreRef
 import com.saurav.pixelmusic.edition.EditionHooks
+import com.saurav.pixelmusic.edition.EditionUiBridge
 import com.saurav.pixelmusic.edition.PlayerPixelJamBridge
 import kotlinx.coroutines.flow.first
 import android.media.MediaMetadataRetriever
@@ -282,6 +283,7 @@ class PlayerViewModel @Inject constructor(
     private val musicRepository: MusicRepository,
     val userPreferencesRepository: UserPreferencesRepository,
     val editionHooks: EditionHooks,
+    val editionUiBridge: EditionUiBridge,
     private val aiPreferencesRepository: AiPreferencesRepository,
     private val themePreferencesRepository: ThemePreferencesRepository,
     private val albumArtThemeDao: AlbumArtThemeDao,

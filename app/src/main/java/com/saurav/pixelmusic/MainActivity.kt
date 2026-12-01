@@ -35,11 +35,9 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import com.saurav.pixelmusic.data.model.Song
-import com.saurav.pixelmusic.data.remote.youtube.toNativeSong
-import saurav.shru.pixelmusic.innertube.YouTube
-import saurav.shru.pixelmusic.innertube.models.SongItem
+import com.saurav.pixelmusic.edition.EditionHooks
+import com.saurav.pixelmusic.edition.EditionUiBridge
 import com.saurav.pixelmusic.presentation.components.HomeShuffleFab
-import com.saurav.pixelmusic.presentation.components.MusicRecognitionOverlay
 import com.saurav.pixelmusic.presentation.components.PixelToastHost
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -230,7 +228,9 @@ class MainActivity : ComponentActivity() {
     @Inject
     lateinit var syncManager: SyncManager
     @Inject
-    lateinit var datastoreRepository: com.saurav.pixelmusic.data.remote.youtube.DatastoreRepository
+    lateinit var editionHooks: EditionHooks
+    @Inject
+    lateinit var editionUiBridge: EditionUiBridge
     // For handling shortcut navigation - using StateFlow so composables can observe changes
     private val _pendingPlaylistNavigation = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
     private val _pendingRouteNavigation = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
@@ -561,13 +561,15 @@ class MainActivity : ComponentActivity() {
                 if (sharedText != null && sharedText.contains("youtu")) {
                     val url = sharedText.split("\\s+".toRegex()).firstOrNull { it.contains("youtu") }
                     if (url != null) {
-                        extractYoutubeVideoId(url)?.let { videoId ->
-                            val endpoint = saurav.shru.pixelmusic.innertube.models.WatchEndpoint(
-                                videoId = videoId,
-                                playlistId = "RDAMVM$videoId"
-                            )
-                            playerViewModel.playRadio(endpoint, "Shared from YouTube")
-                            playerViewModel.showPlayer()
+                        if (!com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
+                            extractYoutubeVideoId(url)?.let { videoId ->
+                                playerViewModel.playRadio(
+                                    videoId = videoId,
+                                    playlistId = "RDAMVM$videoId",
+                                    title = "Shared from YouTube"
+                                )
+                                playerViewModel.showPlayer()
+                            }
                         }
                     }
                 }
@@ -886,11 +888,19 @@ class MainActivity : ComponentActivity() {
         Trace.beginSection("MainActivity.MainUI")
 
         val commonNavItems = remember {
-            persistentListOf(
-                BottomNavItem("Home", R.drawable.rounded_home_24, R.drawable.home_24_rounded_filled, Screen.Home),
-                BottomNavItem("Explore", R.drawable.rounded_album_24, R.drawable.rounded_album_24, Screen.Explore),
-                BottomNavItem("Library", R.drawable.rounded_library_music_24, R.drawable.round_library_music_24, Screen.Library)
-            )
+            if (com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
+                persistentListOf(
+                    BottomNavItem("Home", R.drawable.rounded_home_24, R.drawable.home_24_rounded_filled, Screen.Home),
+                    BottomNavItem("Library", R.drawable.rounded_library_music_24, R.drawable.round_library_music_24, Screen.Library),
+                    BottomNavItem("Search", R.drawable.rounded_search_24, R.drawable.rounded_search_24, Screen.Search)
+                )
+            } else {
+                persistentListOf(
+                    BottomNavItem("Home", R.drawable.rounded_home_24, R.drawable.home_24_rounded_filled, Screen.Home),
+                    BottomNavItem("Explore", R.drawable.rounded_album_24, R.drawable.rounded_album_24, Screen.Explore),
+                    BottomNavItem("Library", R.drawable.rounded_library_music_24, R.drawable.round_library_music_24, Screen.Library)
+                )
+            }
         }
         val navBackStackEntry by navController.currentBackStackEntryAsState()
         val currentRoute = navBackStackEntry?.destination?.route
@@ -903,12 +913,20 @@ class MainActivity : ComponentActivity() {
         }
 
         val mainRoutesWithNavigationBar = remember {
-            setOf(
-                Screen.Home.route,
-                Screen.Explore.route,
-                Screen.Search.route,
-                Screen.Library.route
-            )
+            if (com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
+                setOf(
+                    Screen.Home.route,
+                    Screen.Search.route,
+                    Screen.Library.route
+                )
+            } else {
+                setOf(
+                    Screen.Home.route,
+                    Screen.Explore.route,
+                    Screen.Search.route,
+                    Screen.Library.route
+                )
+            }
         }
         val shouldHideNavigationBar by remember(currentRoute, isSearchBarActive) {
             derivedStateOf {
@@ -1097,8 +1115,11 @@ class MainActivity : ComponentActivity() {
                     val railUserProfile by userPreferencesRepository.userProfileFlow.collectAsStateWithLifecycle(
                         initialValue = com.saurav.pixelmusic.data.model.UserProfile()
                     )
-                    val railYtUsername by datastoreRepository.ytUsername.collectAsStateWithLifecycle(initialValue = "")
-                    val railYtAvatarUrl by datastoreRepository.ytAvatarUrl.collectAsStateWithLifecycle(initialValue = "")
+                    val railYtProfile by editionHooks.observeYoutubeProfile().collectAsStateWithLifecycle(
+                        initialValue = com.saurav.pixelmusic.edition.YtProfileSummary()
+                    )
+                    val railYtUsername = railYtProfile.username
+                    val railYtAvatarUrl = railYtProfile.avatarUrl
                     val railAvatarName = remember(railUserProfile.displayName, railYtUsername) {
                         railUserProfile.displayName.trim().ifEmpty { railYtUsername.ifBlank { "Guest" } }
                     }
@@ -1453,8 +1474,7 @@ class MainActivity : ComponentActivity() {
                                     .distinctUntilChanged()
                             }.collectAsStateWithLifecycle(initialValue = null)
 
-                            val pjUiState by playerViewModel.pixelJamUiState.collectAsStateWithLifecycle()
-                            val isLtActive = pjUiState is com.saurav.pixelmusic.data.session.PixelJamUiState.InRoom
+                            val isLtActive by playerViewModel.isPixelJamInRoom.collectAsStateWithLifecycle()
 
                             HomeShuffleFab(
                                 isShuffleEnabled = false,
@@ -1474,8 +1494,16 @@ class MainActivity : ComponentActivity() {
                                         }
                                     }
                                 },
-                                onSwipeUp = { showRecognitionDialog = true },
-                                onListenTogetherClick = { playerViewModel.openPixelJamSheet() }
+                                onSwipeUp = {
+                                    if (!com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
+                                        showRecognitionDialog = true
+                                    }
+                                },
+                                onListenTogetherClick = {
+                                    if (!com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
+                                        playerViewModel.openPixelJamSheet()
+                                    }
+                                }
                             )
                         }
 
@@ -1571,48 +1599,17 @@ class MainActivity : ComponentActivity() {
                 }
                     }
 
-                // 3. Full-screen Music Recognition Overlay rendered above Scaffold & bottom navigation bar
-                AnimatedVisibility(
+                // 3. Full-screen Music Recognition Overlay (YTM edition only)
+                editionUiBridge.MusicRecognitionOverlayHost(
                     visible = showRecognitionDialog,
-                    enter = fadeIn(animationSpec = tween(300, easing = FastOutSlowInEasing)),
-                    exit = fadeOut(animationSpec = tween(300, easing = FastOutSlowInEasing))
-                ) {
-                    MusicRecognitionOverlay(
-                        isExternalWindow = false,
-                        onDismiss = { showRecognitionDialog = false },
-                        onPlayMusic = { recognizedResult ->
-                            showRecognitionDialog = false
-                            scope.launch {
-                                val songToPlay = withContext(Dispatchers.IO) {
-                                    val query = "${recognizedResult.title} ${recognizedResult.artist}"
-                                    val searchResult = YouTube.search(
-                                        query,
-                                        YouTube.SearchFilter.FILTER_SONG
-                                    ).getOrNull()
-
-                                    val topResult = searchResult?.items
-                                        ?.firstOrNull { it is SongItem } as? SongItem
-
-                                    val nativeSong = topResult?.toNativeSong()
-                                    nativeSong?.copy(
-                                        albumArtUriString = recognizedResult.coverArtHqUrl
-                                            ?: recognizedResult.coverArtUrl
-                                            ?: nativeSong.albumArtUriString
-                                    )
-                                }
-
-                                if (songToPlay != null) {
-                                    playerViewModel.playWithArchiveTuneQueueBuilder(
-                                        song = songToPlay,
-                                        queueName = "Recognized Music"
-                                    )
-                                } else {
-                                    playerViewModel.sendToast("Could not find this track on YouTube Music.")
-                                }
-                            }
-                        }
-                    )
-                }
+                    onDismiss = { showRecognitionDialog = false },
+                    onSongRecognized = { songToPlay ->
+                        playerViewModel.playWithArchiveTuneQueueBuilder(
+                            song = songToPlay,
+                            queueName = "Recognized Music"
+                        )
+                    }
+                )
 
                 // 4. Global Material You Expressive Toast Pill overlay above all screens & sheets
                 PixelToastHost()

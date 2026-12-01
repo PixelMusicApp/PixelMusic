@@ -199,24 +199,34 @@ fun PlayerInternalNavigationBar(
     // the bar kept drawing at 76dp worth of content -> squished/cut-off nav bar.
     //   non-compact: 72dp settings button + 12dp bottom padding = 84dp = NavBarContentHeight
     //   compact:     60dp settings button + 12dp bottom padding = 72dp = NavBarCompactContentHeight
+    val isOffline = com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION
     val toolbarRowHeight = if (compactMode) 40.dp else 48.dp
     val settingsButtonSize = if (compactMode) 60.dp else 72.dp
     val itemIconSize = if (compactMode) 20.dp else 24.dp
-    val horizontalOuterPadding = if (compactMode) 10.dp else 16.dp
+    val horizontalOuterPadding = if (isOffline) {
+        if (compactMode) 20.dp else 32.dp
+    } else {
+        if (compactMode) 10.dp else 16.dp
+    }
     val itemSpacing = if (compactMode) 8.dp else 12.dp
-    val selectedItemWeight = if (compactMode) 1.7f else 2.2f
+    val selectedItemWeight = if (isOffline) {
+        if (compactMode) 1.6f else 2.0f
+    } else {
+        if (compactMode) 1.7f else 2.2f
+    }
+    val maxToolbarWidth = if (compactMode) 272.dp else 310.dp
     val bottomPadding = 12.dp
 
     Row(
         modifier = modifier
             .fillMaxWidth()
             .padding(start = horizontalOuterPadding, end = horizontalOuterPadding, bottom = bottomPadding),
-        horizontalArrangement = Arrangement.spacedBy(itemSpacing),
+        horizontalArrangement = if (isOffline) Arrangement.Center else Arrangement.spacedBy(itemSpacing),
         verticalAlignment = Alignment.CenterVertically
     ) {
         // Material 3 Standard Floating Toolbar
         HorizontalFloatingToolbar(
-            modifier = Modifier.weight(1f),
+            modifier = if (isOffline) Modifier.widthIn(max = maxToolbarWidth).fillMaxWidth() else Modifier.weight(1f),
             expanded = true,
             colors = FloatingToolbarDefaults.vibrantFloatingToolbarColors(
                 toolbarContentColor = MaterialTheme.colorScheme.onSurface,
@@ -255,8 +265,11 @@ fun PlayerInternalNavigationBar(
                         Surface(
                             onClick = {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                if (latestNavigationEnabled && latestCurrentRoute != item.screen.route) {
+                                if (!latestNavigationEnabled) return@Surface
+                                if (latestCurrentRoute != item.screen.route) {
                                     navController.navigateToTopLevelSafely(item.screen.route)
+                                } else if (isOffline && item.screen.route == Screen.Search.route) {
+                                    onSearchIconDoubleTap()
                                 }
                             },
                             modifier = Modifier
@@ -309,30 +322,32 @@ fun PlayerInternalNavigationBar(
             }
         )
 
-        // Detached Search Button
-        val isSearchSelected = latestCurrentRoute == Screen.Search.route
-        Surface(
-            onClick = {
-                if (!latestNavigationEnabled) return@Surface
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                if (!isSearchSelected) {
-                    navController.navigateToTopLevelSafely(Screen.Search.route)
-                } else {
-                    onSearchIconDoubleTap()
+        if (!isOffline) {
+            // Detached Search Button
+            val isSearchSelected = latestCurrentRoute == Screen.Search.route
+            Surface(
+                onClick = {
+                    if (!latestNavigationEnabled) return@Surface
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    if (!isSearchSelected) {
+                        navController.navigateToTopLevelSafely(Screen.Search.route)
+                    } else {
+                        onSearchIconDoubleTap()
+                    }
+                },
+                modifier = Modifier.size(settingsButtonSize),
+                shape = CircleShape,
+                color = if (isSearchSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primaryContainer,
+                contentColor = if (isSearchSelected) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onPrimaryContainer,
+                shadowElevation = 8.dp
+            ) {
+                Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                    Icon(
+                        painter = painterResource(id = R.drawable.rounded_search_24),
+                        contentDescription = "Search",
+                        modifier = Modifier.size(itemIconSize)
+                    )
                 }
-            },
-            modifier = Modifier.size(settingsButtonSize),
-            shape = CircleShape,
-            color = if (isSearchSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primaryContainer,
-            contentColor = if (isSearchSelected) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onPrimaryContainer,
-            shadowElevation = 8.dp
-        ) {
-            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                Icon(
-                    painter = painterResource(id = R.drawable.rounded_search_24),
-                    contentDescription = "Search",
-                    modifier = Modifier.size(itemIconSize)
-                )
             }
         }
     }
@@ -542,13 +557,22 @@ fun PlayerInternalNavigationRail(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier.fillMaxSize()
             ) {
-                ProfileAvatar(
-                    avatarSpec = profileAvatarSpec,
-                    displayName = profileDisplayName,
-                    size = profileAvatarSize,
-                    cacheKey = profileAvatarCacheKey,
-                    fallbackInitial = "G"
-                )
+                if (com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
+                    Icon(
+                        painter = painterResource(R.drawable.rounded_settings_24),
+                        contentDescription = "Settings",
+                        tint = if (isSettingsSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(22.dp)
+                    )
+                } else {
+                    ProfileAvatar(
+                        avatarSpec = profileAvatarSpec,
+                        displayName = profileDisplayName,
+                        size = profileAvatarSize,
+                        cacheKey = profileAvatarCacheKey,
+                        fallbackInitial = "G"
+                    )
+                }
             }
         }
     }

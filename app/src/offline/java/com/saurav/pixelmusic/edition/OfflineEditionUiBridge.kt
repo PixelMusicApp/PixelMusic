@@ -1,5 +1,6 @@
 package com.saurav.pixelmusic.edition
 
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.Composable
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
@@ -14,7 +15,8 @@ class OfflineEditionUiBridge @Inject constructor() : EditionUiBridge {
     override fun registerYtmRoutes(
         builder: NavGraphBuilder,
         navController: NavHostController,
-        playerViewModel: PlayerViewModel
+        playerViewModel: PlayerViewModel,
+        paddingValues: PaddingValues
     ) = Unit
 
     override fun registerSetupAuthRoute(

@@ -30,7 +30,6 @@ import com.saurav.pixelmusic.R
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.util.UnstableApi
 import com.saurav.pixelmusic.data.model.Song
-import com.saurav.pixelmusic.presentation.components.player.PixelJamSheet
 import com.saurav.pixelmusic.presentation.viewmodel.PlayerViewModel
 import com.saurav.pixelmusic.presentation.viewmodel.PlaylistViewModel
 import com.saurav.pixelmusic.presentation.viewmodel.StablePlayerState
@@ -514,8 +513,8 @@ internal fun UnifiedPlayerPixelJamLayer(
                 typography = MaterialTheme.typography,
                 shapes = MaterialTheme.shapes
             ) {
-                PixelJamSheet(
-                    viewModel = playerViewModel,
+                playerViewModel.editionUiBridge.PixelJamSheetHost(
+                    playerViewModel = playerViewModel,
                     onDismiss = { playerViewModel.closePixelJamSheet() }
                 )
             }
