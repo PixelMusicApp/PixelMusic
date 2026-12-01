@@ -92,11 +92,8 @@ import com.saurav.pixelmusic.presentation.viewmodel.ColorSchemePair
 import com.saurav.pixelmusic.utils.ArtworkTransportSanitizer
 import com.saurav.pixelmusic.utils.MediaItemBuilder
 import com.saurav.pixelmusic.di.AppScope
+import com.saurav.pixelmusic.edition.EditionHooks
 import com.saurav.pixelmusic.presentation.viewmodel.ListeningStatsTracker
-import com.saurav.pixelmusic.data.remote.youtube.AutoQueueManager
-import com.saurav.pixelmusic.data.remote.youtube.QueuePreloadManager
-import com.saurav.pixelmusic.data.remote.youtube.ExoCache
-import com.saurav.pixelmusic.data.remote.youtube.DatastoreRepository as YoutubeDatastoreRepository
 import kotlin.math.abs
 import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
@@ -141,15 +138,11 @@ class MusicService : MediaLibraryService() {
     @AppScope
     lateinit var appScope: CoroutineScope
     @Inject
-    lateinit var youtubeDatastoreRepository: YoutubeDatastoreRepository
-    @Inject
-    lateinit var exoCache: ExoCache
+    lateinit var editionHooks: EditionHooks
     @Inject
     lateinit var engagementDao: com.saurav.pixelmusic.data.database.EngagementDao
     @Inject
     lateinit var externalAudioEffectSession: com.saurav.pixelmusic.data.equalizer.ExternalAudioEffectSession
-
-    private var scrobbleManager: com.saurav.pixelmusic.data.lastfm.ScrobbleManager? = null
 
     private var replayGainEnabled = false
     private var replayGainUseAlbumGain = false
@@ -400,8 +393,6 @@ class MusicService : MediaLibraryService() {
 
         super.onCreate()
         listeningStatsTracker.initialize(appScope)
-        scrobbleManager = com.saurav.pixelmusic.data.lastfm.ScrobbleManager(scope = serviceScope)
-        
         // Ensure engine is ready (re-initialize if service was restarted)
         engine.initialize()
         engine.setOnPlayerAboutToBeReleasedListener { oldPlayer ->
@@ -421,9 +412,7 @@ class MusicService : MediaLibraryService() {
         engine.addTransitionDisplayPlayerListener(transitionDisplayPlayerListener)
         engine.addTransitionFinishedListener(transitionFinishedListener)
 
-        // Attach YouTube radio-mode auto-queue and stream-URL preloader
-        AutoQueueManager.attach(engine.masterPlayer, this, youtubeDatastoreRepository, serviceScope, musicDao, engagementDao, userPreferencesRepository, engine::forceRefreshQueueSnapshot)
-        QueuePreloadManager.attach(engine.masterPlayer, this, youtubeDatastoreRepository, serviceScope, exoCache, engine)
+        editionHooks.onServiceCreate(engine.masterPlayer, this, serviceScope)
 
         controller.initialize()
         initializeCastWearSync()
@@ -439,35 +428,7 @@ class MusicService : MediaLibraryService() {
             }
         }
 
-        serviceScope.launch {
-            userPreferencesRepository.lastfmScrobblingEnabledFlow.collect { enabled ->
-                scrobbleManager?.scrobblingEnabled = enabled
-            }
-        }
 
-        serviceScope.launch {
-            userPreferencesRepository.lastfmUseNowPlayingFlow.collect { enabled ->
-                scrobbleManager?.useNowPlaying = enabled
-            }
-        }
-
-        serviceScope.launch {
-            userPreferencesRepository.scrobbleMinSongDurationFlow.collect { duration ->
-                scrobbleManager?.minSongDuration = duration
-            }
-        }
-
-        serviceScope.launch {
-            userPreferencesRepository.scrobbleDelayPercentFlow.collect { percent ->
-                scrobbleManager?.scrobbleDelayPercent = percent
-            }
-        }
-
-        serviceScope.launch {
-            userPreferencesRepository.scrobbleDelaySecondsFlow.collect { seconds ->
-                scrobbleManager?.scrobbleDelaySeconds = seconds
-            }
-        }
 
         serviceScope.launch {
             userPreferencesRepository.hiFiModeEnabledFlow.collect { enabled ->
@@ -1302,7 +1263,7 @@ class MusicService : MediaLibraryService() {
             } else {
                 player.currentMediaItem?.mediaMetadata?.extras?.getLong(MediaItemBuilder.EXTERNAL_EXTRA_DURATION, 0L) ?: 0L
             }
-            scrobbleManager?.onPlayerStateChanged(isPlaying, player.currentMediaItem, durationMs)
+            editionHooks.onServicePlayerStateChanged(isPlaying, player.currentMediaItem, durationMs)
             
             if (isPlaying) {
                 // Start Island progress bar if enabled
@@ -1359,7 +1320,7 @@ class MusicService : MediaLibraryService() {
                 endOfTrackTimerSongId = null
                 stopLiveProgressTracker()
                 
-                scrobbleManager?.onPlayerStateChanged(false, mediaItem, 0)
+                editionHooks.onServicePlayerStateChanged(false, mediaItem, 0)
             } else {
                 syncLocalListeningStatsFromPlayer(player)
                 
@@ -1368,7 +1329,7 @@ class MusicService : MediaLibraryService() {
                 } else {
                     player.currentMediaItem?.mediaMetadata?.extras?.getLong(MediaItemBuilder.EXTERNAL_EXTRA_DURATION, 0L) ?: 0L
                 }
-                scrobbleManager?.onPlayerStateChanged(player.isPlaying, player.currentMediaItem, durationMs)
+                editionHooks.onServicePlayerStateChanged(player.isPlaying, player.currentMediaItem, durationMs)
             }
             mediaSession?.let { refreshMediaSessionUi(it) }
             schedulePlaybackSnapshotPersist(immediate = playbackState == Player.STATE_IDLE)
@@ -1433,7 +1394,7 @@ class MusicService : MediaLibraryService() {
             } else {
                 mediaItem?.mediaMetadata?.extras?.getLong(MediaItemBuilder.EXTERNAL_EXTRA_DURATION, 0L) ?: 0L
             }
-            scrobbleManager?.onPlayerStateChanged(player.isPlaying, mediaItem, durationMs)
+            editionHooks.onServicePlayerStateChanged(player.isPlaying, mediaItem, durationMs)
             
             // Immediately update Island with new song title/art
             if (player.isPlaying && isDynamicIslandEnabled) {
@@ -2034,12 +1995,7 @@ class MusicService : MediaLibraryService() {
         stopCastWearSync()
         unregisterHeadsetReconnectMonitor()
         replayGainJob?.cancel()
-        scrobbleManager?.destroy()
-        scrobbleManager = null
-
-        // Detach YouTube radio-mode auto-queue and stream-URL preloader
-        AutoQueueManager.detach(engine.masterPlayer)
-        QueuePreloadManager.detach(engine.masterPlayer)
+        editionHooks.onServiceDestroy(engine.masterPlayer)
 
         engine.removePlayerSwapListener(playerSwapListener)
         engine.removeTransitionDisplayPlayerListener(transitionDisplayPlayerListener)
@@ -3584,7 +3540,7 @@ class MusicService : MediaLibraryService() {
         listeningStatsTracker.finalizeCurrentSession(forceSynchronousPersistence = true)
 
         if (reason == "notification_close_button") {
-            com.saurav.pixelmusic.data.session.PixelJamManager.leaveIfActive()
+            editionHooks.leavePixelJamIfActive()
         }
         player.playWhenReady = false
         player.stop()

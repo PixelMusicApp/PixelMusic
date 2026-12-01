@@ -329,7 +329,7 @@ object AppModule {
         favoritesDao: FavoritesDao,
         artistImageRepository: ArtistImageRepository,
         folderTreeBuilder: FolderTreeBuilder,
-        youtubeDatastoreRepository: com.saurav.pixelmusic.data.remote.youtube.DatastoreRepository
+        editionHooks: com.saurav.pixelmusic.edition.EditionHooks
     ): MusicRepository {
         return MusicRepositoryImpl(
             context = context,
@@ -342,7 +342,7 @@ object AppModule {
             favoritesDao = favoritesDao,
             artistImageRepository = artistImageRepository,
             folderTreeBuilder = folderTreeBuilder,
-            youtubeDatastoreRepository = youtubeDatastoreRepository
+            editionHooks = editionHooks
         )
     }
 

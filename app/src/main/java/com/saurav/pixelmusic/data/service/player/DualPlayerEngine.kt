@@ -73,7 +73,7 @@ data class ActiveDecoderInfo(
 class DualPlayerEngine @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val connectivityStateHolder: com.saurav.pixelmusic.presentation.viewmodel.ConnectivityStateHolder,
-    private val exoCache: com.saurav.pixelmusic.data.remote.youtube.ExoCache,
+    private val editionHooks: com.saurav.pixelmusic.edition.EditionHooks,
     private val userPreferencesRepository: UserPreferencesRepository,
     private val musicDaoLazy: dagger.Lazy<com.saurav.pixelmusic.data.database.MusicDao>,
     private val equalizerService: com.saurav.pixelmusic.audiolab.EqualizerService,
@@ -353,22 +353,9 @@ class DualPlayerEngine @Inject constructor(
                                 inFlightResolutions.remove(canonicalUriStr)
                                 inFlightResolutions.remove(currentMediaUriStr)
 
-                                com.saurav.pixelmusic.data.remote.youtube.YoutubeHelper.invalidateStreamCache(cleanYtId)
-                                com.saurav.pixelmusic.data.remote.youtube.YoutubeHelper.streamUrlLruCache.snapshot().keys
-                                    .filter { it.startsWith("${cleanYtId}_") }
-                                    .forEach { com.saurav.pixelmusic.data.remote.youtube.YoutubeHelper.streamUrlLruCache.remove(it) }
-
-                                // Evict any partial/corrupted spans in ExoCache for this track so a 403 doesn't loop on partial cache
-                                runCatching {
-                                    exoCache.cache.getCachedSpans(cleanYtId).toList().forEach { span ->
-                                        runCatching { exoCache.cache.removeSpan(span) }
-                                    }
-                                }
-
-                                // Reset InnerTubeX client cooldowns, cipher state, and PoToken WebView (prevents needing app restart)
-                                runCatching {
-                                    com.saurav.pixelmusic.utils.InnerTubeXPlayer.invalidateAndRefreshSession(cleanYtId)
-                                }
+                                editionHooks.invalidateYoutubeStreamCache(cleanYtId)
+                                editionHooks.evictExoCacheSpans(cleanYtId)
+                                editionHooks.invalidateAndRefreshYoutubeSession(cleanYtId)
 
                                 val currentPos = playerA.currentPosition.coerceAtLeast(0L)
                                 val durationHintMs = currentMediaItem.mediaMetadata.extras?.getLong(
@@ -378,7 +365,7 @@ class DualPlayerEngine @Inject constructor(
 
                                 val freshUri = if (retryCount >= 1 && !resolvedTitle.isNullOrBlank()) {
                                     val jioUrl = runCatching {
-                                        com.saurav.pixelmusic.data.remote.jiosaavn.JioSaavnHelper.getFallbackStreamUrl(
+                                        editionHooks.resolveJioSaavnFallbackUrl(
                                             youtubeId = cleanYtId,
                                             title = resolvedTitle,
                                             artist = resolvedArtist.orEmpty(),
@@ -571,7 +558,7 @@ class DualPlayerEngine @Inject constructor(
         if (exceedsRefreshWindow) {
             resolvedUriCache.evictAll()
             activePlaybackResolvedUris.clear()
-            com.saurav.pixelmusic.data.remote.youtube.YoutubeHelper.clearAllStreamCaches()
+            editionHooks.clearAllYoutubeStreamCaches()
         }
 
         val activeYtId = items.getOrNull(activeIndex)?.let(::extractYoutubeIdFromMediaItem)
@@ -581,13 +568,13 @@ class DualPlayerEngine @Inject constructor(
             resolvedUriCache.remove(canonicalUri)
             activePlaybackResolvedUris.remove(canonicalUri)
             inFlightResolutions.remove(canonicalUri)
-            com.saurav.pixelmusic.data.remote.youtube.YoutubeHelper.invalidateStreamCache(ytId)
+            editionHooks.invalidateYoutubeStreamCache(ytId)
         }
 
         if (exceedsRefreshWindow && !activeYtId.isNullOrBlank()) {
             scope.launch(Dispatchers.IO) {
                 runCatching {
-                    com.saurav.pixelmusic.utils.InnerTubeXPlayer.invalidateAndRefreshSession(activeYtId)
+                    editionHooks.invalidateAndRefreshYoutubeSession(activeYtId)
                 }
             }
         }
@@ -614,7 +601,7 @@ class DualPlayerEngine @Inject constructor(
         resolvedUriCache.remove(canonicalUriStr)
         activePlaybackResolvedUris.remove(canonicalUriStr)
         inFlightResolutions.remove(canonicalUriStr)
-        com.saurav.pixelmusic.data.remote.youtube.YoutubeHelper.invalidateStreamCache(ytId)
+        editionHooks.invalidateYoutubeStreamCache(ytId)
 
         if (isExpiredHttp) {
             val currentPos = player.currentPosition.coerceAtLeast(0L)
@@ -1011,12 +998,10 @@ class DualPlayerEngine @Inject constructor(
                         val isYtCdn = urlStr.contains("googlevideo.com", ignoreCase = true) ||
                             urlStr.contains("youtube.com", ignoreCase = true)
                         if (isYtCdn) {
-                            val profile = saurav.shru.pixelmusic.innertube.utils.StreamClientUtils.resolveRequestProfile(urlStr)
-                            val headers = mutableMapOf<String, String>()
-                            headers["User-Agent"] = profile.userAgent
-                            if (profile.origin != null) headers["Origin"] = profile.origin
-                            if (profile.referer != null) headers["Referer"] = profile.referer
-                            this.setHttpRequestHeaders(headers)
+                            val headers = editionHooks.getYoutubeStreamHeaders(urlStr)
+                            if (headers.isNotEmpty()) {
+                                this.setHttpRequestHeaders(headers)
+                            }
                         }
                     }
                     return this
@@ -1036,17 +1021,18 @@ class DualPlayerEngine @Inject constructor(
                 // (If only the 128KB preload span is cached, CacheDataSource will hit upstreamDataSource right after 128KB, so it still needs a resolved URI & YT headers!)
                 if (effectiveCacheKey != null) {
                     val lookupKey = streamCacheKeyFor(uri)
-                    val isFullyCached = runCatching {
+                    val exoCache = editionHooks.getExoCacheOrNull()
+                    val isFullyCached = if (exoCache != null) runCatching {
                         val totalLen = androidx.media3.datasource.cache.ContentMetadata.getContentLength(
-                            exoCache.cache.getContentMetadata(lookupKey)
+                            exoCache.getContentMetadata(lookupKey)
                         )
                         val remainingLen = when {
                             dataSpec.length > 0 -> dataSpec.length
                             totalLen > dataSpec.position -> totalLen - dataSpec.position
                             else -> -1L
                         }
-                        remainingLen > 0L && exoCache.cache.isCached(lookupKey, dataSpec.position, remainingLen)
-                    }.getOrDefault(false)
+                        remainingLen > 0L && exoCache.isCached(lookupKey, dataSpec.position, remainingLen)
+                    }.getOrDefault(false) else false
 
                     if (isFullyCached && (scheme != "youtube" && !uriString.startsWith("youtube://"))) {
                         return dataSpec.buildUpon()
@@ -1158,12 +1144,17 @@ class DualPlayerEngine @Inject constructor(
             .setReadTimeoutMs(8000)
             
         val baseDataSourceFactory = DefaultDataSource.Factory(context, httpDataSourceFactory)
-        val cacheDataSourceFactory = CacheDataSource.Factory()
-            .setCache(exoCache.cache)
-            .setUpstreamDataSourceFactory(baseDataSourceFactory)
-            .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+        val exoCache = editionHooks.getExoCacheOrNull()
+        val upstreamDataSourceFactory: androidx.media3.datasource.DataSource.Factory = if (exoCache != null) {
+            CacheDataSource.Factory()
+                .setCache(exoCache)
+                .setUpstreamDataSourceFactory(baseDataSourceFactory)
+                .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+        } else {
+            baseDataSourceFactory
+        }
 
-        val resolvingFactory = ResolvingDataSource.Factory(cacheDataSourceFactory, resolver)
+        val resolvingFactory = ResolvingDataSource.Factory(upstreamDataSourceFactory, resolver)
         val extractorsFactory = DefaultExtractorsFactory()
             .setMp4ExtractorFlags(Mp4Extractor.FLAG_WORKAROUND_IGNORE_EDIT_LISTS)
 
@@ -1381,18 +1372,16 @@ private val inFlightResolutions = java.util.concurrent.ConcurrentHashMap<String,
                 return@withContext null
             }
 
-            val youtubeSong = com.saurav.pixelmusic.data.model.youtube.Song(
+            val path = editionHooks.resolveYoutubePlayerUrl(
+                context = context,
                 youtubeId = youtubeId,
                 title = title,
-                artist = artist
-            )
-
-            val path = com.saurav.pixelmusic.data.remote.youtube.YoutubeHelper
-                .getSongPlayerUrl(context, youtubeSong, allowLocal = true)
+                artist = artist,
+                allowLocal = true
+            ) ?: return@withContext null
 
             if (!path.startsWith("http")) {
-                com.saurav.pixelmusic.data.remote.youtube.YoutubeHelper
-                    .registerLocalFilePath(youtubeId, path)
+                editionHooks.registerLocalFilePath(youtubeId, path)
                 return@withContext Uri.fromFile(File(path))
             }
 
@@ -1416,11 +1405,7 @@ private val inFlightResolutions = java.util.concurrent.ConcurrentHashMap<String,
         val builder = mediaItem.buildUpon().setUri(resolvedUri)
         if (scheme == "youtube" || uri.toString().startsWith("youtube://")) {
             val videoId = uri.toString().removePrefix("youtube://").removePrefix("youtube_")
-            val cachedMime = com.saurav.pixelmusic.data.remote.youtube.YoutubeHelper.streamMimeTypeLruCache.let { cache ->
-                cache.get("${videoId}_high")
-                    ?: cache.get("${videoId}_low")
-                    ?: cache.snapshot().keys.find { it.startsWith("${videoId}_") }?.let { cache.get(it) }
-            }
+            val cachedMime = editionHooks.getCachedStreamMimeType(videoId)
             if (cachedMime != null) {
                 builder.setMimeType(cachedMime)
             }
