@@ -713,7 +713,9 @@ private fun AboutHeroCard(
                                         }
                                     }
 
-                                    if (!state.previousDownloadUrl.isNullOrBlank()) {
+                                    val canDowngradeToPrevious = !state.previousDownloadUrl.isNullOrBlank() &&
+                                        InAppUpdater.isNewerVersion(versionName, state.previousVersionName)
+                                    if (canDowngradeToPrevious) {
                                         Spacer(modifier = Modifier.height(8.dp))
                                         Button(
                                             onClick = {

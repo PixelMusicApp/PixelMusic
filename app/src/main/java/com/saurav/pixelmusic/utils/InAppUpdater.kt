@@ -176,7 +176,10 @@ object InAppUpdater {
     }
 
     private fun extractVersionParts(raw: String): List<Int> {
-        val normalized = raw.trim().removePrefix("v").removePrefix("V")
+        val normalized = raw.trim()
+            .replaceFirst(Regex("^(?:offline|ytm|online)-", RegexOption.IGNORE_CASE), "")
+            .removePrefix("v")
+            .removePrefix("V")
         val core = normalized
             .substringBefore("-")
             .substringBefore("+")
