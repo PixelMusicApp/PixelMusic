@@ -65,6 +65,7 @@ import okhttp3.OkHttpClient
 import org.json.JSONArray
 import org.json.JSONObject
 import saurav.shru.pixelmusic.innertube.YouTube
+import saurav.shru.pixelmusic.innertube.models.YouTubeClient
 import saurav.shru.pixelmusic.innertube.models.AlbumItem
 import saurav.shru.pixelmusic.innertube.models.ArtistItem
 import saurav.shru.pixelmusic.innertube.models.BrowseEndpoint
@@ -1266,7 +1267,7 @@ class YtmEditionHooks @Inject constructor(
     override suspend fun registerYoutubePlayback(videoId: String, playlistId: String?) {
         withContext(Dispatchers.IO) {
             runCatching {
-                val playerResp = YouTube.player(videoId, playlistId).getOrNull()
+                val playerResp = YouTube.player(videoId = videoId, playlistId = playlistId, client = YouTubeClient.WEB_REMIX).getOrNull()
                 val playbackUrl = playerResp?.playbackTracking?.videostatsPlaybackUrl?.baseUrl
                 if (!playbackUrl.isNullOrBlank()) {
                     YouTube.registerPlayback(playlistId = playlistId, playbackTracking = playbackUrl)
