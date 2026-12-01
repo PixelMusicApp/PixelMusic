@@ -81,6 +81,28 @@ data class YtProfileSummary(
     val isPro: Boolean = false
 )
 
+interface PlayerPixelJamBridge {
+    val scope: CoroutineScope
+    fun currentSong(): Song?
+    fun currentQueue(): List<Song>
+    fun currentPositionMs(): Long
+    fun totalDurationMs(): Long
+    fun isPlaying(): Boolean
+    fun currentUserAvatarUrl(): String
+    fun playSongs(songs: List<Song>, startSong: Song, queueName: String)
+    fun addSongNextToQueue(song: Song)
+    fun seekTo(positionMs: Long)
+    fun playPause()
+    fun sendToast(message: String, long: Boolean = false)
+}
+
+data class RadioNextResult(
+    val songs: List<Song>,
+    val videoId: String?,
+    val playlistId: String?,
+    val continuation: String?
+)
+
 interface EditionHooks {
     fun onAppCreate(
         app: Application,
@@ -364,4 +386,68 @@ interface EditionHooks {
         playlistId: String,
         onPage: suspend (title: String, thumbnail: String?, songs: List<Song>, setVideoIds: List<String>) -> Unit
     ): Boolean
+
+    val showPixelJamSheet: StateFlow<Boolean>
+
+    fun attachPlayerPixelJamBridge(bridge: PlayerPixelJamBridge)
+
+    fun blockTransportForPixelJamGuest(): Boolean
+
+    fun stopPixelJamSyncLoop()
+
+    fun leavePixelJamIfActiveFromDismiss(): Boolean
+
+    fun observeYoutubeAutoQueueEnabled(): Flow<Boolean>
+
+    suspend fun toggleYoutubeAutoQueueEnabled(current: Boolean)
+
+    suspend fun fetchAllYoutubeSongsForAi(context: Context): List<Song>
+
+    suspend fun generateLastFmMix(
+        song: Song,
+        onToast: (String) -> Unit
+    ): List<Song>?
+
+    suspend fun fetchRadioNext(
+        videoId: String?,
+        playlistId: String?,
+        params: String?,
+        minDurationSec: Int
+    ): Result<RadioNextResult>
+
+    suspend fun fetchArtistMoreSongs(
+        ref: ArtistBrowseMoreRef,
+        minDurationSec: Int
+    ): List<Song>
+
+    suspend fun fetchArtistRadioSongs(
+        artistName: String,
+        seedVideoId: String?,
+        minDurationSec: Int
+    ): List<Song>
+
+    suspend fun resolveYoutubeVideoIdByQuery(query: String): String?
+
+    fun resetAutoQueue()
+
+    fun seedAutoQueue(videoId: String, playlistId: String?, continuation: String?)
+
+    fun forceRefillAutoQueue()
+
+    fun buildMixQueue(seedSong: Song, relatedSongs: List<Song>): List<Song>
+
+    fun getCachedStreamBitrateAndMime(videoId: String, uriString: String): Pair<Int?, String?>
+
+    suspend fun registerYoutubePlayback(videoId: String, playlistId: String?)
+
+    suspend fun resolvePlayerErrorFallbackUrl(
+        context: Context,
+        song: Song,
+        mediaId: String,
+        currentUriStr: String
+    ): String?
+
+    suspend fun markYoutubeSongDownloaded(context: Context, videoId: String)
+
+    suspend fun syncYoutubeLikedSongsIfLoggedIn()
 }

@@ -10,8 +10,6 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.workDataOf
 import androidx.work.ExistingWorkPolicy
-import com.saurav.pixelmusic.data.remote.youtube.toNativeSong
-import com.saurav.pixelmusic.data.remote.jiosaavn.JioSaavnHelper
 import com.saurav.pixelmusic.data.database.SongEntity
 import com.saurav.pixelmusic.data.database.AlbumEntity
 import com.saurav.pixelmusic.data.database.ArtistEntity
@@ -19,7 +17,9 @@ import com.saurav.pixelmusic.data.database.SongArtistCrossRef
 import com.saurav.pixelmusic.data.database.SourceType
 import com.saurav.pixelmusic.data.database.serializeArtistRefs
 import com.saurav.pixelmusic.data.database.MusicDao
-import saurav.shru.pixelmusic.innertube.models.SongItem
+import com.saurav.pixelmusic.edition.ArtistBrowseMoreRef
+import com.saurav.pixelmusic.edition.EditionHooks
+import com.saurav.pixelmusic.edition.PlayerPixelJamBridge
 import kotlinx.coroutines.flow.first
 import android.media.MediaMetadataRetriever
 import kotlin.math.abs
@@ -90,18 +90,7 @@ import com.saurav.pixelmusic.data.service.MusicService
 import com.saurav.pixelmusic.data.service.player.CastPlayer
 import com.saurav.pixelmusic.data.service.http.MediaFileHttpServerService
 import com.saurav.pixelmusic.data.service.player.DualPlayerEngine
-import com.saurav.pixelmusic.data.session.PixelJamChatMessage
-import com.saurav.pixelmusic.data.session.PixelJamConnectionState
-import com.saurav.pixelmusic.data.session.PixelJamManager
-import com.saurav.pixelmusic.data.session.PixelJamPlaybackState
-import com.saurav.pixelmusic.data.session.PixelJamPublicRoom
-import com.saurav.pixelmusic.data.session.PixelJamRoomMode
-import com.saurav.pixelmusic.data.session.PixelJamServerRestartEvent
-import com.saurav.pixelmusic.data.session.PixelJamSuggestion
-import com.saurav.pixelmusic.data.session.PixelJamTrack
-import com.saurav.pixelmusic.data.session.PixelJamUiState
 import com.saurav.pixelmusic.data.worker.SyncManager
-import com.saurav.pixelmusic.data.worker.YouTubeLibrarySyncManager
 import com.saurav.pixelmusic.utils.AppShortcutManager
 import com.saurav.pixelmusic.utils.ValidatedLyricsImport
 import com.saurav.pixelmusic.utils.QueueUtils
@@ -160,9 +149,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
-import com.saurav.pixelmusic.data.lastfm.LastFM
-import saurav.shru.pixelmusic.innertube.YouTube
-import saurav.shru.pixelmusic.innertube.models.filterVideo
+
 import timber.log.Timber
 import java.util.Locale
 import javax.inject.Inject
@@ -294,13 +281,12 @@ class PlayerViewModel @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val musicRepository: MusicRepository,
     val userPreferencesRepository: UserPreferencesRepository,
-    private val youtubeDatastoreRepository: com.saurav.pixelmusic.data.remote.youtube.DatastoreRepository,
+    val editionHooks: EditionHooks,
     private val aiPreferencesRepository: AiPreferencesRepository,
     private val themePreferencesRepository: ThemePreferencesRepository,
     private val albumArtThemeDao: AlbumArtThemeDao,
     val syncManager: SyncManager, // Inyectar SyncManager
     private val musicDao: MusicDao,
-    private val youTubeLibrarySyncManager: YouTubeLibrarySyncManager,
 
     private val dualPlayerEngine: DualPlayerEngine,
     private val appShortcutManager: AppShortcutManager,
@@ -328,8 +314,7 @@ class PlayerViewModel @Inject constructor(
     val multiSelectionStateHolder: MultiSelectionStateHolder,
     val playlistSelectionStateHolder: PlaylistSelectionStateHolder,
     private val sessionToken: SessionToken,
-    private val mediaControllerFactory: com.saurav.pixelmusic.data.media.MediaControllerFactory,
-    private val pixelJamManager: PixelJamManager
+    private val mediaControllerFactory: com.saurav.pixelmusic.data.media.MediaControllerFactory
 ) : ViewModel() {
 
     companion object {
@@ -842,29 +827,8 @@ class PlayerViewModel @Inject constructor(
     val toastEvents = _toastEvents.asSharedFlow()
 
     // ------------------------------------------------------------------
-    // PixelJam WebSocket session integration
-    // ------------------------------------------------------------------
-
-    private val _showPixelJamSheet = MutableStateFlow(false)
-    val showPixelJamSheet: StateFlow<Boolean> = _showPixelJamSheet.asStateFlow()
-
-    val pixelJamUiState: StateFlow<PixelJamUiState> = pixelJamManager.uiState
-    val pixelJamConnectionState: StateFlow<PixelJamConnectionState> = pixelJamManager.connectionState
-    val pixelJamPlaybackState: StateFlow<PixelJamPlaybackState?> = pixelJamManager.playbackState
-    val pixelJamSharedQueue: StateFlow<List<PixelJamTrack>> = pixelJamManager.sharedQueue
-    val pixelJamChatMessages: StateFlow<List<PixelJamChatMessage>> = pixelJamManager.chatMessages
-    val pixelJamSuggestions: StateFlow<List<PixelJamSuggestion>> = pixelJamManager.suggestions
-    val pixelJamPublicRooms: StateFlow<List<PixelJamPublicRoom>> = pixelJamManager.publicRooms
-    val pixelJamCooldownUntilMs: StateFlow<Long> = pixelJamManager.cooldownUntilMs
-    val pixelJamRttMs: StateFlow<Long> = pixelJamManager.rttMs
-    val pixelJamSavedDisplayName: StateFlow<String> = pixelJamManager.savedDisplayName
-    val pixelJamServerRestartEvents: SharedFlow<PixelJamServerRestartEvent> = pixelJamManager.serverRestartEvents
-
-    private val _pixelJamSyncDriftMs = MutableStateFlow(0L)
-    val pixelJamSyncDriftMs: StateFlow<Long> = _pixelJamSyncDriftMs.asStateFlow()
-
-    private val _pendingPixelJamCode = MutableStateFlow<String?>(null)
-    val pendingPixelJamCode: StateFlow<String?> = _pendingPixelJamCode.asStateFlow()
+    val showPixelJamSheet: StateFlow<Boolean> = editionHooks.showPixelJamSheet
+    val isPixelJamInRoom: StateFlow<Boolean> = editionHooks.isPixelJamInRoom
 
     val userProfile: StateFlow<com.saurav.pixelmusic.data.model.UserProfile> =
         userPreferencesRepository.userProfileFlow
@@ -874,401 +838,35 @@ class PlayerViewModel @Inject constructor(
                 com.saurav.pixelmusic.data.model.UserProfile()
             )
 
+    private val ytProfileFlow = editionHooks.observeYoutubeProfile()
+
     val currentUserAvatarUrl: StateFlow<String> = combine(
         userPreferencesRepository.userProfileFlow,
-        youtubeDatastoreRepository.ytAvatarUrl
-    ) { profile, ytUrl ->
-        profile.effectiveWireAvatar(ytUrl)
+        ytProfileFlow
+    ) { profile, ytProfile ->
+        profile.effectiveWireAvatar(ytProfile.avatarUrl)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "")
 
     val currentUserLocalAvatar: StateFlow<String> = combine(
         userPreferencesRepository.userProfileFlow,
-        youtubeDatastoreRepository.ytAvatarUrl
-    ) { profile, ytUrl ->
-        profile.effectiveLocalAvatar(ytUrl)
+        ytProfileFlow
+    ) { profile, ytProfile ->
+        profile.effectiveLocalAvatar(ytProfile.avatarUrl)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "")
 
-    val currentYtUsername: StateFlow<String> = youtubeDatastoreRepository.ytUsername
+    val currentYtUsername: StateFlow<String> = ytProfileFlow
+        .map { it.username }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "")
 
-    @Volatile
-    private var sessionSyncBypass = false
-
-    private var pixelJamSyncJob: Job? = null
-    private var lastSyncedRemoteVideoId: String? = null
-    private var lastPublishedVideoId: String? = null
-    private var lastPublishedIsPlaying: Boolean? = null
-    private var lastPublishedQueueIds: List<String> = emptyList()
-    private var lastPixelJamSeekAtMs: Long = 0L
-    private var lastPixelJamTrackStartAtMs: Long = 0L
-
-    fun openPixelJamSheet() { _showPixelJamSheet.value = true }
-    fun closePixelJamSheet() { _showPixelJamSheet.value = false }
-    fun setPendingPixelJamCode(code: String?) { _pendingPixelJamCode.value = code }
-    fun savePixelJamDisplayName(name: String) {
-        pixelJamManager.saveDisplayName(name)
-        val trimmed = name.trim().take(32)
-        if (trimmed.isNotBlank()) {
-            viewModelScope.launch {
-                userPreferencesRepository.setProfileDisplayName(trimmed)
-            }
-        }
-    }
-    fun refreshPixelJamPublicRooms() { pixelJamManager.refreshPublicRooms() }
-    fun dismissPixelJamError() { pixelJamManager.dismissError() }
-    fun getPixelJamInviteUrl(): String? = pixelJamManager.inviteUrlForCurrentRoom()
-
-    private fun blockTransportForGuest(): Boolean {
-        if (pixelJamManager.isActive() && !pixelJamManager.canControlPlayback() && !sessionSyncBypass) {
-            val msg = if (pixelJamManager.isRadioRoom()) {
-                "24/7 Live Radio — playback is synced automatically"
-            } else {
-                context.getString(R.string.listen_together_host_only)
-            }
-            sendToast(msg)
-            return true
-        }
-        return false
+    fun openPixelJamSheet() = editionHooks.openPixelJamSheet()
+    fun closePixelJamSheet() = editionHooks.closePixelJamSheet()
+    fun setPendingPixelJamCode(code: String?) {
+        editionHooks.setPendingPixelJamCode(code.orEmpty())
     }
 
-    fun createPixelJamRoom(name: String, mode: PixelJamRoomMode) {
-        startPixelJamSyncLoop()
-        pixelJamManager.createRoom(name, mode, currentUserAvatarUrl.value)
-    }
+    private fun blockTransportForGuest(): Boolean = editionHooks.blockTransportForPixelJamGuest()
 
-    fun joinPixelJamRoom(code: String, name: String) {
-        startPixelJamSyncLoop()
-        pixelJamManager.joinRoom(code, name, currentUserAvatarUrl.value)
-    }
-
-    fun leavePixelJamRoom() {
-        val currentSong = playbackStateHolder.stablePlayerState.value.currentSong
-        val queueSize = _playerUiState.value.currentPlaybackQueue.size
-        stopPixelJamSyncLoop()
-        pixelJamManager.leaveRoom()
-        closePixelJamSheet()
-        refillAutoQueueAfterPixelJamExit(currentSong, queueSize)
-    }
-
-    private fun handlePixelJamServerRestart(event: PixelJamServerRestartEvent) {
-        val currentSong = playbackStateHolder.stablePlayerState.value.currentSong
-        val queueSize = _playerUiState.value.currentPlaybackQueue.size
-        stopPixelJamSyncLoop()
-        _pixelJamSyncDriftMs.value = 0L
-        com.saurav.pixelmusic.presentation.components.PixelToast.show(
-            context = context,
-            message = event.message,
-            long = true,
-            type = com.saurav.pixelmusic.presentation.components.PixelToastType.INFO
-        )
-        // Keep current playback running smoothly and refill AutoQueue so the next song plays automatically.
-        refillAutoQueueAfterPixelJamExit(currentSong, queueSize)
-    }
-
-    private fun refillAutoQueueAfterPixelJamExit(currentSong: Song?, queueSize: Int) {
-        // If user left or was smoothly exited from a PixelJam room while playing a single-track queue,
-        // automatically seed AutoQueueManager so the next song plays seamlessly.
-        if (pixelJamManager.autoQueueOnLeave.value && currentSong != null && queueSize <= 1) {
-            val videoId = currentSong.youtubeId?.takeIf { it.isNotBlank() }
-                ?: currentSong.id.substringAfter("youtube_", "").takeIf { it.isNotBlank() }
-            if (videoId != null) {
-                viewModelScope.launch {
-                    com.saurav.pixelmusic.data.remote.youtube.AutoQueueManager.isPaused = false
-                    com.saurav.pixelmusic.data.remote.youtube.AutoQueueManager.reset()
-                    com.saurav.pixelmusic.data.remote.youtube.AutoQueueManager.seed(
-                        endpoint = saurav.shru.pixelmusic.innertube.models.WatchEndpoint(
-                            videoId = videoId,
-                            playlistId = "RDAMVM$videoId"
-                        ),
-                        continuation = null,
-                        videoId = videoId
-                    )
-                    com.saurav.pixelmusic.data.remote.youtube.AutoQueueManager.forceRefill(forceRefresh = true)
-                }
-            }
-        }
-    }
-
-    fun sendPixelJamChat(text: String, replyToId: String? = null) {
-        pixelJamManager.sendChat(text, replyToId)
-    }
-
-    fun changePixelJamRoomMode(mode: PixelJamRoomMode) {
-        pixelJamManager.changeRoomMode(mode)
-    }
-
-    fun grantPixelJamCoHost(userId: String) {
-        pixelJamManager.grantCoHost(userId)
-    }
-
-    fun revokePixelJamCoHost(userId: String) {
-        pixelJamManager.revokeCoHost(userId)
-    }
-
-    fun approvePixelJamSuggestion(suggestionId: String) {
-        val sug = pixelJamManager.suggestions.value.firstOrNull { it.suggestionId == suggestionId }
-        pixelJamManager.approveSuggestion(suggestionId)
-        if (sug != null) {
-            viewModelScope.launch {
-                val nativeSong = com.saurav.pixelmusic.data.model.youtube.Song(
-                    youtubeId = sug.track.id,
-                    title = sug.track.title,
-                    artist = sug.track.artist,
-                    thumbnailHref = sug.track.artworkUrl
-                ).toNativeSong()
-                addSongNextToQueue(nativeSong)
-                sendToast("Approved & queued \"${sug.track.title}\"")
-            }
-        }
-    }
-
-    fun rejectPixelJamSuggestion(suggestionId: String) {
-        pixelJamManager.rejectSuggestion(suggestionId)
-    }
-
-    fun suggestPixelJamTrack(query: String) {
-        viewModelScope.launch {
-            try {
-                val results = musicRepository.searchAllOnce(
-                    query,
-                    com.saurav.pixelmusic.data.model.SearchFilterType.SONGS
-                )
-                val song = results.filterIsInstance<com.saurav.pixelmusic.data.model.SearchResultItem.SongItem>()
-                    .firstOrNull()?.song
-                if (song != null && !song.youtubeId.isNullOrBlank()) {
-                    pixelJamManager.suggestTrack(song.toPixelJamTrack())
-                    sendToast("Suggested \"${song.title}\"")
-                } else {
-                    sendToast("Could not find \"$query\"")
-                }
-            } catch (t: Throwable) {
-                Timber.w(t, "PixelJam: suggestTrack search failed")
-                sendToast("Could not suggest \"$query\"")
-            }
-        }
-    }
-
-    fun syncPixelJamNow() {
-        val snap = pixelJamManager.playbackState.value ?: return
-        lastSyncedRemoteVideoId = null
-        viewModelScope.launch { applyPixelJamPlayback(snap, force = true) }
-    }
-
-    private fun Song.toPixelJamTrack(): PixelJamTrack = PixelJamTrack(
-        id = youtubeId?.ifBlank { id } ?: id,
-        title = title,
-        artist = artist,
-        album = album,
-        artworkUrl = albumArtUriString.orEmpty(),
-        durationMs = duration,
-        source = "youtube"
-    )
-
-    private fun stopPixelJamSyncLoop() {
-        pixelJamSyncJob?.cancel()
-        pixelJamSyncJob = null
-        lastSyncedRemoteVideoId = null
-        lastPublishedVideoId = null
-        lastPublishedIsPlaying = null
-        lastPublishedQueueIds = emptyList()
-        sessionSyncBypass = false
-        _pixelJamSyncDriftMs.value = 0L
-        com.saurav.pixelmusic.data.remote.youtube.AutoQueueManager.isPaused = false
-    }
-
-    private fun startPixelJamSyncLoop() {
-        if (pixelJamSyncJob?.isActive == true) return
-        pixelJamSyncJob = viewModelScope.launch {
-            launch {
-                pixelJamManager.events.collect { msg -> sendToast(msg) }
-            }
-            launch {
-                pixelJamManager.uiState.collect { state ->
-                    when (state) {
-                        is PixelJamUiState.InRoom -> {
-                            com.saurav.pixelmusic.data.remote.youtube.AutoQueueManager.isPaused = !state.isHost
-                            if (state.isMainHost) {
-                                publishCurrentTrackIfHost()
-                            }
-                        }
-                        is PixelJamUiState.Idle -> {
-                            com.saurav.pixelmusic.data.remote.youtube.AutoQueueManager.isPaused = false
-                        }
-                        else -> Unit
-                    }
-                }
-            }
-            launch {
-                pixelJamManager.playbackState.collect { snap ->
-                    if (snap != null) {
-                        applyPixelJamPlayback(snap, force = false)
-                    }
-                }
-            }
-            var tick = 0
-            while (isActive) {
-                delay(1_200)
-                tick++
-                if (pixelJamManager.isActive()) {
-                    if (pixelJamManager.canControlPlayback()) {
-                        publishCurrentTrackIfHost()
-                    } else if (tick % 3 == 0) {
-                        val snap = pixelJamManager.playbackState.value
-                        if (snap != null) {
-                            convergeToPixelJamSnapshot(snap)
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    private fun publishCurrentTrackIfHost() {
-        if (!pixelJamManager.canControlPlayback() || sessionSyncBypass) return
-        val snapshot = playbackStateHolder.stablePlayerState.value
-        val song = snapshot.currentSong ?: return
-        val videoId = song.youtubeId?.ifBlank { null } ?: return
-        val pos = playbackStateHolder.currentPosition.value
-
-        if (videoId != lastPublishedVideoId) {
-            lastPublishedVideoId = videoId
-            lastPublishedIsPlaying = snapshot.isPlaying
-            pixelJamManager.sendPlaybackAction(
-                action = "change_track",
-                track = song.toPixelJamTrack(),
-                positionMs = pos,
-                isPlaying = snapshot.isPlaying
-            )
-        } else if (lastPublishedIsPlaying != snapshot.isPlaying) {
-            lastPublishedIsPlaying = snapshot.isPlaying
-            pixelJamManager.sendPlaybackAction(
-                action = if (snapshot.isPlaying) "play" else "pause",
-                track = song.toPixelJamTrack(),
-                positionMs = pos,
-                isPlaying = snapshot.isPlaying
-            )
-        }
-
-        if (pixelJamManager.isMainHost()) {
-            val queue = _playerUiState.value.currentPlaybackQueue
-            val curIdx = queue.indexOfFirst { it.id == song.id }
-            val upcoming = if (curIdx >= 0) {
-                queue.drop(curIdx + 1).filter { !it.youtubeId.isNullOrBlank() }.take(5)
-            } else {
-                emptyList()
-            }
-            val ids = upcoming.map { it.youtubeId.orEmpty() }
-            if (ids != lastPublishedQueueIds) {
-                lastPublishedQueueIds = ids
-                pixelJamManager.publishQueue(upcoming.map { it.toPixelJamTrack() })
-            }
-        }
-    }
-
-    private suspend fun applyPixelJamPlayback(snap: PixelJamPlaybackState, force: Boolean) {
-        if (!pixelJamManager.isActive()) return
-        val myId = pixelJamManager.myUserId()
-        if (!force && snap.fromUserId.isNotBlank() && snap.fromUserId == myId) return
-        val remoteTrack = snap.currentTrack ?: return
-        val localVideoId = playbackStateHolder.stablePlayerState.value.currentSong?.youtubeId
-
-        if (remoteTrack.id != localVideoId && (force || remoteTrack.id != lastSyncedRemoteVideoId)) {
-            lastSyncedRemoteVideoId = remoteTrack.id
-            lastPublishedVideoId = remoteTrack.id
-            lastPublishedIsPlaying = snap.isPlaying
-            lastPixelJamTrackStartAtMs = System.currentTimeMillis()
-            _pixelJamSyncDriftMs.value = 0L
-            val song = com.saurav.pixelmusic.data.model.youtube.Song(
-                youtubeId = remoteTrack.id,
-                title = remoteTrack.title.ifBlank { "Unknown title" },
-                artist = remoteTrack.artist,
-                thumbnailHref = remoteTrack.artworkUrl
-            ).toNativeSong()
-            sessionSyncBypass = true
-            try {
-                playSongs(listOf(song), song, "PixelJam")
-            } finally {
-                sessionSyncBypass = false
-            }
-            // Let ExoPlayer resolve and start cleanly before checking drift,
-            // only seeking once if joining mid-track (>4s in).
-            val livePos = if (snap.isPlaying) {
-                snap.positionMs + (pixelJamManager.estimatedServerNowMs() - snap.serverTimeMs).coerceAtLeast(0L)
-            } else {
-                snap.positionMs
-            }
-            if (livePos > 4_000L) {
-                viewModelScope.launch {
-                    val deadline = System.currentTimeMillis() + 8_000L
-                    while (isActive && System.currentTimeMillis() < deadline) {
-                        val st = playbackStateHolder.stablePlayerState.value
-                        if (st.currentSong?.youtubeId == remoteTrack.id && st.totalDuration > 0L) {
-                            convergeToPixelJamSnapshot(snap)
-                            break
-                        }
-                        delay(250)
-                    }
-                }
-            }
-            return
-        }
-        convergeToPixelJamSnapshot(snap)
-    }
-
-    private fun convergeToPixelJamSnapshot(snap: PixelJamPlaybackState) {
-        if (!pixelJamManager.isActive() || sessionSyncBypass) return
-        val remoteTrack = snap.currentTrack ?: return
-        if (playbackStateHolder.stablePlayerState.value.currentSong?.youtubeId != remoteTrack.id) {
-            // If playback was cleared while still in PixelJam, reset so resync/next tick reloads it.
-            if (playbackStateHolder.stablePlayerState.value.currentSong == null && snap.isPlaying) {
-                lastSyncedRemoteVideoId = null
-                viewModelScope.launch { applyPixelJamPlayback(snap, force = true) }
-            }
-            return
-        }
-
-        sessionSyncBypass = true
-        try {
-            val rawExpected = if (snap.isPlaying) {
-                val elapsed = (pixelJamManager.estimatedServerNowMs() - snap.serverTimeMs)
-                    .coerceAtLeast(0L)
-                snap.positionMs + elapsed
-            } else {
-                snap.positionMs
-            }.coerceAtLeast(0L)
-            val expected = if (remoteTrack.durationMs > 0L) {
-                rawExpected.coerceAtMost(remoteTrack.durationMs)
-            } else {
-                rawExpected
-            }
-            val curPos = playbackStateHolder.currentPosition.value
-            val totalDur = playbackStateHolder.stablePlayerState.value.totalDuration
-                .takeIf { it > 0L } ?: remoteTrack.durationMs
-            val drift = abs(expected - curPos)
-            _pixelJamSyncDriftMs.value = drift
-
-            val nowMs = System.currentTimeMillis()
-            // Avoid choppy seeks during the first moments of a fresh track or during the outro
-            val inStartGrace = (nowMs - lastPixelJamTrackStartAtMs) < PIXELJAM_START_GRACE_MS && expected < 4_000L
-            val inOutro = totalDur > 0L && (totalDur - curPos < PIXELJAM_OUTRO_GUARD_MS || totalDur - expected < PIXELJAM_OUTRO_GUARD_MS)
-            val canSeek = !inStartGrace && !inOutro && (nowMs - lastPixelJamSeekAtMs) >= PIXELJAM_SEEK_COOLDOWN_MS
-
-            if (playbackStateHolder.stablePlayerState.value.isPlaying != snap.isPlaying && !inStartGrace) {
-                if (drift > PIXELJAM_DRIFT_THRESHOLD_MS && canSeek) {
-                    lastPixelJamSeekAtMs = nowMs
-                    seekTo(expected)
-                }
-                playPause()
-                return
-            }
-            if (drift > PIXELJAM_DRIFT_THRESHOLD_MS && canSeek) {
-                lastPixelJamSeekAtMs = nowMs
-                seekTo(expected)
-            }
-        } finally {
-            sessionSyncBypass = false
-        }
-    }
+    private fun stopPixelJamSyncLoop() = editionHooks.stopPixelJamSyncLoop()
 
     // MediaStore write-permission request (needed for metadata editing without MANAGE_EXTERNAL_STORAGE)
     private val _writePermissionRequest = MutableSharedFlow<android.content.IntentSender>(
@@ -1577,11 +1175,41 @@ class PlayerViewModel @Inject constructor(
         playbackStateHolder.initialize(viewModelScope)
         themeStateHolder.initialize(viewModelScope)
 
-        viewModelScope.launch {
-            pixelJamManager.serverRestartEvents.collect { event ->
-                handlePixelJamServerRestart(event)
+        editionHooks.attachPlayerPixelJamBridge(
+            object : PlayerPixelJamBridge {
+                override val scope: CoroutineScope get() = viewModelScope
+                override fun currentSong(): Song? = playbackStateHolder.stablePlayerState.value.currentSong
+                override fun currentQueue(): List<Song> = _playerUiState.value.currentPlaybackQueue
+                override fun currentPositionMs(): Long = playbackStateHolder.currentPosition.value
+                override fun totalDurationMs(): Long = playbackStateHolder.stablePlayerState.value.totalDuration
+                override fun isPlaying(): Boolean = playbackStateHolder.stablePlayerState.value.isPlaying
+                override fun currentUserAvatarUrl(): String = currentUserAvatarUrl.value
+                override fun playSongs(songs: List<Song>, startSong: Song, queueName: String) {
+                    this@PlayerViewModel.playSongs(songs, startSong, queueName)
+                }
+                override fun addSongNextToQueue(song: Song) {
+                    this@PlayerViewModel.addSongNextToQueue(song)
+                }
+                override fun seekTo(positionMs: Long) {
+                    this@PlayerViewModel.seekTo(positionMs)
+                }
+                override fun playPause() {
+                    this@PlayerViewModel.playPause()
+                }
+                override fun sendToast(message: String, long: Boolean) {
+                    if (long) {
+                        com.saurav.pixelmusic.presentation.components.PixelToast.show(
+                            context = context,
+                            message = message,
+                            long = true,
+                            type = com.saurav.pixelmusic.presentation.components.PixelToastType.INFO
+                        )
+                    } else {
+                        this@PlayerViewModel.sendToast(message)
+                    }
+                }
             }
-        }
+        )
 
         // On cold start, the MediaController connects asynchronously, leaving stablePlayerState.currentSong
         // null until that happens. Pre-load the palette from the persisted snapshot so the mini player
@@ -1931,8 +1559,7 @@ class PlayerViewModel @Inject constructor(
         .getFavoriteSongIdsFlow()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
 
-    val autoQueueEnabled: StateFlow<Boolean> = youtubeDatastoreRepository.settings
-        .map { it.autoQueueEnabled }
+    val autoQueueEnabled: StateFlow<Boolean> = editionHooks.observeYoutubeAutoQueueEnabled()
         .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
 
@@ -2637,23 +2264,11 @@ class PlayerViewModel @Inject constructor(
                         emptyList()
                     }
                     val ytSongs = try {
-                        val ytPlaylists = com.saurav.pixelmusic.data.database.youtube.AppDatabase.getInstance(context)
-                            .playlistRepository()
-                            .observeAll()
-                            .first()
-                        ytPlaylists.flatMap { it.songs }.map { it.toNativeSong() }
+                        editionHooks.fetchAllYoutubeSongsForAi(context)
                     } catch (e: Exception) {
                         emptyList()
                     }
-                    val downloadedSongs = try {
-                        com.saurav.pixelmusic.data.database.youtube.AppDatabase.getInstance(context)
-                            .songRepository()
-                            .getDownloadedSongs()
-                            .map { it.toNativeSong() }
-                    } catch (e: Exception) {
-                        emptyList()
-                    }
-                    (localSongs + ytSongs + downloadedSongs).distinctBy {
+                    (localSongs + ytSongs).distinctBy {
                         "${it.displayArtist.trim().lowercase()} - ${it.title.trim().lowercase()}"
                     }
                 }
@@ -3127,191 +2742,26 @@ class PlayerViewModel @Inject constructor(
         showAndPlaySong(song, contextSongs, "Library")
     }
 
-    private fun parseLastFmTracksForMix(res: String): List<LastFmTrack> {
-        return try {
-            val json = Json { isLenient = true; ignoreUnknownKeys = true }
-            val root = json.parseToJsonElement(res).jsonObject
-            val trackArray = when {
-                "similartracks" in root -> root["similartracks"]?.jsonObject?.get("track")
-                else -> null
-            } ?: return emptyList()
-
-            val elements = if (trackArray is JsonArray) {
-                trackArray
-            } else {
-                buildJsonArray { add(trackArray) }
-            }
-
-            elements.mapNotNull { element ->
-                val obj = element.jsonObject
-                val name = obj["name"]?.jsonPrimitive?.content ?: return@mapNotNull null
-                val artistElement = obj["artist"]
-                val artist = when (artistElement) {
-                    is JsonPrimitive -> artistElement.content
-                    is JsonObject -> artistElement["name"]?.jsonPrimitive?.content
-                        ?: artistElement["#text"]?.jsonPrimitive?.content
-                        ?: ""
-                    else -> ""
-                }
-                LastFmTrack(name, artist)
-            }
-        } catch (e: Exception) {
-            emptyList()
-        }
-    }
-
-    private suspend fun resolveTrackToYoutubeSongForMix(track: LastFmTrack): Song? {
-        return try {
-            val query = "${track.name} ${track.artist}"
-            val result = YouTube.search(query, YouTube.SearchFilter.FILTER_SONG).getOrNull()
-            val songsList = result?.items?.filterIsInstance<SongItem>()?.filterVideo(true).orEmpty()
-            
-            // Prefer ATV (official audio tracks)
-            val songItem = songsList.firstOrNull {
-                val musicVideoType = it.endpoint?.watchEndpointMusicSupportedConfigs?.watchEndpointMusicConfig?.musicVideoType
-                musicVideoType == "MUSIC_VIDEO_TYPE_ATV"
-            } ?: songsList.firstOrNull() ?: return null
-
-            val native = songItem.toNativeSong()
-            native.copy(
-                title = if (track.name.isNotBlank()) track.name else native.title,
-                artist = if (track.artist.isNotBlank()) track.artist else native.artist,
-                album = native.album.takeIf { it.isNotBlank() && it != "YouTube Music" } ?: "YouTube Music"
-            )
-        } catch (e: Exception) {
-            null
-        }
-    }
-
-    private fun cleanForLastFm(text: String): String {
-        return text
-            .replace(Regex("\\s*[(\\[](Official|Music|Video|Audio|Lyric|Lyrics|Live|Remastered|Remaster|HD|HQ).*?[)\\]]", RegexOption.IGNORE_CASE), "")
-            .replace(Regex("\\s*-\\s*(Official|Video|Audio|Lyric|Lyrics|Live|Remastered|Remaster|HD|HQ).*", RegexOption.IGNORE_CASE), "")
-            .replace(Regex("\\s*-\\s*Topic", RegexOption.IGNORE_CASE), "")
-            .trim()
-    }
-
     fun startMixFromSong(song: Song) {
-        if (!LastFM.isInitialized()) {
-            sendToast("Last.fm not configured. Starting YouTube Music mix...")
-            playWithArchiveTuneQueueBuilder(song, "Mix: ${song.title}")
-            return
-        }
-        
         viewModelScope.launch {
-            sendToast("Generating Last.fm mix for '${song.title}'...")
-            
-            var lastfmFailed = false
-            var lastfmFailReason = ""
-            
             val songs = withContext(Dispatchers.IO) {
-                try {
-                    val cleanTitle = cleanForLastFm(song.title)
-                    val cleanArtist = cleanForLastFm(song.artist)
-                    val res = LastFM.get(
-                        "track.getsimilar",
-                        mapOf("track" to cleanTitle, "artist" to cleanArtist, "limit" to "100")
-                    ).getOrNull()
-                    
-                    if (res.isNullOrBlank()) {
-                        lastfmFailed = true
-                        lastfmFailReason = "Empty response"
-                        return@withContext emptyList<Song>()
-                    }
-                    
-                    // Check if response is actually a Last.fm error JSON
-                    if (res.contains("\"error\"") && res.contains("\"message\"")) {
-                        lastfmFailed = true
-                        try {
-                            val json = Json { isLenient = true; ignoreUnknownKeys = true }
-                            val root = json.parseToJsonElement(res).jsonObject
-                            val errorMsg = root["message"]?.jsonPrimitive?.content ?: "Track not found"
-                            lastfmFailReason = errorMsg
-                        } catch (e: Exception) {
-                            lastfmFailReason = "Track not found"
-                        }
-                        return@withContext emptyList<Song>()
-                    }
-                    
-                    val rawTracks = parseLastFmTracksForMix(res)
-                    if (rawTracks.isEmpty()) {
-                        lastfmFailed = true
-                        lastfmFailReason = "No similar tracks found"
-                        return@withContext emptyList<Song>()
-                    }
-                    
-                    val filteredTracks = mutableListOf<LastFmTrack>()
-                    val artistCounts = mutableMapOf<String, Int>()
-                    
-                    val seedArtistNorm = song.artist.trim().lowercase()
-                    val seedTitleNorm = song.title.trim().lowercase()
-                    
-                    artistCounts[seedArtistNorm] = 1
-                    
-                    for (track in rawTracks) {
-                        val tArtistNorm = track.artist.trim().lowercase()
-                        val tTitleNorm = track.name.trim().lowercase()
-                        
-                        if (tArtistNorm == seedArtistNorm && tTitleNorm == seedTitleNorm) continue
-                        
-                        val count = artistCounts[tArtistNorm] ?: 0
-                        if (count >= 3) continue
-                        
-                        filteredTracks.add(track)
-                        artistCounts[tArtistNorm] = count + 1
-                    }
-                    
-                    // Shuffle and take at most 35 candidates to keep a max of 30-50 songs in queue
-                    val candidates = filteredTracks.shuffled().take(35)
-                    
-                    // Resolve candidates to streamable YouTube tracks in parallel (max 3 concurrent)
-                    val resolvedSongs = java.util.Collections.synchronizedList(mutableListOf<Song>())
-                    val semaphore = Semaphore(3)
-                    val deferreds = candidates.map { track ->
-                        async {
-                            semaphore.withPermit {
-                                val resolvedSong = resolveTrackToYoutubeSongForMix(track)
-                                if (resolvedSong != null) {
-                                    resolvedSongs.add(resolvedSong)
-                                }
-                            }
-                        }
-                    }
-                    deferreds.awaitAll()
-                    
-                    if (resolvedSongs.isNotEmpty()) {
-                        musicRepository.insertYoutubeSongs(resolvedSongs)
-                    } else {
-                        lastfmFailed = true
-                        lastfmFailReason = "Could not resolve tracks on YouTube"
-                    }
-                    
-                    resolvedSongs.toList()
-                } catch (e: Exception) {
-                    Timber.e(e, "Error generating similar mix")
-                    lastfmFailed = true
-                    lastfmFailReason = e.localizedMessage ?: "Unknown error"
-                    emptyList<Song>()
-                }
+                editionHooks.generateLastFmMix(song) { msg -> sendToast(msg) }
             }
-            
-            if (songs.isNotEmpty()) {
+            if (!songs.isNullOrEmpty()) {
+                musicRepository.insertYoutubeSongs(songs)
                 val fullQueue = listOf(song) + songs
                 playSongs(fullQueue, song, "Mix: ${song.title}")
                 sendToast("Playing similar mix for '${song.title}'")
             } else {
-                if (lastfmFailed) {
-                    sendToast("Last.fm mix failed ($lastfmFailReason). Starting YouTube Music mix...")
-                } else {
-                    sendToast("Last.fm mix failed. Starting YouTube Music mix...")
-                }
                 playWithArchiveTuneQueueBuilder(song, "Mix: ${song.title}")
             }
         }
     }
 
     fun playRadio(
-        endpoint: saurav.shru.pixelmusic.innertube.models.WatchEndpoint,
+        videoId: String? = null,
+        playlistId: String? = null,
+        params: String? = null,
         title: String,
         shuffle: Boolean = false,
         artistName: String? = null,
@@ -3319,17 +2769,12 @@ class PlayerViewModel @Inject constructor(
     ) {
         viewModelScope.launch {
             _playerUiState.update { it.copy(isLoadingInitialSongs = true) }
+            val minDurationSec = userPreferencesRepository.getMinSongDuration() / 1000
             val result = withContext(Dispatchers.IO) {
-                saurav.shru.pixelmusic.innertube.YouTube.next(endpoint)
+                editionHooks.fetchRadioNext(videoId, playlistId, params, minDurationSec)
             }
             result.onSuccess { nextResult ->
-                val minDurationSec = userPreferencesRepository.getMinSongDuration() / 1000
-                val filteredItems = if (minDurationSec > 0) {
-                    nextResult.items.filter { it.duration == null || it.duration >= minDurationSec }
-                } else {
-                    nextResult.items
-                }
-                var songs = filteredItems.map { it.toNativeSong() }
+                var songs = nextResult.songs
                 if (songs.isNotEmpty()) {
                     if (artistName != null && artistName.isNotBlank()) {
                         val nameLower = artistName.lowercase().trim()
@@ -3362,30 +2807,22 @@ class PlayerViewModel @Inject constructor(
                             }
                             songs = combined
                         }
-                    } else {
-                        if (shuffle) {
-                            songs = songs.shuffled()
-                        }
+                    } else if (shuffle) {
+                        songs = songs.shuffled()
                     }
 
                     if (songs.isNotEmpty()) {
-                        com.saurav.pixelmusic.data.remote.youtube.AutoQueueManager.reset()
-
-                        // CRITICAL FIX: Save songs to DB BEFORE starting playback.
-                        // This ensures artist/album rows exist when the player/history
-                        // system references them, preventing NOT NULL / FK constraint crashes.
+                        editionHooks.resetAutoQueue()
                         withContext(Dispatchers.IO) {
                             saveYoutubeSongsToDb(songs)
                         }
-
                         val startSong = songs.first()
                         playSongs(songs, startSong, title)
-                        
-                        val videoId = startSong.youtubeId ?: startSong.id.substringAfter("youtube_")
-                        com.saurav.pixelmusic.data.remote.youtube.AutoQueueManager.seed(
-                            endpoint = nextResult.endpoint,
-                            continuation = nextResult.continuation,
-                            videoId = videoId
+                        val startVideoId = startSong.youtubeId ?: startSong.id.substringAfter("youtube_")
+                        editionHooks.seedAutoQueue(
+                            videoId = startVideoId,
+                            playlistId = nextResult.playlistId,
+                            continuation = nextResult.continuation
                         )
                     }
                 } else {
@@ -3403,32 +2840,21 @@ class PlayerViewModel @Inject constructor(
     fun playArtistSongsShuffledWithRelated(
         artistName: String,
         initialArtistSongs: List<Song>,
-        songsMoreEndpoint: saurav.shru.pixelmusic.innertube.models.BrowseEndpoint? = null,
+        songsMoreEndpoint: ArtistBrowseMoreRef? = null,
         isOnline: Boolean = true
     ) {
         viewModelScope.launch {
             _playerUiState.update { it.copy(isLoadingInitialSongs = true) }
             try {
-                val effectiveIsOnline = isOnline
+                val minDurationSec = userPreferencesRepository.getMinSongDuration() / 1000
                 val allArtistSongs = initialArtistSongs.toMutableList()
 
-                if (effectiveIsOnline && songsMoreEndpoint != null) {
-                    val fetchResult = withContext(Dispatchers.IO) {
-                        YouTube.artistItems(songsMoreEndpoint)
+                if (isOnline && songsMoreEndpoint != null) {
+                    val fetchedSongs = withContext(Dispatchers.IO) {
+                        editionHooks.fetchArtistMoreSongs(songsMoreEndpoint, minDurationSec)
                     }
-                    fetchResult.onSuccess { page ->
-                        val minDurationSec = userPreferencesRepository.getMinSongDuration() / 1000
-                        val fetchedSongs = page.items.mapNotNull { item ->
-                            val songItem = item as? saurav.shru.pixelmusic.innertube.models.SongItem ?: return@mapNotNull null
-                            if (minDurationSec > 0 && songItem.duration != null && songItem.duration < minDurationSec) {
-                                null
-                            } else {
-                                songItem.toNativeSong()
-                            }
-                        }
-                        if (fetchedSongs.isNotEmpty()) {
-                            allArtistSongs.addAll(fetchedSongs)
-                        }
+                    if (fetchedSongs.isNotEmpty()) {
+                        allArtistSongs.addAll(fetchedSongs)
                     }
                 }
 
@@ -3437,38 +2863,18 @@ class PlayerViewModel @Inject constructor(
                 var seedVideoId = uniqueArtistSongs.firstOrNull { !it.youtubeId.isNullOrBlank() }?.youtubeId
                     ?: uniqueArtistSongs.firstOrNull { it.id.startsWith("youtube_") }?.id?.removePrefix("youtube_")
 
-                if (seedVideoId == null && effectiveIsOnline) {
-                    val searchResult = withContext(Dispatchers.IO) {
-                        YouTube.search(artistName, YouTube.SearchFilter.FILTER_SONG).getOrNull()
+                if (seedVideoId == null && isOnline) {
+                    seedVideoId = withContext(Dispatchers.IO) {
+                        editionHooks.resolveYoutubeVideoIdByQuery(artistName)
                     }
-                    val songItem = searchResult?.items?.filterIsInstance<saurav.shru.pixelmusic.innertube.models.SongItem>()?.firstOrNull()
-                    seedVideoId = songItem?.id
                 }
 
-                var relatedSongs = emptyList<Song>()
-
-                if (effectiveIsOnline && seedVideoId != null) {
-                    val radioEndpoint = saurav.shru.pixelmusic.innertube.models.WatchEndpoint(
-                        playlistId = "RDAMVM$seedVideoId",
-                        videoId = seedVideoId
-                    )
-                    val nextResult = withContext(Dispatchers.IO) {
-                        YouTube.next(radioEndpoint)
+                val relatedSongs = if (isOnline && seedVideoId != null) {
+                    withContext(Dispatchers.IO) {
+                        editionHooks.fetchArtistRadioSongs(artistName, seedVideoId, minDurationSec)
                     }
-                    nextResult.onSuccess { nextData ->
-                        val minDurationSec = userPreferencesRepository.getMinSongDuration() / 1000
-                        val filteredItems = if (minDurationSec > 0) {
-                            nextData.items.filter { it.duration == null || it.duration >= minDurationSec }
-                        } else {
-                            nextData.items
-                        }
-                        val radioSongs = filteredItems.map { it.toNativeSong() }
-                        val nameLower = artistName.lowercase().trim()
-                        relatedSongs = radioSongs.filter {
-                            !it.artist.lowercase().contains(nameLower) &&
-                            it.artists.none { ref -> ref.name.lowercase().contains(nameLower) }
-                        }.distinctBy { it.youtubeId ?: it.id }
-                    }
+                } else {
+                    emptyList()
                 }
 
                 val shuffledArtistSongs = uniqueArtistSongs.shuffled().toMutableList()
@@ -3488,7 +2894,7 @@ class PlayerViewModel @Inject constructor(
                     withContext(Dispatchers.IO) {
                         saveYoutubeSongsToDb(shuffledArtistSongs)
                     }
-                    com.saurav.pixelmusic.data.remote.youtube.AutoQueueManager.reset()
+                    editionHooks.resetAutoQueue()
                     val startSong = shuffledArtistSongs.first()
                     playSongs(shuffledArtistSongs, startSong, artistName)
                 } else {
@@ -3614,84 +3020,60 @@ class PlayerViewModel @Inject constructor(
             }
         }
     }
-        private suspend fun resolveQuickPicksVideoId(first: com.saurav.pixelmusic.data.model.Song): String? {
-            var videoId = first.youtubeId ?: if (first.id.startsWith("youtube_")) first.id.substringAfter("youtube_") else null
-            if (videoId == null) {
-                videoId = withContext(Dispatchers.IO) {
-                    try {
-                        val query = "${first.title} ${first.artist}"
-                        val searchResult = saurav.shru.pixelmusic.innertube.YouTube.search(query, saurav.shru.pixelmusic.innertube.YouTube.SearchFilter.FILTER_SONG).getOrNull()
-                        val songItem = searchResult?.items?.firstOrNull { it is saurav.shru.pixelmusic.innertube.models.SongItem } as? saurav.shru.pixelmusic.innertube.models.SongItem
-                        songItem?.id
-                    } catch (e: Exception) {
-                        null
-                    }
-                }
+    private suspend fun resolveQuickPicksVideoId(first: Song): String? {
+        var videoId = first.youtubeId ?: if (first.id.startsWith("youtube_")) first.id.substringAfter("youtube_") else null
+        if (videoId == null) {
+            videoId = withContext(Dispatchers.IO) {
+                editionHooks.resolveYoutubeVideoIdByQuery("${first.title} ${first.artist}")
             }
-            return videoId
         }
+        return videoId
+    }
+
     fun playQuickPicksRadio(quickPicks: List<Song>) {
         if (quickPicks.isEmpty()) return
         val first = quickPicks.first()
-        // CRITICAL FIX: If seed is a YouTube song, save it to DB first so that
-        // the player/history system doesn't crash on missing artist_id FK.
         viewModelScope.launch {
             withContext(Dispatchers.IO) {
                 saveYoutubeSongsToDb(listOf(first))
             }
             playSongs(listOf(first), first, "Quick Picks Radio")
         }
-        
+
         viewModelScope.launch {
             val videoId = resolveQuickPicksVideoId(first)
             if (videoId.isNullOrBlank()) {
                 Timber.w("Could not resolve videoId for Quick Picks Radio seed song")
                 return@launch
             }
-            val endpoint = saurav.shru.pixelmusic.innertube.models.WatchEndpoint(
-                videoId = videoId,
-                playlistId = "RDAMVM$videoId"
-            )
-            
             _playerUiState.update { it.copy(isLoadingInitialSongs = true) }
+            val minDurationSec = userPreferencesRepository.getMinSongDuration() / 1000
             val result = withContext(Dispatchers.IO) {
-                saurav.shru.pixelmusic.innertube.YouTube.next(endpoint)
+                editionHooks.fetchRadioNext(videoId, "RDAMVM$videoId", null, minDurationSec)
             }
             result.onSuccess { nextResult ->
-                val minDurationSec = userPreferencesRepository.getMinSongDuration() / 1000
-                val filteredItems = if (minDurationSec > 0) {
-                    nextResult.items.filter { it.duration == null || it.duration >= minDurationSec }
-                } else {
-                    nextResult.items
-                }
-                val relatedSongs = filteredItems.map { it.toNativeSong() }
+                val relatedSongs = nextResult.songs
                 if (relatedSongs.isNotEmpty()) {
                     val filteredRelated = relatedSongs.filter { it.youtubeId != videoId && it.id != first.id }
                     val fullQueue = (listOf(first) + filteredRelated).take(50)
-                    
                     saveYoutubeSongsToDb(fullQueue)
-                    
-                    // Delay/wait until the player starts playing the first song to avoid race conditions
                     var retries = 0
                     while (stablePlayerState.value.currentSong?.id != first.id && retries < 50) {
                         delay(100)
                         retries++
                     }
-                    
                     if (stablePlayerState.value.currentSong?.id == first.id) {
                         withContext(Dispatchers.Main) {
                             try {
                                 val player = dualPlayerEngine.masterPlayer
                                 val newSongs = fullQueue.drop(1)
                                 val mediaItems = newSongs.map { MediaItemBuilder.build(it) }
-                                
                                 val totalCount = player.mediaItemCount
                                 if (totalCount > 1) {
                                     player.removeMediaItems(1, totalCount)
                                 }
                                 player.addMediaItems(mediaItems)
-                                
-                                _playerUiState.update { 
+                                _playerUiState.update {
                                     it.copy(
                                         currentPlaybackQueue = fullQueue.toPlaybackQueue(),
                                         currentQueueSourceName = "Quick Picks Radio"
@@ -3702,17 +3084,14 @@ class PlayerViewModel @Inject constructor(
                             }
                         }
                     }
-                    
                     val lastSong = fullQueue.last()
-                    // Only seed from a valid YouTube video ID; fall back to the original
-                    // videoId when the last song in the queue is a local-only track.
                     val lastVideoId = lastSong.youtubeId
                         ?: if (lastSong.id.startsWith("youtube_")) lastSong.id.substringAfter("youtube_") else videoId
                     if (!lastVideoId.isNullOrBlank()) {
-                        com.saurav.pixelmusic.data.remote.youtube.AutoQueueManager.seed(
-                            endpoint = nextResult.endpoint,
-                            continuation = nextResult.continuation,
-                            videoId = lastVideoId
+                        editionHooks.seedAutoQueue(
+                            videoId = lastVideoId,
+                            playlistId = nextResult.playlistId,
+                            continuation = nextResult.continuation
                         )
                     }
                 }
@@ -3729,68 +3108,48 @@ class PlayerViewModel @Inject constructor(
         queueName: String = "Current Context",
         playlistId: String? = null
     ) {
-        Log.i("ArchiveTuneBuilder", "playWithArchiveTuneQueueBuilder: starting for song '${song.title}' (${song.id})")
-        
-        // 1. Play the seed song immediately so there is zero delay!
         viewModelScope.launch {
             withContext(Dispatchers.IO) {
                 saveYoutubeSongsToDb(listOf(song))
             }
             playSongs(listOf(song), song, queueName, playlistId)
         }
-        
-        // 2. Fetch related recommendations in the background and update the player's queue
+
         viewModelScope.launch {
             val videoId = resolveQuickPicksVideoId(song)
             if (videoId.isNullOrBlank()) {
                 Timber.w("ArchiveTune Queue Builder: Could not resolve videoId for seed song '${song.title}'")
                 return@launch
             }
-            val endpoint = saurav.shru.pixelmusic.innertube.models.WatchEndpoint(
-                videoId = videoId,
-                playlistId = "RDAMVM$videoId"
-            )
-            
             _playerUiState.update { it.copy(isLoadingInitialSongs = true) }
+            val minDurationSec = userPreferencesRepository.getMinSongDuration() / 1000
             val result = withContext(Dispatchers.IO) {
-                saurav.shru.pixelmusic.innertube.YouTube.next(endpoint)
+                editionHooks.fetchRadioNext(videoId, "RDAMVM$videoId", null, minDurationSec)
             }
             result.onSuccess { nextResult ->
-                val minDurationSec = userPreferencesRepository.getMinSongDuration() / 1000
-                val filteredItems = if (minDurationSec > 0) {
-                    nextResult.items.filter { it.duration == null || it.duration >= minDurationSec }
-                } else {
-                    nextResult.items
-                }
-                val relatedSongs = filteredItems.map { it.toNativeSong() }
+                val relatedSongs = nextResult.songs
                 if (relatedSongs.isNotEmpty()) {
                     val fullQueue = withContext(Dispatchers.IO) {
-                        com.saurav.pixelmusic.data.remote.youtube.AutoQueueManager.buildMixQueue(song, relatedSongs)
+                        editionHooks.buildMixQueue(song, relatedSongs)
                     }
-                    
                     saveYoutubeSongsToDb(fullQueue)
-                    
-                    // Delay/wait until the player starts playing the first song to avoid race conditions
                     var retries = 0
                     while (stablePlayerState.value.currentSong?.id != song.id && retries < 50) {
                         delay(100)
                         retries++
                     }
-                    
                     if (stablePlayerState.value.currentSong?.id == song.id) {
                         withContext(Dispatchers.Main) {
                             try {
                                 val player = dualPlayerEngine.masterPlayer
                                 val newSongs = fullQueue.drop(1)
                                 val mediaItems = newSongs.map { MediaItemBuilder.build(it) }
-                                
                                 val totalCount = player.mediaItemCount
                                 if (totalCount > 1) {
                                     player.removeMediaItems(1, totalCount)
                                 }
                                 player.addMediaItems(mediaItems)
-                                
-                                _playerUiState.update { 
+                                _playerUiState.update {
                                     it.copy(
                                         currentPlaybackQueue = fullQueue.toPlaybackQueue(),
                                         currentQueueSourceName = queueName
@@ -3801,17 +3160,14 @@ class PlayerViewModel @Inject constructor(
                             }
                         }
                     }
-                    
                     val lastSong = fullQueue.last()
-                    // Only seed from a valid YouTube video ID; fall back to the original
-                    // videoId when the last song in the queue is a local-only track.
                     val lastVideoId = lastSong.youtubeId
                         ?: if (lastSong.id.startsWith("youtube_")) lastSong.id.substringAfter("youtube_") else videoId
                     if (!lastVideoId.isNullOrBlank()) {
-                        com.saurav.pixelmusic.data.remote.youtube.AutoQueueManager.seed(
-                            endpoint = nextResult.endpoint,
-                            continuation = nextResult.continuation,
-                            videoId = lastVideoId
+                        editionHooks.seedAutoQueue(
+                            videoId = lastVideoId,
+                            playlistId = nextResult.playlistId,
+                            continuation = nextResult.continuation
                         )
                     }
                 }
@@ -3882,17 +3238,11 @@ class PlayerViewModel @Inject constructor(
                 val mappedBrowseId = SearchStateHolder.albumIdMap[album.id]
                 val songsList: List<Song> = if (mappedBrowseId != null) {
                     withContext(Dispatchers.IO) {
-                        val result = saurav.shru.pixelmusic.innertube.YouTube.album(mappedBrowseId)
-                        if (result.isSuccess) {
-                            val albumPage = result.getOrThrow()
-                            val mappedSongs = albumPage.songs.map { it.toNativeSong() }
-                            if (mappedSongs.isNotEmpty()) {
-                                musicRepository.insertYoutubeSongs(mappedSongs)
-                            }
-                            mappedSongs
-                        } else {
-                            emptyList()
+                        val mappedSongs = editionHooks.fetchYoutubeAlbumSongs(mappedBrowseId)?.second.orEmpty()
+                        if (mappedSongs.isNotEmpty()) {
+                            musicRepository.insertYoutubeSongs(mappedSongs)
                         }
+                        mappedSongs
                     }
                 } else {
                     withContext(Dispatchers.IO) {
@@ -4402,57 +3752,7 @@ class PlayerViewModel @Inject constructor(
         if (isYoutube) {
             val videoId = mediaId.substringAfter("youtube_")
             
-            // 1. Try to find cache key by exact URL match
-            var cacheKey = com.saurav.pixelmusic.data.remote.youtube.YoutubeHelper.streamUrlLruCache.snapshot().entries
-                .find { it.value == uri.toString() }?.key
-            
-            // 2. If it's a remote URL and no exact match, try matching entries for this videoId where itag parameter matches
-            if (cacheKey == null && uri.toString().startsWith("http")) {
-                val playingUriString = uri.toString()
-                cacheKey = com.saurav.pixelmusic.data.remote.youtube.YoutubeHelper.streamUrlLruCache.snapshot().entries
-                    .filter { it.key.startsWith("${videoId}_") }
-                    .find { entry ->
-                        val cachedUrl = entry.value
-                        val playingItag = playingUriString.substringAfter("itag=", "").substringBefore("&")
-                        val cachedItag = cachedUrl.substringAfter("itag=", "").substringBefore("&")
-                        playingItag.isNotEmpty() && playingItag == cachedItag
-                    }?.key
-            }
-            
-            // 3. Fallback: find any cache key starting with videoId
-            if (cacheKey == null) {
-                cacheKey = com.saurav.pixelmusic.data.remote.youtube.YoutubeHelper.streamUrlLruCache.snapshot().keys
-                    .find { it.startsWith("${videoId}_") }
-            }
-
-            // Look up the cached bitrate
-            var cachedBitrate = cacheKey?.let { com.saurav.pixelmusic.data.remote.youtube.YoutubeHelper.streamBitrateLruCache.get(it) }
-            if (cachedBitrate == null) {
-                cachedBitrate = com.saurav.pixelmusic.data.remote.youtube.YoutubeHelper.streamBitrateLruCache.let { cache ->
-                    cache.get("${videoId}_high")
-                        ?: cache.get("${videoId}_low")
-                        ?: cache.snapshot().keys.find { it.startsWith("${videoId}_") }?.let { cache.get(it) }
-                }
-            }
-
-            // ---> NEW FIX: Normalize NewPipe bitrate or force fallback <---
-            if (cachedBitrate != null) {
-                if (cachedBitrate <= 0) {
-                    cachedBitrate = null // Force fallback to the precise itag parser below
-                } else if (cachedBitrate < 1000) {
-                    cachedBitrate *= 1000 // Convert kbps (e.g., 160) to bps (160000) for the UI formatter
-                }
-            }
-
-            // Look up the cached mime type
-            var cachedMime = cacheKey?.let { com.saurav.pixelmusic.data.remote.youtube.YoutubeHelper.streamMimeTypeLruCache.get(it) }
-            if (cachedMime == null) {
-                cachedMime = com.saurav.pixelmusic.data.remote.youtube.YoutubeHelper.streamMimeTypeLruCache.let { cache ->
-                    cache.get("${videoId}_high")
-                        ?: cache.get("${videoId}_low")
-                        ?: cache.snapshot().keys.find { it.startsWith("${videoId}_") }?.let { cache.get(it) }
-                }
-            }
+            var (cachedBitrate, cachedMime) = editionHooks.getCachedStreamBitrateAndMime(videoId, uri.toString())
 
             // Bulletproof fallback: Parse JioSaavn or YouTube URL if cache missed or was 0
             if (cachedBitrate == null || cachedMime == null) {
@@ -4715,14 +4015,8 @@ class PlayerViewModel @Inject constructor(
                         if (videoId != null && videoId != lastRegisteredVideoId) {
                             lastRegisteredVideoId = videoId
                             viewModelScope.launch(Dispatchers.IO) {
-                                val baseUrl = com.saurav.pixelmusic.data.remote.youtube.YoutubeHelper.playbackTrackingCache[videoId]
-                                if (baseUrl != null) {
-                                    val playlistId = currentItem.mediaMetadata.extras?.getString("playlistId")
-                                    saurav.shru.pixelmusic.innertube.YouTube.registerPlayback(
-                                        playlistId = playlistId,
-                                        playbackTracking = baseUrl
-                                    )
-                                }
+                                val playlistId = currentItem.mediaMetadata.extras?.getString("playlistId")
+                                editionHooks.registerYoutubePlayback(videoId, playlistId)
                             }
                         }
                     }
@@ -4806,20 +4100,11 @@ class PlayerViewModel @Inject constructor(
                             }
                             loadLyricsForCurrentSong()
 
-                            // Component 27: Pre-cache recently played YouTube songs in background
                             val youtubeId = currentSongValue.youtubeId
                             if (youtubeId != null && currentSongValue.path.isBlank()) {
                                 viewModelScope.launch(Dispatchers.IO) {
                                     try {
-                                        val ytSong = com.saurav.pixelmusic.data.model.youtube.Song(
-                                            youtubeId = youtubeId,
-                                            title = currentSongValue.title,
-                                            artist = currentSongValue.artist,
-                                            thumbnailHref = currentSongValue.albumArtUriString ?: ""
-                                        )
-                                        // Pre-resolve and cache the stream URL in LRU cache
-                                        val url = com.saurav.pixelmusic.data.remote.youtube.YoutubeHelper.getSongPlayerUrl(context, ytSong)
-                                        com.saurav.pixelmusic.data.remote.youtube.YoutubeHelper.streamUrlLruCache.put("${youtubeId}_high", url)
+                                        editionHooks.prefetchTopYoutubeSong(context, currentSongValue)
                                     } catch (e: Exception) {
                                         Timber.e(e, "Failed to pre-cache recently played song $youtubeId")
                                     }
@@ -4937,25 +4222,12 @@ class PlayerViewModel @Inject constructor(
                     viewModelScope.launch {
                         try {
                             val currentUriStr = playerCtrl.currentMediaItem?.localConfiguration?.uri?.toString().orEmpty()
-                            val fallbackUrl = if (currentUriStr.contains("saavncdn.com", ignoreCase = true) || currentUriStr.contains("jiosaavn.com", ignoreCase = true)) {
-                                com.saurav.pixelmusic.data.remote.youtube.YoutubeHelper.getYoutubeFallbackStreamUrl(
-                                    context,
-                                    com.saurav.pixelmusic.data.model.youtube.Song(
-                                        youtubeId = song.youtubeId ?: mediaId.removePrefix("youtube_"),
-                                        title = song.title,
-                                        artist = song.artist,
-                                        duration = if (song.duration > 0L) song.duration.toString() else ""
-                                    )
-                                )
-                            } else {
-                                JioSaavnHelper.getFallbackStreamUrl(
-                                    youtubeId = song.youtubeId ?: mediaId,
-                                    title = song.title,
-                                    artist = song.artist,
-                                    durationMs = song.duration,
-                                    preferKbps = 160
-                                )
-                            }
+                            val fallbackUrl = editionHooks.resolvePlayerErrorFallbackUrl(
+                                context = context,
+                                song = song,
+                                mediaId = mediaId,
+                                currentUriStr = currentUriStr
+                            )
                             val currentItem = playerCtrl.currentMediaItem
                             if (fallbackUrl != null && currentItem != null &&
                                 playerCtrl.currentMediaItem?.mediaId == mediaId) {
@@ -5232,7 +4504,7 @@ class PlayerViewModel @Inject constructor(
             return
         }
         saveYoutubeSongsToDb(songsToPlay)
-        com.saurav.pixelmusic.data.remote.youtube.AutoQueueManager.reset()
+        editionHooks.resetAutoQueue()
         val effectiveStartSong = songsToPlay.firstOrNull { it.id == startSong.id } ?: songsToPlay.first()
 
         // Update dynamic shortcut for last played playlist
@@ -5291,19 +4563,12 @@ class PlayerViewModel @Inject constructor(
             val startingUri = MediaItemBuilder.playbackUri(effectiveStartSong)
             val scheme = startingUri.scheme
             if (scheme == "youtube") {
-                if (scheme == "youtube") {
-                    val videoId = startingUri.toString().substringAfter("youtube://")
-                    val ytSong = try {
-                        com.saurav.pixelmusic.data.database.youtube.AppDatabase.getInstance(context).songRepository().getSong(videoId)
-                    } catch (e: Exception) {
-                        null
-                    }
-                    if (ytSong?.audioFilePath != null && java.io.File(ytSong.audioFilePath).exists()) {
-                        dualPlayerEngine.registerLocalPath(startingUri.toString(), ytSong.audioFilePath)
-                    }
-                }
-                // Pre-resolve asynchronously on Dispatchers.IO to not block player preparation
                 viewModelScope.launch(Dispatchers.IO) {
+                    val videoId = startingUri.toString().substringAfter("youtube://")
+                    val ytSong = editionHooks.getSongByYoutubeId(context, videoId)
+                    if (!ytSong?.path.isNullOrBlank() && java.io.File(ytSong!!.path).exists()) {
+                        dualPlayerEngine.registerLocalPath(startingUri.toString(), ytSong.path)
+                    }
                     dualPlayerEngine.resolveCloudUri(startingUri, effectiveStartSong.title, effectiveStartSong.artist)
                 }
             }
@@ -5346,7 +4611,7 @@ class PlayerViewModel @Inject constructor(
             } else {
                 playSongsAction()
             }
-            com.saurav.pixelmusic.data.remote.youtube.AutoQueueManager.forceRefill(forceRefresh = true)
+            editionHooks.forceRefillAutoQueue()
         }
     }
 
@@ -5359,18 +4624,12 @@ class PlayerViewModel @Inject constructor(
         }
 
         var finalUri = originalUri
-        if (scheme == "youtube") {
         if (finalUri.scheme == "youtube") {
-                val videoId = finalUri.toString().substringAfter("youtube://")
-                val ytSong = try {
-                    com.saurav.pixelmusic.data.database.youtube.AppDatabase.getInstance(context).songRepository().getSong(videoId)
-                } catch (e: Exception) {
-                    null
-                }
-                if (ytSong?.audioFilePath != null && java.io.File(ytSong.audioFilePath).exists()) {
-                    dualPlayerEngine.registerLocalPath(finalUri.toString(), ytSong.audioFilePath)
-                    return mediaItem.buildUpon().setUri(Uri.fromFile(java.io.File(ytSong.audioFilePath))).build()
-                }
+            val videoId = finalUri.toString().substringAfter("youtube://")
+            val ytSong = editionHooks.getSongByYoutubeId(context, videoId)
+            if (!ytSong?.path.isNullOrBlank() && java.io.File(ytSong!!.path).exists()) {
+                dualPlayerEngine.registerLocalPath(finalUri.toString(), ytSong.path)
+                return mediaItem.buildUpon().setUri(Uri.fromFile(java.io.File(ytSong.path))).build()
             }
         }
 
@@ -5453,12 +4712,7 @@ class PlayerViewModel @Inject constructor(
 
     fun toggleAutoQueue() {
         viewModelScope.launch(Dispatchers.IO) {
-            val current = autoQueueEnabled.value
-            val target = !current
-            youtubeDatastoreRepository.save(
-                com.saurav.pixelmusic.data.remote.youtube.DatastoreRepository.PreferenceKeys.AUTO_QUEUE_ENABLED,
-                target
-            )
+            editionHooks.toggleYoutubeAutoQueueEnabled(autoQueueEnabled.value)
         }
     }
 
@@ -5494,21 +4748,12 @@ class PlayerViewModel @Inject constructor(
 
         if (videoId != null && targetFavoriteState) {
             withContext(Dispatchers.IO) {
-                try {
-                    val appDb = com.saurav.pixelmusic.data.database.youtube.AppDatabase.getInstance(context)
-                    appDb.songRepository().markAsPermanentlyDownloaded(videoId)
-                } catch (e: Exception) {
-                    Timber.w(e, "Failed to mark YouTube song as permanently downloaded")
-                }
+                editionHooks.markYoutubeSongDownloaded(context, videoId)
             }
         }
 
-        if (videoId != null && saurav.shru.pixelmusic.innertube.YouTube.hasLoginCookie()) {
-            try {
-                youTubeLibrarySyncManager.syncLikedSongs()
-            } catch (e: Exception) {
-                Timber.w(e, "Failed to instantly sync Liked Songs playlist")
-            }
+        if (videoId != null) {
+            editionHooks.syncYoutubeLikedSongsIfLoggedIn()
         }
     }
     
@@ -6619,9 +5864,7 @@ class PlayerViewModel @Inject constructor(
 
     fun dismissPlaylistAndShowUndo() {
         setMiniPlayerDismissing(false)
-        if (pixelJamManager.isActive()) {
-            stopPixelJamSyncLoop()
-            pixelJamManager.leaveRoom()
+        if (editionHooks.leavePixelJamIfActiveFromDismiss()) {
             sendToast("Left PixelJam")
         }
         playlistDismissUndoStateHolder.dismissPlaylistAndShowUndo(

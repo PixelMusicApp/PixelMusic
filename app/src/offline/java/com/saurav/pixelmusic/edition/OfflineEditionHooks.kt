@@ -318,4 +318,68 @@ class OfflineEditionHooks @Inject constructor() : EditionHooks {
         playlistId: String,
         onPage: suspend (title: String, thumbnail: String?, songs: List<Song>, setVideoIds: List<String>) -> Unit
     ): Boolean = false
+
+    override val showPixelJamSheet: StateFlow<Boolean> = MutableStateFlow(false)
+
+    override fun attachPlayerPixelJamBridge(bridge: PlayerPixelJamBridge) = Unit
+
+    override fun blockTransportForPixelJamGuest(): Boolean = false
+
+    override fun stopPixelJamSyncLoop() = Unit
+
+    override fun leavePixelJamIfActiveFromDismiss(): Boolean = false
+
+    override fun observeYoutubeAutoQueueEnabled(): Flow<Boolean> = flowOf(false)
+
+    override suspend fun toggleYoutubeAutoQueueEnabled(current: Boolean) = Unit
+
+    override suspend fun fetchAllYoutubeSongsForAi(context: Context): List<Song> = emptyList()
+
+    override suspend fun generateLastFmMix(
+        song: Song,
+        onToast: (String) -> Unit
+    ): List<Song>? = null
+
+    override suspend fun fetchRadioNext(
+        videoId: String?,
+        playlistId: String?,
+        params: String?,
+        minDurationSec: Int
+    ): Result<RadioNextResult> = Result.failure(UnsupportedOperationException("Not available in offline edition"))
+
+    override suspend fun fetchArtistMoreSongs(
+        ref: ArtistBrowseMoreRef,
+        minDurationSec: Int
+    ): List<Song> = emptyList()
+
+    override suspend fun fetchArtistRadioSongs(
+        artistName: String,
+        seedVideoId: String?,
+        minDurationSec: Int
+    ): List<Song> = emptyList()
+
+    override suspend fun resolveYoutubeVideoIdByQuery(query: String): String? = null
+
+    override fun resetAutoQueue() = Unit
+
+    override fun seedAutoQueue(videoId: String, playlistId: String?, continuation: String?) = Unit
+
+    override fun forceRefillAutoQueue() = Unit
+
+    override fun buildMixQueue(seedSong: Song, relatedSongs: List<Song>): List<Song> = listOf(seedSong) + relatedSongs
+
+    override fun getCachedStreamBitrateAndMime(videoId: String, uriString: String): Pair<Int?, String?> = null to null
+
+    override suspend fun registerYoutubePlayback(videoId: String, playlistId: String?) = Unit
+
+    override suspend fun resolvePlayerErrorFallbackUrl(
+        context: Context,
+        song: Song,
+        mediaId: String,
+        currentUriStr: String
+    ): String? = null
+
+    override suspend fun markYoutubeSongDownloaded(context: Context, videoId: String) = Unit
+
+    override suspend fun syncYoutubeLikedSongsIfLoggedIn() = Unit
 }
