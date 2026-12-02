@@ -203,6 +203,7 @@ fun AiPlaylistSheet(
         SmoothModalBottomSheet(
             sheetState = sheetState,
             onDismissRequest = onDismiss,
+            slowAndSmooth = true,
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             contentWindowInsets = { WindowInsets.navigationBars },
             dragHandle = {
@@ -471,8 +472,9 @@ private fun DailyMixLastFmSheetContent(
                     horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    val smoothDismiss = LocalSmoothDismiss.current
                     FilledTonalIconButton(
-                        onClick = onDismiss,
+                        onClick = { smoothDismiss(null) },
                         colors = IconButtonDefaults.filledTonalIconButtonColors(
                             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                             contentColor = MaterialTheme.colorScheme.onSurface
@@ -1189,8 +1191,9 @@ private fun DailyMixLastFmRefineView(
                 color = colors.onSurface
             )
 
+            val smoothDismiss = LocalSmoothDismiss.current
             FilledTonalIconButton(
-                onClick = onDismiss,
+                onClick = { smoothDismiss(null) },
                 colors = IconButtonDefaults.filledTonalIconButtonColors(
                     containerColor = colors.surfaceContainerHigh,
                     contentColor = colors.onSurface

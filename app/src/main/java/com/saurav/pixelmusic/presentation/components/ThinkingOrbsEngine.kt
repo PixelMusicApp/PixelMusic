@@ -1066,6 +1066,8 @@ fun ThinkingOrb(
 
     val density = LocalDensity.current.density
     val logicalSize = size.value.coerceAtLeast(16f)
+    val dotScale = 1.9f * density
+    val strokeScale = 1.75f * density
 
     Canvas(
         modifier = modifier
@@ -1080,23 +1082,25 @@ fun ThinkingOrb(
 
         if (m >= 0.999f || prevState == targetState) {
             for (i in 0 until currScratch.lineCount) {
-                val lutIdx = (currScratch.lineW[i] * 64f).toInt().coerceIn(0, 64)
-                val color = colorLut[lutIdx].copy(alpha = currScratch.lineA[i])
+                val lutIdx = (currScratch.lineW[i] * 0.42f * 64f).toInt().coerceIn(0, 64)
+                val alpha = (0.45f + 0.55f * currScratch.lineA[i]).coerceIn(0f, 1f)
+                val color = colorLut[lutIdx].copy(alpha = alpha)
                 drawLine(
                     color = color,
                     start = Offset(currScratch.lineX1[i] * density, currScratch.lineY1[i] * density),
                     end = Offset(currScratch.lineX2[i] * density, currScratch.lineY2[i] * density),
-                    strokeWidth = currScratch.lineStroke[i] * density,
+                    strokeWidth = currScratch.lineStroke[i] * strokeScale,
                     cap = StrokeCap.Round
                 )
             }
             for (k in 0 until currScratch.dotCount) {
                 val idx = currScratch.order[k]
-                val lutIdx = (currScratch.dotW[idx] * 64f).toInt().coerceIn(0, 64)
-                val color = colorLut[lutIdx].copy(alpha = currScratch.dotA[idx])
+                val lutIdx = (currScratch.dotW[idx] * 0.42f * 64f).toInt().coerceIn(0, 64)
+                val alpha = (0.42f + 0.58f * currScratch.dotA[idx]).coerceIn(0f, 1f)
+                val color = colorLut[lutIdx].copy(alpha = alpha)
                 drawCircle(
                     color = color,
-                    radius = currScratch.dotR[idx] * density,
+                    radius = currScratch.dotR[idx] * dotScale,
                     center = Offset(currScratch.dotX[idx] * density, currScratch.dotY[idx] * density)
                 )
             }
@@ -1107,26 +1111,28 @@ fun ThinkingOrb(
             val prevAlphaMul = 1f - m
             if (prevAlphaMul > 0.02f) {
                 for (i in 0 until prevScratch.lineCount) {
-                    val lutIdx = (prevScratch.lineW[i] * 64f).toInt().coerceIn(0, 64)
-                    val color = colorLut[lutIdx].copy(alpha = prevScratch.lineA[i] * prevAlphaMul)
+                    val lutIdx = (prevScratch.lineW[i] * 0.42f * 64f).toInt().coerceIn(0, 64)
+                    val alpha = ((0.45f + 0.55f * prevScratch.lineA[i]) * prevAlphaMul).coerceIn(0f, 1f)
+                    val color = colorLut[lutIdx].copy(alpha = alpha)
                     drawLine(
                         color = color,
                         start = Offset(prevScratch.lineX1[i] * density, prevScratch.lineY1[i] * density),
                         end = Offset(prevScratch.lineX2[i] * density, prevScratch.lineY2[i] * density),
-                        strokeWidth = prevScratch.lineStroke[i] * density,
+                        strokeWidth = prevScratch.lineStroke[i] * strokeScale,
                         cap = StrokeCap.Round
                     )
                 }
             }
             if (m > 0.02f) {
                 for (i in 0 until currScratch.lineCount) {
-                    val lutIdx = (currScratch.lineW[i] * 64f).toInt().coerceIn(0, 64)
-                    val color = colorLut[lutIdx].copy(alpha = currScratch.lineA[i] * m)
+                    val lutIdx = (currScratch.lineW[i] * 0.42f * 64f).toInt().coerceIn(0, 64)
+                    val alpha = ((0.45f + 0.55f * currScratch.lineA[i]) * m).coerceIn(0f, 1f)
+                    val color = colorLut[lutIdx].copy(alpha = alpha)
                     drawLine(
                         color = color,
                         start = Offset(currScratch.lineX1[i] * density, currScratch.lineY1[i] * density),
                         end = Offset(currScratch.lineX2[i] * density, currScratch.lineY2[i] * density),
-                        strokeWidth = currScratch.lineStroke[i] * density,
+                        strokeWidth = currScratch.lineStroke[i] * strokeScale,
                         cap = StrokeCap.Round
                     )
                 }
@@ -1142,12 +1148,13 @@ fun ThinkingOrb(
                     val x = prevScratch.dotX[pIdx] + (currScratch.dotX[cIdx] - prevScratch.dotX[pIdx]) * m
                     val y = prevScratch.dotY[pIdx] + (currScratch.dotY[cIdx] - prevScratch.dotY[pIdx]) * m
                     val r = prevScratch.dotR[pIdx] + (currScratch.dotR[cIdx] - prevScratch.dotR[pIdx]) * m
-                    val w = prevScratch.dotW[pIdx] + (currScratch.dotW[cIdx] - prevScratch.dotW[pIdx]) * m
-                    val a = prevScratch.dotA[pIdx] + (currScratch.dotA[cIdx] - prevScratch.dotA[pIdx]) * m
+                    val w = (prevScratch.dotW[pIdx] + (currScratch.dotW[cIdx] - prevScratch.dotW[pIdx]) * m) * 0.42f
+                    val rawA = prevScratch.dotA[pIdx] + (currScratch.dotA[cIdx] - prevScratch.dotA[pIdx]) * m
+                    val alpha = (0.42f + 0.58f * rawA).coerceIn(0f, 1f)
                     val lutIdx = (w * 64f).toInt().coerceIn(0, 64)
                     drawCircle(
-                        color = colorLut[lutIdx].copy(alpha = a),
-                        radius = r * density,
+                        color = colorLut[lutIdx].copy(alpha = alpha),
+                        radius = r * dotScale,
                         center = Offset(x * density, y * density)
                     )
                 }
@@ -1276,12 +1283,12 @@ internal fun ThinkingOrbStage(
     }
 
     val containerHeight by animateDpAsState(
-        targetValue = if (isGenerating) 360.dp else 260.dp,
+        targetValue = if (isGenerating) 360.dp else 268.dp,
         animationSpec = tween(durationMillis = 520),
         label = "orb_stage_height"
     )
     val orbSize by animateDpAsState(
-        targetValue = if (isGenerating) 310.dp else 232.dp,
+        targetValue = if (isGenerating) 320.dp else 256.dp,
         animationSpec = tween(durationMillis = 520),
         label = "orb_size"
     )
@@ -1334,7 +1341,7 @@ internal fun ThinkingOrbStage(
                 state = activeState,
                 size = orbSize,
                 preset = ThinkingOrbPresetSize.PX_64,
-                inkColor = MaterialTheme.colorScheme.primary,
+                inkColor = lerp(MaterialTheme.colorScheme.onSurface, MaterialTheme.colorScheme.primary, 0.25f),
                 paperColor = MaterialTheme.colorScheme.surface
             )
         }

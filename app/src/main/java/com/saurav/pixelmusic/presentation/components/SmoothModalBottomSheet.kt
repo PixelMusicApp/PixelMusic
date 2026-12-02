@@ -167,6 +167,27 @@ private val SmoothSheetMotionScheme = object : MotionScheme {
         spring(dampingRatio = 0.96f, stiffness = 340f)
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+private val SlowSmoothSheetMotionScheme = object : MotionScheme {
+    override fun <T> defaultSpatialSpec(): FiniteAnimationSpec<T> =
+        spring(dampingRatio = 0.96f, stiffness = 200f)
+
+    override fun <T> fastSpatialSpec(): FiniteAnimationSpec<T> =
+        spring(dampingRatio = 0.96f, stiffness = 230f)
+
+    override fun <T> slowSpatialSpec(): FiniteAnimationSpec<T> =
+        spring(dampingRatio = 0.96f, stiffness = 175f)
+
+    override fun <T> defaultEffectsSpec(): FiniteAnimationSpec<T> =
+        spring(dampingRatio = 0.96f, stiffness = 200f)
+
+    override fun <T> fastEffectsSpec(): FiniteAnimationSpec<T> =
+        spring(dampingRatio = 0.96f, stiffness = 230f)
+
+    override fun <T> slowEffectsSpec(): FiniteAnimationSpec<T> =
+        spring(dampingRatio = 0.96f, stiffness = 175f)
+}
+
 /**
  * A wrapper around Material 3 [ModalBottomSheet] that ensures smooth lift-up and
  * lift-down animations and synchronizes background page zoom when:
@@ -193,6 +214,7 @@ fun SmoothModalBottomSheet(
     dragHandle: @Composable (() -> Unit)? = { BottomSheetDefaults.DragHandle() },
     contentWindowInsets: @Composable () -> WindowInsets = { BottomSheetDefaults.modalWindowInsets },
     properties: ModalBottomSheetProperties = ModalBottomSheetProperties(shouldDismissOnBackPress = true),
+    slowAndSmooth: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -395,7 +417,7 @@ fun SmoothModalBottomSheet(
         colorScheme = MaterialTheme.colorScheme,
         typography = MaterialTheme.typography,
         shapes = MaterialTheme.shapes,
-        motionScheme = SmoothSheetMotionScheme
+        motionScheme = if (slowAndSmooth) SlowSmoothSheetMotionScheme else SmoothSheetMotionScheme
     ) {
         ModalBottomSheet(
             onDismissRequest = {

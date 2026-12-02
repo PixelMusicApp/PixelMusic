@@ -533,6 +533,7 @@ fun CreateAiPlaylistDialog(
             SmoothModalBottomSheet(
                 onDismissRequest = onDismiss,
                 sheetState = sheetState,
+                slowAndSmooth = true,
                 containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                 contentWindowInsets = { WindowInsets.navigationBars },
                 dragHandle = {
@@ -859,10 +860,15 @@ private fun CreateAiPlaylistSheetContent(
 
     // Keep both Main Tune and Refine views persistently composed & measured inside a shared ambient canvas
     // so that all glows and shadows are already present before opening the sheet AND when returning from Refine.
+    val isThinkingOrbsActive = rememberAiGenerationAnimationStyle() == com.saurav.pixelmusic.data.preferences.AiGenerationAnimationStyle.THINKING_ORBS
+    val smoothDismiss = LocalSmoothDismiss.current
     Layout(
         modifier = Modifier
             .fillMaxWidth()
             .drawWithCache {
+                if (isThinkingOrbsActive) {
+                    return@drawWithCache onDrawBehind {}
+                }
                 // Unit-radius gradients are built once per colour and only translated/scaled per frame,
                 // so the drifting glow never allocates shaders while the sheet is moving
                 val brushA = Brush.radialGradient(listOf(ambientA.copy(alpha = 1f), Color.Transparent), Offset.Zero, 1f)
@@ -935,7 +941,7 @@ private fun CreateAiPlaylistSheetContent(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     FilledTonalIconButton(
-                        onClick = onDismiss,
+                        onClick = { smoothDismiss(null) },
                         colors = IconButtonDefaults.filledTonalIconButtonColors(
                             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                             contentColor = MaterialTheme.colorScheme.onSurface
@@ -1337,8 +1343,9 @@ private fun AiPlaylistRefineView(
                 color = MaterialTheme.colorScheme.onSurface
             )
 
+            val smoothDismiss = LocalSmoothDismiss.current
             FilledTonalIconButton(
-                onClick = onDismiss,
+                onClick = { smoothDismiss(null) },
                 colors = IconButtonDefaults.filledTonalIconButtonColors(
                     containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                     contentColor = MaterialTheme.colorScheme.onSurface
