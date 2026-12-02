@@ -1619,7 +1619,7 @@ class YtmEditionHooks @Inject constructor(
     override suspend fun startLastFmAuth(apiKey: String, apiSecret: String): Result<String> =
         withContext(Dispatchers.IO) {
             LastFM.initialize(apiKey, apiSecret)
-            LastFM.getToken().map { it.token }
+            LastFM.getToken().map { "${it.token}|${LastFM.getAuthUrl(it.token)}" }
         }
 
     override suspend fun pollLastFmSession(
@@ -1630,7 +1630,7 @@ class YtmEditionHooks @Inject constructor(
         LastFM.initialize(apiKey, apiSecret)
         LastFM.getSession(token).map { auth ->
             LastFM.sessionKey = auth.session.key
-            auth.session.name to auth.session.key
+            auth.session.key to auth.session.name
         }
     }
 

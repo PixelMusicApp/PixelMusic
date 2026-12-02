@@ -2149,7 +2149,10 @@ fun SettingsCategoryScreen(
                                                     authResult.fold(
                                                         onSuccess = { tokenAndUrl ->
                                                             isStartingBrowserAuth = false
-                                                            val (token, authUrl) = tokenAndUrl.split("|", limit = 2)
+                                                            val parts = tokenAndUrl.split("|", limit = 2)
+                                                            val token = parts.getOrNull(0).orEmpty()
+                                                            val authUrl = parts.getOrNull(1)
+                                                                ?: "https://www.last.fm/api/auth/?api_key=${com.saurav.pixelmusic.BuildConfig.LASTFM_API_KEY}&token=$token"
                                                             pendingWebToken = token
                                                             runCatching {
                                                                 context.startActivity(Intent(Intent.ACTION_VIEW, authUrl.toUri()))
