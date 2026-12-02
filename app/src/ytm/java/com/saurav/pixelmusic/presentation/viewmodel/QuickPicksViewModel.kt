@@ -28,6 +28,8 @@ import saurav.shru.pixelmusic.innertube.YouTube
 import com.saurav.pixelmusic.data.preferences.UserPreferencesRepository
 import com.saurav.pixelmusic.data.preferences.QuickPicks
 import com.saurav.pixelmusic.data.repository.MusicRepository
+import com.saurav.pixelmusic.edition.EditionHooks
+import com.saurav.pixelmusic.edition.YtmEditionHooks
 import saurav.shru.pixelmusic.innertube.models.filterDuration
 import saurav.shru.pixelmusic.innertube.models.filterExplicit
 import saurav.shru.pixelmusic.innertube.models.filterVideo
@@ -51,7 +53,8 @@ class QuickPicksViewModel @Inject constructor(
     private val userPreferencesRepository: UserPreferencesRepository,
     private val musicRepository: MusicRepository,
     private val engagementDao: com.saurav.pixelmusic.data.database.EngagementDao,
-    private val playbackStatsRepository: PlaybackStatsRepository
+    private val playbackStatsRepository: PlaybackStatsRepository,
+    private val editionHooks: EditionHooks
 ) : ViewModel() {
 
     private val _quickPicks = MutableStateFlow<List<Song>>(emptyList())
@@ -78,6 +81,13 @@ class QuickPicksViewModel @Inject constructor(
             userPreferencesRepository.discoverFlow.collect { _ ->
                 if (_selectedCategory.value == "All") {
                     loadQuickPicks("All", forceRefresh = false)
+                }
+            }
+        }
+        (editionHooks as? YtmEditionHooks)?.let { ytmHooks ->
+            viewModelScope.launch {
+                ytmHooks.quickPicksRefreshRequests.collect {
+                    refresh()
                 }
             }
         }

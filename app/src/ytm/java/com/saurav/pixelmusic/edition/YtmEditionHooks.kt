@@ -51,7 +51,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -99,6 +101,9 @@ class YtmEditionHooks @Inject constructor(
     private var playerBridge: PlayerPixelJamBridge? = null
     private var pixelJamSyncJob: Job? = null
     private var searchContinuation: String? = null
+
+    private val _quickPicksRefreshRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val quickPicksRefreshRequests = _quickPicksRefreshRequests.asSharedFlow()
 
     private val _showPixelJamSheet = MutableStateFlow(false)
     override val showPixelJamSheet: StateFlow<Boolean> = _showPixelJamSheet.asStateFlow()
@@ -340,7 +345,12 @@ class YtmEditionHooks @Inject constructor(
                 val repo = AppDatabase.getInstance(context).playlistRepository()
                 val existing = repo.getPlaylistById(playlistId)
                 if (existing != null) {
-                    repo.insertPlaylist(existing.info.copy(title = name))
+                    repo.insertPlaylist(
+                        existing.info.copy(
+                            title = name,
+                            coverHref = coverImageUri ?: existing.info.coverHref
+                        )
+                    )
                 }
             }
         }
@@ -1144,6 +1154,37 @@ class YtmEditionHooks @Inject constructor(
 
     override fun attachPlayerPixelJamBridge(bridge: PlayerPixelJamBridge) {
         playerBridge = bridge
+        pixelJamSyncJob?.cancel()
+        pixelJamSyncJob = bridge.scope.launch {
+            pixelJamManager.playbackState.collect { pb ->
+                if (pb == null || !pixelJamManager.isActive() || pixelJamManager.canControlPlayback()) {
+                    return@collect
+                }
+                val track = pb.currentTrack ?: return@collect
+                val current = bridge.currentSong()
+                val sameTrack = current != null && (current.youtubeId == track.id || current.id == "youtube_${track.id}")
+                if (!sameTrack) {
+                    val song = withContext(Dispatchers.IO) { getYoutubePlayableSong(track.id) }
+                        ?: Song.emptySong().copy(
+                            id = "youtube_${track.id}",
+                            title = track.title,
+                            artist = track.artist,
+                            album = track.album,
+                            albumArtUriString = track.artworkUrl,
+                            duration = track.durationMs,
+                            youtubeId = track.id,
+                            contentUriString = "youtube://${track.id}"
+                        )
+                    bridge.playSongs(listOf(song), song, "PixelJam")
+                }
+                if (pb.isPlaying != bridge.isPlaying()) {
+                    bridge.playPause()
+                }
+                if (abs(pb.positionMs - bridge.currentPositionMs()) > 2500L) {
+                    bridge.seekTo(pb.positionMs)
+                }
+            }
+        }
     }
 
     override fun blockTransportForPixelJamGuest(): Boolean =
@@ -1292,7 +1333,11 @@ class YtmEditionHooks @Inject constructor(
     }
 
     override suspend fun markYoutubeSongDownloaded(context: Context, videoId: String) {
-        // Handled by SongDownloader when download completes
+        withContext(Dispatchers.IO) {
+            runCatching {
+                AppDatabase.getInstance(context).songRepository().markAsPermanentlyDownloaded(videoId)
+            }
+        }
     }
 
     override suspend fun syncYoutubeLikedSongsIfLoggedIn() {
@@ -1324,7 +1369,7 @@ class YtmEditionHooks @Inject constructor(
     }
 
     override fun refreshQuickPicks() {
-        // QuickPicksViewModel observes discoverFlow and refreshes automatically
+        _quickPicksRefreshRequests.tryEmit(Unit)
     }
 
     override fun savePixelJamDisplayName(name: String) {
