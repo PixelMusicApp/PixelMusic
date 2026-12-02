@@ -220,6 +220,9 @@ interface AiHeroArtworkEntryPoint {
 
 @Composable
 private fun rememberAiGenerationAnimationStyle(): com.saurav.pixelmusic.data.preferences.AiGenerationAnimationStyle {
+    if (!isThinkingOrbsSupported()) {
+        return com.saurav.pixelmusic.data.preferences.AiGenerationAnimationStyle.DEFAULT
+    }
     val context = LocalContext.current
     val flow = remember(context) {
         EntryPointAccessors.fromApplication(
@@ -668,6 +671,7 @@ fun AiPlaylistGeneratingFullScreenPage(
                     AiLibraryIndicatorsAnimation(
                         isGenerating = true,
                         isSuccess = isSuccess,
+                        status = status,
                         heroArtworkUris = heroArtworkUris,
                         externalSuccessProgress = { successProgress.value }
                     )
@@ -2402,6 +2406,7 @@ private val FLOATING_EXPRESSIVE_SHAPES = listOf(
 internal fun AiLibraryIndicatorsAnimation(
     isGenerating: Boolean,
     isSuccess: Boolean = false,
+    status: String? = null,
     heroArtworkUris: List<String> = emptyList(),
     morphFrom: Int = 0,
     morphTo: Int = 0,
@@ -2414,6 +2419,7 @@ internal fun AiLibraryIndicatorsAnimation(
         ThinkingOrbStage(
             isGenerating = isGenerating,
             isSuccess = isSuccess,
+            status = status,
             externalSuccessProgress = externalSuccessProgress,
             modifier = modifier
         )
