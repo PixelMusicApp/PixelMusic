@@ -69,15 +69,13 @@ fun isThinkingOrbsSupported(): Boolean =
  * Zero-allocation per-frame 3D-projected dotted orb engine with 9 distinct animated states.
  */
 enum class ThinkingOrbState(val label: String) {
-    WORKING("Working…"),
     SEARCHING("Searching…"),
     SOLVING("Solving…"),
     LISTENING("Listening…"),
     CONNECTING("Connecting…"),
     WEAVING("Weaving…"),
     COMPOSING("Composing…"),
-    BREATHING("Thinking…"),
-    SHAPING("Shaping…")
+    BREATHING("Thinking…")
 }
 
 enum class ThinkingOrbPresetSize(val px: Int) {
@@ -111,15 +109,13 @@ private data class ResolvedOrbPreset(
 )
 
 private val STATE_TO_MODE: Map<ThinkingOrbState, OrbModeKey> = mapOf(
-    ThinkingOrbState.WORKING to OrbModeKey.ORBITS,
     ThinkingOrbState.SEARCHING to OrbModeKey.GLOBE,
     ThinkingOrbState.SOLVING to OrbModeKey.RUBIK,
     ThinkingOrbState.LISTENING to OrbModeKey.WAVE,
     ThinkingOrbState.CONNECTING to OrbModeKey.WEB,
     ThinkingOrbState.WEAVING to OrbModeKey.BRAID,
     ThinkingOrbState.COMPOSING to OrbModeKey.RIBBON,
-    ThinkingOrbState.BREATHING to OrbModeKey.RING,
-    ThinkingOrbState.SHAPING to OrbModeKey.MORPH
+    ThinkingOrbState.BREATHING to OrbModeKey.RING
 )
 
 private val COUNT_PAIRS = listOf(
@@ -1303,7 +1299,7 @@ private fun fillOrbBuffer(
 
 @Composable
 fun ThinkingOrb(
-    state: ThinkingOrbState = ThinkingOrbState.WORKING,
+    state: ThinkingOrbState = ThinkingOrbState.BREATHING,
     size: Dp = 240.dp,
     preset: ThinkingOrbPresetSize = ThinkingOrbPresetSize.PX_64,
     speed: Double = 1.0,
@@ -1372,7 +1368,7 @@ fun ThinkingOrb(
 }
 
 private val GENERATING_ORB_CYCLE = listOf(
-    ThinkingOrbState.WORKING,
+    ThinkingOrbState.BREATHING,
     ThinkingOrbState.SEARCHING,
     ThinkingOrbState.WEAVING,
     ThinkingOrbState.CONNECTING,
@@ -1393,14 +1389,11 @@ private fun mapStatusToOrbState(status: String?, fallbackIdx: Int): ThinkingOrbS
         s.contains("weav") || s.contains("blend") || s.contains("mix") ||
             s.contains("harmon") || s.contains("order") || s.contains("flow") -> ThinkingOrbState.WEAVING
         s.contains("compos") || s.contains("synth") || s.contains("craft") ||
-            s.contains("title") || s.contains("creat") -> ThinkingOrbState.COMPOSING
+            s.contains("title") || s.contains("creat") || s.contains("final") ||
+            s.contains("polish") || s.contains("build") -> ThinkingOrbState.COMPOSING
         s.contains("solv") || s.contains("rank") || s.contains("analy") ||
             s.contains("scor") || s.contains("curat") || s.contains("select") -> ThinkingOrbState.SOLVING
-        s.contains("think") || s.contains("reason") || s.contains("plan") ||
-            s.contains("prepar") || s.contains("init") -> ThinkingOrbState.BREATHING
-        s.contains("shap") || s.contains("final") || s.contains("touch") ||
-            s.contains("polish") || s.contains("build") -> ThinkingOrbState.SHAPING
-        else -> ThinkingOrbState.WORKING
+        else -> ThinkingOrbState.BREATHING
     }
 }
 
@@ -1455,7 +1448,7 @@ internal fun ThinkingOrbStage(
     )
 
     val activeState = when {
-        isSuccess -> ThinkingOrbState.SHAPING
+        isSuccess -> ThinkingOrbState.BREATHING
         isGenerating -> mapStatusToOrbState(status, cycleIdx)
         else -> ThinkingOrbState.entries[idleTapIdx]
     }
