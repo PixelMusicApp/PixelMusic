@@ -126,6 +126,17 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Create Public GitHub Release (Saurav-02/PixelMusic)
+        uses: softprops/action-gh-release@v2
+        with:
+          repository: Saurav-02/PixelMusic
+          token: ${{ secrets.TARGET_REPO_TOKEN }}
+          tag_name: v${{ github.event.inputs.ytm_version || '4.5.2' }}
+          name: PixelMusic v${{ github.event.inputs.ytm_version || '4.5.2' }} (YTM & Offline)
+          make_latest: true
+          body_path: release_notes.txt
+          files: dist-apk/*.apk
+
       - name: Sync Stripped Source to Saurav-02/PixelMusic
         run: |
           git config --global user.name 'github-actions[bot]'
@@ -142,14 +153,3 @@ jobs:
           git push https://x-access-token:${{ secrets.TARGET_REPO_TOKEN }}@github.com/Saurav-02/PixelMusic.git dist-tmp:master --force
           git checkout main
           git branch -D dist-tmp
-
-      - name: Create Public GitHub Release (Saurav-02/PixelMusic)
-        uses: softprops/action-gh-release@v2
-        with:
-          repository: Saurav-02/PixelMusic
-          token: ${{ secrets.TARGET_REPO_TOKEN }}
-          tag_name: v${{ github.event.inputs.ytm_version || '4.5.2' }}
-          name: PixelMusic v${{ github.event.inputs.ytm_version || '4.5.2' }} (YTM & Offline)
-          make_latest: true
-          body_path: release_notes.txt
-          files: dist-apk/*.apk
