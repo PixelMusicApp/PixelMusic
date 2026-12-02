@@ -856,6 +856,59 @@ fun LyricsSheet(
 
                     false -> {
                         lyrics?.plain?.let { plain ->
+                            val plainAutoTranslate by remember(context) {
+                                com.saurav.pixelmusic.lyrics.PixelMusicLyricsPreferences.autoTranslateFlow(context)
+                            }.collectAsStateWithLifecycle(initialValue = false)
+                            val plainTranslateLang by remember(context) {
+                                com.saurav.pixelmusic.lyrics.PixelMusicLyricsPreferences.translateLanguageFlow(context)
+                            }.collectAsStateWithLifecycle(initialValue = "en")
+                            val plainUseAiTranslation by remember(context) {
+                                com.saurav.pixelmusic.lyrics.PixelMusicLyricsPreferences.useAiTranslationFlow(context)
+                            }.collectAsStateWithLifecycle(initialValue = false)
+                            val plainAutoRomanize by remember(context) {
+                                com.saurav.pixelmusic.lyrics.PixelMusicLyricsPreferences.autoRomanizeFlow(context)
+                            }.collectAsStateWithLifecycle(initialValue = false)
+
+                            var plainLiveTranslations by remember(plain, plainTranslateLang, plainAutoTranslate, plainUseAiTranslation) {
+                                mutableStateOf<List<String>?>(null)
+                            }
+                            LaunchedEffect(plain, plainTranslateLang, plainAutoTranslate, plainUseAiTranslation) {
+                                plainLiveTranslations = if (plainAutoTranslate && plain.isNotEmpty()) {
+                                    val aiResult = if (plainUseAiTranslation) {
+                                        val langName = com.saurav.pixelmusic.lyrics.PixelMusicLyricsPreferences.languageDisplayName(plainTranslateLang)
+                                        com.saurav.pixelmusic.lyrics.AiLyricsTranslator.translate(
+                                            context = context,
+                                            lines = plain,
+                                            targetLanguageName = langName,
+                                        )
+                                    } else null
+                                    aiResult ?: com.saurav.pixelmusic.lyrics.GoogleTranslateEngine.translate(plain, targetLanguage = plainTranslateLang)
+                                } else null
+                            }
+
+                            var plainLiveRomanizations by remember(plain, plainAutoRomanize) {
+                                mutableStateOf<List<String?>?>(null)
+                            }
+                            LaunchedEffect(plain, plainAutoRomanize) {
+                                plainLiveRomanizations = if (plainAutoRomanize && plain.isNotEmpty()) {
+                                    val missingIndices = plain.indices.filter { i ->
+                                        com.saurav.pixelmusic.lyrics.PixelMusicRomanizer.hasNonLatinScript(plain[i])
+                                    }
+                                    if (missingIndices.isEmpty()) {
+                                        null
+                                    } else {
+                                        val fetched = com.saurav.pixelmusic.lyrics.GoogleTranslateEngine.romanize(missingIndices.map { plain[it] })
+                                        if (fetched != null && fetched.size == missingIndices.size) {
+                                            MutableList<String?>(plain.size) { null }.also { out ->
+                                                missingIndices.forEachIndexed { idx, lineIndex ->
+                                                    out[lineIndex] = fetched[idx]
+                                                }
+                                            }
+                                        } else null
+                                    }
+                                } else null
+                            }
+
                             LazyColumn(
                                 modifier = Modifier.fillMaxSize(),
                                 state = staticListState,
@@ -869,13 +922,21 @@ fun LyricsSheet(
                                 itemsIndexed(
                                     items = plain,
                                     key = { index, line -> "$index-$line" }
-                                ) { _, line ->
+                                ) { index, line ->
+                                    val resolvedTranslation = plainLiveTranslations?.getOrNull(index)
+                                        ?.takeIf { it.isNotBlank() && it != line }
+                                    val resolvedRom = if (plainAutoRomanize) {
+                                        plainLiveRomanizations?.getOrNull(index)?.takeIf { it.isNotBlank() && it != line }
+                                            ?: com.saurav.pixelmusic.lyrics.PixelMusicRomanizer.romanize(line)?.takeIf { it.isNotBlank() && it != line }
+                                    } else null
                                     PlainLyricsLine(
                                         line = line,
                                         style = lyricsTextStyle,
                                         lyricsAlignment = lyricsAlignment,
-                                        showTranslation = if (hasTranslatedLyrics) showLyricsTranslation else true,
-                                        showRomanization = if (hasRomanizedLyrics) showLyricsRomanization else true,
+                                        showTranslation = if (hasTranslatedLyrics) showLyricsTranslation else (showLyricsTranslation || plainAutoTranslate),
+                                        showRomanization = if (hasRomanizedLyrics) showLyricsRomanization else (showLyricsRomanization || plainAutoRomanize),
+                                        liveTranslation = resolvedTranslation,
+                                        liveRomanization = resolvedRom,
                                         modifier = Modifier.fillMaxWidth()
                                     )
                                     Spacer(modifier = Modifier.height(16.dp))
@@ -1965,18 +2026,22 @@ fun PlainLyricsLine(
     lyricsAlignment: String = "left",
     showTranslation: Boolean = true,
     showRomanization: Boolean = true,
+    liveTranslation: String? = null,
+    liveRomanization: String? = null,
     modifier: Modifier = Modifier
 ) {
     val sanitizedLines = remember(line) { line.split("\n") }
     val primaryText = remember(sanitizedLines) { if (sanitizedLines.isNotEmpty()) sanitizeLyricLineText(sanitizedLines[0]) else "" }
 
-    val translationText = remember(sanitizedLines) {
-    if (sanitizedLines.size > 1) {
-        sanitizedLines.drop(1).joinToString("\n") { sanitizeLyricLineText(it) }
-    } else ""
+    val translationText = remember(sanitizedLines, liveTranslation) {
+        if (sanitizedLines.size > 1) {
+            sanitizedLines.drop(1).joinToString("\n") { sanitizeLyricLineText(it) }
+        } else {
+            liveTranslation?.trim().orEmpty()
+        }
     }
 
-    val romanizationText = ""
+    val romanizationText = liveRomanization?.trim().orEmpty()
     val textAlign = when (lyricsAlignment) {
         "center" -> TextAlign.Center
         "right" -> TextAlign.Right

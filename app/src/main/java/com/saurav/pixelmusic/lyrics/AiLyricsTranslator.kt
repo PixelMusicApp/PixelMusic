@@ -36,7 +36,7 @@ object AiLyricsTranslator {
 
     private const val ChunkSize = 40
     private val AiProviderKey = stringPreferencesKey("ai_provider")
-    private val NumberedLineRegex = Regex("""^\s*\[(\d+)]\s*(.*)$""")
+    private val NumberedLineRegex = Regex("""^\s*(?:[-*]\s*)?(?:\[(\d+)]|(\d+)[.):])\s*:?\s*(.*)$""")
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
     private val clientFactory = AiClientFactory()
@@ -55,19 +55,14 @@ object AiLyricsTranslator {
 
         val prefs = runCatching { context.dataStore.data.first() }.getOrNull() ?: return@withContext null
         val selectedProvider = AiProvider.fromString(prefs[AiProviderKey] ?: AiProvider.GEMINI.name)
-        val providerChain = AiProviderSupport.buildProviderChain(selectedProvider)
-
-        val resolvedProvider = providerChain.firstOrNull { provider ->
+        val configuredProviders = AiProviderSupport.buildProviderChain(selectedProvider).filter { provider ->
             prefs[stringPreferencesKey("${provider.name.lowercase()}_api_key")].orEmpty().trim().isNotBlank()
-        } ?: return@withContext null
+        }
+        if (configuredProviders.isEmpty()) return@withContext null
 
-        val apiKey = prefs[stringPreferencesKey("${resolvedProvider.name.lowercase()}_api_key")].orEmpty().trim()
-        val savedModel = prefs[stringPreferencesKey("${resolvedProvider.name.lowercase()}_model")].orEmpty().trim()
-        val client = runCatching { clientFactory.createClient(resolvedProvider, apiKey) }.getOrNull() ?: return@withContext null
-        val primaryModel = savedModel.ifBlank { client.getDefaultModel() }
-
-        val cacheKey = "${resolvedProvider.name}\u0000$primaryModel\u0000$targetLanguageName\u0000${lines.joinToString("\u0001")}"
-        synchronized(cacheLock) { cache[cacheKey] }?.let { return@withContext it }
+        val nonBlankIndices = lines.indices.filter { lines[it].isNotBlank() }
+        if (nonBlankIndices.isEmpty()) return@withContext List(lines.size) { "" }
+        val nonBlankLines = nonBlankIndices.map { lines[it] }
 
         val systemPrompt = """
             You are a song lyrics translator. Translate each numbered lyric line naturally into $targetLanguageName while preserving the emotional tone and meaning.
@@ -81,74 +76,100 @@ object AiLyricsTranslator {
             ).aiUsageDao()
         }.getOrNull()
 
-        val out = ArrayList<String>(lines.size)
-        var usedModel = primaryModel
-        var totalPromptChars = 0
-        var totalOutputChars = 0
+        for (resolvedProvider in configuredProviders) {
+            val apiKey = prefs[stringPreferencesKey("${resolvedProvider.name.lowercase()}_api_key")].orEmpty().trim()
+            val savedModel = prefs[stringPreferencesKey("${resolvedProvider.name.lowercase()}_model")].orEmpty().trim()
+            val client = runCatching { clientFactory.createClient(resolvedProvider, apiKey) }.getOrNull() ?: continue
+            val primaryModel = savedModel.ifBlank { client.getDefaultModel() }
 
-        for (chunk in lines.chunked(ChunkSize)) {
-            val numberedInput = chunk.mapIndexed { idx, line -> "[$idx] $line" }.joinToString("\n")
-            val prompt = "Translate these ${chunk.size} lyric lines into $targetLanguageName:\n$numberedInput"
+            val cacheKey = "${resolvedProvider.name}\u0000$primaryModel\u0000$targetLanguageName\u0000${lines.joinToString("\u0001")}"
+            synchronized(cacheLock) { cache[cacheKey] }?.let { return@withContext it }
 
-            val raw = runCatching {
-                client.generateContent(
-                    model = usedModel,
-                    systemPrompt = systemPrompt,
-                    prompt = prompt,
-                    temperature = 0.3f,
-                )
-            }.getOrElse { primaryError ->
-                val defaultModel = client.getDefaultModel()
-                if (usedModel != defaultModel) {
-                    Timber.tag("AiLyricsTranslator").w(primaryError, "Model %s failed, retrying with %s", usedModel, defaultModel)
-                    usedModel = defaultModel
-                    runCatching {
-                        client.generateContent(
-                            model = usedModel,
-                            systemPrompt = systemPrompt,
-                            prompt = prompt,
-                            temperature = 0.3f,
-                        )
-                    }.onFailure { fallbackError ->
-                        Timber.tag("AiLyricsTranslator").w(fallbackError, "AI lyrics translation failed on fallback model %s", usedModel)
-                    }.getOrNull()
-                } else {
-                    Timber.tag("AiLyricsTranslator").w(primaryError, "AI lyrics translation failed on %s", usedModel)
-                    null
-                }
-            } ?: return@withContext null
+            val translatedNonBlank = ArrayList<String>(nonBlankLines.size)
+            var usedModel = primaryModel
+            var totalPromptChars = 0
+            var totalOutputChars = 0
+            var providerSucceeded = true
 
-            totalPromptChars += systemPrompt.length + prompt.length
-            totalOutputChars += raw.length
+            for (chunk in nonBlankLines.chunked(ChunkSize)) {
+                val numberedInput = chunk.mapIndexed { idx, line -> "[$idx] $line" }.joinToString("\n")
+                val prompt = "Translate these ${chunk.size} lyric lines into $targetLanguageName:\n$numberedInput"
 
-            val parsed = parseTranslatedLines(raw, chunk) ?: run {
-                Timber.tag("AiLyricsTranslator").w("Failed to parse AI lyrics response for %d lines", chunk.size)
-                return@withContext null
-            }
-            out += parsed
-        }
-
-        if (usageDao != null && totalOutputChars > 0) {
-            runCatching {
-                usageDao.insertUsage(
-                    AiUsageEntity(
-                        timestamp = System.currentTimeMillis(),
-                        provider = resolvedProvider.displayName,
+                val raw = runCatching {
+                    client.generateContent(
                         model = usedModel,
-                        promptType = "LYRICS_TRANSLATION",
-                        promptTokens = (totalPromptChars / 4).coerceAtLeast(1),
-                        outputTokens = (totalOutputChars / 4).coerceAtLeast(1),
-                        thoughtTokens = 0,
+                        systemPrompt = systemPrompt,
+                        prompt = prompt,
+                        temperature = 0.3f,
                     )
-                )
-            }.onFailure { error ->
-                Timber.tag("AiLyricsTranslator").e(error, "Failed to log AI lyrics translation usage")
+                }.getOrElse { primaryError ->
+                    val defaultModel = client.getDefaultModel()
+                    if (usedModel != defaultModel) {
+                        Timber.tag("AiLyricsTranslator").w(primaryError, "Model %s failed, retrying with %s", usedModel, defaultModel)
+                        usedModel = defaultModel
+                        runCatching {
+                            client.generateContent(
+                                model = usedModel,
+                                systemPrompt = systemPrompt,
+                                prompt = prompt,
+                                temperature = 0.3f,
+                            )
+                        }.onFailure { fallbackError ->
+                            Timber.tag("AiLyricsTranslator").w(fallbackError, "AI lyrics translation failed on fallback model %s", usedModel)
+                        }.getOrNull()
+                    } else {
+                        Timber.tag("AiLyricsTranslator").w(primaryError, "AI lyrics translation failed on %s", usedModel)
+                        null
+                    }
+                }
+
+                if (raw == null) {
+                    providerSucceeded = false
+                    break
+                }
+
+                totalPromptChars += systemPrompt.length + prompt.length
+                totalOutputChars += raw.length
+
+                val parsed = parseTranslatedLines(raw, chunk)
+                if (parsed == null) {
+                    Timber.tag("AiLyricsTranslator").w("Failed to parse AI lyrics response for %d lines on %s", chunk.size, resolvedProvider.displayName)
+                    providerSucceeded = false
+                    break
+                }
+                translatedNonBlank += parsed
             }
+
+            if (!providerSucceeded || translatedNonBlank.size != nonBlankLines.size) continue
+
+            val out = MutableList(lines.size) { "" }
+            nonBlankIndices.forEachIndexed { idx, originalIndex ->
+                out[originalIndex] = translatedNonBlank[idx]
+            }
+
+            if (usageDao != null && totalOutputChars > 0) {
+                runCatching {
+                    usageDao.insertUsage(
+                        AiUsageEntity(
+                            timestamp = System.currentTimeMillis(),
+                            provider = resolvedProvider.displayName,
+                            model = usedModel,
+                            promptType = "LYRICS_TRANSLATION",
+                            promptTokens = (totalPromptChars / 4).coerceAtLeast(1),
+                            outputTokens = (totalOutputChars / 4).coerceAtLeast(1),
+                            thoughtTokens = 0,
+                        )
+                    )
+                }.onFailure { error ->
+                    Timber.tag("AiLyricsTranslator").e(error, "Failed to log AI lyrics translation usage")
+                }
+            }
+
+            synchronized(cacheLock) { cache[cacheKey] = out }
+            return@withContext out
         }
 
-        if (out.size != lines.size) return@withContext null
-        synchronized(cacheLock) { cache[cacheKey] = out }
-        out
+        null
     }
 
     private fun parseTranslatedLines(raw: String, originalChunk: List<String>): List<String>? {
@@ -158,13 +179,13 @@ object AiLyricsTranslator {
             .removeSuffix("```")
             .trim()
 
-        // 1. Primary: numbered `[index] translated line` format
+        // 1. Primary: numbered `[index] translated line` (or `index. ...`) format
         val byIndex = HashMap<Int, String>(originalChunk.size)
         for (line in cleaned.lines()) {
             val match = NumberedLineRegex.matchEntire(line) ?: continue
-            val idx = match.groupValues[1].toIntOrNull() ?: continue
+            val idx = (match.groupValues[1].ifEmpty { match.groupValues[2] }).toIntOrNull() ?: continue
             if (idx in originalChunk.indices) {
-                val text = match.groupValues[2].trim()
+                val text = match.groupValues[3].trim()
                 if (text.isNotEmpty()) byIndex[idx] = text
             }
         }

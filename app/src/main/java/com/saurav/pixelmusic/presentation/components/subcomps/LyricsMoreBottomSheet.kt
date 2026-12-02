@@ -130,6 +130,9 @@ fun LyricsMoreBottomSheet(
     val translateLang by remember(context) {
         PixelMusicLyricsPreferences.translateLanguageFlow(context)
     }.collectAsStateWithLifecycle(initialValue = "en")
+    val useAiTranslation by remember(context) {
+        PixelMusicLyricsPreferences.useAiTranslationFlow(context)
+    }.collectAsStateWithLifecycle(initialValue = false)
 
     SmoothModalBottomSheet(
         onDismissRequest = onDismissRequest,
@@ -533,6 +536,45 @@ fun LyricsMoreBottomSheet(
                                 containerColor = Color.Transparent,
                                 headlineColor = contentColor,
                                 supportingColor = accentColor,
+                                leadingIconColor = contentColor
+                            )
+                        )
+
+                        ListItem(
+                            headlineContent = { Text("Use AI for translation") },
+                            supportingContent = { Text("Try your AI provider first, fall back to Google") },
+                            leadingContent = {
+                                Icon(
+                                    painter = painterResource(R.drawable.rounded_auto_awesome_24),
+                                    contentDescription = null
+                                )
+                            },
+                            trailingContent = {
+                                LyricsSheetSwitch(
+                                    checked = useAiTranslation,
+                                    onCheckedChange = { enabled ->
+                                        coroutineScope.launch {
+                                            PixelMusicLyricsPreferences.setUseAiTranslation(context, enabled)
+                                        }
+                                    },
+                                    accentColor = accentColor,
+                                    onAccentColor = onAccentColor,
+                                    contentColor = contentColor
+                                )
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(itemBackgroundColor)
+                                .clickable {
+                                    coroutineScope.launch {
+                                        PixelMusicLyricsPreferences.setUseAiTranslation(context, !useAiTranslation)
+                                    }
+                                },
+                            colors = ListItemDefaults.colors(
+                                containerColor = Color.Transparent,
+                                headlineColor = contentColor,
+                                supportingColor = contentColor.copy(alpha = 0.7f),
                                 leadingIconColor = contentColor
                             )
                         )
