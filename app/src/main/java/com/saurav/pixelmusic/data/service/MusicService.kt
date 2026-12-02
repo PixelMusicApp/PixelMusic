@@ -522,6 +522,8 @@ class MusicService : MediaLibraryService() {
                     MusicNotificationProvider.CUSTOM_COMMAND_SKIP_NEXT,
                     MusicNotificationProvider.CUSTOM_COMMAND_SKIP_PREVIOUS,
                     MusicNotificationProvider.CUSTOM_COMMAND_PLAY_PAUSE,
+                    MusicNotificationProvider.CUSTOM_COMMAND_GET_PLATFORM_TOKEN,
+                    MusicNotificationProvider.CUSTOM_COMMAND_SET_AUTO_LYRIC_LINE,
                 ).map { SessionCommand(it, Bundle.EMPTY) }
 
                 val sessionCommandsBuilder = SessionCommands.Builder()
@@ -675,6 +677,21 @@ class MusicService : MediaLibraryService() {
                             session = session,
                             targetFavoriteState = enabled
                         )
+                    }
+                    MusicNotificationProvider.CUSTOM_COMMAND_GET_PLATFORM_TOKEN -> {
+                        val extras = Bundle().apply {
+                            putParcelable(
+                                MusicNotificationProvider.EXTRA_PLATFORM_TOKEN,
+                                session.platformToken
+                            )
+                        }
+                        return Futures.immediateFuture(
+                            SessionResult(SessionResult.RESULT_SUCCESS, extras)
+                        )
+                    }
+                    MusicNotificationProvider.CUSTOM_COMMAND_SET_AUTO_LYRIC_LINE -> {
+                        val lyricLine = args.getString(MusicNotificationProvider.EXTRA_LYRIC_LINE)
+                        applyAutoLyricLineToCurrentItem(session.player, lyricLine)
                     }
                 }
                 return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
@@ -3818,6 +3835,31 @@ class MusicService : MediaLibraryService() {
             mediaItems = queueMediaItems,
             startIndex = startIndex
         )
+    }
+
+    private var autoLyricBaseMediaId: String? = null
+    private var autoLyricBaseSubtitle: CharSequence? = null
+
+    private fun applyAutoLyricLineToCurrentItem(player: Player, lyricLine: String?) {
+        val currentIndex = player.currentMediaItemIndex
+        val currentItem = player.currentMediaItem ?: return
+        if (currentIndex < 0 || currentIndex >= player.mediaItemCount) return
+
+        if (autoLyricBaseMediaId != currentItem.mediaId) {
+            autoLyricBaseMediaId = currentItem.mediaId
+            autoLyricBaseSubtitle = currentItem.mediaMetadata.subtitle
+        }
+
+        val targetSubtitle = lyricLine?.takeIf { it.isNotBlank() } ?: autoLyricBaseSubtitle
+        if (currentItem.mediaMetadata.subtitle == targetSubtitle) return
+
+        val updatedMetadata = currentItem.mediaMetadata.buildUpon()
+            .setSubtitle(targetSubtitle)
+            .build()
+        val updatedItem = currentItem.buildUpon()
+            .setMediaMetadata(updatedMetadata)
+            .build()
+        player.replaceMediaItem(currentIndex, updatedItem)
     }
 
     private suspend fun resolveShuffledQueueForRequestedItem(

@@ -21,4 +21,8 @@ object MusicNotificationProvider {
     const val CUSTOM_COMMAND_SKIP_NEXT = "com.saurav.pixelmusic.SKIP_NEXT"
     const val CUSTOM_COMMAND_SKIP_PREVIOUS = "com.saurav.pixelmusic.SKIP_PREVIOUS"
     const val CUSTOM_COMMAND_PLAY_PAUSE = "com.saurav.pixelmusic.PLAY_PAUSE"
+    const val CUSTOM_COMMAND_GET_PLATFORM_TOKEN = "com.saurav.pixelmusic.GET_PLATFORM_TOKEN"
+    const val EXTRA_PLATFORM_TOKEN = "com.saurav.pixelmusic.extra.PLATFORM_TOKEN"
+    const val CUSTOM_COMMAND_SET_AUTO_LYRIC_LINE = "com.saurav.pixelmusic.SET_AUTO_LYRIC_LINE"
+    const val EXTRA_LYRIC_LINE = "com.saurav.pixelmusic.extra.LYRIC_LINE"
 }

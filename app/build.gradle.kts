@@ -320,6 +320,8 @@ dependencies {
     implementation(libs.androidx.media3.effect)
     implementation(libs.androidx.mediarouter)
     implementation(libs.androidx.media)
+    implementation(libs.androidx.app)
+    implementation(libs.androidx.app.projected)
     implementation(libs.coil.compose)
     implementation(libs.coil.gif)
     implementation(libs.taglib)
