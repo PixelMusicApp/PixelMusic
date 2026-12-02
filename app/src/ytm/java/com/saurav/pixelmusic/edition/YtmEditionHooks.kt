@@ -1176,12 +1176,20 @@ class YtmEditionHooks @Inject constructor(
                             contentUriString = "youtube://${track.id}"
                         )
                     bridge.playSongs(listOf(song), song, "PixelJam")
-                }
-                if (pb.isPlaying != bridge.isPlaying()) {
-                    bridge.playPause()
-                }
-                if (abs(pb.positionMs - bridge.currentPositionMs()) > 2500L) {
-                    bridge.seekTo(pb.positionMs)
+                    kotlinx.coroutines.delay(900L)
+                    if (pb.positionMs > 2500L) {
+                        bridge.seekTo(pb.positionMs)
+                    }
+                    if (!pb.isPlaying && bridge.isPlaying()) {
+                        bridge.playPause()
+                    }
+                } else {
+                    if (pb.isPlaying != bridge.isPlaying()) {
+                        bridge.playPause()
+                    }
+                    if (abs(pb.positionMs - bridge.currentPositionMs()) > 2500L) {
+                        bridge.seekTo(pb.positionMs)
+                    }
                 }
             }
         }
