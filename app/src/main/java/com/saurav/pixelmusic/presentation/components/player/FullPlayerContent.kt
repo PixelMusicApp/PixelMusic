@@ -763,6 +763,9 @@ fun FullPlayerContent(
         )
     }
 
+    val isJamPlaybackLocked by playerViewModel.isPixelJamPlaybackLocked.collectAsStateWithLifecycle()
+    val isJamMuted by playerViewModel.isPixelJamMuted.collectAsStateWithLifecycle()
+
     val controlsSection: @Composable () -> Unit = {
         FullPlayerControlsSection(
             loadingTweaks = loadingTweaks,
@@ -772,8 +775,16 @@ fun FullPlayerContent(
             placeholderColor = placeholderColor,
             placeholderOnColor = placeholderOnColor,
             isPlayingProvider = isPlayingProvider,
+            isMuteMode = isJamPlaybackLocked,
+            isMuted = isJamMuted,
             onPrevious = onPreviousWithOptimisticCarousel,
-            onPlayPause = onPlayPause,
+            onPlayPause = {
+                if (isJamPlaybackLocked) {
+                    playerViewModel.togglePixelJamMute()
+                } else {
+                    onPlayPause()
+                }
+            },
             onNext = onNextWithOptimisticCarousel,
             transportPlayPauseColors = transportPlayPauseColors,
             transportSkipColors = transportSkipButtonColors,
@@ -2598,6 +2609,8 @@ private fun FullPlayerControlsSection(
     placeholderColor: Color,
     placeholderOnColor: Color,
     isPlayingProvider: () -> Boolean,
+    isMuteMode: Boolean = false,
+    isMuted: Boolean = false,
     onPrevious: () -> Unit,
     onPlayPause: () -> Unit,
     onNext: () -> Unit,
@@ -2651,8 +2664,6 @@ private fun FullPlayerControlsSection(
         Column(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            val isJamLocked = playerViewModel.isPixelJamPlaybackLocked.collectAsStateWithLifecycle().value
-            val isJamMuted = playerViewModel.isPixelJamMuted.collectAsStateWithLifecycle().value
             AnimatedPlaybackControls(
                 modifier = Modifier
                     .padding(horizontal = 12.dp, vertical = if (isLandscapeControls) 4.dp else 8.dp)
@@ -2660,16 +2671,10 @@ private fun FullPlayerControlsSection(
                         alpha = if (aodTransitionProgressProvider() > 0.001f) 0f else 1f
                     },
                 isPlayingProvider = isPlayingProvider,
-                isMuteMode = isJamLocked,
-                isMuted = isJamMuted,
+                isMuteMode = isMuteMode,
+                isMuted = isMuted,
                 onPrevious = onPrevious,
-                onPlayPause = {
-                    if (isJamLocked) {
-                        playerViewModel.togglePixelJamMute()
-                    } else {
-                        onPlayPause()
-                    }
-                },
+                onPlayPause = onPlayPause,
                 onNext = onNext,
                 height = transportHeight,
                 pressAnimationSpec = stableControlAnimationSpec,
