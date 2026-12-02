@@ -35,9 +35,11 @@ import com.saurav.pixelmusic.data.remote.youtube.upgradeThumbnailUrlToHighQualit
 import com.saurav.pixelmusic.data.repository.MusicRepository
 import com.saurav.pixelmusic.data.session.PixelJamConnectionState
 import com.saurav.pixelmusic.data.session.PixelJamManager
+import com.saurav.pixelmusic.R
 import com.saurav.pixelmusic.data.session.PixelJamPlaybackState
 import com.saurav.pixelmusic.data.session.PixelJamPublicRoom
 import com.saurav.pixelmusic.data.session.PixelJamRoomMode
+import com.saurav.pixelmusic.data.session.PixelJamServerRestartEvent
 import com.saurav.pixelmusic.data.session.PixelJamSuggestion
 import com.saurav.pixelmusic.data.session.PixelJamTrack
 import com.saurav.pixelmusic.data.session.PixelJamUiState
@@ -50,7 +52,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -97,10 +101,27 @@ class YtmEditionHooks @Inject constructor(
     private val userPreferencesRepository: UserPreferencesRepository
 ) : EditionHooks {
 
+    companion object {
+        private const val PIXELJAM_DRIFT_THRESHOLD_MS = 2_500L
+        private const val PIXELJAM_SEEK_COOLDOWN_MS = 6_000L
+        private const val PIXELJAM_START_GRACE_MS = 3_000L
+        private const val PIXELJAM_OUTRO_GUARD_MS = 4_000L
+    }
+
     private val hooksScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var playerBridge: PlayerPixelJamBridge? = null
     private var pixelJamSyncJob: Job? = null
+    private var pixelJamRestartJob: Job? = null
     private var searchContinuation: String? = null
+
+    @Volatile
+    private var sessionSyncBypass = false
+    private var lastSyncedRemoteVideoId: String? = null
+    private var lastPublishedVideoId: String? = null
+    private var lastPublishedIsPlaying: Boolean? = null
+    private var lastPublishedQueueIds: List<String> = emptyList()
+    private var lastPixelJamSeekAtMs: Long = 0L
+    private var lastPixelJamTrackStartAtMs: Long = 0L
 
     private val _quickPicksRefreshRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val quickPicksRefreshRequests = _quickPicksRefreshRequests.asSharedFlow()
@@ -120,7 +141,8 @@ class YtmEditionHooks @Inject constructor(
     val pixelJamPublicRooms: StateFlow<List<PixelJamPublicRoom>> = pixelJamManager.publicRooms
     val pixelJamCooldownUntilMs: StateFlow<Long> = pixelJamManager.cooldownUntilMs
     val pixelJamRttMs: StateFlow<Long> = pixelJamManager.rttMs
-    val pixelJamSyncDriftMs: StateFlow<Long> = MutableStateFlow(0L).asStateFlow()
+    private val _pixelJamSyncDriftMs = MutableStateFlow(0L)
+    val pixelJamSyncDriftMs: StateFlow<Long> = _pixelJamSyncDriftMs.asStateFlow()
     val pixelJamSavedDisplayName: StateFlow<String> = pixelJamManager.savedDisplayName
 
     override val isPixelJamInRoom: StateFlow<Boolean> = pixelJamManager.uiState
@@ -661,59 +683,312 @@ class YtmEditionHooks @Inject constructor(
     fun grantPixelJamCoHost(uid: String) = pixelJamManager.grantCoHost(uid)
     fun revokePixelJamCoHost(uid: String) = pixelJamManager.revokeCoHost(uid)
     fun sendPixelJamChat(text: String, replyId: String?) = pixelJamManager.sendChat(text, replyId)
-    fun approvePixelJamSuggestion(id: String) = pixelJamManager.approveSuggestion(id)
+    fun approvePixelJamSuggestion(id: String) {
+        val sug = pixelJamManager.suggestions.value.firstOrNull { it.suggestionId == id }
+        pixelJamManager.approveSuggestion(id)
+        val bridge = playerBridge ?: return
+        if (sug != null) {
+            bridge.scope.launch {
+                val nativeSong = com.saurav.pixelmusic.data.model.youtube.Song(
+                    youtubeId = sug.track.id,
+                    title = sug.track.title,
+                    artist = sug.track.artist,
+                    thumbnailHref = sug.track.artworkUrl
+                ).toNativeSong()
+                bridge.addSongNextToQueue(nativeSong)
+                bridge.sendToast("Approved & queued \"${sug.track.title}\"")
+            }
+        }
+    }
+
     fun rejectPixelJamSuggestion(id: String) = pixelJamManager.rejectSuggestion(id)
-    fun leavePixelJamRoom() = pixelJamManager.leaveRoom()
+
+    fun leavePixelJamRoom() {
+        val bridge = playerBridge
+        val currentSong = bridge?.currentSong()
+        val queueSize = bridge?.currentQueue()?.size ?: 0
+        stopPixelJamSyncLoop()
+        pixelJamManager.leaveRoom()
+        closePixelJamSheet()
+        refillAutoQueueAfterPixelJamExit(currentSong, queueSize)
+    }
+
     fun dismissPixelJamError() = pixelJamManager.dismissError()
 
     fun createPixelJamRoom(name: String, mode: PixelJamRoomMode) {
+        startPixelJamSyncLoop()
         val avatar = playerBridge?.currentUserAvatarUrl().orEmpty()
         pixelJamManager.createRoom(name, mode, avatar)
     }
 
     fun joinPixelJamRoom(code: String, name: String) {
+        startPixelJamSyncLoop()
         val avatar = playerBridge?.currentUserAvatarUrl().orEmpty()
         pixelJamManager.joinRoom(code, name, avatar)
     }
 
     fun suggestPixelJamTrack(query: String) {
+        val bridge = playerBridge
         hooksScope.launch(Dispatchers.IO) {
-            val song = resolveOnlineTrackForAi(query) ?: return@launch
-            val ytId = song.youtubeId ?: song.id.removePrefix("youtube_")
-            pixelJamManager.suggestTrack(
-                PixelJamTrack(
-                    id = ytId,
-                    title = song.title,
-                    artist = song.artist,
-                    album = song.album,
-                    artworkUrl = song.albumArtUriString.orEmpty(),
-                    durationMs = song.duration
-                )
-            )
+            try {
+                val song = resolveOnlineTrackForAi(query)
+                if (song != null && !song.youtubeId.isNullOrBlank()) {
+                    pixelJamManager.suggestTrack(song.toPixelJamTrack())
+                    bridge?.sendToast("Suggested \"${song.title}\"")
+                } else {
+                    bridge?.sendToast("Could not find \"$query\"")
+                }
+            } catch (t: Throwable) {
+                Timber.w(t, "PixelJam: suggestTrack search failed")
+                bridge?.sendToast("Could not suggest \"$query\"")
+            }
         }
     }
 
     fun syncPixelJamNow() {
         val bridge = playerBridge ?: return
-        val pb = pixelJamManager.playbackState.value ?: return
-        val track = pb.currentTrack ?: return
-        val current = bridge.currentSong()
-        if (current?.youtubeId != track.id && current?.id != "youtube_${track.id}") {
-            hooksScope.launch(Dispatchers.Main) {
-                val song = getYoutubePlayableSong(track.id) ?: Song.emptySong().copy(
-                    id = "youtube_${track.id}",
-                    title = track.title,
-                    artist = track.artist,
-                    album = track.album,
-                    albumArtUriString = track.artworkUrl,
-                    duration = track.durationMs,
-                    youtubeId = track.id,
-                    contentUriString = "youtube://${track.id}"
-                )
-                bridge.playSongs(listOf(song), song, "PixelJam")
+        val snap = pixelJamManager.playbackState.value ?: return
+        lastSyncedRemoteVideoId = null
+        bridge.scope.launch { applyPixelJamPlayback(snap, force = true) }
+    }
+
+    private fun Song.toPixelJamTrack(): PixelJamTrack = PixelJamTrack(
+        id = youtubeId?.ifBlank { id } ?: id,
+        title = title,
+        artist = artist,
+        album = album,
+        artworkUrl = albumArtUriString.orEmpty(),
+        durationMs = duration,
+        source = "youtube"
+    )
+
+    private fun handlePixelJamServerRestart(event: PixelJamServerRestartEvent) {
+        val bridge = playerBridge
+        val currentSong = bridge?.currentSong()
+        val queueSize = bridge?.currentQueue()?.size ?: 0
+        stopPixelJamSyncLoop()
+        _pixelJamSyncDriftMs.value = 0L
+        bridge?.sendToast(event.message, long = true)
+        refillAutoQueueAfterPixelJamExit(currentSong, queueSize)
+    }
+
+    private fun refillAutoQueueAfterPixelJamExit(currentSong: Song?, queueSize: Int) {
+        val bridge = playerBridge ?: return
+        if (pixelJamManager.autoQueueOnLeave.value && currentSong != null && queueSize <= 1) {
+            val videoId = currentSong.youtubeId?.takeIf { it.isNotBlank() }
+                ?: currentSong.id.substringAfter("youtube_", "").takeIf { it.isNotBlank() }
+            if (videoId != null) {
+                bridge.scope.launch {
+                    AutoQueueManager.isPaused = false
+                    AutoQueueManager.reset()
+                    AutoQueueManager.seed(
+                        endpoint = WatchEndpoint(
+                            videoId = videoId,
+                            playlistId = "RDAMVM$videoId"
+                        ),
+                        continuation = null,
+                        videoId = videoId
+                    )
+                    AutoQueueManager.forceRefill(forceRefresh = true)
+                }
             }
         }
-        bridge.seekTo(pb.positionMs)
+    }
+
+    private fun startPixelJamSyncLoop() {
+        val bridge = playerBridge ?: return
+        if (pixelJamSyncJob?.isActive == true) return
+        pixelJamSyncJob = bridge.scope.launch {
+            launch {
+                pixelJamManager.events.collect { msg -> bridge.sendToast(msg) }
+            }
+            launch {
+                pixelJamManager.uiState.collect { state ->
+                    when (state) {
+                        is PixelJamUiState.InRoom -> {
+                            AutoQueueManager.isPaused = !state.isHost
+                            if (state.isMainHost) {
+                                publishCurrentTrackIfHost()
+                            } else {
+                                pixelJamManager.playbackState.value?.let { snap ->
+                                    applyPixelJamPlayback(snap, force = false)
+                                }
+                            }
+                        }
+                        is PixelJamUiState.Idle -> {
+                            AutoQueueManager.isPaused = false
+                        }
+                        else -> Unit
+                    }
+                }
+            }
+            launch {
+                pixelJamManager.playbackState.collect { snap ->
+                    if (snap != null) {
+                        applyPixelJamPlayback(snap, force = false)
+                    }
+                }
+            }
+            var tick = 0
+            while (isActive) {
+                delay(1_200L)
+                tick++
+                if (pixelJamManager.isActive()) {
+                    if (pixelJamManager.canControlPlayback()) {
+                        publishCurrentTrackIfHost()
+                    } else if (tick % 3 == 0) {
+                        pixelJamManager.playbackState.value?.let { snap ->
+                            convergeToPixelJamSnapshot(snap)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun publishCurrentTrackIfHost() {
+        val bridge = playerBridge ?: return
+        if (!pixelJamManager.canControlPlayback() || sessionSyncBypass) return
+        val song = bridge.currentSong() ?: return
+        val videoId = song.youtubeId?.ifBlank { null } ?: return
+        val pos = bridge.currentPositionMs()
+        val isPlaying = bridge.isPlaying()
+
+        if (videoId != lastPublishedVideoId) {
+            lastPublishedVideoId = videoId
+            lastPublishedIsPlaying = isPlaying
+            pixelJamManager.sendPlaybackAction(
+                action = "change_track",
+                track = song.toPixelJamTrack(),
+                positionMs = pos,
+                isPlaying = isPlaying
+            )
+        } else if (lastPublishedIsPlaying != isPlaying) {
+            lastPublishedIsPlaying = isPlaying
+            pixelJamManager.sendPlaybackAction(
+                action = if (isPlaying) "play" else "pause",
+                track = song.toPixelJamTrack(),
+                positionMs = pos,
+                isPlaying = isPlaying
+            )
+        }
+
+        if (pixelJamManager.isMainHost()) {
+            val queue = bridge.currentQueue()
+            val curIdx = queue.indexOfFirst { it.id == song.id }
+            val upcoming = if (curIdx >= 0) {
+                queue.drop(curIdx + 1).filter { !it.youtubeId.isNullOrBlank() }.take(5)
+            } else {
+                emptyList()
+            }
+            val ids = upcoming.map { it.youtubeId.orEmpty() }
+            if (ids != lastPublishedQueueIds) {
+                lastPublishedQueueIds = ids
+                pixelJamManager.publishQueue(upcoming.map { it.toPixelJamTrack() })
+            }
+        }
+    }
+
+    private suspend fun applyPixelJamPlayback(snap: PixelJamPlaybackState, force: Boolean) {
+        val bridge = playerBridge ?: return
+        if (!pixelJamManager.isActive()) return
+        val myId = pixelJamManager.myUserId()
+        if (!force && snap.fromUserId.isNotBlank() && snap.fromUserId == myId) return
+        val remoteTrack = snap.currentTrack ?: return
+        val localVideoId = bridge.currentSong()?.youtubeId
+
+        if (remoteTrack.id != localVideoId && (force || remoteTrack.id != lastSyncedRemoteVideoId)) {
+            lastSyncedRemoteVideoId = remoteTrack.id
+            lastPublishedVideoId = remoteTrack.id
+            lastPublishedIsPlaying = snap.isPlaying
+            lastPixelJamTrackStartAtMs = System.currentTimeMillis()
+            _pixelJamSyncDriftMs.value = 0L
+            val song = com.saurav.pixelmusic.data.model.youtube.Song(
+                youtubeId = remoteTrack.id,
+                title = remoteTrack.title.ifBlank { "Unknown title" },
+                artist = remoteTrack.artist,
+                thumbnailHref = remoteTrack.artworkUrl
+            ).toNativeSong()
+            sessionSyncBypass = true
+            try {
+                bridge.playSongs(listOf(song), song, "PixelJam")
+            } finally {
+                sessionSyncBypass = false
+            }
+            val livePos = if (snap.isPlaying) {
+                snap.positionMs + (pixelJamManager.estimatedServerNowMs() - snap.serverTimeMs).coerceAtLeast(0L)
+            } else {
+                snap.positionMs
+            }
+            if (livePos > 4_000L || !snap.isPlaying) {
+                bridge.scope.launch {
+                    val deadline = System.currentTimeMillis() + 8_000L
+                    while (isActive && System.currentTimeMillis() < deadline) {
+                        if (bridge.currentSong()?.youtubeId == remoteTrack.id && bridge.totalDurationMs() > 0L) {
+                            convergeToPixelJamSnapshot(snap)
+                            break
+                        }
+                        delay(250L)
+                    }
+                }
+            }
+            return
+        }
+        convergeToPixelJamSnapshot(snap)
+    }
+
+    private fun convergeToPixelJamSnapshot(snap: PixelJamPlaybackState) {
+        val bridge = playerBridge ?: return
+        if (!pixelJamManager.isActive() || sessionSyncBypass) return
+        val remoteTrack = snap.currentTrack ?: return
+        if (bridge.currentSong()?.youtubeId != remoteTrack.id) {
+            if (bridge.currentSong() == null && snap.isPlaying) {
+                lastSyncedRemoteVideoId = null
+                bridge.scope.launch { applyPixelJamPlayback(snap, force = true) }
+            }
+            return
+        }
+
+        sessionSyncBypass = true
+        try {
+            val rawExpected = if (snap.isPlaying) {
+                val elapsed = (pixelJamManager.estimatedServerNowMs() - snap.serverTimeMs)
+                    .coerceAtLeast(0L)
+                snap.positionMs + elapsed
+            } else {
+                snap.positionMs
+            }.coerceAtLeast(0L)
+            val expected = if (remoteTrack.durationMs > 0L) {
+                rawExpected.coerceAtMost(remoteTrack.durationMs)
+            } else {
+                rawExpected
+            }
+            val curPos = bridge.currentPositionMs()
+            val totalDur = bridge.totalDurationMs()
+                .takeIf { it > 0L } ?: remoteTrack.durationMs
+            val drift = abs(expected - curPos)
+            _pixelJamSyncDriftMs.value = drift
+
+            val nowMs = System.currentTimeMillis()
+            val inStartGrace = (nowMs - lastPixelJamTrackStartAtMs) < PIXELJAM_START_GRACE_MS && expected < 4_000L
+            val inOutro = totalDur > 0L && (totalDur - curPos < PIXELJAM_OUTRO_GUARD_MS || totalDur - expected < PIXELJAM_OUTRO_GUARD_MS)
+            val canSeek = !inStartGrace && !inOutro && (nowMs - lastPixelJamSeekAtMs) >= PIXELJAM_SEEK_COOLDOWN_MS
+
+            if (bridge.isPlaying() != snap.isPlaying && (!inStartGrace || !snap.isPlaying)) {
+                if (drift > PIXELJAM_DRIFT_THRESHOLD_MS && canSeek) {
+                    lastPixelJamSeekAtMs = nowMs
+                    bridge.seekTo(expected)
+                }
+                bridge.playPause()
+                return
+            }
+            if (drift > PIXELJAM_DRIFT_THRESHOLD_MS && canSeek) {
+                lastPixelJamSeekAtMs = nowMs
+                bridge.seekTo(expected)
+            }
+        } finally {
+            sessionSyncBypass = false
+        }
     }
 
     override suspend fun insertYoutubeSongsToYtDb(context: Context, songs: List<Song>) {
@@ -1154,58 +1429,45 @@ class YtmEditionHooks @Inject constructor(
 
     override fun attachPlayerPixelJamBridge(bridge: PlayerPixelJamBridge) {
         playerBridge = bridge
-        pixelJamSyncJob?.cancel()
-        pixelJamSyncJob = bridge.scope.launch {
-            pixelJamManager.playbackState.collect { pb ->
-                if (pb == null || !pixelJamManager.isActive() || pixelJamManager.canControlPlayback()) {
-                    return@collect
-                }
-                val track = pb.currentTrack ?: return@collect
-                val current = bridge.currentSong()
-                val sameTrack = current != null && (current.youtubeId == track.id || current.id == "youtube_${track.id}")
-                if (!sameTrack) {
-                    val song = withContext(Dispatchers.IO) { getYoutubePlayableSong(track.id) }
-                        ?: Song.emptySong().copy(
-                            id = "youtube_${track.id}",
-                            title = track.title,
-                            artist = track.artist,
-                            album = track.album,
-                            albumArtUriString = track.artworkUrl,
-                            duration = track.durationMs,
-                            youtubeId = track.id,
-                            contentUriString = "youtube://${track.id}"
-                        )
-                    bridge.playSongs(listOf(song), song, "PixelJam")
-                    kotlinx.coroutines.delay(900L)
-                    if (pb.positionMs > 2500L) {
-                        bridge.seekTo(pb.positionMs)
-                    }
-                    if (!pb.isPlaying && bridge.isPlaying()) {
-                        bridge.playPause()
-                    }
-                } else {
-                    if (pb.isPlaying != bridge.isPlaying()) {
-                        bridge.playPause()
-                    }
-                    if (abs(pb.positionMs - bridge.currentPositionMs()) > 2500L) {
-                        bridge.seekTo(pb.positionMs)
-                    }
-                }
+        pixelJamRestartJob?.cancel()
+        pixelJamRestartJob = bridge.scope.launch {
+            pixelJamManager.serverRestartEvents.collect { event ->
+                handlePixelJamServerRestart(event)
             }
+        }
+        if (pixelJamManager.isActive()) {
+            startPixelJamSyncLoop()
         }
     }
 
-    override fun blockTransportForPixelJamGuest(): Boolean =
-        pixelJamManager.isActive() && !pixelJamManager.canControlPlayback()
+    override fun blockTransportForPixelJamGuest(): Boolean {
+        if (pixelJamManager.isActive() && !pixelJamManager.canControlPlayback() && !sessionSyncBypass) {
+            val msg = if (pixelJamManager.isRadioRoom()) {
+                "24/7 Live Radio — playback is synced automatically"
+            } else {
+                appContext.getString(R.string.listen_together_host_only)
+            }
+            playerBridge?.sendToast(msg)
+            return true
+        }
+        return false
+    }
 
     override fun stopPixelJamSyncLoop() {
         pixelJamSyncJob?.cancel()
         pixelJamSyncJob = null
+        lastSyncedRemoteVideoId = null
+        lastPublishedVideoId = null
+        lastPublishedIsPlaying = null
+        lastPublishedQueueIds = emptyList()
+        sessionSyncBypass = false
+        _pixelJamSyncDriftMs.value = 0L
+        AutoQueueManager.isPaused = false
     }
 
     override fun leavePixelJamIfActiveFromDismiss(): Boolean {
         if (!pixelJamManager.isActive()) return false
-        pixelJamManager.leaveRoom()
+        leavePixelJamRoom()
         return true
     }
 
@@ -1424,7 +1686,7 @@ class YtmEditionHooks @Inject constructor(
     }
 
     override fun onPlayerSeekTo(song: Song?, positionMs: Long, isPlaying: Boolean) {
-        if (pixelJamManager.canControlPlayback()) {
+        if (!sessionSyncBypass && pixelJamManager.canControlPlayback()) {
             val track = song?.let {
                 val ytId = it.youtubeId ?: it.id.removePrefix("youtube_")
                 PixelJamTrack(

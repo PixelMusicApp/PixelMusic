@@ -712,8 +712,6 @@ class PixelJamManager @Inject constructor(
 
                 _chatMessages.value = chat
                 _sharedQueue.value = playback?.queue.orEmpty()
-                _playbackState.value = playback
-
                 _uiState.value = PixelJamUiState.InRoom(
                     roomCode = code,
                     roomName = roomName,
@@ -729,6 +727,7 @@ class PixelJamManager @Inject constructor(
                     roomMode = mode,
                     participants = participants
                 )
+                _playbackState.value = playback
             }
 
             "user_joined" -> {
