@@ -132,7 +132,9 @@ data class PlayerStyleParams(
     val onMoreOptionsClick: () -> Unit,
     val audioMetaLabel: String? = null,
     val aodSourceBounds: AodSourceBounds? = null,
-    val aodTransitionProgressProvider: () -> Float = { 0f }
+    val aodTransitionProgressProvider: () -> Float = { 0f },
+    val isMuteMode: Boolean = false,
+    val isMuted: Boolean = false
 )
 
 internal enum class MiniTransportSlot {
@@ -558,6 +560,8 @@ internal fun StyleMorphingTransportRow(
     aodSourceBounds: AodSourceBounds?,
     aodTransitionProgressProvider: () -> Float,
     isPlaying: Boolean,
+    isMuteMode: Boolean = false,
+    isMuted: Boolean = false,
     playContainerColor: Color,
     playContentColor: Color,
     skipContainerColor: Color,
@@ -755,20 +759,38 @@ internal fun StyleMorphingTransportRow(
                             tint = targetIconColor,
                             modifier = Modifier.size(targetIconSize)
                         )
-                        MiniTransportSlot.PLAY_PAUSE -> Crossfade(
-                            targetState = playPauseVisualState,
-                            animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
-                            label = "stylePlayPauseIcon"
-                        ) { playing ->
-                            Icon(
-                                imageVector = ImageVector.vectorResource(
-                                    if (playing) R.drawable.rounded_pause_filled_24
-                                    else R.drawable.rounded_play_arrow_filled_24
-                                ),
-                                contentDescription = if (playing) "Pause" else "Play",
-                                tint = targetIconColor,
-                                modifier = Modifier.size(targetIconSize)
-                            )
+                        MiniTransportSlot.PLAY_PAUSE -> if (isMuteMode) {
+                            Crossfade(
+                                targetState = isMuted,
+                                animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+                                label = "styleJamMuteIcon"
+                            ) { muted ->
+                                Icon(
+                                    imageVector = ImageVector.vectorResource(
+                                        if (muted) R.drawable.rounded_volume_off_filled_24
+                                        else R.drawable.rounded_volume_up_filled_24
+                                    ),
+                                    contentDescription = if (muted) "Unmute" else "Mute",
+                                    tint = targetIconColor,
+                                    modifier = Modifier.size(targetIconSize)
+                                )
+                            }
+                        } else {
+                            Crossfade(
+                                targetState = playPauseVisualState,
+                                animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+                                label = "stylePlayPauseIcon"
+                            ) { playing ->
+                                Icon(
+                                    imageVector = ImageVector.vectorResource(
+                                        if (playing) R.drawable.rounded_pause_filled_24
+                                        else R.drawable.rounded_play_arrow_filled_24
+                                    ),
+                                    contentDescription = if (playing) "Pause" else "Play",
+                                    tint = targetIconColor,
+                                    modifier = Modifier.size(targetIconSize)
+                                )
+                            }
                         }
                     }
                 }

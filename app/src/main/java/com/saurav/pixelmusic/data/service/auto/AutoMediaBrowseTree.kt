@@ -263,6 +263,7 @@ class AutoMediaBrowseTree @Inject constructor(
         val mediaFocus = extras?.getString(MediaStore.EXTRA_MEDIA_FOCUS)
         val extraArtist = extras?.getString(MediaStore.EXTRA_MEDIA_ARTIST)?.trim()
         val extraAlbum = extras?.getString(MediaStore.EXTRA_MEDIA_ALBUM)?.trim()
+        @Suppress("DEPRECATION")
         val extraPlaylist = extras?.getString(MediaStore.EXTRA_MEDIA_PLAYLIST)?.trim()
         val extraTitle = extras?.getString(MediaStore.EXTRA_MEDIA_TITLE)?.trim()
 
@@ -288,6 +289,7 @@ class AutoMediaBrowseTree @Inject constructor(
                     if (artistSongs.isNotEmpty()) return artistSongs
                 }
             }
+            @Suppress("DEPRECATION")
             MediaStore.Audio.Playlists.ENTRY_CONTENT_TYPE -> {
                 val playlistQuery = extraPlaylist?.takeIf { it.isNotBlank() } ?: trimmedQuery
                 val playlist = playlistPreferencesRepository.userPlaylistsFlow.first()

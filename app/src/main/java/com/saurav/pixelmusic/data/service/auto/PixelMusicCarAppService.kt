@@ -200,6 +200,7 @@ class PixelMusicCarSession(
                         result.extras.getParcelable(MusicNotificationProvider.EXTRA_PLATFORM_TOKEN)
                     }
                     if (platformToken != null) {
+                        @Suppress("DEPRECATION")
                         val compatToken = MediaSessionCompat.Token.fromToken(platformToken)
                         val playbackManager =
                             carContext.getCarService(CarContext.MEDIA_PLAYBACK_SERVICE) as MediaPlaybackManager

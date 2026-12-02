@@ -85,6 +85,7 @@ class AutoNowPlayingScreen(
                         .build()
                 )
 
+            @Suppress("DEPRECATION")
             return PaneTemplate.Builder(paneBuilder.build())
                 .setHeaderAction(Action.BACK)
                 .setTitle("Now Playing")

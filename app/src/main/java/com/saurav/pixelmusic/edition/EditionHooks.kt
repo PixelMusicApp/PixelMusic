@@ -266,6 +266,7 @@ interface EditionHooks {
     suspend fun getYoutubeAvatarUrl(): String
 
     val isPixelJamInRoom: StateFlow<Boolean>
+    val isPixelJamPlaybackLocked: StateFlow<Boolean>
 
     fun setPendingPixelJamCode(code: String)
 

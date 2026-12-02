@@ -152,6 +152,7 @@ class AutoHomeTabScreen(
         }.awaitAll().toMap()
     }
 
+    @Suppress("DEPRECATION")
     override fun onGetTemplate(): Template {
         val activeContent = when (activeTabId) {
             TAB_RECENT -> buildRecentTemplate()

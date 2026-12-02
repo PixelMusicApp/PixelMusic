@@ -138,6 +138,7 @@ class AutoLyricsScreen(
             }
             .build()
 
+        @Suppress("DEPRECATION")
         val builder = ListTemplate.Builder()
             .setHeaderAction(Action.BACK)
             .setTitle(songTitle)

@@ -699,6 +699,22 @@ class SmartMixViewModel @Inject constructor(
             }
         }
 
+        // Fallback if similarity/tag queries returned empty (e.g. regional/Bollywood tracks)
+        if (weighted.isEmpty()) {
+            topArtistNames.shuffled().take(6).forEach { art ->
+                runCatching {
+                    val topTracksRes = LastFM.get("artist.gettoptracks", mapOf("artist" to art, "limit" to "8")).getOrNull()
+                    if (topTracksRes != null) {
+                        parseLastFmTracks(json.parseToJsonElement(topTracksRes)).forEach { weighted.add(it to 2) }
+                    }
+                }
+            }
+            if (weighted.isEmpty()) {
+                topTrackSeeds.forEach { weighted.add(it to 2) }
+                recentTrackSeeds.forEach { weighted.add(it to 1) }
+            }
+        }
+
         // Deduplicate
         val deduped = mutableMapOf<String, Pair<LastFmTrack, Int>>()
         for ((track, weight) in weighted) {
@@ -725,9 +741,12 @@ class SmartMixViewModel @Inject constructor(
         // Supplement if still thin
         if (filtered.size < (total * 0.5).toInt()) {
             val filteredKeys = filtered.map { "${it.first.name}|${it.first.artist}".lowercase() }.toSet()
-            val supplements = scored.filter { it.third != -1 && "${it.first.name}|it.first.artist".lowercase() !in filteredKeys }
+            val supplements = scored.filter { it.third != -1 && "${it.first.name}|${it.first.artist}".lowercase() !in filteredKeys }
                 .sortedByDescending { it.third }
             filtered = filtered + supplements
+        }
+        if (filtered.isEmpty() && scored.isNotEmpty()) {
+            filtered = scored.sortedByDescending { it.third }
         }
 
         filtered = filtered.sortedByDescending { it.third }

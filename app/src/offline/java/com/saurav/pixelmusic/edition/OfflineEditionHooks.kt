@@ -190,6 +190,7 @@ class OfflineEditionHooks @Inject constructor() : EditionHooks {
     override suspend fun getYoutubeAvatarUrl(): String = ""
 
     override val isPixelJamInRoom: StateFlow<Boolean> = MutableStateFlow(false)
+    override val isPixelJamPlaybackLocked: StateFlow<Boolean> = MutableStateFlow(false)
 
     override fun setPendingPixelJamCode(code: String) = Unit
 

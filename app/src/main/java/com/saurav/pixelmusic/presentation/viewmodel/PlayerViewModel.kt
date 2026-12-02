@@ -831,6 +831,16 @@ class PlayerViewModel @Inject constructor(
     // ------------------------------------------------------------------
     val showPixelJamSheet: StateFlow<Boolean> = editionHooks.showPixelJamSheet
     val isPixelJamInRoom: StateFlow<Boolean> = editionHooks.isPixelJamInRoom
+    val isPixelJamPlaybackLocked: StateFlow<Boolean> = editionHooks.isPixelJamPlaybackLocked
+
+    private val _isPixelJamMuted = MutableStateFlow(false)
+    val isPixelJamMuted: StateFlow<Boolean> = _isPixelJamMuted.asStateFlow()
+
+    fun togglePixelJamMute() {
+        val nextMuted = !_isPixelJamMuted.value
+        _isPixelJamMuted.value = nextMuted
+        setTrackVolume(if (nextMuted) 0f else 1f)
+    }
 
     val userProfile: StateFlow<com.saurav.pixelmusic.data.model.UserProfile> =
         userPreferencesRepository.userProfileFlow
@@ -1172,6 +1182,14 @@ class PlayerViewModel @Inject constructor(
         activeViewModelInstance = this
         // Initialize helper classes with our coroutine scope
         listeningStatsTracker.initialize(viewModelScope)
+        viewModelScope.launch {
+            editionHooks.isPixelJamInRoom.collect { inRoom ->
+                if (!inRoom && _isPixelJamMuted.value) {
+                    _isPixelJamMuted.value = false
+                    setTrackVolume(1f)
+                }
+            }
+        }
         dailyMixStateHolder.initialize(viewModelScope)
         lyricsStateHolder.initialize(viewModelScope, lyricsLoadCallback, playbackStateHolder.stablePlayerState)
         playbackStateHolder.initialize(viewModelScope)

@@ -1076,7 +1076,6 @@ private fun PixelJamRoomStage(
             ) {
                 val tabs = listOf(
                     RoomTab.PEOPLE to "People (${room.participants.size})",
-                    RoomTab.CHAT to if (chatMessages.isNotEmpty()) "Chat (${chatMessages.size})" else "Chat",
                     RoomTab.QUEUE to "Queue",
                     RoomTab.SUGGEST to if (suggestions.isNotEmpty()) "Pick (${suggestions.size})" else "Suggest"
                 )

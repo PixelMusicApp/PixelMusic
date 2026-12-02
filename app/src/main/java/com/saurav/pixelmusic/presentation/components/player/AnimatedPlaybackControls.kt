@@ -76,6 +76,8 @@ private enum class PlaybackButtonType { NONE, PREVIOUS, PLAY_PAUSE, NEXT }
 @Composable
 fun AnimatedPlaybackControls(
     isPlayingProvider: () -> Boolean,
+    isMuteMode: Boolean = false,
+    isMuted: Boolean = false,
     onPrevious: () -> Unit,
     onPlayPause: () -> Unit,
     onNext: () -> Unit,
@@ -447,6 +449,8 @@ fun AnimatedPlaybackControls(
                 ) {
                     MorphingPlayPauseIcon(
                         isPlaying = playPauseVisualState,
+                        isMuteMode = isMuteMode,
+                        isMuted = isMuted,
                         tint = tintPlayPauseIcon,
                         sourceTint = sourceTintPlayPauseIcon,
                         sourceMorphProgressProvider = sourceMorphProgressProvider,
@@ -653,6 +657,8 @@ private fun TransportSkipIcon(
 @Composable
 private fun MorphingPlayPauseIcon(
     isPlaying: Boolean,
+    isMuteMode: Boolean = false,
+    isMuted: Boolean = false,
     tint: Color,
     sourceTint: Color = Color.Unspecified,
     sourceMorphProgressProvider: (() -> Float)? = null,
@@ -664,16 +670,33 @@ private fun MorphingPlayPauseIcon(
     } else {
         tint
     }
-    Crossfade(
-        targetState = isPlaying,
-        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
-        label = "playPauseCrossfade"
-    ) { playing ->
-        Icon(
-            imageVector = ImageVector.vectorResource(if (playing) R.drawable.rounded_pause_filled_24 else R.drawable.rounded_play_arrow_filled_24),
-            contentDescription = if (playing) "Pausar" else "Reproducir",
-            tint = effectiveTint,
-            modifier = Modifier.size(size)
-        )
+    if (isMuteMode) {
+        Crossfade(
+            targetState = isMuted,
+            animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+            label = "jamMuteCrossfade"
+        ) { muted ->
+            Icon(
+                imageVector = ImageVector.vectorResource(
+                    if (muted) R.drawable.rounded_volume_off_filled_24 else R.drawable.rounded_volume_up_filled_24
+                ),
+                contentDescription = if (muted) "Unmute" else "Mute",
+                tint = effectiveTint,
+                modifier = Modifier.size(size)
+            )
+        }
+    } else {
+        Crossfade(
+            targetState = isPlaying,
+            animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+            label = "playPauseCrossfade"
+        ) { playing ->
+            Icon(
+                imageVector = ImageVector.vectorResource(if (playing) R.drawable.rounded_pause_filled_24 else R.drawable.rounded_play_arrow_filled_24),
+                contentDescription = if (playing) "Pausar" else "Reproducir",
+                tint = effectiveTint,
+                modifier = Modifier.size(size)
+            )
+        }
     }
 }

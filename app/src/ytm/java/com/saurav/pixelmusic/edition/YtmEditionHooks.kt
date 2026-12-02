@@ -149,6 +149,16 @@ class YtmEditionHooks @Inject constructor(
         .map { it is PixelJamUiState.InRoom }
         .stateIn(hooksScope, SharingStarted.Eagerly, pixelJamManager.uiState.value is PixelJamUiState.InRoom)
 
+    override val isPixelJamPlaybackLocked: StateFlow<Boolean> = pixelJamManager.uiState
+        .map { it is PixelJamUiState.InRoom && !it.isHost && it.roomMode != PixelJamRoomMode.COLLABORATIVE }
+        .stateIn(
+            hooksScope,
+            SharingStarted.Eagerly,
+            pixelJamManager.uiState.value.let {
+                it is PixelJamUiState.InRoom && !it.isHost && it.roomMode != PixelJamRoomMode.COLLABORATIVE
+            }
+        )
+
     override fun onAppCreate(
         app: Application,
         startupScope: CoroutineScope,

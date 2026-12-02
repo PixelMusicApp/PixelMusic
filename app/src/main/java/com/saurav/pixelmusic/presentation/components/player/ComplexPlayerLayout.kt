@@ -391,6 +391,8 @@ fun ComplexPlayerLayout(
     currentPositionProvider: () -> Long,
     totalDurationValue: Long,
     isPlayingProvider: () -> Boolean,
+    isMuteMode: Boolean = false,
+    isMuted: Boolean = false,
     isFavoriteProvider: () -> Boolean,
     lyricsProvider: () -> Lyrics?,
     playbackPositionFlow: StateFlow<Long>,
@@ -877,6 +879,8 @@ fun ComplexPlayerLayout(
                     containerWidthPx = screenWidthPx,
                     morphTracker = morphTracker,
                     isPlayingProvider = isPlayingProvider,
+                    isMuteMode = isMuteMode,
+                    isMuted = isMuted,
                     isFavoriteProvider = isFavoriteProvider,
                     expansionFractionProvider = expansionFractionProvider,
                     rootCoordsHolder = rootCoordsHolder,
@@ -1878,6 +1882,8 @@ private fun VerticalExpressiveControlStack(
     containerWidthPx: Float,
     morphTracker: ArtworkMorphTracker,
     isPlayingProvider: () -> Boolean,
+    isMuteMode: Boolean = false,
+    isMuted: Boolean = false,
     isFavoriteProvider: () -> Boolean,
     expansionFractionProvider: () -> Float,
     rootCoordsHolder: LayoutCoordsHolder,
@@ -2174,9 +2180,17 @@ private fun VerticalExpressiveControlStack(
                 ) { playing ->
                     Icon(
                         painter = painterResource(
-                            if (playing) R.drawable.rounded_pause_filled_24 else R.drawable.rounded_play_arrow_filled_24
+                            if (isMuteMode) {
+                                if (isMuted) R.drawable.rounded_volume_off_filled_24 else R.drawable.rounded_volume_up_filled_24
+                            } else {
+                                if (playing) R.drawable.rounded_pause_filled_24 else R.drawable.rounded_play_arrow_filled_24
+                            }
                         ),
-                        contentDescription = if (playing) "Pause" else "Play",
+                        contentDescription = if (isMuteMode) {
+                            if (isMuted) "Unmute" else "Mute"
+                        } else {
+                            if (playing) "Pause" else "Play"
+                        },
                         tint = onPlayPauseContainerColor,
                         modifier = Modifier.size(36.dp)
                     )

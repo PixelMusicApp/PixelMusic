@@ -185,6 +185,7 @@ class AutoMediaListScreen(
         }
     }
 
+    @Suppress("DEPRECATION")
     override fun onGetTemplate(): Template {
         val builder = ListTemplate.Builder()
             .setHeaderAction(Action.BACK)

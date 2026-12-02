@@ -704,13 +704,15 @@ fun WavePlayerLayout(
                     activeContainerColor = accentColor,
                     iconTint = accentColor,
                     activeIconTint = onAccentColor,
-                    size = 46.dp,
-                    iconSize = 23.dp,
+                    size = 54.dp,
+                    iconSize = 27.dp,
                     onClick = params.onFavoriteToggle,
-                    modifier = Modifier.graphicsLayer {
-                        val aodFade = (1f - params.aodTransitionProgressProvider() * 2.2f).coerceIn(0f, 1f)
-                        alpha = morphTracker.evaluate(params.expansionFractionProvider()).nonArtAlpha * aodFade
-                    }
+                    modifier = Modifier
+                        .padding(end = 6.dp)
+                        .graphicsLayer {
+                            val aodFade = (1f - params.aodTransitionProgressProvider() * 2.2f).coerceIn(0f, 1f)
+                            alpha = morphTracker.evaluate(params.expansionFractionProvider()).nonArtAlpha * aodFade
+                        }
                 )
             }
 
@@ -745,6 +747,8 @@ fun WavePlayerLayout(
                 aodSourceBounds = params.aodSourceBounds,
                 aodTransitionProgressProvider = params.aodTransitionProgressProvider,
                 isPlaying = isPlaying,
+                isMuteMode = params.isMuteMode,
+                isMuted = params.isMuted,
                 playContainerColor = accentColor,
                 playContentColor = onAccentColor,
                 skipContainerColor = onAccentColor,

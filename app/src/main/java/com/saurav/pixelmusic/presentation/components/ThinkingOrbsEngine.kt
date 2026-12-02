@@ -1066,8 +1066,8 @@ fun ThinkingOrb(
 
     val density = LocalDensity.current.density
     val logicalSize = size.value.coerceAtLeast(16f)
-    val dotScale = 1.9f * density
-    val strokeScale = 1.75f * density
+    val dotScale = 1.35f * density
+    val strokeScale = 1.3f * density
 
     Canvas(
         modifier = modifier
@@ -1082,8 +1082,8 @@ fun ThinkingOrb(
 
         if (m >= 0.999f || prevState == targetState) {
             for (i in 0 until currScratch.lineCount) {
-                val lutIdx = (currScratch.lineW[i] * 0.42f * 64f).toInt().coerceIn(0, 64)
-                val alpha = (0.45f + 0.55f * currScratch.lineA[i]).coerceIn(0f, 1f)
+                val lutIdx = (currScratch.lineW[i] * 0.35f * 64f).toInt().coerceIn(0, 64)
+                val alpha = (0.50f + 0.50f * currScratch.lineA[i]).coerceIn(0f, 1f)
                 val color = colorLut[lutIdx].copy(alpha = alpha)
                 drawLine(
                     color = color,
@@ -1095,8 +1095,8 @@ fun ThinkingOrb(
             }
             for (k in 0 until currScratch.dotCount) {
                 val idx = currScratch.order[k]
-                val lutIdx = (currScratch.dotW[idx] * 0.42f * 64f).toInt().coerceIn(0, 64)
-                val alpha = (0.42f + 0.58f * currScratch.dotA[idx]).coerceIn(0f, 1f)
+                val lutIdx = (currScratch.dotW[idx] * 0.35f * 64f).toInt().coerceIn(0, 64)
+                val alpha = (0.50f + 0.50f * currScratch.dotA[idx]).coerceIn(0f, 1f)
                 val color = colorLut[lutIdx].copy(alpha = alpha)
                 drawCircle(
                     color = color,
@@ -1111,8 +1111,8 @@ fun ThinkingOrb(
             val prevAlphaMul = 1f - m
             if (prevAlphaMul > 0.02f) {
                 for (i in 0 until prevScratch.lineCount) {
-                    val lutIdx = (prevScratch.lineW[i] * 0.42f * 64f).toInt().coerceIn(0, 64)
-                    val alpha = ((0.45f + 0.55f * prevScratch.lineA[i]) * prevAlphaMul).coerceIn(0f, 1f)
+                    val lutIdx = (prevScratch.lineW[i] * 0.35f * 64f).toInt().coerceIn(0, 64)
+                    val alpha = ((0.50f + 0.50f * prevScratch.lineA[i]) * prevAlphaMul).coerceIn(0f, 1f)
                     val color = colorLut[lutIdx].copy(alpha = alpha)
                     drawLine(
                         color = color,
@@ -1125,8 +1125,8 @@ fun ThinkingOrb(
             }
             if (m > 0.02f) {
                 for (i in 0 until currScratch.lineCount) {
-                    val lutIdx = (currScratch.lineW[i] * 0.42f * 64f).toInt().coerceIn(0, 64)
-                    val alpha = ((0.45f + 0.55f * currScratch.lineA[i]) * m).coerceIn(0f, 1f)
+                    val lutIdx = (currScratch.lineW[i] * 0.35f * 64f).toInt().coerceIn(0, 64)
+                    val alpha = ((0.50f + 0.50f * currScratch.lineA[i]) * m).coerceIn(0f, 1f)
                     val color = colorLut[lutIdx].copy(alpha = alpha)
                     drawLine(
                         color = color,
@@ -1148,9 +1148,9 @@ fun ThinkingOrb(
                     val x = prevScratch.dotX[pIdx] + (currScratch.dotX[cIdx] - prevScratch.dotX[pIdx]) * m
                     val y = prevScratch.dotY[pIdx] + (currScratch.dotY[cIdx] - prevScratch.dotY[pIdx]) * m
                     val r = prevScratch.dotR[pIdx] + (currScratch.dotR[cIdx] - prevScratch.dotR[pIdx]) * m
-                    val w = (prevScratch.dotW[pIdx] + (currScratch.dotW[cIdx] - prevScratch.dotW[pIdx]) * m) * 0.42f
+                    val w = (prevScratch.dotW[pIdx] + (currScratch.dotW[cIdx] - prevScratch.dotW[pIdx]) * m) * 0.35f
                     val rawA = prevScratch.dotA[pIdx] + (currScratch.dotA[cIdx] - prevScratch.dotA[pIdx]) * m
-                    val alpha = (0.42f + 0.58f * rawA).coerceIn(0f, 1f)
+                    val alpha = (0.50f + 0.50f * rawA).coerceIn(0f, 1f)
                     val lutIdx = (w * 64f).toInt().coerceIn(0, 64)
                     drawCircle(
                         color = colorLut[lutIdx].copy(alpha = alpha),
@@ -1341,7 +1341,7 @@ internal fun ThinkingOrbStage(
                 state = activeState,
                 size = orbSize,
                 preset = ThinkingOrbPresetSize.PX_64,
-                inkColor = lerp(MaterialTheme.colorScheme.onSurface, MaterialTheme.colorScheme.primary, 0.25f),
+                inkColor = MaterialTheme.colorScheme.primary,
                 paperColor = MaterialTheme.colorScheme.surface
             )
         }

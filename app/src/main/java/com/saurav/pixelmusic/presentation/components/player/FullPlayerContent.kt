@@ -1383,11 +1383,19 @@ fun FullPlayerContent(
                     currentPositionProvider = currentPositionProvider,
                     totalDurationValue = totalDurationValue,
                     isPlayingProvider = isPlayingProvider,
+                    isMuteMode = playerViewModel.isPixelJamPlaybackLocked.collectAsStateWithLifecycle().value,
+                    isMuted = playerViewModel.isPixelJamMuted.collectAsStateWithLifecycle().value,
                     isFavoriteProvider = isFavoriteProvider,
                     lyricsProvider = lyricsProvider,
                     playbackPositionFlow = playerViewModel.currentPlaybackPosition,
                     lyricsSyncOffset = lyricsSyncOffset,
-                    onPlayPause = onPlayPause,
+                    onPlayPause = {
+                        if (playerViewModel.isPixelJamPlaybackLocked.value) {
+                            playerViewModel.togglePixelJamMute()
+                        } else {
+                            onPlayPause()
+                        }
+                    },
                     onSeek = onSeek,
                     onNext = onNextWithOptimisticCarousel,
                     onPrevious = onPreviousWithOptimisticCarousel,
@@ -1424,6 +1432,8 @@ fun FullPlayerContent(
                         null
                     }
                 }
+                val isJamLocked by playerViewModel.isPixelJamPlaybackLocked.collectAsStateWithLifecycle()
+                val isJamMuted by playerViewModel.isPixelJamMuted.collectAsStateWithLifecycle()
                 val styleParams = PlayerStyleParams(
                     song = song,
                     currentSongArtists = currentSongArtists,
@@ -1439,7 +1449,13 @@ fun FullPlayerContent(
                     isFavoriteProvider = isFavoriteProvider,
                     isShuffleEnabledProvider = isShuffleEnabledProvider,
                     repeatModeProvider = repeatModeProvider,
-                    onPlayPause = onPlayPause,
+                    onPlayPause = {
+                        if (isJamLocked) {
+                            playerViewModel.togglePixelJamMute()
+                        } else {
+                            onPlayPause()
+                        }
+                    },
                     onSeek = onSeek,
                     onNext = onNextWithOptimisticCarousel,
                     onPrevious = onPreviousWithOptimisticCarousel,
@@ -1452,7 +1468,9 @@ fun FullPlayerContent(
                     onMoreOptionsClick = { showSongInfoBottomSheet = true },
                     audioMetaLabel = customAudioMetaLabel,
                     aodSourceBounds = aodSourceBounds,
-                    aodTransitionProgressProvider = nowPlayingAodHideProvider
+                    aodTransitionProgressProvider = nowPlayingAodHideProvider,
+                    isMuteMode = isJamLocked,
+                    isMuted = isJamMuted
                 )
                 when (playerDesignStyle) {
                     com.saurav.pixelmusic.data.preferences.PlayerDesignStyle.WAVE -> WavePlayerLayout(params = styleParams)
@@ -2633,6 +2651,8 @@ private fun FullPlayerControlsSection(
         Column(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            val isJamLocked = playerViewModel.isPixelJamPlaybackLocked.collectAsStateWithLifecycle().value
+            val isJamMuted = playerViewModel.isPixelJamMuted.collectAsStateWithLifecycle().value
             AnimatedPlaybackControls(
                 modifier = Modifier
                     .padding(horizontal = 12.dp, vertical = if (isLandscapeControls) 4.dp else 8.dp)
@@ -2640,8 +2660,16 @@ private fun FullPlayerControlsSection(
                         alpha = if (aodTransitionProgressProvider() > 0.001f) 0f else 1f
                     },
                 isPlayingProvider = isPlayingProvider,
+                isMuteMode = isJamLocked,
+                isMuted = isJamMuted,
                 onPrevious = onPrevious,
-                onPlayPause = onPlayPause,
+                onPlayPause = {
+                    if (isJamLocked) {
+                        playerViewModel.togglePixelJamMute()
+                    } else {
+                        onPlayPause()
+                    }
+                },
                 onNext = onNext,
                 height = transportHeight,
                 pressAnimationSpec = stableControlAnimationSpec,

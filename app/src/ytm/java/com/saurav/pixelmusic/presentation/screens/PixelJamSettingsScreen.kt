@@ -380,6 +380,35 @@ fun PixelJamSettingsScreen(
                     Spacer(modifier = Modifier.height(10.dp))
                 }
 
+                // Live Chat Notice
+                item(key = "jam_chat_disabled_notice") {
+                    Surface(
+                        shape = RoundedCornerShape(22.dp),
+                        color = colors.secondaryContainer.copy(alpha = 0.72f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.rounded_forum_24),
+                                contentDescription = null,
+                                tint = colors.onSecondaryContainer,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Text(
+                                text = "Live chat is temporarily disabled to keep PixelJam running free for everyone.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.onSecondaryContainer
+                            )
+                        }
+                    }
+                }
+
                 // 2. Notifications & Toasts
                 item(key = "jam_notifications") {
                     PixelJamSettingsSubsection(title = "Notifications & Toasts") {
