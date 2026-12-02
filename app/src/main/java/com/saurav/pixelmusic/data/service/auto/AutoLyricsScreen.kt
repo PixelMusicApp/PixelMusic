@@ -5,6 +5,7 @@ import androidx.car.app.CarToast
 import androidx.car.app.Screen
 import androidx.car.app.constraints.ConstraintManager
 import androidx.car.app.model.Action
+import androidx.car.app.model.ActionStrip
 import androidx.car.app.model.CarIcon
 import androidx.car.app.model.ItemList
 import androidx.car.app.model.ListTemplate
@@ -29,6 +30,7 @@ class AutoLyricsScreen(
     private var loadedMediaId: String? = null
     private var lyrics: Lyrics? = null
     private var activeSyncedIndex: Int = -1
+    private var loadLyricsJob: Job? = null
     private var tickerJob: Job? = null
 
     private val stateListener: () -> Unit = {
@@ -36,6 +38,7 @@ class AutoLyricsScreen(
         if (currentId != loadedMediaId) {
             loadCurrentLyrics()
         } else {
+            updateActiveSyncedIndex()
             invalidate()
         }
     }
@@ -50,6 +53,8 @@ class AutoLyricsScreen(
 
             override fun onStop(owner: LifecycleOwner) {
                 state.removeStateListener(stateListener)
+                loadLyricsJob?.cancel()
+                loadLyricsJob = null
                 tickerJob?.cancel()
                 tickerJob = null
             }
@@ -57,10 +62,12 @@ class AutoLyricsScreen(
     }
 
     private fun loadCurrentLyrics() {
+        loadLyricsJob?.cancel()
         val mediaId = state.currentMediaItem()?.mediaId
         loadedMediaId = mediaId
         if (mediaId.isNullOrBlank()) {
             lyrics = null
+            activeSyncedIndex = -1
             isLoading = false
             invalidate()
             return
@@ -68,8 +75,10 @@ class AutoLyricsScreen(
 
         isLoading = true
         invalidate()
-        state.sessionScope.launch {
-            lyrics = state.loadLyricsForMediaId(mediaId)
+        loadLyricsJob = state.sessionScope.launch {
+            val loaded = state.loadLyricsForMediaId(mediaId)
+            if (loadedMediaId != mediaId) return@launch
+            lyrics = loaded
             updateActiveSyncedIndex()
             isLoading = false
             invalidate()
@@ -80,12 +89,17 @@ class AutoLyricsScreen(
         if (tickerJob?.isActive == true) return
         tickerJob = state.sessionScope.launch {
             while (isActive) {
-                val previous = activeSyncedIndex
-                updateActiveSyncedIndex()
-                if (activeSyncedIndex != previous) {
-                    invalidate()
+                val browser = state.currentBrowser()
+                if (browser?.isPlaying == true) {
+                    val previous = activeSyncedIndex
+                    updateActiveSyncedIndex()
+                    if (activeSyncedIndex != previous) {
+                        invalidate()
+                    }
+                    delay(500L)
+                } else {
+                    delay(1200L)
                 }
-                delay(500L)
             }
         }
     }
@@ -108,8 +122,9 @@ class AutoLyricsScreen(
             IconCompat.createWithResource(carContext, R.drawable.ic_aod_lyrics)
         ).build()
 
+        val toggleTitle = if (state.lyricsOnPlayerEnabled) "Player: ON" else "Player: OFF"
         val toggleOnPlayerAction = Action.Builder()
-            .setTitle("On the player")
+            .setTitle(toggleTitle)
             .setIcon(onPlayerIcon)
             .setOnClickListener {
                 val nextState = !state.lyricsOnPlayerEnabled
@@ -127,7 +142,7 @@ class AutoLyricsScreen(
             .setHeaderAction(Action.BACK)
             .setTitle(songTitle)
             .setActionStrip(
-                androidx.car.app.model.ActionStrip.Builder()
+                ActionStrip.Builder()
                     .addAction(toggleOnPlayerAction)
                     .build()
             )
@@ -137,7 +152,7 @@ class AutoLyricsScreen(
             val listLimit = runCatching {
                 carContext.getCarService(ConstraintManager::class.java)
                     .getContentLimit(ConstraintManager.CONTENT_LIMIT_TYPE_LIST)
-            }.getOrDefault(50).coerceAtMost(80)
+            }.getOrDefault(50).coerceIn(1, 80)
 
             val listBuilder = ItemList.Builder()
                 .setNoItemsMessage("No lyrics available for this track")
@@ -158,6 +173,8 @@ class AutoLyricsScreen(
                         .setTitle(line.line.ifBlank { "♪" })
                         .setOnClickListener {
                             state.seekTo(line.time.toLong())
+                            activeSyncedIndex = actualIndex
+                            invalidate()
                         }
                     if (actualIndex == activeSyncedIndex) {
                         rowBuilder.setImage(activeWaveIcon, Row.IMAGE_TYPE_ICON)

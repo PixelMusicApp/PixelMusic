@@ -14,6 +14,7 @@ import android.media.session.MediaSession
 import android.os.Build
 import android.os.Bundle
 import android.support.v4.media.session.MediaSessionCompat
+import android.util.LruCache
 import androidx.car.app.CarAppService
 import androidx.car.app.CarContext
 import androidx.car.app.Screen
@@ -21,6 +22,8 @@ import androidx.car.app.ScreenManager
 import androidx.car.app.Session
 import androidx.car.app.SessionInfo
 import androidx.car.app.media.MediaPlaybackManager
+import androidx.car.app.model.Action
+import androidx.car.app.model.CarColor
 import androidx.car.app.model.CarIcon
 import androidx.car.app.validation.HostValidator
 import androidx.core.content.ContextCompat
@@ -36,6 +39,7 @@ import coil.imageLoader
 import coil.request.ImageRequest
 import coil.request.SuccessResult
 import com.google.common.util.concurrent.ListenableFuture
+import com.saurav.pixelmusic.R
 import com.saurav.pixelmusic.data.database.EngagementDao
 import com.saurav.pixelmusic.data.model.Lyrics
 import com.saurav.pixelmusic.data.model.Song
@@ -117,6 +121,7 @@ class PixelMusicCarSession(
             override fun onDestroy(owner: LifecycleOwner) {
                 state.setLyricsOnPlayerEnabled(false)
                 state.stopLyricSyncLoop()
+                state.clearCaches()
                 browserFuture?.let { MediaBrowser.releaseFuture(it) }
                 browserFuture = null
                 mediaBrowser = null
@@ -136,9 +141,7 @@ class PixelMusicCarSession(
         super.onNewIntent(intent)
         if (intent.action == SHOW_MEDIA_PLAYBACK_ACTION) {
             val screenManager = carContext.getCarService(ScreenManager::class.java)
-            if (screenManager.top !is AutoNowPlayingScreen) {
-                screenManager.push(AutoNowPlayingScreen(carContext, state))
-            }
+            state.openNowPlaying(screenManager)
         }
     }
 
@@ -163,7 +166,12 @@ class PixelMusicCarSession(
                         override fun onIsPlayingChanged(isPlaying: Boolean) {
                             state.onTrackOrPlaybackChanged()
                         }
+
+                        override fun onPlaybackStateChanged(playbackState: Int) {
+                            state.onTrackOrPlaybackChanged()
+                        }
                     })
+                    state.onBrowserConnected()
                     state.onTrackOrPlaybackChanged()
                 }.onFailure { error ->
                     Timber.tag("PixelMusicCar").e(error, "Failed to connect MediaBrowser")
@@ -196,6 +204,7 @@ class PixelMusicCarSession(
                         val playbackManager =
                             carContext.getCarService(CarContext.MEDIA_PLAYBACK_SERVICE) as MediaPlaybackManager
                         playbackManager.registerMediaPlaybackToken(compatToken)
+                        state.onPlaybackTokenRegistered()
                     }
                 }.onFailure { error ->
                     Timber.tag("PixelMusicCar").e(error, "Failed to register MediaPlaybackToken")
@@ -223,11 +232,16 @@ class AutoCarSessionState(
     var lyricsOnPlayerEnabled: Boolean = false
         private set
 
+    var isPlaybackTokenRegistered: Boolean = false
+        private set
+
     private var cachedLyricsSongId: String? = null
     private var cachedLyrics: Lyrics? = null
     private var lastSentLyricLine: String? = null
     private var lyricSyncJob: Job? = null
+    private var pendingPlayRequest: Pair<List<Song>, Int>? = null
     private val listeners = mutableSetOf<() -> Unit>()
+    private val artworkCache = LruCache<String, CarIcon>(80)
 
     fun addStateListener(listener: () -> Unit) {
         listeners.add(listener)
@@ -241,6 +255,17 @@ class AutoCarSessionState(
 
     fun currentMediaItem(): MediaItem? = currentBrowser()?.currentMediaItem
 
+    fun onBrowserConnected() {
+        val pending = pendingPlayRequest ?: return
+        pendingPlayRequest = null
+        playSongs(pending.first, pending.second)
+    }
+
+    fun onPlaybackTokenRegistered() {
+        isPlaybackTokenRegistered = true
+        notifyListeners()
+    }
+
     fun onTrackOrPlaybackChanged() {
         val currentId = currentMediaItem()?.mediaId
         if (currentId != cachedLyricsSongId) {
@@ -251,6 +276,10 @@ class AutoCarSessionState(
                 sendLyricLineToService(null)
             }
         }
+        notifyListeners()
+    }
+
+    private fun notifyListeners() {
         listeners.toList().forEach { it.invoke() }
     }
 
@@ -262,7 +291,7 @@ class AutoCarSessionState(
             stopLyricSyncLoop()
             sendLyricLineToService(null)
         }
-        listeners.toList().forEach { it.invoke() }
+        notifyListeners()
     }
 
     fun startLyricSyncLoop() {
@@ -286,8 +315,10 @@ class AutoCarSessionState(
                             sendLyricLineToService(lineText)
                         }
                     }
+                    delay(if (browser?.isPlaying == true) 400L else 1200L)
+                } else {
+                    delay(1000L)
                 }
-                delay(400L)
             }
         }
     }
@@ -297,24 +328,32 @@ class AutoCarSessionState(
         lyricSyncJob = null
     }
 
+    fun clearCaches() {
+        artworkCache.evictAll()
+    }
+
     suspend fun loadLyricsForMediaId(mediaId: String): Lyrics? {
-        if (cachedLyricsSongId == mediaId && cachedLyrics != null) {
+        if (cachedLyricsSongId == mediaId) {
             return cachedLyrics
         }
         val song = musicRepository.getSong(mediaId).first() ?: run {
-            val meta = currentMediaItem()?.takeIf { it.mediaId == mediaId }?.mediaMetadata ?: return null
-            val title = meta.title?.toString().orEmpty()
-            if (title.isBlank()) return null
+            val meta = currentMediaItem()?.takeIf { it.mediaId == mediaId }?.mediaMetadata
+            val title = meta?.title?.toString().orEmpty()
+            if (title.isBlank()) {
+                cachedLyricsSongId = mediaId
+                cachedLyrics = null
+                return null
+            }
             Song(
                 id = mediaId,
                 title = title,
-                artist = meta.artist?.toString().orEmpty(),
+                artist = meta?.artist?.toString().orEmpty(),
                 artistId = -1L,
-                album = meta.albumTitle?.toString().orEmpty(),
+                album = meta?.albumTitle?.toString().orEmpty(),
                 albumId = -1L,
                 path = "",
                 contentUriString = "",
-                albumArtUriString = meta.artworkUri?.toString(),
+                albumArtUriString = meta?.artworkUri?.toString(),
                 duration = currentBrowser()?.duration?.coerceAtLeast(0L) ?: 0L,
                 dateAdded = 0L,
                 mimeType = null,
@@ -343,7 +382,11 @@ class AutoCarSessionState(
 
     fun playSongs(songs: List<Song>, startIndex: Int = 0) {
         if (songs.isEmpty()) return
-        val browser = currentBrowser() ?: return
+        val browser = currentBrowser()
+        if (browser == null) {
+            pendingPlayRequest = songs to startIndex
+            return
+        }
         val mediaItems = songs.map { MediaItemBuilder.buildForExternalController(appContext, it) }
         val safeIndex = startIndex.coerceIn(0, mediaItems.lastIndex)
         browser.setMediaItems(mediaItems, safeIndex, 0L)
@@ -351,14 +394,63 @@ class AutoCarSessionState(
         browser.play()
     }
 
+    fun togglePlayPause() {
+        val browser = currentBrowser() ?: return
+        if (browser.isPlaying) {
+            browser.pause()
+        } else {
+            if (browser.playbackState == Player.STATE_IDLE) {
+                browser.prepare()
+            }
+            browser.play()
+        }
+    }
+
+    fun skipToNext() {
+        currentBrowser()?.seekToNext()
+    }
+
+    fun skipToPrevious() {
+        currentBrowser()?.seekToPrevious()
+    }
+
     fun seekTo(positionMs: Long) {
         currentBrowser()?.seekTo(positionMs.coerceAtLeast(0L))
     }
 
+    fun openNowPlaying(screenManager: ScreenManager) {
+        if (screenManager.top is AutoNowPlayingScreen) return
+        pushScreenSafely(screenManager, AutoNowPlayingScreen(carContext, this))
+    }
+
+    fun pushScreenSafely(screenManager: ScreenManager, screen: Screen) {
+        // Car App Library enforces a maximum stack depth of 5 screens.
+        if (screenManager.stackSize >= MAX_SCREEN_STACK_DEPTH) {
+            screenManager.pop()
+        }
+        screenManager.push(screen)
+    }
+
+    fun nowPlayingFab(screenManager: ScreenManager): Action? {
+        if (currentMediaItem() == null) return null
+        val icon = CarIcon.Builder(
+            IconCompat.createWithResource(carContext, R.drawable.outline_graph_1_24)
+        ).build()
+        return Action.Builder()
+            .setIcon(icon)
+            .setBackgroundColor(CarColor.PRIMARY)
+            .setOnClickListener { openNowPlaying(screenManager) }
+            .build()
+    }
+
     suspend fun loadArtworkCarIcon(rawUri: String?, fallbackResId: Int): CarIcon {
+        val cacheKey = rawUri?.takeIf { it.isNotBlank() }
+        if (cacheKey != null) {
+            artworkCache.get(cacheKey)?.let { return it }
+        }
         val fallback = CarIcon.Builder(IconCompat.createWithResource(carContext, fallbackResId)).build()
         val uri = MediaItemBuilder.externalControllerArtworkUri(appContext, rawUri) ?: return fallback
-        return withContext(Dispatchers.IO) {
+        val loaded = withContext(Dispatchers.IO) {
             runCatching {
                 val request = ImageRequest.Builder(appContext)
                     .data(uri)
@@ -372,10 +464,14 @@ class AutoCarSessionState(
                 if (bitmap != null) {
                     CarIcon.Builder(IconCompat.createWithBitmap(toRoundedSquareBitmap(bitmap, 288))).build()
                 } else {
-                    fallback
+                    null
                 }
-            }.getOrDefault(fallback)
+            }.getOrNull()
         }
+        if (loaded != null && cacheKey != null) {
+            artworkCache.put(cacheKey, loaded)
+        }
+        return loaded ?: fallback
     }
 
     private fun toRoundedSquareBitmap(source: Bitmap, targetSize: Int): Bitmap {
@@ -400,5 +496,9 @@ class AutoCarSessionState(
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         canvas.drawBitmap(source, srcRect, dstRect, paint)
         return output
+    }
+
+    companion object {
+        private const val MAX_SCREEN_STACK_DEPTH = 5
     }
 }

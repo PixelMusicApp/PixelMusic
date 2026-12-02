@@ -3967,21 +3967,7 @@ class MusicService : MediaLibraryService() {
     }
 
     private fun resolveAutoContextFromParentId(parentId: String): Pair<String, String?>? {
-        return when {
-            parentId == AutoMediaBrowseTree.RECENT_ID -> AUTO_CONTEXT_RECENT to null
-            parentId == AutoMediaBrowseTree.FAVORITES_ID -> AUTO_CONTEXT_FAVORITES to null
-            parentId == AutoMediaBrowseTree.SONGS_ID -> AUTO_CONTEXT_ALL_SONGS to null
-            parentId.startsWith(AutoMediaBrowseTree.ALBUM_PREFIX) -> {
-                AUTO_CONTEXT_ALBUM to parentId.removePrefix(AutoMediaBrowseTree.ALBUM_PREFIX)
-            }
-            parentId.startsWith(AutoMediaBrowseTree.ARTIST_PREFIX) -> {
-                AUTO_CONTEXT_ARTIST to parentId.removePrefix(AutoMediaBrowseTree.ARTIST_PREFIX)
-            }
-            parentId.startsWith(AutoMediaBrowseTree.PLAYLIST_PREFIX) -> {
-                AUTO_CONTEXT_PLAYLIST to parentId.removePrefix(AutoMediaBrowseTree.PLAYLIST_PREFIX)
-            }
-            else -> null
-        }
+        return autoMediaBrowseTree.resolveContextFromParent(parentId)
     }
 
     private fun buildMediaButtonPreferencesSignature(session: MediaSession): String {

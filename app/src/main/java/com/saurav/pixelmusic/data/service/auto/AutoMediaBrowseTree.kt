@@ -34,6 +34,8 @@ class AutoMediaBrowseTree @Inject constructor(
 ) {
 
     private val onlineSongCache = LruCache<String, Song>(120)
+    @Volatile
+    private var cachedYtHistorySongs: List<Song> = emptyList()
 
     companion object {
         const val ROOT_ID = "ROOT"
@@ -61,6 +63,7 @@ class AutoMediaBrowseTree @Inject constructor(
         private const val CONTEXT_TYPE_ALBUM = "album"
         private const val CONTEXT_TYPE_ARTIST = "artist"
         private const val CONTEXT_TYPE_PLAYLIST = "playlist"
+        private const val CONTEXT_TYPE_YT_HISTORY = "yt_history"
 
         private const val MAX_RECENT_SONGS = 50
         private const val MAX_SEARCH_RESULTS = 30
@@ -413,11 +416,14 @@ class AutoMediaBrowseTree @Inject constructor(
 
     private suspend fun getYoutubeHistorySongs(offset: Int, limit: Int): List<MediaItem> {
         val historySongs = runCatching { editionHooks.fetchYoutubeHistory() }.getOrDefault(emptyList())
-        historySongs.forEach(::cacheOnlineSong)
+        if (historySongs.isNotEmpty()) {
+            cachedYtHistorySongs = historySongs
+            historySongs.forEach(::cacheOnlineSong)
+        }
         return historySongs
             .drop(offset)
             .take(limit)
-            .map { buildPlayableSongItem(it, null, null, YT_HISTORY_ID) }
+            .map { buildPlayableSongItem(it, CONTEXT_TYPE_YT_HISTORY, null, YT_HISTORY_ID) }
     }
 
     private suspend fun getChildrenForPrefix(parentId: String, offset: Int, limit: Int): List<MediaItem> {
@@ -461,6 +467,16 @@ class AutoMediaBrowseTree @Inject constructor(
                 val songsById = songs.associateBy { it.id }
                 playlist.songIds.mapNotNull { id -> songsById[id] }
             }
+            CONTEXT_TYPE_YT_HISTORY -> {
+                cachedYtHistorySongs.ifEmpty {
+                    runCatching { editionHooks.fetchYoutubeHistory() }
+                        .getOrDefault(emptyList())
+                        .also { fetched ->
+                            cachedYtHistorySongs = fetched
+                            fetched.forEach(::cacheOnlineSong)
+                        }
+                }
+            }
             else -> emptyList()
         }
     }
@@ -470,6 +486,7 @@ class AutoMediaBrowseTree @Inject constructor(
             parentId == RECENT_ID -> CONTEXT_TYPE_RECENT to null
             parentId == FAVORITES_ID -> CONTEXT_TYPE_FAVORITES to null
             parentId == SONGS_ID -> CONTEXT_TYPE_ALL_SONGS to null
+            parentId == YT_HISTORY_ID -> CONTEXT_TYPE_YT_HISTORY to null
             parentId.startsWith(ALBUM_PREFIX) -> {
                 CONTEXT_TYPE_ALBUM to parentId.removePrefix(ALBUM_PREFIX)
             }
