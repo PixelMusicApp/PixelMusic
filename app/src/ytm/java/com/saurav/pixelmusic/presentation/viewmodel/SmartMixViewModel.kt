@@ -220,15 +220,16 @@ class SmartMixViewModel @Inject constructor(
     fun generatePlaylist() {
         val state = _uiState.value
         val mode = state.selectedMode ?: return
-        val user = state.username
         val limit = state.trackCount
 
-        if (user.isEmpty()) {
-            _uiState.update { it.copy(toastMessage = "Link your Last.fm account first") }
-            return
-        }
-
         viewModelScope.launch {
+            val user = state.username.ifBlank {
+                userPreferencesRepository.lastfmUsernameFlow.first()
+            }
+            if (user.isEmpty()) {
+                _uiState.update { it.copy(toastMessage = "Link your Last.fm account first") }
+                return@launch
+            }
             val generationStartedAtMs = android.os.SystemClock.elapsedRealtime()
             _uiState.update { it.copy(isGenerating = true, isGenerationSuccess = false, generationProgress = "Connecting to Last.fm...") }
             try {
@@ -918,13 +919,15 @@ class SmartMixViewModel @Inject constructor(
         seedArtistInput: String = "",
         tagInput: String = ""
     ) {
-        val user = _uiState.value.username
-        if (user.isEmpty()) {
-            _dailyMixGenError.value = "Link your Last.fm account first in settings."
-            return
-        }
-
         viewModelScope.launch {
+            val user = _uiState.value.username.ifBlank {
+                userPreferencesRepository.lastfmUsernameFlow.first()
+            }
+            if (user.isEmpty()) {
+                _dailyMixGenError.value = "Link your Last.fm account first in settings."
+                return@launch
+            }
+            val generationStartedAtMs = android.os.SystemClock.elapsedRealtime()
             _dailyMixGenGenerating.value = true
             _dailyMixGenError.value = null
             _dailyMixGenSuccess.value = false
@@ -970,13 +973,15 @@ class SmartMixViewModel @Inject constructor(
                 // Step 2: Resolve tracks to YouTube Music IDs
                 val resolvedSongs = mutableListOf<Song>()
                 val semaphore = Semaphore(3) // parallel resolution with concurrency limit
-                val deferreds = lastFmTracks.mapIndexed { index, track ->
+                val deferreds = lastFmTracks.mapIndexed { _, track ->
                     async(Dispatchers.IO) {
                         semaphore.withPermit {
                             val song = resolveTrackToYoutubeSong(track)
                             if (song != null) {
                                 synchronized(resolvedSongs) {
-                                    resolvedSongs.add(song)
+                                    if (resolvedSongs.none { it.id == song.id || (song.youtubeId != null && it.youtubeId == song.youtubeId) }) {
+                                        resolvedSongs.add(song)
+                                    }
                                     _dailyMixGenProgress.value = "Resolving tracks on YouTube Music (${resolvedSongs.size}/${lastFmTracks.size})..."
                                 }
                             }
@@ -995,10 +1000,15 @@ class SmartMixViewModel @Inject constructor(
                     musicRepository.insertYoutubeSongs(resolvedSongs)
                 }
 
+                val remainingVisualMs = 7000L - (android.os.SystemClock.elapsedRealtime() - generationStartedAtMs)
+                if (remainingVisualMs > 0L) {
+                    kotlinx.coroutines.delay(remainingVisualMs)
+                }
+
                 // Step 4: ONLY set Daily Mix songs
                 _dailyMixGenProgress.value = "Updating Daily Mix songs..."
                 dailyMixStateHolder.setDailyMixSongs(resolvedSongs)
-                
+
                 _dailyMixGenSuccess.value = true
                 _dailyMixGenProgress.value = "Success! Daily Mix updated."
             } catch (e: Exception) {

@@ -89,6 +89,7 @@ enum class SettingsCategory(
     companion object {
         fun fromId(id: String): SettingsCategory? = when (id) {
             "content" -> LIBRARY
+            "integrations" -> LASTFM
             else -> entries.find { it.id == id }
         }
     }

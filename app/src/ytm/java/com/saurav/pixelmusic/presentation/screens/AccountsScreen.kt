@@ -283,14 +283,19 @@ fun AccountsScreen(
             }
         }
 
-        CollapsibleCommonTopBar(
-            title = stringResource(R.string.settings_accounts_row_title),
-            collapseFraction = collapseFraction,
-            headerHeight = currentTopBarHeightDp,
-            onBackClick = onBackClick,
-            expandedTitleStartPadding = 20.dp,
-            collapsedTitleStartPadding = 68.dp
-        )
+        Surface(
+            color = MaterialTheme.colorScheme.background,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            CollapsibleCommonTopBar(
+                title = stringResource(R.string.settings_accounts_row_title),
+                collapseFraction = collapseFraction,
+                headerHeight = currentTopBarHeightDp,
+                onBackClick = onBackClick,
+                expandedTitleStartPadding = 20.dp,
+                collapsedTitleStartPadding = 68.dp
+            )
+        }
         if (showTokenDialog) {
             val authViewModel: AuthViewModel = hiltViewModel()
             val fullToken by authViewModel.getFullTokenString().collectAsStateWithLifecycle(initialValue = "")

@@ -1,12 +1,11 @@
 package com.saurav.pixelmusic.presentation.components
 
 import android.os.Build
-import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
@@ -44,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import com.saurav.pixelmusic.BuildConfig
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -1021,14 +1021,34 @@ fun ThinkingOrb(
     paperColor: Color = MaterialTheme.colorScheme.surface,
     modifier: Modifier = Modifier
 ) {
-    val resolved = remember(state, preset) { resolvePreset(state, preset) }
-    val staticCache = remember(resolved) { StaticModeCache(resolved) }
-    val scratch = remember { OrbScratchBuffer() }
+    var prevState by remember { mutableStateOf(state) }
+    var targetState by remember { mutableStateOf(state) }
+    val morphProgress = remember { Animatable(1f) }
+
+    LaunchedEffect(state) {
+        if (state != targetState) {
+            prevState = targetState
+            targetState = state
+            morphProgress.snapTo(0f)
+            morphProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 820, easing = FastOutSlowInEasing)
+            )
+        }
+    }
+
+    val currResolved = remember(targetState, preset) { resolvePreset(targetState, preset) }
+    val currCache = remember(currResolved) { StaticModeCache(currResolved) }
+    val prevResolved = remember(prevState, preset) { resolvePreset(prevState, preset) }
+    val prevCache = remember(prevResolved) { StaticModeCache(prevResolved) }
+
+    val currScratch = remember { OrbScratchBuffer() }
+    val prevScratch = remember { OrbScratchBuffer() }
     val colorLut = remember(inkColor, paperColor) {
         Array(65) { i -> lerp(inkColor, paperColor, i / 64f) }
     }
 
-    val effSpeed = resolved.speed * speed
+    val effSpeed = currResolved.speed * speed
     var tSec by remember { mutableDoubleStateOf(0.6) }
 
     LaunchedEffect(paused, effSpeed) {
@@ -1052,30 +1072,86 @@ fun ThinkingOrb(
             .size(size)
             .semantics {
                 role = Role.Image
-                contentDescription = state.label
+                contentDescription = targetState.label
             }
     ) {
-        fillOrbBuffer(scratch, staticCache, resolved.mode, logicalSize, tSec, resolved.opts)
-        for (i in 0 until scratch.lineCount) {
-            val lutIdx = (scratch.lineW[i] * 64f).toInt().coerceIn(0, 64)
-            val color = colorLut[lutIdx].copy(alpha = scratch.lineA[i])
-            drawLine(
-                color = color,
-                start = Offset(scratch.lineX1[i] * density, scratch.lineY1[i] * density),
-                end = Offset(scratch.lineX2[i] * density, scratch.lineY2[i] * density),
-                strokeWidth = scratch.lineStroke[i] * density,
-                cap = StrokeCap.Round
-            )
-        }
-        for (k in 0 until scratch.dotCount) {
-            val idx = scratch.order[k]
-            val lutIdx = (scratch.dotW[idx] * 64f).toInt().coerceIn(0, 64)
-            val color = colorLut[lutIdx].copy(alpha = scratch.dotA[idx])
-            drawCircle(
-                color = color,
-                radius = scratch.dotR[idx] * density,
-                center = Offset(scratch.dotX[idx] * density, scratch.dotY[idx] * density)
-            )
+        val m = morphProgress.value
+        fillOrbBuffer(currScratch, currCache, currResolved.mode, logicalSize, tSec, currResolved.opts)
+
+        if (m >= 0.999f || prevState == targetState) {
+            for (i in 0 until currScratch.lineCount) {
+                val lutIdx = (currScratch.lineW[i] * 64f).toInt().coerceIn(0, 64)
+                val color = colorLut[lutIdx].copy(alpha = currScratch.lineA[i])
+                drawLine(
+                    color = color,
+                    start = Offset(currScratch.lineX1[i] * density, currScratch.lineY1[i] * density),
+                    end = Offset(currScratch.lineX2[i] * density, currScratch.lineY2[i] * density),
+                    strokeWidth = currScratch.lineStroke[i] * density,
+                    cap = StrokeCap.Round
+                )
+            }
+            for (k in 0 until currScratch.dotCount) {
+                val idx = currScratch.order[k]
+                val lutIdx = (currScratch.dotW[idx] * 64f).toInt().coerceIn(0, 64)
+                val color = colorLut[lutIdx].copy(alpha = currScratch.dotA[idx])
+                drawCircle(
+                    color = color,
+                    radius = currScratch.dotR[idx] * density,
+                    center = Offset(currScratch.dotX[idx] * density, currScratch.dotY[idx] * density)
+                )
+            }
+        } else {
+            // Smooth particle-by-particle morph from prevState -> targetState
+            fillOrbBuffer(prevScratch, prevCache, prevResolved.mode, logicalSize, tSec, prevResolved.opts)
+
+            val prevAlphaMul = 1f - m
+            if (prevAlphaMul > 0.02f) {
+                for (i in 0 until prevScratch.lineCount) {
+                    val lutIdx = (prevScratch.lineW[i] * 64f).toInt().coerceIn(0, 64)
+                    val color = colorLut[lutIdx].copy(alpha = prevScratch.lineA[i] * prevAlphaMul)
+                    drawLine(
+                        color = color,
+                        start = Offset(prevScratch.lineX1[i] * density, prevScratch.lineY1[i] * density),
+                        end = Offset(prevScratch.lineX2[i] * density, prevScratch.lineY2[i] * density),
+                        strokeWidth = prevScratch.lineStroke[i] * density,
+                        cap = StrokeCap.Round
+                    )
+                }
+            }
+            if (m > 0.02f) {
+                for (i in 0 until currScratch.lineCount) {
+                    val lutIdx = (currScratch.lineW[i] * 64f).toInt().coerceIn(0, 64)
+                    val color = colorLut[lutIdx].copy(alpha = currScratch.lineA[i] * m)
+                    drawLine(
+                        color = color,
+                        start = Offset(currScratch.lineX1[i] * density, currScratch.lineY1[i] * density),
+                        end = Offset(currScratch.lineX2[i] * density, currScratch.lineY2[i] * density),
+                        strokeWidth = currScratch.lineStroke[i] * density,
+                        cap = StrokeCap.Round
+                    )
+                }
+            }
+
+            val pCount = prevScratch.dotCount
+            val cCount = currScratch.dotCount
+            val total = max(pCount, cCount)
+            if (total > 0 && pCount > 0 && cCount > 0) {
+                for (k in 0 until total) {
+                    val pIdx = prevScratch.order[(k * pCount) / total]
+                    val cIdx = currScratch.order[(k * cCount) / total]
+                    val x = prevScratch.dotX[pIdx] + (currScratch.dotX[cIdx] - prevScratch.dotX[pIdx]) * m
+                    val y = prevScratch.dotY[pIdx] + (currScratch.dotY[cIdx] - prevScratch.dotY[pIdx]) * m
+                    val r = prevScratch.dotR[pIdx] + (currScratch.dotR[cIdx] - prevScratch.dotR[pIdx]) * m
+                    val w = prevScratch.dotW[pIdx] + (currScratch.dotW[cIdx] - prevScratch.dotW[pIdx]) * m
+                    val a = prevScratch.dotA[pIdx] + (currScratch.dotA[cIdx] - prevScratch.dotA[pIdx]) * m
+                    val lutIdx = (w * 64f).toInt().coerceIn(0, 64)
+                    drawCircle(
+                        color = colorLut[lutIdx].copy(alpha = a),
+                        radius = r * density,
+                        center = Offset(x * density, y * density)
+                    )
+                }
+            }
         }
     }
 }
@@ -1121,24 +1197,48 @@ internal fun ThinkingOrbStage(
     var choreoIdx by remember { mutableIntStateOf(0) }
     var idleCycleIdx by remember { mutableIntStateOf(0) }
 
+    val density = LocalDensity.current
+    val offscreenStartY = with(density) { 56.dp.toPx() }
+    val enterOffsetY = remember { Animatable(offscreenStartY) }
+    val enterScale = remember { Animatable(0.55f) }
+    val enterAlpha = remember { Animatable(0f) }
+
     // Defer mounting the orb canvas in the bottom sheet until SmoothModalBottomSheet
-    // finishes lifting up (~420ms), then fade it in smoothly so the sheet never drops frames.
+    // finishes lifting up (~420ms), then spring-rise + scale in like MusicRecognitionOverlay.
     var sheetSettled by remember(isGenerating) { mutableStateOf(isGenerating) }
     LaunchedEffect(isGenerating) {
         if (!isGenerating) {
             sheetSettled = false
+            enterOffsetY.snapTo(offscreenStartY)
+            enterScale.snapTo(0.55f)
+            enterAlpha.snapTo(0f)
             delay(420L)
             sheetSettled = true
         } else {
             sheetSettled = true
+            enterOffsetY.snapTo(offscreenStartY)
+            enterScale.snapTo(0.6f)
+            enterAlpha.snapTo(0f)
+        }
+        launch {
+            enterOffsetY.animateTo(
+                targetValue = 0f,
+                animationSpec = spring(dampingRatio = 0.78f, stiffness = 180f)
+            )
+        }
+        launch {
+            enterScale.animateTo(
+                targetValue = 1f,
+                animationSpec = spring(dampingRatio = 0.76f, stiffness = 180f)
+            )
+        }
+        launch {
+            enterAlpha.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 380)
+            )
         }
     }
-
-    val idleFadeAlpha by animateFloatAsState(
-        targetValue = if (sheetSettled) 1f else 0f,
-        animationSpec = tween(durationMillis = 520, easing = FastOutSlowInEasing),
-        label = "orb_sheet_fade_in"
-    )
 
     // Idle sheet: round through all orb states one by one smoothly
     LaunchedEffect(isGenerating, isSuccess, sheetSettled) {
@@ -1221,25 +1321,22 @@ internal fun ThinkingOrbStage(
                     scaleY = zoom
                     alpha = portalAlpha
                 } else {
-                    alpha = idleFadeAlpha
+                    translationY = enterOffsetY.value
+                    scaleX = enterScale.value
+                    scaleY = enterScale.value
+                    alpha = enterAlpha.value
                 }
             },
         contentAlignment = Alignment.Center
     ) {
         if (sheetSettled || isGenerating) {
-            Crossfade(
-                targetState = activeState,
-                animationSpec = tween(durationMillis = 480),
-                label = "thinking_orb_state_crossfade"
-            ) { orbState ->
-                ThinkingOrb(
-                    state = orbState,
-                    size = orbSize,
-                    preset = ThinkingOrbPresetSize.PX_64,
-                    inkColor = MaterialTheme.colorScheme.primary,
-                    paperColor = MaterialTheme.colorScheme.surface
-                )
-            }
+            ThinkingOrb(
+                state = activeState,
+                size = orbSize,
+                preset = ThinkingOrbPresetSize.PX_64,
+                inkColor = MaterialTheme.colorScheme.primary,
+                paperColor = MaterialTheme.colorScheme.surface
+            )
         }
     }
 }

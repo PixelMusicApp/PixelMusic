@@ -131,7 +131,7 @@ class YtmEditionUiBridge @Inject constructor() : EditionUiBridge {
                         navController.navigateSafely(Screen.YoutubeAuth.createRoute(addAccount = true))
                     },
                     onOpenLastfmSettings = {
-                        navController.navigateSafely(Screen.SettingsCategory.createRoute("integrations"))
+                        navController.navigateSafely(Screen.SettingsCategory.createRoute(com.saurav.pixelmusic.presentation.model.SettingsCategory.LASTFM.id))
                     }
                 )
             }
