@@ -798,7 +798,7 @@ class YtmEditionHooks @Inject constructor(
     private fun startPixelJamSyncLoop() {
         val bridge = playerBridge ?: return
         if (pixelJamSyncJob?.isActive == true) return
-        pixelJamSyncJob = bridge.scope.launch {
+        pixelJamSyncJob = bridge.scope.launch(Dispatchers.Main) {
             launch {
                 pixelJamManager.events.collect { msg -> bridge.sendToast(msg) }
             }
@@ -1430,7 +1430,7 @@ class YtmEditionHooks @Inject constructor(
     override fun attachPlayerPixelJamBridge(bridge: PlayerPixelJamBridge) {
         playerBridge = bridge
         pixelJamRestartJob?.cancel()
-        pixelJamRestartJob = bridge.scope.launch {
+        pixelJamRestartJob = bridge.scope.launch(Dispatchers.Main) {
             pixelJamManager.serverRestartEvents.collect { event ->
                 handlePixelJamServerRestart(event)
             }
