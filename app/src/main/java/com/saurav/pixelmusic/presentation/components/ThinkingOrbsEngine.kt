@@ -6,6 +6,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
@@ -20,6 +21,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -44,12 +46,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.acos
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.floor
-import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
@@ -66,7 +66,7 @@ fun isThinkingOrbsSupported(): Boolean =
 
 /**
  * Kotlin / Jetpack Compose port of thinking-orbs (MIT © Jakub Antalik).
- * Zero-allocation per-frame 3D-projected dotted orb engine with 9 distinct animated states.
+ * Zero-allocation per-frame 3D-projected dotted orb engine with 7 distinct animated states.
  */
 enum class ThinkingOrbState(val label: String) {
     SEARCHING("Searching…"),
@@ -84,15 +84,13 @@ enum class ThinkingOrbPresetSize(val px: Int) {
 }
 
 private enum class OrbModeKey {
-    ORBITS,
     GLOBE,
     RUBIK,
     WAVE,
     WEB,
     BRAID,
     RIBBON,
-    RING,
-    MORPH
+    RING
 }
 
 private data class OrbPreset(
@@ -124,16 +122,11 @@ private val COUNT_PAIRS = listOf(
     "lanes" to "segs"
 )
 
-private val COUNT_KEYS = listOf("orbitN", "ghostN", "nodeN", "strandN", "signals")
-private val ICON_DENSITY_KEYS = listOf("iconD")
+private val COUNT_KEYS = listOf("ghostN", "nodeN", "strandN", "signals")
 private val RADIUS_KEYS = listOf(
     "rBase",
     "rDepth",
     "rActive",
-    "rDot",
-    "ghostR",
-    "partR",
-    "partRDepth",
     "nodeR",
     "nodeRDepth"
 )
@@ -147,17 +140,6 @@ private val BASE_PROFILES: Map<OrbModeKey, Map<String, Double>> = mapOf(
         "rBoost" to 1.0,
         "inkFar" to 0.62,
         "inkSpan" to 0.54,
-        "rsPow" to 0.6,
-        "rMin" to 0.3
-    ),
-    OrbModeKey.ORBITS to mapOf(
-        "orbitN" to 12.0,
-        "ghostN" to 28.0,
-        "ghostR" to 0.95,
-        "ghostA" to 0.5,
-        "particles" to 3.0,
-        "partR" to 1.25,
-        "partRDepth" to 1.6,
         "rsPow" to 0.6,
         "rMin" to 0.3
     ),
@@ -218,19 +200,10 @@ private val BASE_PROFILES: Map<OrbModeKey, Map<String, Double>> = mapOf(
         "rDepth" to 1.85,
         "rsPow" to 0.6,
         "rMin" to 0.3
-    ),
-    OrbModeKey.MORPH to mapOf(
-        "rDot" to 0.021,
-        "iconD" to 1.0,
-        "rMin" to 0.25
     )
 )
 
 private val PRESETS: Map<OrbModeKey, Map<ThinkingOrbPresetSize, OrbPreset>> = mapOf(
-    OrbModeKey.ORBITS to mapOf(
-        ThinkingOrbPresetSize.PX_64 to OrbPreset(1.885, 1.0, 1.0),
-        ThinkingOrbPresetSize.PX_20 to OrbPreset(3.9, 0.238, 2.4)
-    ),
     OrbModeKey.GLOBE to mapOf(
         ThinkingOrbPresetSize.PX_64 to OrbPreset(2.015, 0.42, 1.15, mapOf("scanMul" to 4.08, "dimBase" to 0.45)),
         ThinkingOrbPresetSize.PX_20 to OrbPreset(2.665, 0.105, 1.75, mapOf("scanMul" to 4.335, "dimBase" to 0.45))
@@ -258,10 +231,6 @@ private val PRESETS: Map<OrbModeKey, Map<ThinkingOrbPresetSize, OrbPreset>> = ma
     OrbModeKey.RING to mapOf(
         ThinkingOrbPresetSize.PX_64 to OrbPreset(3.24, 0.25, 1.05, mapOf("spin" to 0.0, "bandMul" to 2.6, "wobMul" to 0.368)),
         ThinkingOrbPresetSize.PX_20 to OrbPreset(3.78, 0.028, 1.622, mapOf("spin" to 0.0, "bandMul" to 3.2, "wobMul" to 0.565))
-    ),
-    OrbModeKey.MORPH to mapOf(
-        ThinkingOrbPresetSize.PX_64 to OrbPreset(2.405, 0.702, 0.395, mapOf("spread" to 1.45)),
-        ThinkingOrbPresetSize.PX_20 to OrbPreset(2.08, 0.53, 1.011, mapOf("spread" to 1.45))
     )
 )
 
@@ -285,12 +254,6 @@ private fun scaleCounts(opts: Map<String, Double>, scale: Double): Map<String, D
         val v = out[k]
         if (v != null && v != 0.0 && !done.contains(k)) {
             out[k] = max(1, (v * scale).roundToInt()).toDouble()
-        }
-    }
-    for (k in ICON_DENSITY_KEYS) {
-        val v = out[k]
-        if (v != null) {
-            out[k] = max(0.02, v * scale)
         }
     }
     return out
@@ -351,17 +314,14 @@ private class OrbScratchBuffer(maxDots: Int = 1024, maxLines: Int = 512) {
     val projY = FloatArray(64)
     val projZ = FloatArray(64)
 
-    val morphPtsX = FloatArray(160)
-    val morphPtsY = FloatArray(160)
-    val morphSegLen = FloatArray(160)
     val rubikAmount = FloatArray(32)
 
-    inline fun reset() {
+    fun reset() {
         dotCount = 0
         lineCount = 0
     }
 
-    inline fun addDot(x: Float, y: Float, z: Float, r: Float, white: Float, a: Float, rMin: Float) {
+    fun addDot(x: Float, y: Float, z: Float, r: Float, white: Float, a: Float, rMin: Float) {
         if (a < 0.02f || dotCount >= dotX.size) return
         val idx = dotCount++
         dotX[idx] = x
@@ -373,7 +333,7 @@ private class OrbScratchBuffer(maxDots: Int = 1024, maxLines: Int = 512) {
         order[idx] = idx
     }
 
-    inline fun addLine(x1: Float, y1: Float, x2: Float, y2: Float, white: Float, a: Float, stroke: Float) {
+    fun addLine(x1: Float, y1: Float, x2: Float, y2: Float, white: Float, a: Float, stroke: Float) {
         if (a < 0.02f || lineCount >= lineX1.size) return
         val idx = lineCount++
         lineX1[idx] = x1
@@ -405,19 +365,6 @@ private class OrbScratchBuffer(maxDots: Int = 1024, maxLines: Int = 512) {
 }
 
 private class StaticModeCache(resolved: ResolvedOrbPreset) {
-    val orbitN = (resolved.opts["orbitN"] ?: 12.0).toInt()
-    val ghostNOrbits = (resolved.opts["ghostN"] ?: 28.0).toInt()
-    val orbitUx = FloatArray(orbitN)
-    val orbitUy = FloatArray(orbitN)
-    val orbitVx = FloatArray(orbitN)
-    val orbitVy = FloatArray(orbitN)
-    val orbitVz = FloatArray(orbitN)
-    val orbitRoScale = FloatArray(orbitN)
-    val orbitSpeed = FloatArray(orbitN)
-    val orbitH2 = FloatArray(orbitN)
-    val orbitGhostCos = FloatArray(ghostNOrbits)
-    val orbitGhostSin = FloatArray(ghostNOrbits)
-
     val fibCount = max(
         (resolved.opts["ghostN"] ?: 120.0).toInt(),
         (resolved.opts["nodeN"] ?: 30.0).toInt()
@@ -437,34 +384,6 @@ private class StaticModeCache(resolved: ResolvedOrbPreset) {
     val rubikAng = FloatArray(moveCount)
 
     init {
-        for (orb in 0 until orbitN) {
-            val h1 = hashD(orb.toDouble(), 1.7)
-            val h2 = hashD(orb.toDouble(), 5.2)
-            val h3 = hashD(orb.toDouble(), 8.9)
-            val th = h1 * 2.0 * PI
-            val phi = acos(2.0 * h2 - 1.0)
-            val nx = sin(phi) * cos(th)
-            val ny = cos(phi)
-            val nz = sin(phi) * sin(th)
-            var ux = -ny
-            var uy = nx
-            val ul = max(1e-6, sqrt(ux * ux + uy * uy))
-            ux /= ul
-            uy /= ul
-            orbitUx[orb] = ux.toFloat()
-            orbitUy[orb] = uy.toFloat()
-            orbitVx[orb] = (-nz * uy).toFloat()
-            orbitVy[orb] = (nz * ux).toFloat()
-            orbitVz[orb] = (nx * uy - ny * ux).toFloat()
-            orbitRoScale[orb] = (0.45 + 0.52 * h1).toFloat()
-            orbitSpeed[orb] = ((0.25 + 0.55 * h3) * (if (h3 > 0.5) 1.0 else -1.0)).toFloat()
-            orbitH2[orb] = h2.toFloat()
-        }
-        for (k in 0 until ghostNOrbits) {
-            val a = (k.toDouble() / ghostNOrbits) * 2.0 * PI
-            orbitGhostCos[k] = cos(a).toFloat()
-            orbitGhostSin[k] = sin(a).toFloat()
-        }
         val fibN = when (resolved.mode) {
             OrbModeKey.WEB -> (resolved.opts["nodeN"] ?: 30.0).toInt().coerceAtLeast(1)
             else -> (resolved.opts["ghostN"] ?: 120.0).toInt().coerceAtLeast(1)
@@ -528,89 +447,6 @@ private fun angleDelta(a: Float, b: Float): Float = atan2(sin(a - b), cos(a - b)
 private fun radiusScale(size: Double, pow: Double): Float = (size / 300.0).pow(pow).toFloat()
 
 // --- Zero-allocation mode builders -------------------------------------------------------------
-
-private fun buildOrbits(
-    buf: OrbScratchBuffer,
-    cache: StaticModeCache,
-    size: Float,
-    t: Double,
-    o: Map<String, Double>
-) {
-    val cx = size * 0.5f
-    val cy = size * 0.5f
-    val rSphere = cx * 0.82f
-    val yaw = (t * 0.12).toFloat()
-    val tilt = 0.3f
-    val st = sin(tilt)
-    val ct = cos(tilt)
-    val sy = sin(yaw)
-    val cyw = cos(yaw)
-    val rs = radiusScale(size.toDouble(), o["rsPow"] ?: 0.6)
-    val rMin = (o["rMin"] ?: 0.3).toFloat()
-
-    val particles = (o["particles"] ?: 3.0).toInt()
-    val ghostR = (o["ghostR"] ?: 0.95).toFloat() * rs
-    val ghostA = (o["ghostA"] ?: 0.5).toFloat()
-    val partR = (o["partR"] ?: 1.25).toFloat()
-    val partRDepth = (o["partRDepth"] ?: 1.6).toFloat()
-
-    for (orb in 0 until cache.orbitN) {
-        val ro = rSphere * cache.orbitRoScale[orb]
-        val ux = cache.orbitUx[orb]
-        val uy = cache.orbitUy[orb]
-        val vx = cache.orbitVx[orb]
-        val vy = cache.orbitVy[orb]
-        val vz = cache.orbitVz[orb]
-        val speed = cache.orbitSpeed[orb]
-        val h2 = cache.orbitH2[orb]
-
-        for (k in 0 until cache.ghostNOrbits) {
-            val ca = cache.orbitGhostCos[k]
-            val sa = cache.orbitGhostSin[k]
-            val x = (ux * ca + vx * sa) * ro
-            val y = (uy * ca + vy * sa) * ro
-            val z = (vz * sa) * ro
-            val x1 = x * cyw + z * sy
-            val z1 = -x * sy + z * cyw
-            val y1 = y * ct - z1 * st
-            val z2 = y * st + z1 * ct
-            val depth = (z2 / ro + 1f) * 0.5f
-            buf.addDot(
-                x = cx + x1,
-                y = cy - y1,
-                z = z2,
-                r = ghostR,
-                white = 0.72f,
-                a = ghostA * (0.4f + 0.6f * depth),
-                rMin = rMin
-            )
-        }
-
-        for (m in 0 until particles) {
-            val a = (t * speed + (m.toDouble() / particles) * 2.0 * PI + h2 * 6.0).toFloat()
-            val ca = cos(a)
-            val sa = sin(a)
-            val x = (ux * ca + vx * sa) * ro
-            val y = (uy * ca + vy * sa) * ro
-            val z = (vz * sa) * ro
-            val x1 = x * cyw + z * sy
-            val z1 = -x * sy + z * cyw
-            val y1 = y * ct - z1 * st
-            val z2 = y * st + z1 * ct
-            val depth = (z2 / ro + 1f) * 0.5f
-            buf.addDot(
-                x = cx + x1,
-                y = cy - y1,
-                z = z2,
-                r = (partR + partRDepth * depth) * rs,
-                white = 0.3f - 0.22f * depth,
-                a = 1f,
-                rMin = rMin
-            )
-        }
-    }
-    buf.sortDotsByZ()
-}
 
 private fun buildGlobe(
     buf: OrbScratchBuffer,
@@ -1152,127 +988,6 @@ private fun buildWeb(
     buf.sortDotsByZ()
 }
 
-private typealias MorphPath = (Double) -> Pair<Double, Double>
-
-private fun smoothE(x: Double): Double = x * x * (3.0 - 2.0 * x)
-
-private fun polyPath(verts: List<Pair<Double, Double>>): MorphPath {
-    val vCount = verts.size
-    val lengths = DoubleArray(vCount)
-    var total = 0.0
-    for (i in 0 until vCount) {
-        val a = verts[i]
-        val b = verts[(i + 1) % vCount]
-        val l = hypot(b.first - a.first, b.second - a.second)
-        lengths[i] = l
-        total += l
-    }
-    return { f ->
-        var target = f * total
-        var i = 0
-        while (target > lengths[i] && i < vCount - 1) {
-            target -= lengths[i]
-            i++
-        }
-        val a = verts[i]
-        val b = verts[(i + 1) % vCount]
-        val ff = if (lengths[i] > 0.0) min(1.0, target / lengths[i]) else 0.0
-        (a.first + (b.first - a.first) * ff) to (a.second + (b.second - a.second) * ff)
-    }
-}
-
-private val MORPH_CIRCLE: MorphPath = { f ->
-    val a = -PI / 2.0 + f * 2.0 * PI
-    (cos(a) * 0.24) to (sin(a) * 0.24)
-}
-
-private val MORPH_TRIANGLE: MorphPath = polyPath(
-    listOf(
-        0.0 to -0.26,
-        0.24 to 0.16,
-        -0.24 to 0.16
-    )
-)
-
-private val MORPH_SQUARE: MorphPath = polyPath(
-    listOf(
-        0.0 to -0.2,
-        0.2 to -0.2,
-        0.2 to 0.2,
-        -0.2 to 0.2,
-        -0.2 to -0.2
-    )
-)
-
-private val MORPH_CYCLE = listOf(MORPH_CIRCLE, MORPH_TRIANGLE, MORPH_SQUARE)
-
-private fun buildMorph(
-    buf: OrbScratchBuffer,
-    size: Float,
-    t: Double,
-    o: Map<String, Double>
-) {
-    val hold = 1.4
-    val morph = 0.9
-    val segDur = hold + morph
-    val kCount = MORPH_CYCLE.size
-    val tc = t % (segDur * kCount)
-    val k = floor(tc / segDur).toInt().coerceIn(0, kCount - 1)
-    val local = tc - k * segDur
-    val m = if (local > hold) smoothE((local - hold) / morph).toFloat() else 0f
-    val sprd = (o["spread"] ?: 1.0).toFloat()
-    val rMin = (o["rMin"] ?: 0.3).toFloat()
-
-    val pA = MORPH_CYCLE[k]
-    val pB = MORPH_CYCLE[(k + 1) % kCount]
-    val sampleCount = 160
-    for (i in 0 until sampleCount) {
-        val f = i.toDouble() / sampleCount
-        val a = pA(f)
-        val b = pB(f)
-        buf.morphPtsX[i] = ((a.first.toFloat() + (b.first.toFloat() - a.first.toFloat()) * m) * sprd)
-        buf.morphPtsY[i] = ((a.second.toFloat() + (b.second.toFloat() - a.second.toFloat()) * m) * sprd)
-    }
-
-    var total = 0f
-    for (i in 0 until sampleCount) {
-        val next = (i + 1) % sampleCount
-        val l = hypot(buf.morphPtsX[next] - buf.morphPtsX[i], buf.morphPtsY[next] - buf.morphPtsY[i])
-        buf.morphSegLen[i] = l
-        total += l
-    }
-
-    val n = max(6, (34.0 * (o["iconD"] ?: 1.0)).roundToInt())
-    val re = (o["rDot"] ?: 0.021).toFloat() * 1.35f * sprd
-    val pulse = 1f + 0.02f * sin((local * 3.1).toFloat())
-    val dotRadius = max(0.35f, re * size)
-    val c2 = size * 0.5f
-
-    var seg = 0
-    var acc = 0f
-    for (k2 in 0 until n) {
-        val target = (k2.toFloat() / n) * total
-        while (acc + buf.morphSegLen[seg] < target && seg < sampleCount - 1) {
-            acc += buf.morphSegLen[seg]
-            seg++
-        }
-        val next = (seg + 1) % sampleCount
-        val segL = buf.morphSegLen[seg]
-        val f = if (segL > 0f) min(1f, (target - acc) / segL) else 0f
-        val x = (buf.morphPtsX[seg] + (buf.morphPtsX[next] - buf.morphPtsX[seg]) * f) * pulse
-        val y = (buf.morphPtsY[seg] + (buf.morphPtsY[next] - buf.morphPtsY[seg]) * f) * pulse
-        buf.addDot(
-            x = c2 + x * size,
-            y = c2 + y * size,
-            z = 0f,
-            r = dotRadius,
-            white = 0.1f,
-            a = 1f,
-            rMin = rMin
-        )
-    }
-}
-
 private fun fillOrbBuffer(
     buf: OrbScratchBuffer,
     cache: StaticModeCache,
@@ -1283,7 +998,6 @@ private fun fillOrbBuffer(
 ) {
     buf.reset()
     when (mode) {
-        OrbModeKey.ORBITS -> buildOrbits(buf, cache, size, t, opts)
         OrbModeKey.GLOBE -> buildGlobe(buf, size, t, opts)
         OrbModeKey.RUBIK -> buildRubik(buf, cache, size, t, opts)
         OrbModeKey.WAVE -> buildWave(buf, size, t, opts)
@@ -1291,7 +1005,6 @@ private fun fillOrbBuffer(
         OrbModeKey.BRAID -> buildBraid(buf, cache, size, t, opts)
         OrbModeKey.RIBBON -> buildRibbon(buf, cache, size, t, opts)
         OrbModeKey.RING -> buildRibbon(buf, cache, size, t, opts)
-        OrbModeKey.MORPH -> buildMorph(buf, size, t, opts)
     }
 }
 
@@ -1300,7 +1013,7 @@ private fun fillOrbBuffer(
 @Composable
 fun ThinkingOrb(
     state: ThinkingOrbState = ThinkingOrbState.BREATHING,
-    size: Dp = 240.dp,
+    size: Dp = 280.dp,
     preset: ThinkingOrbPresetSize = ThinkingOrbPresetSize.PX_64,
     speed: Double = 1.0,
     paused: Boolean = false,
@@ -1367,35 +1080,30 @@ fun ThinkingOrb(
     }
 }
 
-private val GENERATING_ORB_CYCLE = listOf(
+private val IDLE_ORB_CYCLE = listOf(
     ThinkingOrbState.BREATHING,
     ThinkingOrbState.SEARCHING,
-    ThinkingOrbState.WEAVING,
+    ThinkingOrbState.LISTENING,
     ThinkingOrbState.CONNECTING,
+    ThinkingOrbState.WEAVING,
     ThinkingOrbState.COMPOSING,
     ThinkingOrbState.SOLVING
 )
 
-private fun mapStatusToOrbState(status: String?, fallbackIdx: Int): ThinkingOrbState {
-    val s = status?.lowercase()?.trim().orEmpty()
-    if (s.isEmpty()) return GENERATING_ORB_CYCLE[fallbackIdx % GENERATING_ORB_CYCLE.size]
-    return when {
-        s.contains("search") || s.contains("scan") || s.contains("discover") ||
-            s.contains("fetch") || s.contains("lookup") || s.contains("match") -> ThinkingOrbState.SEARCHING
-        s.contains("listen") || s.contains("vibe") || s.contains("taste") ||
-            s.contains("mood") || s.contains("energy") || s.contains("audio") -> ThinkingOrbState.LISTENING
-        s.contains("connect") || s.contains("last.fm") || s.contains("youtube") ||
-            s.contains("cloud") || s.contains("similar") || s.contains("network") -> ThinkingOrbState.CONNECTING
-        s.contains("weav") || s.contains("blend") || s.contains("mix") ||
-            s.contains("harmon") || s.contains("order") || s.contains("flow") -> ThinkingOrbState.WEAVING
-        s.contains("compos") || s.contains("synth") || s.contains("craft") ||
-            s.contains("title") || s.contains("creat") || s.contains("final") ||
-            s.contains("polish") || s.contains("build") -> ThinkingOrbState.COMPOSING
-        s.contains("solv") || s.contains("rank") || s.contains("analy") ||
-            s.contains("scor") || s.contains("curat") || s.contains("select") -> ThinkingOrbState.SOLVING
-        else -> ThinkingOrbState.BREATHING
-    }
-}
+// 7-second choreographed generation sequence:
+// 0.0-1.0s Planning (BREATHING) -> 1.0-2.2s Thinking (SOLVING) ->
+// 2.2-3.4s Searching (SEARCHING) -> 3.4-4.5s Connecting (CONNECTING) ->
+// 4.5-5.6s Weaving (WEAVING) -> 5.6s+ Composing (COMPOSING) -> Success: BREATHING zoom-out
+private val GEN_CHOREO_STATES = listOf(
+    ThinkingOrbState.BREATHING,
+    ThinkingOrbState.SOLVING,
+    ThinkingOrbState.SEARCHING,
+    ThinkingOrbState.CONNECTING,
+    ThinkingOrbState.WEAVING,
+    ThinkingOrbState.COMPOSING
+)
+
+private val GEN_CHOREO_DURATIONS_MS = longArrayOf(1000L, 1200L, 1200L, 1100L, 1100L)
 
 /**
  * Drop-in replacement stage for [AiLibraryIndicatorsAnimation] when the user
@@ -1405,19 +1113,50 @@ private fun mapStatusToOrbState(status: String?, fallbackIdx: Int): ThinkingOrbS
 internal fun ThinkingOrbStage(
     isGenerating: Boolean,
     isSuccess: Boolean = false,
-    status: String? = null,
+    @Suppress("UNUSED_PARAMETER") status: String? = null,
     externalSuccessProgress: (() -> Float)? = null,
     modifier: Modifier = Modifier
 ) {
     val haptic = LocalHapticFeedback.current
-    var cycleIdx by remember { mutableIntStateOf(0) }
-    var idleTapIdx by remember { mutableIntStateOf(0) }
+    var choreoIdx by remember { mutableIntStateOf(0) }
+    var idleCycleIdx by remember { mutableIntStateOf(0) }
 
+    // Defer mounting the orb canvas in the bottom sheet until SmoothModalBottomSheet
+    // finishes lifting up (~420ms), then fade it in smoothly so the sheet never drops frames.
+    var sheetSettled by remember(isGenerating) { mutableStateOf(isGenerating) }
+    LaunchedEffect(isGenerating) {
+        if (!isGenerating) {
+            sheetSettled = false
+            delay(420L)
+            sheetSettled = true
+        } else {
+            sheetSettled = true
+        }
+    }
+
+    val idleFadeAlpha by animateFloatAsState(
+        targetValue = if (sheetSettled) 1f else 0f,
+        animationSpec = tween(durationMillis = 520, easing = FastOutSlowInEasing),
+        label = "orb_sheet_fade_in"
+    )
+
+    // Idle sheet: round through all orb states one by one smoothly
+    LaunchedEffect(isGenerating, isSuccess, sheetSettled) {
+        if (!isGenerating && !isSuccess && sheetSettled) {
+            while (true) {
+                delay(3200L)
+                idleCycleIdx = (idleCycleIdx + 1) % IDLE_ORB_CYCLE.size
+            }
+        }
+    }
+
+    // Active generation: deterministic 7s choreography (Planning -> Thinking -> Searching -> Connecting -> Weaving -> Composing)
     LaunchedEffect(isGenerating, isSuccess) {
         if (isGenerating && !isSuccess) {
-            while (true) {
-                delay(3000L)
-                cycleIdx = (cycleIdx + 1) % GENERATING_ORB_CYCLE.size
+            choreoIdx = 0
+            for (stepDuration in GEN_CHOREO_DURATIONS_MS) {
+                delay(stepDuration)
+                choreoIdx = (choreoIdx + 1).coerceAtMost(GEN_CHOREO_STATES.lastIndex)
             }
         }
     }
@@ -1437,20 +1176,20 @@ internal fun ThinkingOrbStage(
     }
 
     val containerHeight by animateDpAsState(
-        targetValue = if (isGenerating) 350.dp else 248.dp,
+        targetValue = if (isGenerating) 360.dp else 260.dp,
         animationSpec = tween(durationMillis = 520),
         label = "orb_stage_height"
     )
     val orbSize by animateDpAsState(
-        targetValue = if (isGenerating) 276.dp else 208.dp,
+        targetValue = if (isGenerating) 310.dp else 232.dp,
         animationSpec = tween(durationMillis = 520),
         label = "orb_size"
     )
 
     val activeState = when {
         isSuccess -> ThinkingOrbState.BREATHING
-        isGenerating -> mapStatusToOrbState(status, cycleIdx)
-        else -> ThinkingOrbState.entries[idleTapIdx]
+        isGenerating -> GEN_CHOREO_STATES[choreoIdx]
+        else -> IDLE_ORB_CYCLE[idleCycleIdx]
     }
 
     Box(
@@ -1458,12 +1197,12 @@ internal fun ThinkingOrbStage(
             .fillMaxWidth()
             .height(containerHeight)
             .let { base ->
-                if (!isGenerating && !isSuccess) {
+                if (!isGenerating && !isSuccess && sheetSettled) {
                     base.clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null
                     ) {
-                        idleTapIdx = (idleTapIdx + 1) % ThinkingOrbState.entries.size
+                        idleCycleIdx = (idleCycleIdx + 1) % IDLE_ORB_CYCLE.size
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     }
                 } else {
@@ -1473,8 +1212,6 @@ internal fun ThinkingOrbStage(
             .graphicsLayer {
                 val p = externalSuccessProgress?.invoke() ?: internalSuccessProgress.value
                 if (isSuccess && p > 0f) {
-                    // Match AiPlaylistGeneratingFullScreenPage portal reveal:
-                    // 0.00..0.32 gentle settle, 0.32..0.70 dramatic zoom-out, 0.70..1.00 dissolve over opened playlist
                     val expandT = ((p - 0.32f) / 0.38f).coerceIn(0f, 1f)
                     val expandEase = FastOutSlowInEasing.transform(expandT)
                     val revealT = ((p - 0.70f) / 0.30f).coerceIn(0f, 1f)
@@ -1483,22 +1220,26 @@ internal fun ThinkingOrbStage(
                     scaleX = zoom
                     scaleY = zoom
                     alpha = portalAlpha
+                } else {
+                    alpha = idleFadeAlpha
                 }
             },
         contentAlignment = Alignment.Center
     ) {
-        Crossfade(
-            targetState = activeState,
-            animationSpec = tween(durationMillis = 480),
-            label = "thinking_orb_state_crossfade"
-        ) { orbState ->
-            ThinkingOrb(
-                state = orbState,
-                size = orbSize,
-                preset = ThinkingOrbPresetSize.PX_64,
-                inkColor = MaterialTheme.colorScheme.primary,
-                paperColor = MaterialTheme.colorScheme.surface
-            )
+        if (sheetSettled || isGenerating) {
+            Crossfade(
+                targetState = activeState,
+                animationSpec = tween(durationMillis = 480),
+                label = "thinking_orb_state_crossfade"
+            ) { orbState ->
+                ThinkingOrb(
+                    state = orbState,
+                    size = orbSize,
+                    preset = ThinkingOrbPresetSize.PX_64,
+                    inkColor = MaterialTheme.colorScheme.primary,
+                    paperColor = MaterialTheme.colorScheme.surface
+                )
+            }
         }
     }
 }

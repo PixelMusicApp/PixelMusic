@@ -171,9 +171,9 @@ fun SmartMixScreen(
                 )
             }
 
-            if (uiState.isGenerating) {
+            if (uiState.isGenerating || uiState.isGenerationSuccess) {
                 AiPlaylistGeneratingFullScreenPage(
-                    isSuccess = false,
+                    isSuccess = uiState.isGenerationSuccess,
                     status = uiState.generationProgress,
                     error = null,
                     customHeadlines = listOf(

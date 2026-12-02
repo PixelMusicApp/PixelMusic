@@ -37,6 +37,7 @@ data class SmartMixUiState(
     val isLastfmLoggedIn: Boolean = false,
     val username: String = "",
     val isGenerating: Boolean = false,
+    val isGenerationSuccess: Boolean = false,
     val generationProgress: String = "",
     val selectedMode: String? = null,
     val trackCount: Int = 25,
@@ -228,7 +229,8 @@ class SmartMixViewModel @Inject constructor(
         }
 
         viewModelScope.launch {
-            _uiState.update { it.copy(isGenerating = true, generationProgress = "Connecting to Last.fm...") }
+            val generationStartedAtMs = android.os.SystemClock.elapsedRealtime()
+            _uiState.update { it.copy(isGenerating = true, isGenerationSuccess = false, generationProgress = "Connecting to Last.fm...") }
             try {
                 // Step 1: Query Last.fm for tracks metadata
                 val lastFmTracks = withContext(Dispatchers.IO) {
@@ -344,11 +346,22 @@ class SmartMixViewModel @Inject constructor(
                     }
                 }
 
+                val remainingVisualMs = 7000L - (android.os.SystemClock.elapsedRealtime() - generationStartedAtMs)
+                if (remainingVisualMs > 0L) {
+                    kotlinx.coroutines.delay(remainingVisualMs)
+                }
+                _uiState.update {
+                    it.copy(
+                        isGenerationSuccess = true,
+                        generatedPlaylistId = newPlaylist.id,
+                        toastMessage = null
+                    )
+                }
+                kotlinx.coroutines.delay(1380L)
                 _uiState.update {
                     it.copy(
                         isGenerating = false,
-                        generatedPlaylistId = newPlaylist.id,
-                        toastMessage = null
+                        isGenerationSuccess = false
                     )
                 }
             } catch (e: Exception) {

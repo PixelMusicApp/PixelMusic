@@ -214,6 +214,7 @@ class AiStateHolder @Inject constructor(
 
         activePlaylistJob?.cancel()
         activePlaylistJob = scope.launch {
+            val generationStartedAtMs = android.os.SystemClock.elapsedRealtime()
             // Step 1: Pre-generation analysis
             try {
                 val allSongs = withContext(Dispatchers.IO) {
@@ -270,6 +271,10 @@ class AiStateHolder @Inject constructor(
                                 songIds = songIds,
                                 isAiGenerated = true
                             )
+                            val remainingVisualMs = 7000L - (android.os.SystemClock.elapsedRealtime() - generationStartedAtMs)
+                            if (remainingVisualMs > 0L) {
+                                kotlinx.coroutines.delay(remainingVisualMs)
+                            }
                             _lastCreatedAiPlaylistId.value = createdPlaylist.id
                             _aiStatus.value = "Success! Your mix is ready."
                             _aiSuccess.value = true
@@ -348,6 +353,7 @@ class AiStateHolder @Inject constructor(
 
         activePlaylistJob?.cancel()
         activePlaylistJob = scope.launch {
+            val generationStartedAtMs = android.os.SystemClock.elapsedRealtime()
             try {
                 val allSongs = withContext(Dispatchers.IO) {
                     allSongsProvider?.invoke() ?: emptyList()
@@ -378,6 +384,10 @@ class AiStateHolder @Inject constructor(
                 result.onSuccess { genResult ->
                     val songs = genResult.songs
                     if (songs.isNotEmpty()) {
+                        val remainingVisualMs = 7000L - (android.os.SystemClock.elapsedRealtime() - generationStartedAtMs)
+                        if (remainingVisualMs > 0L) {
+                            kotlinx.coroutines.delay(remainingVisualMs)
+                        }
                         dailyMixStateHolder.setDailyMixSongs(songs)
                         _aiStatus.value = "Success! Your Daily Mix is ready."
                         _aiSuccess.value = true
