@@ -106,14 +106,17 @@ jobs:
           name: apks-offline
           path: dist-apk
 
-      - name: Prepare Release Notes
+      - name: Prepare Release Notes & Stage Artifacts
         run: |
           ls -lh dist-apk/
           if [ -f changelog.txt ]; then
             cp changelog.txt release_notes.txt
           else
-            echo "✨ New PixelMusic release (YTM v${{ github.event.inputs.ytm_version || '4.5.3' }} & Offline v${{ github.event.inputs.offline_version || '1.5' }})." > release_notes.txt
+            echo "✨ New PixelMusic release (YTM v${{ github.event.inputs.ytm_version || '4.5.3' }} & Offline v${{ github.event.inputs.offline_version || '1.11' }})." > release_notes.txt
           fi
+          rm -rf /tmp/dist-apk
+          cp -r dist-apk /tmp/dist-apk
+          cp release_notes.txt /tmp/release_notes.txt
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
@@ -121,21 +124,10 @@ jobs:
           tag_name: v${{ github.event.inputs.ytm_version || '4.5.3' }}
           name: PixelMusic v${{ github.event.inputs.ytm_version || '4.5.3' }} (YTM & Offline)
           make_latest: true
-          body_path: release_notes.txt
-          files: dist-apk/*.apk
+          body_path: /tmp/release_notes.txt
+          files: /tmp/dist-apk/*.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Create Public GitHub Release (Saurav-02/PixelMusic)
-        uses: softprops/action-gh-release@v2
-        with:
-          repository: Saurav-02/PixelMusic
-          token: ${{ secrets.TARGET_REPO_TOKEN }}
-          tag_name: v${{ github.event.inputs.ytm_version || '4.5.3' }}
-          name: PixelMusic v${{ github.event.inputs.ytm_version || '4.5.3' }} (YTM & Offline)
-          make_latest: true
-          body_path: release_notes.txt
-          files: dist-apk/*.apk
 
       - name: Sync Stripped Source to Saurav-02/PixelMusic
         run: |
@@ -153,3 +145,14 @@ jobs:
           git push https://x-access-token:${{ secrets.TARGET_REPO_TOKEN }}@github.com/Saurav-02/PixelMusic.git dist-tmp:master --force
           git checkout main
           git branch -D dist-tmp
+
+      - name: Create Public GitHub Release (Saurav-02/PixelMusic)
+        uses: softprops/action-gh-release@v2
+        with:
+          repository: Saurav-02/PixelMusic
+          token: ${{ secrets.TARGET_REPO_TOKEN }}
+          tag_name: v${{ github.event.inputs.ytm_version || '4.5.3' }}
+          name: PixelMusic v${{ github.event.inputs.ytm_version || '4.5.3' }} (YTM & Offline)
+          make_latest: true
+          body_path: /tmp/release_notes.txt
+          files: /tmp/dist-apk/*.apk
