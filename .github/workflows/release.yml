@@ -145,7 +145,7 @@ jobs:
           git checkout --orphan dist-tmp
 
           # Strip private/internal files before public source sync
-          rm -rf .github/workflows dist-apk
+          rm -rf .github dist-apk
           rm -f vz-pixelmusic.jks *.jks *.keystore keystore.properties local.properties instructions.md release_notes.txt
 
           git add -A

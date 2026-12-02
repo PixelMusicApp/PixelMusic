@@ -55,7 +55,7 @@ Before writing any code, classify the request and decide which edition(s) it bel
 | Workflow | File | Purpose | When to Trigger |
 | :--- | :--- | :--- | :--- |
 | **🔨 Manual Test Build** | `.github/workflows/Test.yaml` | Builds **only `:app:assembleYtmRelease`** (`com.saurav.pixelmusic.test`), syncs stripped source, and publishes test APKs to `Test-px/PixelMusic`. | After Android code edits when verifying/shipping a test build. |
-| **🚀 Release Build (YTM & Offline Matrix)** | `.github/workflows/release.yml` | Builds both `ytm` and `offline` release APKs and publishes to `ABHIJAT-DEV/PM`. | **Only** when explicitly requested by the owner. |
+| **🚀 Release Build (YTM & Offline Matrix)** | `.github/workflows/release.yml` | Builds both `ytm` and `offline` release APKs, publishes APKs to both `ABHIJAT-DEV/PM` and `Saurav-02/PixelMusic`, and syncs stripped history-free source to `Saurav-02/PixelMusic` (`master`). | **Only** when explicitly requested by the owner. |
 | **📦 Offline Release Build (Local Only)** | `.github/workflows/release-offline.yml` | Dedicated offline-only release build publishing to `ABHIJAT-DEV/PM`. | **Only** when explicitly requested by the owner. |
 
 ### Hard Rules
@@ -67,4 +67,5 @@ Before writing any code, classify the request and decide which edition(s) it bel
 * **Related repositories**:
   * `atappu805/page` (`main`): Website (`https://pixelmusic.pages.dev`). Only modify for website tasks.
   * `Test-px/PixelMusic`: Auto-synced by `Test.yaml`. Never modify directly.
+  * `Saurav-02/PixelMusic` (`master`): Public source & release mirror auto-synced by `release.yml` (stripped of `.github`, keystores, `instructions.md`, and git history). Never modify directly.
   * `atappu805/Mcp-2`: GitHub MCP bridge. Never modify unless explicitly instructed by the owner.
