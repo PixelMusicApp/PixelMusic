@@ -91,6 +91,7 @@ data class SettingsUiState(
     val keepPlayingInBackground: Boolean = true,
     val aodScreenEnabled: Boolean = true,
     val aodScreenStyle: com.saurav.pixelmusic.data.preferences.AodScreenStyle = com.saurav.pixelmusic.data.preferences.AodScreenStyle.DEFAULT,
+    val aiGenerationAnimationStyle: com.saurav.pixelmusic.data.preferences.AiGenerationAnimationStyle = com.saurav.pixelmusic.data.preferences.AiGenerationAnimationStyle.DEFAULT,
     val disableCastAutoplay: Boolean = false,
     val resumeOnHeadsetReconnect: Boolean = false,
     val showQueueHistory: Boolean = true,
@@ -392,6 +393,12 @@ class SettingsViewModel @Inject constructor(
         userPreferencesRepository.setPlayerDesignStyle(style)
     }
     }
+
+    fun setAiGenerationAnimationStyle(style: com.saurav.pixelmusic.data.preferences.AiGenerationAnimationStyle) {
+        viewModelScope.launch {
+            userPreferencesRepository.setAiGenerationAnimationStyle(style)
+        }
+    }
     
     fun onGeminiApiKeyChange(apiKey: String) {
         viewModelScope.launch {
@@ -596,6 +603,12 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             userPreferencesRepository.nowPlayingLyricsStyleFlow.collect { style ->
                 _uiState.update { it.copy(nowPlayingLyricsStyle = style) }
+            }
+        }
+
+        viewModelScope.launch {
+            userPreferencesRepository.aiGenerationAnimationStyleFlow.collect { style ->
+                _uiState.update { it.copy(aiGenerationAnimationStyle = style) }
             }
         }
 

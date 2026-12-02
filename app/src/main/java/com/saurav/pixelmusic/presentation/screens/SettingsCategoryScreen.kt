@@ -868,6 +868,28 @@ fun SettingsCategoryScreen(
                                             )
                                         }
                                     )
+                                    ThemeSelectorItem(
+                                        label = stringResource(R.string.setcat_ai_gen_animation_style_label),
+                                        description = stringResource(R.string.setcat_ai_gen_animation_style_desc),
+                                        options = linkedMapOf(
+                                            com.saurav.pixelmusic.data.preferences.AiGenerationAnimationStyle.DEFAULT.name to stringResource(R.string.setcat_ai_gen_animation_default),
+                                            com.saurav.pixelmusic.data.preferences.AiGenerationAnimationStyle.THINKING_ORBS.name to stringResource(R.string.setcat_ai_gen_animation_thinking_orbs)
+                                        ),
+                                        selectedKey = uiState.aiGenerationAnimationStyle.name,
+                                        onSelectionChanged = { key ->
+                                            val selected = runCatching {
+                                                com.saurav.pixelmusic.data.preferences.AiGenerationAnimationStyle.valueOf(key)
+                                            }.getOrDefault(com.saurav.pixelmusic.data.preferences.AiGenerationAnimationStyle.DEFAULT)
+                                            settingsViewModel.setAiGenerationAnimationStyle(selected)
+                                        },
+                                        leadingIcon = {
+                                            Icon(
+                                                painterResource(R.drawable.rounded_auto_awesome_24),
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.secondary
+                                            )
+                                        }
+                                    )
                                     SwitchSettingItem(
                                         title = stringResource(R.string.setcat_show_player_file_info_title),
                                         subtitle = stringResource(R.string.setcat_show_player_file_info_subtitle),

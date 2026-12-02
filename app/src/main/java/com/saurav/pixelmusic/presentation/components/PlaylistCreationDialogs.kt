@@ -214,6 +214,22 @@ import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
 interface AiHeroArtworkEntryPoint {
     fun playbackStatsRepository(): com.saurav.pixelmusic.data.stats.PlaybackStatsRepository
     fun musicDao(): com.saurav.pixelmusic.data.database.MusicDao
+    fun userPreferencesRepository(): com.saurav.pixelmusic.data.preferences.UserPreferencesRepository
+}
+
+@Composable
+private fun rememberAiGenerationAnimationStyle(): com.saurav.pixelmusic.data.preferences.AiGenerationAnimationStyle {
+    val context = LocalContext.current
+    val flow = remember(context) {
+        EntryPointAccessors.fromApplication(
+            context.applicationContext,
+            AiHeroArtworkEntryPoint::class.java
+        ).userPreferencesRepository().aiGenerationAnimationStyleFlow
+    }
+    val style by flow.collectAsStateWithLifecycle(
+        initialValue = com.saurav.pixelmusic.data.preferences.AiGenerationAnimationStyle.DEFAULT
+    )
+    return style
 }
 
 /** Process-wide memo of the last loaded hero artwork so reopening the sheet never starts from an empty stage. */
@@ -2392,6 +2408,17 @@ internal fun AiLibraryIndicatorsAnimation(
     externalSuccessProgress: (() -> Float)? = null,
     modifier: Modifier = Modifier
 ) {
+    val animationStyle = rememberAiGenerationAnimationStyle()
+    if (animationStyle == com.saurav.pixelmusic.data.preferences.AiGenerationAnimationStyle.THINKING_ORBS) {
+        ThinkingOrbStage(
+            isGenerating = isGenerating,
+            isSuccess = isSuccess,
+            externalSuccessProgress = externalSuccessProgress,
+            modifier = modifier
+        )
+        return
+    }
+
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
     var tapMorphCount by remember { mutableIntStateOf(0) }

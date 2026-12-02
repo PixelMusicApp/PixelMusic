@@ -232,6 +232,11 @@ enum class PlayerDesignStyle {
     EXPRESSIVE
 }
 
+enum class AiGenerationAnimationStyle {
+    DEFAULT,
+    THINKING_ORBS
+}
+
 enum class NowPlayingLyricsStyle {
     HIDDEN,
     KARAOKE,
@@ -341,6 +346,7 @@ constructor(
         val LIBRARY_NAVIGATION_MODE = stringPreferencesKey("library_navigation_mode")
         val LAUNCH_TAB = stringPreferencesKey("launch_tab")
         val PLAYER_DESIGN_STYLE = stringPreferencesKey("player_design_style")
+        val AI_GENERATION_ANIMATION_STYLE = stringPreferencesKey("ai_generation_animation_style")
         val VERBOSE_LOGGING_ENABLED = booleanPreferencesKey("verbose_logging_enabled")
         
         // Transition Settings
@@ -2807,6 +2813,24 @@ constructor(
     suspend fun setPlayerDesignStyle(style: PlayerDesignStyle) {
         dataStore.edit { preferences ->
             preferences[PreferencesKeys.PLAYER_DESIGN_STYLE] = style.name
+        }
+    }
+
+    val aiGenerationAnimationStyleFlow: Flow<AiGenerationAnimationStyle> =
+        dataStore.data.map { preferences ->
+            try {
+                AiGenerationAnimationStyle.valueOf(
+                    preferences[PreferencesKeys.AI_GENERATION_ANIMATION_STYLE]
+                        ?: AiGenerationAnimationStyle.DEFAULT.name
+                )
+            } catch (e: Exception) {
+                AiGenerationAnimationStyle.DEFAULT
+            }
+        }.distinctUntilChanged()
+
+    suspend fun setAiGenerationAnimationStyle(style: AiGenerationAnimationStyle) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.AI_GENERATION_ANIMATION_STYLE] = style.name
         }
     }
 
