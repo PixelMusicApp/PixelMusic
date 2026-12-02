@@ -1,4 +1,4 @@
-**Version 4.5.2 (PixelMusic) & Offline v1.11 (Local Edition)**
+**Version 4.5.3 (PixelMusic) & Offline v1.11 (Local Edition)**
 
 ✨ **New Release** — Introducing the dedicated **PixelMusic Local (Offline) Edition**, Android 17 bug fixes, performance improvements, and under-the-hood stability updates.
 

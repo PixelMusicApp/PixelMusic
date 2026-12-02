@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       ytm_version:
-        description: 'YTM Edition versionName (default: 4.5.2)'
+        description: 'YTM Edition versionName (default: 4.5.3)'
         required: false
-        default: '4.5.2'
+        default: '4.5.3'
       offline_version:
         description: 'Offline Edition versionName (default: 1.5)'
         required: false
@@ -52,7 +52,7 @@ jobs:
       - name: Build Signed ${{ matrix.edition }} Release APK
         run: |
           if [ "${{ matrix.edition }}" = "ytm" ]; then
-            VERSION_NAME="${{ github.event.inputs.ytm_version || '4.5.2' }}"
+            VERSION_NAME="${{ github.event.inputs.ytm_version || '4.5.3' }}"
             TASK=":app:assembleYtmRelease"
           else
             VERSION_NAME="${{ github.event.inputs.offline_version || '1.5' }}"
@@ -112,14 +112,14 @@ jobs:
           if [ -f changelog.txt ]; then
             cp changelog.txt release_notes.txt
           else
-            echo "✨ New PixelMusic release (YTM v${{ github.event.inputs.ytm_version || '4.5.2' }} & Offline v${{ github.event.inputs.offline_version || '1.5' }})." > release_notes.txt
+            echo "✨ New PixelMusic release (YTM v${{ github.event.inputs.ytm_version || '4.5.3' }} & Offline v${{ github.event.inputs.offline_version || '1.5' }})." > release_notes.txt
           fi
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v${{ github.event.inputs.ytm_version || '4.5.2' }}
-          name: PixelMusic v${{ github.event.inputs.ytm_version || '4.5.2' }} (YTM & Offline)
+          tag_name: v${{ github.event.inputs.ytm_version || '4.5.3' }}
+          name: PixelMusic v${{ github.event.inputs.ytm_version || '4.5.3' }} (YTM & Offline)
           make_latest: true
           body_path: release_notes.txt
           files: dist-apk/*.apk
@@ -131,8 +131,8 @@ jobs:
         with:
           repository: Saurav-02/PixelMusic
           token: ${{ secrets.TARGET_REPO_TOKEN }}
-          tag_name: v${{ github.event.inputs.ytm_version || '4.5.2' }}
-          name: PixelMusic v${{ github.event.inputs.ytm_version || '4.5.2' }} (YTM & Offline)
+          tag_name: v${{ github.event.inputs.ytm_version || '4.5.3' }}
+          name: PixelMusic v${{ github.event.inputs.ytm_version || '4.5.3' }} (YTM & Offline)
           make_latest: true
           body_path: release_notes.txt
           files: dist-apk/*.apk
