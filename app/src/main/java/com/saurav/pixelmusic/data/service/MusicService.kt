@@ -3839,6 +3839,7 @@ class MusicService : MediaLibraryService() {
 
     private var autoLyricBaseMediaId: String? = null
     private var autoLyricBaseSubtitle: CharSequence? = null
+    private var autoLyricBaseAlbumTitle: CharSequence? = null
 
     private fun applyAutoLyricLineToCurrentItem(player: Player, lyricLine: String?) {
         val currentIndex = player.currentMediaItemIndex
@@ -3848,13 +3849,22 @@ class MusicService : MediaLibraryService() {
         if (autoLyricBaseMediaId != currentItem.mediaId) {
             autoLyricBaseMediaId = currentItem.mediaId
             autoLyricBaseSubtitle = currentItem.mediaMetadata.subtitle
+            autoLyricBaseAlbumTitle = currentItem.mediaMetadata.albumTitle
         }
 
-        val targetSubtitle = lyricLine?.takeIf { it.isNotBlank() } ?: autoLyricBaseSubtitle
-        if (currentItem.mediaMetadata.subtitle == targetSubtitle) return
+        val activeLyric = lyricLine?.takeIf { it.isNotBlank() }
+        val targetSubtitle = activeLyric ?: autoLyricBaseSubtitle
+        val targetAlbumTitle = activeLyric ?: autoLyricBaseAlbumTitle
+        if (
+            currentItem.mediaMetadata.subtitle == targetSubtitle &&
+            currentItem.mediaMetadata.albumTitle == targetAlbumTitle
+        ) {
+            return
+        }
 
         val updatedMetadata = currentItem.mediaMetadata.buildUpon()
             .setSubtitle(targetSubtitle)
+            .setAlbumTitle(targetAlbumTitle)
             .build()
         val updatedItem = currentItem.buildUpon()
             .setMediaMetadata(updatedMetadata)

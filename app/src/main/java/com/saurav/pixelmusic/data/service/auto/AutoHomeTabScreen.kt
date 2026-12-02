@@ -7,10 +7,11 @@ import androidx.car.app.model.Action
 import androidx.car.app.model.CarColor
 import androidx.car.app.model.CarIcon
 import androidx.car.app.model.GridItem
-import androidx.car.app.model.GridTemplate
+import androidx.car.app.model.GridSection
 import androidx.car.app.model.ItemList
 import androidx.car.app.model.ListTemplate
 import androidx.car.app.model.Row
+import androidx.car.app.model.SectionedItemTemplate
 import androidx.car.app.model.Tab
 import androidx.car.app.model.TabContents
 import androidx.car.app.model.TabTemplate
@@ -181,18 +182,20 @@ class AutoHomeTabScreen(
     }
 
     private fun buildHomeTemplate(): Template {
-        val builder = GridTemplate.Builder()
+        val builder = SectionedItemTemplate.Builder()
             .setLoading(isLoadingHome)
 
-        if (!isLoadingHome) {
-            val listBuilder = ItemList.Builder()
-                .setNoItemsMessage("No songs found in your library yet")
+        if (!isLoadingHome && quickPickSongs.isNotEmpty()) {
             val placeholderIcon = CarIcon.Builder(
                 IconCompat.createWithResource(carContext, R.drawable.ic_music_placeholder)
             ).build()
 
+            val gridSectionBuilder = GridSection.Builder()
+                .setTitle("Quick picks")
+                .setItemSize(GridSection.ITEM_SIZE_LARGE)
+
             quickPickSongs.forEachIndexed { index, song ->
-                listBuilder.addItem(
+                gridSectionBuilder.addItem(
                     GridItem.Builder()
                         .setTitle(song.title)
                         .setText(song.displayArtist)
@@ -204,7 +207,7 @@ class AutoHomeTabScreen(
                         .build()
                 )
             }
-            builder.setSingleList(listBuilder.build())
+            builder.addSection(gridSectionBuilder.build())
         }
 
         nowPlayingFab()?.let { builder.addAction(it) }

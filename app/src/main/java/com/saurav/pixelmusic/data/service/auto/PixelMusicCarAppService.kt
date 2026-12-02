@@ -3,6 +3,12 @@ package com.saurav.pixelmusic.data.service.auto
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.Rect
+import android.graphics.RectF
 import android.graphics.drawable.BitmapDrawable
 import android.media.session.MediaSession
 import android.os.Build
@@ -295,7 +301,27 @@ class AutoCarSessionState(
         if (cachedLyricsSongId == mediaId && cachedLyrics != null) {
             return cachedLyrics
         }
-        val song = musicRepository.getSong(mediaId).first() ?: return null
+        val song = musicRepository.getSong(mediaId).first() ?: run {
+            val meta = currentMediaItem()?.takeIf { it.mediaId == mediaId }?.mediaMetadata ?: return null
+            val title = meta.title?.toString().orEmpty()
+            if (title.isBlank()) return null
+            Song(
+                id = mediaId,
+                title = title,
+                artist = meta.artist?.toString().orEmpty(),
+                artistId = -1L,
+                album = meta.albumTitle?.toString().orEmpty(),
+                albumId = -1L,
+                path = "",
+                contentUriString = "",
+                albumArtUriString = meta.artworkUri?.toString(),
+                duration = currentBrowser()?.duration?.coerceAtLeast(0L) ?: 0L,
+                dateAdded = 0L,
+                mimeType = null,
+                bitrate = null,
+                sampleRate = null
+            )
+        }
         val lyrics = runCatching { musicRepository.getLyrics(song) }.getOrNull()
         cachedLyricsSongId = mediaId
         cachedLyrics = lyrics
@@ -336,7 +362,7 @@ class AutoCarSessionState(
             runCatching {
                 val request = ImageRequest.Builder(appContext)
                     .data(uri)
-                    .size(256)
+                    .size(320)
                     .allowHardware(false)
                     .build()
                 val result = appContext.imageLoader.execute(request)
@@ -344,11 +370,35 @@ class AutoCarSessionState(
                     (it as? BitmapDrawable)?.bitmap
                 }
                 if (bitmap != null) {
-                    CarIcon.Builder(IconCompat.createWithBitmap(bitmap)).build()
+                    CarIcon.Builder(IconCompat.createWithBitmap(toRoundedSquareBitmap(bitmap, 288))).build()
                 } else {
                     fallback
                 }
             }.getOrDefault(fallback)
         }
+    }
+
+    private fun toRoundedSquareBitmap(source: Bitmap, targetSize: Int): Bitmap {
+        val output = Bitmap.createBitmap(targetSize, targetSize, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(output)
+        val radius = targetSize * 0.14f
+        val path = Path().apply {
+            addRoundRect(
+                RectF(0f, 0f, targetSize.toFloat(), targetSize.toFloat()),
+                radius,
+                radius,
+                Path.Direction.CW
+            )
+        }
+        canvas.clipPath(path)
+
+        val srcSize = minOf(source.width, source.height)
+        val srcLeft = (source.width - srcSize) / 2
+        val srcTop = (source.height - srcSize) / 2
+        val srcRect = Rect(srcLeft, srcTop, srcLeft + srcSize, srcTop + srcSize)
+        val dstRect = Rect(0, 0, targetSize, targetSize)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        canvas.drawBitmap(source, srcRect, dstRect, paint)
+        return output
     }
 }
