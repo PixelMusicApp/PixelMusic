@@ -4,6 +4,7 @@ import androidx.car.app.CarContext
 import androidx.car.app.Screen
 import androidx.car.app.constraints.ConstraintManager
 import androidx.car.app.model.Action
+import androidx.car.app.model.CarColor
 import androidx.car.app.model.CarIcon
 import androidx.car.app.model.GridItem
 import androidx.car.app.model.GridTemplate
@@ -378,6 +379,7 @@ class AutoHomeTabScreen(
         ).build()
         return Action.Builder()
             .setIcon(icon)
+            .setBackgroundColor(CarColor.PRIMARY)
             .setOnClickListener {
                 screenManager.push(AutoNowPlayingScreen(carContext, state))
             }
