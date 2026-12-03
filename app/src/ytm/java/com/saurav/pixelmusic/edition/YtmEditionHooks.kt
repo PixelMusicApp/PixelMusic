@@ -461,7 +461,7 @@ class YtmEditionHooks @Inject constructor(
 
     override suspend fun fetchYoutubePlaylistSongs(playlistId: String): List<Song> = withContext(Dispatchers.IO) {
         runCatching {
-            val cleanId = playlistId.removePrefix("yt_").removePrefix("youtube_")
+            val cleanId = playlistId.removePrefix("yt_").removePrefix("youtube_").removePrefix("VL")
             val page = YouTube.playlist(cleanId).getOrNull() ?: return@withContext emptyList()
             page.songs.map { it.toNativeSong() }
         }.getOrDefault(emptyList())

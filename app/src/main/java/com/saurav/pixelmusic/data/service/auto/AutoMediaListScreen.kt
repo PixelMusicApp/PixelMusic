@@ -1,10 +1,14 @@
 package com.saurav.pixelmusic.data.service.auto
 
+import androidx.annotation.OptIn
 import androidx.car.app.CarContext
 import androidx.car.app.Screen
+import androidx.car.app.annotations.ExperimentalCarApi
 import androidx.car.app.constraints.ConstraintManager
 import androidx.car.app.model.Action
 import androidx.car.app.model.CarIcon
+import androidx.car.app.model.GridItem
+import androidx.car.app.model.GridTemplate
 import androidx.car.app.model.ItemList
 import androidx.car.app.model.ListTemplate
 import androidx.car.app.model.Row
@@ -74,6 +78,11 @@ class AutoMediaListScreen(
             .getContentLimit(ConstraintManager.CONTENT_LIMIT_TYPE_LIST)
     }.getOrDefault(40).coerceIn(1, 60)
 
+    private fun currentGridLimit(): Int = runCatching {
+        carContext.getCarService(ConstraintManager::class.java)
+            .getContentLimit(ConstraintManager.CONTENT_LIMIT_TYPE_GRID)
+    }.getOrDefault(8).coerceIn(4, 24)
+
     private fun loadData() {
         loadJob?.cancel()
         loadJob = state.sessionScope.launch {
@@ -101,16 +110,41 @@ class AutoMediaListScreen(
                     }.getOrDefault(emptyList()).take(listLimit)
                 }
                 Mode.PLAYLIST_SONGS -> {
-                    val playlist = runCatching {
-                        state.playlistPreferencesRepository.userPlaylistsFlow.first()
-                            .find { it.id == targetId }
-                    }.getOrNull()
-                    if (playlist != null) {
+                    val playlistId = targetId
+                    val playlist = if (playlistId != null) {
+                        runCatching {
+                            state.playlistPreferencesRepository.userPlaylistsFlow.first()
+                                .find { it.id == playlistId }
+                        }.getOrNull()
+                    } else null
+
+                    val localSongs = if (playlist != null && playlist.songIds.isNotEmpty()) {
                         val loaded = runCatching {
                             state.musicRepository.getSongsByIdsOnce(playlist.songIds)
                         }.getOrDefault(emptyList())
                         val byId = loaded.associateBy { it.id }
-                        songs = playlist.songIds.mapNotNull { byId[it] }.take(listLimit)
+                        playlist.songIds.mapNotNull { byId[it] }
+                    } else {
+                        emptyList()
+                    }
+
+                    val isCloudPlaylist = playlist?.source == "YOUTUBE" ||
+                        (playlistId != null && (playlistId.startsWith("yt_") || playlistId.startsWith("youtube_")))
+
+                    songs = if (isCloudPlaylist && playlistId != null &&
+                        (localSongs.isEmpty() || (playlist != null && localSongs.size < playlist.songIds.size))
+                    ) {
+                        val fetched = runCatching {
+                            state.editionHooks.fetchYoutubePlaylistSongs(playlistId)
+                        }.getOrDefault(emptyList())
+                        if (fetched.isNotEmpty()) {
+                            runCatching { state.musicRepository.insertYoutubeSongs(fetched) }
+                            fetched.take(listLimit)
+                        } else {
+                            localSongs.take(listLimit)
+                        }
+                    } else {
+                        localSongs.take(listLimit)
                     }
                 }
                 Mode.ALBUMS -> {
@@ -185,8 +219,68 @@ class AutoMediaListScreen(
         }
     }
 
+    @OptIn(ExperimentalCarApi::class)
+    @Suppress("DEPRECATION")
+    private fun buildPlaylistsGridTemplate(): Template {
+        val builder = GridTemplate.Builder()
+            .setHeaderAction(Action.BACK)
+            .setTitle(screenTitle.ifBlank { "Playlists" })
+            .setItemSize(GridTemplate.ITEM_SIZE_LARGE)
+            .setLoading(isLoading)
+
+        if (!isLoading) {
+            val maxItems = currentGridLimit()
+            val listBuilder = ItemList.Builder()
+                .setNoItemsMessage("Nothing here yet")
+            val fallback = CarIcon.Builder(
+                IconCompat.createWithResource(carContext, R.drawable.ic_shortcut_playlist)
+            ).build()
+
+            playlists.take(maxItems).forEach { playlist ->
+                val count = playlist.songIds.size
+                val isCloud = playlist.source == "YOUTUBE" ||
+                    playlist.id.startsWith("yt_") ||
+                    playlist.id.startsWith("youtube_")
+                val title = playlist.name.ifBlank { "Untitled playlist" }
+                val subtitle = when {
+                    count == 1 -> "1 song"
+                    count > 0 -> "$count songs"
+                    isCloud -> "YouTube Playlist"
+                    else -> "0 songs"
+                }
+                listBuilder.addItem(
+                    GridItem.Builder()
+                        .setTitle(title)
+                        .setText(subtitle)
+                        .setImage(icons[playlist.id] ?: fallback, GridItem.IMAGE_TYPE_LARGE)
+                        .setOnClickListener {
+                            state.pushScreenSafely(
+                                screenManager,
+                                AutoMediaListScreen(
+                                    carContext,
+                                    state,
+                                    Mode.PLAYLIST_SONGS,
+                                    title,
+                                    playlist.id
+                                )
+                            )
+                        }
+                        .build()
+                )
+            }
+            builder.setSingleList(listBuilder.build())
+        }
+
+        state.nowPlayingFab(screenManager)?.let { builder.addAction(it) }
+        return builder.build()
+    }
+
     @Suppress("DEPRECATION")
     override fun onGetTemplate(): Template {
+        if (mode == Mode.PLAYLISTS) {
+            return buildPlaylistsGridTemplate()
+        }
+
         val builder = ListTemplate.Builder()
             .setHeaderAction(Action.BACK)
             .setTitle(screenTitle.ifBlank { "Library" })
@@ -198,35 +292,6 @@ class AutoMediaListScreen(
                 .setNoItemsMessage("Nothing here yet")
 
             when (mode) {
-                Mode.PLAYLISTS -> {
-                    val fallback = CarIcon.Builder(
-                        IconCompat.createWithResource(carContext, R.drawable.ic_shortcut_playlist)
-                    ).build()
-                    playlists.take(maxItems).forEach { playlist ->
-                        val count = playlist.songIds.size
-                        val title = playlist.name.ifBlank { "Untitled playlist" }
-                        listBuilder.addItem(
-                            Row.Builder()
-                                .setTitle(title)
-                                .addText(if (count == 1) "1 song" else "$count songs")
-                                .setImage(icons[playlist.id] ?: fallback, Row.IMAGE_TYPE_LARGE)
-                                .setBrowsable(true)
-                                .setOnClickListener {
-                                    state.pushScreenSafely(
-                                        screenManager,
-                                        AutoMediaListScreen(
-                                            carContext,
-                                            state,
-                                            Mode.PLAYLIST_SONGS,
-                                            title,
-                                            playlist.id
-                                        )
-                                    )
-                                }
-                                .build()
-                        )
-                    }
-                }
                 Mode.ALBUMS -> {
                     val fallback = CarIcon.Builder(
                         IconCompat.createWithResource(carContext, R.drawable.rounded_album_24)

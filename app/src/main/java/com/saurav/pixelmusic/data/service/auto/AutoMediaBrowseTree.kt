@@ -464,10 +464,27 @@ class AutoMediaBrowseTree @Inject constructor(
             CONTEXT_TYPE_PLAYLIST -> {
                 val playlistId = contextId ?: return emptyList()
                 val playlist = playlistPreferencesRepository.userPlaylistsFlow.first()
-                    .find { it.id == playlistId } ?: return emptyList()
-                val songs = musicRepository.getSongsByIdsOnce(playlist.songIds)
-                val songsById = songs.associateBy { it.id }
-                playlist.songIds.mapNotNull { id -> songsById[id] }
+                    .find { it.id == playlistId }
+                val localSongs = if (playlist != null && playlist.songIds.isNotEmpty()) {
+                    val songs = musicRepository.getSongsByIdsOnce(playlist.songIds)
+                    val songsById = songs.associateBy { it.id }
+                    playlist.songIds.mapNotNull { id -> songsById[id] }
+                } else {
+                    emptyList()
+                }
+                val isCloudPlaylist = playlist?.source == "YOUTUBE" ||
+                    playlistId.startsWith("yt_") ||
+                    playlistId.startsWith("youtube_")
+                if (isCloudPlaylist && (localSongs.isEmpty() || (playlist != null && localSongs.size < playlist.songIds.size))) {
+                    val fetched = runCatching { editionHooks.fetchYoutubePlaylistSongs(playlistId) }
+                        .getOrDefault(emptyList())
+                    if (fetched.isNotEmpty()) {
+                        fetched.forEach(::cacheOnlineSong)
+                        runCatching { musicRepository.insertYoutubeSongs(fetched) }
+                        return fetched
+                    }
+                }
+                localSongs
             }
             CONTEXT_TYPE_YT_HISTORY -> {
                 cachedYtHistorySongs.ifEmpty {
