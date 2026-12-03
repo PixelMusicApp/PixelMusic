@@ -133,18 +133,7 @@ class AutoMediaBrowseTree @Inject constructor(
                 playableStyle = MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_LIST_ITEM
             )
         )
-        if (editionHooks.hasYoutubeLoginCookie()) {
-            items.add(
-                buildBrowsableItem(
-                    mediaId = YT_HISTORY_ID,
-                    title = "YT Music History",
-                    artworkUri = null,
-                    mediaType = MediaMetadata.MEDIA_TYPE_FOLDER_MIXED,
-                    browsableStyle = MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_LIST_ITEM,
-                    playableStyle = MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_LIST_ITEM
-                )
-            )
-        }
+
         return items
     }
 

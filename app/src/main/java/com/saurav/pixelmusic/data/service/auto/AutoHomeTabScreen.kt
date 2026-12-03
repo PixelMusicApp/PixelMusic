@@ -36,15 +36,14 @@ class AutoHomeTabScreen(
     private var activeTabId: String = TAB_HOME
     private var isLoadingHome: Boolean = true
     private var isLoadingRecent: Boolean = true
-    private var isLoadingFavorites: Boolean = true
     private var isLoadingLibrary: Boolean = true
 
     private var quickPickSongs: List<Song> = emptyList()
     private var quickPickIcons: Map<String, CarIcon> = emptyMap()
     private var recentSongs: List<Song> = emptyList()
     private var recentIcons: Map<String, CarIcon> = emptyMap()
-    private var favoriteSongs: List<Song> = emptyList()
-    private var favoriteIcons: Map<String, CarIcon> = emptyMap()
+    private val queueIcons = mutableMapOf<String, CarIcon>()
+    private var queueIconsJob: Job? = null
 
     private var likedCount: Int = 0
     private var playlistCount: Int = 0
@@ -66,6 +65,8 @@ class AutoHomeTabScreen(
                 state.removeStateListener(stateListener)
                 loadJob?.cancel()
                 loadJob = null
+                queueIconsJob?.cancel()
+                queueIconsJob = null
             }
         })
     }
@@ -115,12 +116,6 @@ class AutoHomeTabScreen(
             isLoadingRecent = false
             invalidate()
 
-            val loadedFavorites = runCatching {
-                state.musicRepository.getFavoriteSongsPage(limit = listLimit, offset = 0)
-            }.getOrDefault(emptyList())
-            favoriteSongs = loadedFavorites
-            isLoadingFavorites = false
-
             likedCount = runCatching { state.musicRepository.getFavoriteSongCountFlow().first() }.getOrDefault(0)
             playlistCount = runCatching { state.playlistPreferencesRepository.userPlaylistsFlow.first().size }.getOrDefault(0)
             albumCount = runCatching { state.musicRepository.getAllAlbumsOnce().size }.getOrDefault(0)
@@ -135,9 +130,6 @@ class AutoHomeTabScreen(
 
             recentIcons = loadSongIcons(fullRecent.take(20))
             if (activeTabId == TAB_RECENT) invalidate()
-
-            favoriteIcons = loadSongIcons(loadedFavorites.take(20))
-            if (activeTabId == TAB_FAVORITES) invalidate()
         }
     }
 
@@ -156,14 +148,14 @@ class AutoHomeTabScreen(
     override fun onGetTemplate(): Template {
         val activeContent = when (activeTabId) {
             TAB_RECENT -> buildRecentTemplate()
-            TAB_FAVORITES -> buildFavoritesTemplate()
+            TAB_QUEUE -> buildQueueTemplate()
             TAB_LIBRARY -> buildLibraryTemplate()
             else -> buildHomeTemplate()
         }
 
         val homeIcon = CarIcon.Builder(IconCompat.createWithResource(carContext, R.drawable.home_24_rounded_filled)).build()
         val recentIcon = CarIcon.Builder(IconCompat.createWithResource(carContext, R.drawable.ic_auto_history)).build()
-        val favoritesIcon = CarIcon.Builder(IconCompat.createWithResource(carContext, R.drawable.round_favorite_24)).build()
+        val queueIcon = CarIcon.Builder(IconCompat.createWithResource(carContext, R.drawable.rounded_queue_music_24)).build()
         val libraryIcon = CarIcon.Builder(IconCompat.createWithResource(carContext, R.drawable.round_library_music_24)).build()
 
         return TabTemplate.Builder(object : TabTemplate.TabCallback {
@@ -189,9 +181,9 @@ class AutoHomeTabScreen(
             )
             .addTab(
                 Tab.Builder()
-                    .setTitle("Favorites")
-                    .setIcon(favoritesIcon)
-                    .setContentId(TAB_FAVORITES)
+                    .setTitle("Queue")
+                    .setIcon(queueIcon)
+                    .setContentId(TAB_QUEUE)
                     .build()
             )
             .addTab(
@@ -274,54 +266,74 @@ class AutoHomeTabScreen(
         return builder.build()
     }
 
-    private fun buildFavoritesTemplate(): Template {
+    private fun buildQueueTemplate(): Template {
+        val browser = state.currentBrowser()
         val builder = ListTemplate.Builder()
-            .setLoading(isLoadingFavorites)
+            .setLoading(false)
 
-        if (!isLoadingFavorites) {
-            val maxItems = currentListLimit()
-            val listBuilder = ItemList.Builder()
-                .setNoItemsMessage("No liked songs yet")
+        val maxItems = currentListLimit()
+        val listBuilder = ItemList.Builder()
+            .setNoItemsMessage("Queue is empty")
 
-            val includeShuffle = favoriteSongs.size >= 2 && maxItems >= 2
-            if (includeShuffle) {
-                val shuffleIcon = CarIcon.Builder(
-                    IconCompat.createWithResource(carContext, R.drawable.ic_shortcut_shuffle)
-                ).build()
-                listBuilder.addItem(
-                    Row.Builder()
-                        .setTitle("Shuffle Favorites")
-                        .addText("Play ${favoriteSongs.size} liked tracks in random order")
-                        .setImage(shuffleIcon, Row.IMAGE_TYPE_ICON)
-                        .setOnClickListener {
-                            state.playSongs(favoriteSongs.shuffled(), 0)
-                            state.openNowPlaying(screenManager)
-                        }
-                        .build()
-                )
+        if (browser != null && browser.mediaItemCount > 0) {
+            val total = browser.mediaItemCount
+            val currentIdx = browser.currentMediaItemIndex.coerceIn(0, total - 1)
+            val startIdx = if (total <= maxItems) {
+                0
+            } else {
+                currentIdx.coerceAtMost((total - maxItems).coerceAtLeast(0))
             }
+            val endIdx = (startIdx + maxItems).coerceAtMost(total)
 
-            val songSlots = if (includeShuffle) (maxItems - 1).coerceAtLeast(0) else maxItems
             val placeholderIcon = CarIcon.Builder(
                 IconCompat.createWithResource(carContext, R.drawable.ic_music_placeholder)
             ).build()
 
-            favoriteSongs.take(songSlots).forEachIndexed { index, song ->
+            val missingArt = mutableListOf<Pair<String, String>>()
+
+            for (idx in startIdx until endIdx) {
+                val item = browser.getMediaItemAt(idx)
+                val meta = item.mediaMetadata
+                val title = meta.title?.toString()?.takeIf { it.isNotBlank() } ?: "Unknown track"
+                val artist = meta.artist?.toString()?.takeIf { it.isNotBlank() } ?: "Unknown artist"
+                val subtitle = if (idx == currentIdx) "Now Playing • $artist" else artist
+                val artUri = meta.artworkUri?.toString()
+                val icon = queueIcons[item.mediaId] ?: placeholderIcon
+                if (!artUri.isNullOrBlank() && !queueIcons.containsKey(item.mediaId)) {
+                    missingArt.add(item.mediaId to artUri)
+                }
+
                 listBuilder.addItem(
                     Row.Builder()
-                        .setTitle(song.title.ifBlank { "Unknown track" })
-                        .addText(song.displayArtist.ifBlank { "Unknown artist" })
-                        .setImage(favoriteIcons[song.id] ?: placeholderIcon, Row.IMAGE_TYPE_LARGE)
+                        .setTitle(title)
+                        .addText(subtitle)
+                        .setImage(icon, Row.IMAGE_TYPE_LARGE)
                         .setOnClickListener {
-                            state.playSongs(favoriteSongs, index)
+                            state.playQueueIndex(idx)
                             state.openNowPlaying(screenManager)
                         }
                         .build()
                 )
             }
-            builder.setSingleList(listBuilder.build())
+
+            if (missingArt.isNotEmpty() && queueIconsJob?.isActive != true) {
+                queueIconsJob = state.sessionScope.launch {
+                    val loaded = coroutineScope {
+                        missingArt.take(20).map { (id, uri) ->
+                            async {
+                                id to state.loadArtworkCarIcon(uri, R.drawable.ic_music_placeholder)
+                            }
+                        }.awaitAll()
+                    }
+                    queueIcons.putAll(loaded)
+                    if (activeTabId == TAB_QUEUE) {
+                        invalidate()
+                    }
+                }
+            }
         }
 
+        builder.setSingleList(listBuilder.build())
         state.nowPlayingFab(screenManager)?.let { builder.addAction(it) }
         return builder.build()
     }
@@ -411,25 +423,7 @@ class AutoHomeTabScreen(
                 }
             )
 
-            if (state.editionHooks.hasYoutubeLoginCookie()) {
-                rows.add(
-                    buildCategoryRow(
-                        title = "YT Music History",
-                        subtitle = "Recently streamed",
-                        iconRes = R.drawable.ic_yt_music
-                    ) {
-                        state.pushScreenSafely(
-                            screenManager,
-                            AutoMediaListScreen(
-                                carContext,
-                                state,
-                                AutoMediaListScreen.Mode.YT_HISTORY,
-                                "YT Music History"
-                            )
-                        )
-                    }
-                )
-            }
+
 
             rows.take(maxItems).forEach { listBuilder.addItem(it) }
             builder.setSingleList(listBuilder.build())
@@ -460,7 +454,7 @@ class AutoHomeTabScreen(
     companion object {
         private const val TAB_HOME = "tab_home"
         private const val TAB_RECENT = "tab_recent"
-        private const val TAB_FAVORITES = "tab_favorites"
+        private const val TAB_QUEUE = "tab_queue"
         private const val TAB_LIBRARY = "tab_library"
     }
 }

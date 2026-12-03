@@ -32,6 +32,7 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import androidx.media3.session.MediaBrowser
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionToken
@@ -160,6 +161,10 @@ class PixelMusicCarSession(
                     registerPlatformToken(browser)
                     browser.addListener(object : Player.Listener {
                         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                            state.onTrackOrPlaybackChanged()
+                        }
+
+                        override fun onTimelineChanged(timeline: Timeline, reason: Int) {
                             state.onTrackOrPlaybackChanged()
                         }
 
@@ -417,6 +422,16 @@ class AutoCarSessionState(
 
     fun seekTo(positionMs: Long) {
         currentBrowser()?.seekTo(positionMs.coerceAtLeast(0L))
+    }
+
+    fun playQueueIndex(index: Int) {
+        val browser = currentBrowser() ?: return
+        if (index < 0 || index >= browser.mediaItemCount) return
+        browser.seekToDefaultPosition(index)
+        if (browser.playbackState == Player.STATE_IDLE) {
+            browser.prepare()
+        }
+        browser.play()
     }
 
     fun openNowPlaying(screenManager: ScreenManager) {
