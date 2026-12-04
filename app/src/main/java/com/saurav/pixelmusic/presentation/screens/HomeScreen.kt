@@ -865,6 +865,74 @@ fun HomeScreen(
                         }
                     }
 
+                    if (!com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION && homeStatsOverview != null) {
+                        item(
+                            key = "wrapped_home_banner",
+                            contentType = "wrapped_home_banner"
+                        ) {
+                            val currentYear = remember { java.time.LocalDate.now().year }
+                            androidx.compose.material3.Card(
+                                onClick = { navController.navigateSafely(Screen.Wrapped.createRoute(currentYear)) },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp),
+                                shape = racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape(
+                                    cornerRadiusTL = 28.dp,
+                                    smoothnessAsPercentTR = 60,
+                                    cornerRadiusBR = 28.dp,
+                                    smoothnessAsPercentTL = 60,
+                                    cornerRadiusBL = 28.dp,
+                                    smoothnessAsPercentBR = 60,
+                                    cornerRadiusTR = 28.dp,
+                                    smoothnessAsPercentBL = 60
+                                ),
+                                colors = androidx.compose.material3.CardDefaults.cardColors(
+                                    containerColor = MaterialTheme.colorScheme.tertiaryContainer
+                                ),
+                                elevation = androidx.compose.material3.CardDefaults.cardElevation(defaultElevation = 0.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 22.dp, vertical = 18.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Text(
+                                            text = "PixelMusic Wrapped $currentYear",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onTertiaryContainer
+                                        )
+                                        Text(
+                                            text = "Relive your top tracks, artists & listening persona",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.85f)
+                                        )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .size(40.dp)
+                                            .clip(CircleShape)
+                                            .background(MaterialTheme.colorScheme.tertiary),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.AutoAwesome,
+                                            contentDescription = "Open Wrapped",
+                                            tint = MaterialTheme.colorScheme.onTertiary,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     if (homeStatsOverview != null) {
                         item(
                             key = "listening_stats_preview",

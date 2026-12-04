@@ -2,10 +2,20 @@
 
 package com.saurav.pixelmusic.presentation.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -41,6 +51,9 @@ import com.saurav.pixelmusic.ui.modifiers.scrollMotionBlur
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.res.painterResource
@@ -118,6 +131,11 @@ import com.saurav.pixelmusic.presentation.components.ExpressiveTopBarContent
 import com.saurav.pixelmusic.presentation.components.MiniPlayerHeight
 import com.saurav.pixelmusic.presentation.components.SmartImage
 import com.saurav.pixelmusic.presentation.screens.TabAnimation
+import com.saurav.pixelmusic.BuildConfig
+import com.saurav.pixelmusic.data.model.Song
+import com.saurav.pixelmusic.presentation.navigation.Screen
+import com.saurav.pixelmusic.presentation.navigation.navigateSafely
+import com.saurav.pixelmusic.presentation.viewmodel.PlayerViewModel
 import com.saurav.pixelmusic.presentation.viewmodel.StatsViewModel
 import com.saurav.pixelmusic.utils.formatListeningDurationCompact
 import com.saurav.pixelmusic.utils.formatListeningDurationLong
@@ -140,6 +158,7 @@ private const val PULL_TO_REFRESH_MIN_DURATION_MS = 3500L
 @Composable
 fun StatsScreen(
     navController: NavController,
+    playerViewModel: PlayerViewModel? = null,
     statsViewModel: StatsViewModel = hiltViewModel()
 ) {
     val uiState by statsViewModel.uiState.collectAsStateWithLifecycle()
@@ -270,69 +289,130 @@ fun StatsScreen(
             } else {
                 val showDailyRhythm = summary?.range == StatsTimeRange.DAY || summary?.range == StatsTimeRange.WEEK
 
-                LazyColumn(
-                    state = lazyListState,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .scrollMotionBlur(lazyListState = lazyListState),
-                    contentPadding = PaddingValues(
-                        top = currentTopBarHeightDp + tabsHeight + tabIndicatorExtraSpacing + tabContentSpacing + 0.dp,
-                        bottom = MiniPlayerHeight + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 16.dp
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(24.dp)
-                ) {
-                    item(key = "hero_section") {
-                        StatsHeroSection(
-                            summary = summary,
-                            modifier = Modifier.padding(horizontal = 20.dp)
-                        )
-                    }
-                    item {
-                        ListeningTimelineSection(
-                            summary = summary,
-                            selectedMetric = selectedTimelineMetric,
-                            onMetricSelected = { selectedTimelineMetric = it },
-                            modifier = Modifier.padding(horizontal = 20.dp)
-                        )
-                    }
-                    item {
-                        CategoryMetricsSection(
-                            summary = summary,
-                            selectedDimension = selectedCategoryDimension,
-                            onDimensionSelected = { selectedCategoryDimension = it },
-                            modifier = Modifier.padding(horizontal = 20.dp)
-                        )
-                    }
+                AnimatedContent(
+                    targetState = uiState.selectedRange,
+                    transitionSpec = {
+                        (fadeIn(tween(650, easing = FastOutSlowInEasing)) +
+                            scaleIn(initialScale = 0.97f, animationSpec = tween(700, easing = FastOutSlowInEasing)))
+                            .togetherWith(fadeOut(tween(450, easing = FastOutSlowInEasing)))
+                    },
+                    label = "stats_range_transition"
+                ) { _ ->
+                    LazyColumn(
+                        state = lazyListState,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .scrollMotionBlur(lazyListState = lazyListState),
+                        contentPadding = PaddingValues(
+                            top = currentTopBarHeightDp + tabsHeight + tabIndicatorExtraSpacing + tabContentSpacing + 0.dp,
+                            bottom = MiniPlayerHeight + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 16.dp
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(24.dp)
+                    ) {
+                        if (!BuildConfig.IS_OFFLINE_EDITION) {
+                            item(key = "wrapped_banner") {
+                                WrappedEntryBannerCard(
+                                    onClick = { navController.navigateSafely(Screen.Wrapped.createRoute()) },
+                                    modifier = Modifier.padding(horizontal = 20.dp)
+                                )
+                            }
+                        }
+                        item(key = "hero_section") {
+                            StatsHeroSection(
+                                summary = summary,
+                                modifier = Modifier.padding(horizontal = 20.dp)
+                            )
+                        }
+                        if (!BuildConfig.IS_OFFLINE_EDITION && showDailyRhythm && summary?.dayListeningDistribution != null) {
+                            item(key = "daily_rhythm_card") {
+                                DailyRhythmCard(
+                                    distribution = summary.dayListeningDistribution,
+                                    modifier = Modifier.padding(horizontal = 20.dp)
+                                )
+                            }
+                        }
+                        if (!BuildConfig.IS_OFFLINE_EDITION && summary != null && summary.totalPlayCount > 0) {
+                            item(key = "discovery_repeat_card") {
+                                DiscoveryVsRepeatCard(
+                                    summary = summary,
+                                    modifier = Modifier.padding(horizontal = 20.dp)
+                                )
+                            }
+                        }
+                        item {
+                            ListeningTimelineSection(
+                                summary = summary,
+                                selectedMetric = selectedTimelineMetric,
+                                onMetricSelected = { selectedTimelineMetric = it },
+                                modifier = Modifier.padding(horizontal = 20.dp)
+                            )
+                        }
+                        item {
+                            CategoryMetricsSection(
+                                summary = summary,
+                                selectedDimension = selectedCategoryDimension,
+                                onDimensionSelected = { selectedCategoryDimension = it },
+                                modifier = Modifier.padding(horizontal = 20.dp)
+                            )
+                        }
 
-                    item {
-                        ListeningHabitsCard(
-                            summary = summary,
-                            modifier = Modifier.padding(horizontal = 20.dp)
-                        )
-                    }
-                    item {
-                        TopArtistsCard(
-                            summary = summary,
-                            modifier = Modifier.padding(horizontal = 20.dp)
-                        )
-                    }
-                    item {
-                        TopAlbumsCard(
-                            summary = summary,
-                            modifier = Modifier.padding(horizontal = 20.dp)
-                        )
-                    }
-                    item {
-                        TrackConcentrationCard(
-                            summary = summary,
-                            modifier = Modifier.padding(horizontal = 20.dp)
-                        )
-                    }
-                    item {
-                        SongStatsCard(
-                            summary = summary,
-                            modifier = Modifier.padding(horizontal = 20.dp)
-                        )
+                        item {
+                            ListeningHabitsCard(
+                                summary = summary,
+                                modifier = Modifier.padding(horizontal = 20.dp)
+                            )
+                        }
+                        item {
+                            TopArtistsCard(
+                                summary = summary,
+                                modifier = Modifier.padding(horizontal = 20.dp)
+                            )
+                        }
+                        item {
+                            TopAlbumsCard(
+                                summary = summary,
+                                modifier = Modifier.padding(horizontal = 20.dp)
+                            )
+                        }
+                        item {
+                            TrackConcentrationCard(
+                                summary = summary,
+                                modifier = Modifier.padding(horizontal = 20.dp)
+                            )
+                        }
+                        item {
+                            SongStatsCard(
+                                summary = summary,
+                                onPlaySong = if (!BuildConfig.IS_OFFLINE_EDITION && playerViewModel != null) {
+                                    { songSummary ->
+                                        val ytId = songSummary.songId.removePrefix("youtube_")
+                                            .takeIf { it.isNotBlank() && songSummary.songId.startsWith("youtube_") }
+                                        val resolved = Song.emptySong().copy(
+                                            id = songSummary.songId,
+                                            title = songSummary.title,
+                                            artist = songSummary.artist,
+                                            albumArtUriString = songSummary.albumArtUri,
+                                            youtubeId = ytId,
+                                            contentUriString = if (!ytId.isNullOrBlank()) "youtube://$ytId" else ""
+                                        )
+                                        playerViewModel.playSong(resolved)
+                                    }
+                                } else null,
+                                onSaveTopPlaylist = if (!BuildConfig.IS_OFFLINE_EDITION) {
+                                    { rangeLabel, songIds ->
+                                        statsViewModel.saveTopSongsPlaylist(
+                                            name = "Top Tracks · $rangeLabel",
+                                            songIds = songIds
+                                        ) { createdId ->
+                                            if (createdId != null) {
+                                                navController.navigateSafely(Screen.PlaylistDetail.createRoute(createdId))
+                                            }
+                                        }
+                                    }
+                                } else null,
+                                modifier = Modifier.padding(horizontal = 20.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -398,34 +478,303 @@ private fun StatsHeroSection(
     modifier: Modifier = Modifier
 ) {
     val hasData = (summary?.totalDurationMs ?: 0L) > 0 || (summary?.totalPlayCount ?: 0) > 0
-    
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(IntrinsicSize.Min),
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        // Time Card - Primary Container
-        HeroCard(
-            title = stringResource(R.string.presentation_batch_g_stats_hero_listening),
-            value = if (hasData) formatListeningDurationCompact(summary?.totalDurationMs ?: 0L) else "--",
-            containerColor = MaterialTheme.colorScheme.primaryContainer,
-            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxHeight()
-        )
 
-        // Plays Card - Tertiary Container
-        HeroCard(
-            title = stringResource(R.string.presentation_batch_g_stats_hero_plays),
-            value = if (hasData) "${summary?.totalPlayCount ?: 0}" else "--",
-            containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-            contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Row(
             modifier = Modifier
-                .weight(1f)
-                .fillMaxHeight()
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            // Time Card - Primary Container
+            HeroCard(
+                title = stringResource(R.string.presentation_batch_g_stats_hero_listening),
+                value = if (hasData) formatListeningDurationCompact(summary?.totalDurationMs ?: 0L) else "--",
+                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+            )
+
+            // Plays Card - Tertiary Container
+            HeroCard(
+                title = stringResource(R.string.presentation_batch_g_stats_hero_plays),
+                value = if (hasData) "${summary?.totalPlayCount ?: 0}" else "--",
+                containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+            )
+        }
+
+        if (!BuildConfig.IS_OFFLINE_EDITION && hasData && summary != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                summary.durationDeltaPercent?.let { delta ->
+                    val sign = if (delta >= 0) "+" else ""
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(
+                            text = "$sign$delta% vs prior",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                        )
+                    }
+                }
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(
+                        text = "Streak: ${summary.currentStreakDays}d (Best ${summary.longestStreakDays}d)",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WrappedEntryBannerCard(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val currentYear = remember { java.time.LocalDate.now().year }
+    val shape = remember {
+        AbsoluteSmoothCornerShape(
+            cornerRadiusTL = 28.dp,
+            smoothnessAsPercentTR = 60,
+            cornerRadiusBR = 28.dp,
+            smoothnessAsPercentTL = 60,
+            cornerRadiusBL = 28.dp,
+            smoothnessAsPercentBR = 60,
+            cornerRadiusTR = 28.dp,
+            smoothnessAsPercentBL = 60
         )
+    }
+    Card(
+        onClick = onClick,
+        modifier = modifier.fillMaxWidth(),
+        shape = shape,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 18.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.tertiary),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.AutoAwesome,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onTertiary
+                )
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = "Your $currentYear Wrapped is ready",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onTertiaryContainer
+                )
+                Text(
+                    text = "Top tracks, artists, listening persona & shareable poster",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.85f)
+                )
+            }
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                contentDescription = "Open Wrapped",
+                tint = MaterialTheme.colorScheme.onTertiaryContainer
+            )
+        }
+    }
+}
+
+@Composable
+private fun DailyRhythmCard(
+    distribution: PlaybackStatsRepository.DayListeningDistribution,
+    modifier: Modifier = Modifier
+) {
+    var morningMs = 0L
+    var afternoonMs = 0L
+    var eveningMs = 0L
+    var lateNightMs = 0L
+    distribution.buckets.forEach { bucket ->
+        when (bucket.startMinute / 60) {
+            in 5..11 -> morningMs += bucket.totalDurationMs
+            in 12..16 -> afternoonMs += bucket.totalDurationMs
+            in 17..21 -> eveningMs += bucket.totalDurationMs
+            else -> lateNightMs += bucket.totalDurationMs
+        }
+    }
+    val slots = listOf(
+        "Morning (5am–12pm)" to morningMs,
+        "Afternoon (12pm–5pm)" to afternoonMs,
+        "Evening (5pm–10pm)" to eveningMs,
+        "Late Night (10pm–5am)" to lateNightMs
+    )
+    val maxSlotMs = slots.maxOfOrNull { it.second }?.coerceAtLeast(1L) ?: 1L
+    var animateBars by remember(distribution) { mutableStateOf(false) }
+    LaunchedEffect(distribution) {
+        delay(80)
+        animateBars = true
+    }
+
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(28.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 22.dp, vertical = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Text(
+                text = "Daily Listening Rhythm",
+                style = MaterialTheme.typography.titleLargeEmphasized,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            slots.forEachIndexed { idx, (label, ms) ->
+                val target = (ms.toFloat() / maxSlotMs.toFloat()).coerceIn(0f, 1f)
+                val animatedFraction by animateFloatAsState(
+                    targetValue = if (animateBars) target else 0f,
+                    animationSpec = tween(durationMillis = 1050, delayMillis = idx * 80, easing = FastOutSlowInEasing),
+                    label = "rhythm_slot_$idx"
+                )
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLowest
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = formatListeningDurationCompact(ms),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        LinearProgressIndicator(
+                            progress = { animatedFraction },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(7.dp)
+                                .clip(CircleShape),
+                            color = MaterialTheme.colorScheme.primary,
+                            trackColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DiscoveryVsRepeatCard(
+    summary: PlaybackStatsRepository.PlaybackStatsSummary,
+    modifier: Modifier = Modifier
+) {
+    val total = (summary.newTracksCount + summary.repeatPlaysCount).coerceAtLeast(1)
+    val newRatio = (summary.newTracksCount.toFloat() / total.toFloat()).coerceIn(0.05f, 0.95f)
+    val animatedNewRatio by animateFloatAsState(
+        targetValue = newRatio,
+        animationSpec = tween(durationMillis = 1100, easing = FastOutSlowInEasing),
+        label = "discovery_ratio"
+    )
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(28.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 22.dp, vertical = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = "Discovery vs. Heavy Rotation",
+                style = MaterialTheme.typography.titleLargeEmphasized,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(14.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.tertiaryContainer)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(animatedNewRatio)
+                        .fillMaxHeight()
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primary)
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "New tracks: ${summary.newTracksCount}",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Text(
+                    text = "Replays: ${summary.repeatPlaysCount}",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.tertiary
+                )
+            }
+        }
     }
 }
 
@@ -2041,6 +2390,8 @@ private fun TopAlbumsCard(
 @Composable
 private fun SongStatsCard(
     summary: PlaybackStatsRepository.PlaybackStatsSummary?,
+    onPlaySong: ((PlaybackStatsRepository.SongPlaybackSummary) -> Unit)? = null,
+    onSaveTopPlaylist: ((rangeLabel: String, songIds: List<String>) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
@@ -2063,20 +2414,44 @@ private fun SongStatsCard(
             val maxDuration = songs.maxOfOrNull { it.totalDurationMs }?.coerceAtLeast(1L) ?: 1L
             val positions = remember(songs) { songs.mapIndexed { index, song -> song.songId to index }.toMap() }
 
-            Column(
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = stringResource(R.string.presentation_batch_g_stats_tracks_in_range_title),
-                    style = MaterialTheme.typography.titleLargeEmphasized,
-                    fontWeight = FontWeight.SemiBold,
-                    color = contentColor
-                )
-                Text(
-                    text = stringResource(R.string.presentation_batch_g_stats_tracks_in_range_subtitle),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = supportingColor
-                )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.presentation_batch_g_stats_tracks_in_range_title),
+                        style = MaterialTheme.typography.titleLargeEmphasized,
+                        fontWeight = FontWeight.SemiBold,
+                        color = contentColor
+                    )
+                    Text(
+                        text = stringResource(R.string.presentation_batch_g_stats_tracks_in_range_subtitle),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = supportingColor
+                    )
+                }
+                if (onSaveTopPlaylist != null && songs.isNotEmpty()) {
+                    FilledIconButton(
+                        onClick = {
+                            val label = summary?.range?.displayName ?: "Mix"
+                            onSaveTopPlaylist(label, songs.take(25).map { it.songId })
+                        },
+                        colors = IconButtonDefaults.filledIconButtonColors(
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PlaylistAdd,
+                            contentDescription = "Save Top Tracks Playlist"
+                        )
+                    }
+                }
             }
 
             if (songs.isEmpty()) {
@@ -2110,7 +2485,14 @@ private fun SongStatsCard(
 
                         Surface(
                             shape = RoundedCornerShape(20.dp),
-                            color = rowContainerColor
+                            color = rowContainerColor,
+                            modifier = if (onPlaySong != null) {
+                                Modifier
+                                    .clip(RoundedCornerShape(20.dp))
+                                    .clickable { onPlaySong(songSummary) }
+                            } else {
+                                Modifier
+                            }
                         ) {
                             Column(
                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
