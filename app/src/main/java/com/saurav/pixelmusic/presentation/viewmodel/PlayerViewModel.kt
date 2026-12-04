@@ -1414,19 +1414,34 @@ class PlayerViewModel @Inject constructor(
             initialValue = 0 // Default to Songs tab
         )
 
+    private val defaultLibraryTabs: List<String> =
+        if (com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
+            listOf("SONGS", "ALBUMS", "ARTIST", "PLAYLISTS", "FOLDERS", "LIKED")
+        } else {
+            listOf("SONGS", "ALBUMS", "ARTIST", "PLAYLISTS", "LIKED", "ON_DEVICE", "JAM_HISTORY")
+        }
+
     val libraryTabsFlow: StateFlow<List<String>> = userPreferencesRepository.libraryTabsOrderFlow
         .map { orderJson ->
-            if (orderJson != null) {
+            val decoded = if (orderJson != null) {
                 try {
                     Json.decodeFromString<List<String>>(orderJson)
                 } catch (e: Exception) {
-                    listOf("SONGS", "ALBUMS", "ARTIST", "PLAYLISTS", "FOLDERS", "LIKED")
+                    defaultLibraryTabs
                 }
             } else {
-                listOf("SONGS", "ALBUMS", "ARTIST", "PLAYLISTS", "FOLDERS", "LIKED")
+                defaultLibraryTabs
+            }
+            if (com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
+                decoded.filterNot { it == "ON_DEVICE" || it == "JAM_HISTORY" }
+            } else {
+                val base = decoded.toMutableList()
+                if (!base.contains("ON_DEVICE")) base.add("ON_DEVICE")
+                if (!base.contains("JAM_HISTORY")) base.add("JAM_HISTORY")
+                base
             }
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), listOf("SONGS", "ALBUMS", "ARTIST", "PLAYLISTS", "FOLDERS", "LIKED"))
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), defaultLibraryTabs)
 
     private val _loadedTabs = MutableStateFlow(emptySet<String>())
     private var lastBlockedDirectories: Set<String>? = null
@@ -1448,6 +1463,8 @@ class PlayerViewModel @Inject constructor(
                     LibraryTabId.PLAYLISTS -> SortOption.PLAYLISTS
                     LibraryTabId.FOLDERS -> SortOption.FOLDERS
                     LibraryTabId.LIKED -> SortOption.LIKED
+                    LibraryTabId.ON_DEVICE -> SortOption.SONGS
+                    LibraryTabId.JAM_HISTORY -> emptyList()
                 }
             } finally {
                 Trace.endSection()
@@ -4036,7 +4053,7 @@ class PlayerViewModel @Inject constructor(
                     if (songId != null) {
                         val song = resolveSongFromMediaItem(currentItem)
                         val videoId = song?.youtubeId ?: if (songId.startsWith("youtube_")) songId.substringAfter("youtube_") else null
-                        if (videoId != null && videoId != lastRegisteredVideoId) {
+                        if (videoId != null && videoId != lastRegisteredVideoId && !editionHooks.isPixelJamInRoom.value) {
                             lastRegisteredVideoId = videoId
                             viewModelScope.launch(Dispatchers.IO) {
                                 val playlistId = currentItem.mediaMetadata.extras?.getString("playlistId")

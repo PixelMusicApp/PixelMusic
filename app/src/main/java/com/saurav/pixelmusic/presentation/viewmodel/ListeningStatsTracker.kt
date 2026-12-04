@@ -7,6 +7,7 @@ import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.workDataOf
+import com.saurav.pixelmusic.BuildConfig
 import com.saurav.pixelmusic.data.DailyMixManager
 import com.saurav.pixelmusic.data.database.EngagementDao
 import com.saurav.pixelmusic.data.database.MusicDao
@@ -126,6 +127,9 @@ class ListeningStatsTracker @Inject constructor(
         if (safeSongId == null) {
             return
         }
+        if (shouldIsolateFromStats(safeSongId)) {
+            return
+        }
 
         val nowRealtime = SystemClock.elapsedRealtime()
         val nowEpoch = System.currentTimeMillis()
@@ -225,6 +229,10 @@ class ListeningStatsTracker @Inject constructor(
     ) {
         val safeSongId = songId?.takeIf { it.isNotBlank() }
         if (safeSongId == null) {
+            finalizeCurrentSession()
+            return
+        }
+        if (shouldIsolateFromStats(safeSongId)) {
             finalizeCurrentSession()
             return
         }
@@ -412,6 +420,15 @@ class ListeningStatsTracker @Inject constructor(
         if (delta > 0L) {
             session.accumulatedListeningMs += delta
         }
+    }
+
+    private fun shouldIsolateFromStats(songId: String): Boolean {
+        if (BuildConfig.IS_OFFLINE_EDITION) return false
+        if (editionHooks.isPixelJamInRoom.value) return true
+        val isYoutubeTrack = songId.startsWith("youtube_") ||
+            songId.startsWith("youtube://") ||
+            (songId.length == 11 && songId.all { it.isLetterOrDigit() || it == '-' || it == '_' })
+        return !isYoutubeTrack
     }
 
     private fun normalizeDuration(durationMs: Long, fallbackDurationMs: Long): Long {

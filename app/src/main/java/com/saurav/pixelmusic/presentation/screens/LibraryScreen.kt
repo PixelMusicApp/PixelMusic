@@ -595,8 +595,10 @@ fun LibraryScreen(
                 LibraryTabId.ALBUMS -> isAlbumSelectionMode
                 LibraryTabId.SONGS,
                 LibraryTabId.LIKED,
+                LibraryTabId.ON_DEVICE,
                 LibraryTabId.FOLDERS -> isSelectionMode
-                LibraryTabId.ARTISTS -> false
+                LibraryTabId.ARTISTS,
+                LibraryTabId.JAM_HISTORY -> false
             }
         }
     }
@@ -626,12 +628,14 @@ fun LibraryScreen(
 
                     LibraryTabId.SONGS,
                     LibraryTabId.LIKED,
+                    LibraryTabId.ON_DEVICE,
                     LibraryTabId.FOLDERS -> {
                         multiSelectionState.clearSelection()
                         showMultiSelectionSheet = false
                     }
 
-                    LibraryTabId.ARTISTS -> Unit
+                    LibraryTabId.ARTISTS,
+                    LibraryTabId.JAM_HISTORY -> Unit
                 }
             }
 
@@ -1018,6 +1022,8 @@ fun LibraryScreen(
                         val albumsLazyPagingItems = libraryViewModel.albumsPagingFlow.collectAsLazyPagingItems()
                         val artistsLazyPagingItems = libraryViewModel.artistsPagingFlow.collectAsLazyPagingItems()
                         val favoritePagingItems = libraryViewModel.favoritesPagingFlow.collectAsLazyPagingItems()
+                        val onDeviceSongsLazyPagingItems = libraryViewModel.onDeviceSongsPagingFlow.collectAsLazyPagingItems()
+                        val jamHistoryEntries by libraryViewModel.jamHistoryFlow.collectAsStateWithLifecycle(initialValue = emptyList())
                         val isLibraryLoading by libraryViewModel.isLoadingLibrary.collectAsStateWithLifecycle()
                         val hasCurrentSong by remember(playerViewModel) {
                             playerViewModel.stablePlayerState
@@ -1037,6 +1043,8 @@ fun LibraryScreen(
                             LibraryTabId.PLAYLISTS -> playlistUiState.currentPlaylistSortOption
                             LibraryTabId.LIKED -> playerUiState.currentFavoriteSortOption
                             LibraryTabId.FOLDERS -> playerUiState.currentFolderSortOption
+                            LibraryTabId.ON_DEVICE -> playerUiState.currentSongSortOption
+                            LibraryTabId.JAM_HISTORY -> null
                         }
 
                         val showLocateButton = when (currentTabId) {
@@ -1061,6 +1069,8 @@ fun LibraryScreen(
                                     LibraryTabId.PLAYLISTS -> playlistViewModel.sortPlaylists(option)
                                     LibraryTabId.LIKED -> playerViewModel.sortFavoriteSongs(option)
                                     LibraryTabId.FOLDERS -> playerViewModel.sortFolders(option)
+                                    LibraryTabId.ON_DEVICE -> playerViewModel.sortSongs(option)
+                                    LibraryTabId.JAM_HISTORY -> Unit
                                 }
                             }
                         }
@@ -1172,13 +1182,7 @@ fun LibraryScreen(
                                     onFolderClick = { playerViewModel.navigateToFolder(it) },
                                     onNavigateBack = { playerViewModel.navigateBackFolder() },
                                     isShuffleEnabled = isShuffleEnabled,
-                                    showStorageFilterButton = !com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION && (
-                                            currentTab == LibraryTabId.SONGS ||
-                                            currentTab == LibraryTabId.ALBUMS ||
-                                            currentTab == LibraryTabId.ARTISTS ||
-                                            currentTab == LibraryTabId.LIKED ||
-                                            (ENABLE_FOLDERS_STORAGE_FILTER && currentTab == LibraryTabId.FOLDERS)
-                                    ),
+                                    showStorageFilterButton = false,
                                     currentStorageFilter = playerUiState.currentStorageFilter,
                                     onStorageFilterClick = { playerViewModel.toggleStorageFilter() }
                                 )
@@ -1528,6 +1532,54 @@ onViewToggleChange = { isChecked ->
                                             onRequestCrossFolderLocate = { folderPath ->
                                                 pendingFoldersLocatePath = folderPath
                                                 playerViewModel.navigateToFolder(folderPath)
+                                            }
+                                        )
+                                    }
+
+                                    LibraryTabId.ON_DEVICE -> {
+                                        LibrarySongsTab(
+                                            songs = onDeviceSongsLazyPagingItems,
+                                            isLoading = isLibraryLoading,
+                                            playerViewModel = playerViewModel,
+                                            bottomBarHeight = bottomBarHeightDp,
+                                            onMoreOptionsClick = stableOnMoreOptionsClick,
+                                            isRefreshing = isRefreshing,
+                                            onRefresh = {
+                                                onRefresh()
+                                                onDeviceSongsLazyPagingItems.refresh()
+                                            },
+                                            isSelectionMode = isSelectionMode,
+                                            selectedSongIds = selectedSongIds,
+                                            onSongLongPress = onSongLongPress,
+                                            onSongSelectionToggle = onSongSelectionToggle,
+                                            getSelectionIndex = playerViewModel.multiSelectionStateHolder::getSelectionIndex,
+                                            onLocateCurrentSongVisibilityChanged = { songsShowLocateButton = it },
+                                            onRegisterLocateCurrentSongAction = { songsLocateAction = it },
+                                            sortOption = playerUiState.currentSongSortOption,
+                                            storageFilter = StorageFilter.OFFLINE,
+                                            hasCurrentSong = hasCurrentSong
+                                        )
+                                    }
+
+                                    LibraryTabId.JAM_HISTORY -> {
+                                        val jamCurrentSongId by remember(playerViewModel) {
+                                            playerViewModel.stablePlayerState
+                                                .map { it.currentSong?.id }
+                                                .distinctUntilChanged()
+                                        }.collectAsStateWithLifecycle(initialValue = null)
+
+                                        LibraryJamHistoryTab(
+                                            entries = jamHistoryEntries,
+                                            currentSongId = jamCurrentSongId,
+                                            bottomBarHeight = bottomBarHeightDp,
+                                            onPlayEntry = { entry, queue ->
+                                                playerViewModel.showAndPlaySong(entry.toSong(), queue, "Jam History")
+                                            },
+                                            onRemoveEntry = { videoId ->
+                                                libraryViewModel.removeJamHistoryItem(videoId)
+                                            },
+                                            onClearAll = {
+                                                libraryViewModel.clearJamHistory()
                                             }
                                         )
                                     }
@@ -3305,6 +3357,8 @@ private fun LibraryTabId.iconRes(): Int = when (this) {
     LibraryTabId.PLAYLISTS -> R.drawable.rounded_playlist_play_24
     LibraryTabId.FOLDERS -> R.drawable.rounded_folder_24
     LibraryTabId.LIKED -> R.drawable.round_favorite_24
+    LibraryTabId.ON_DEVICE -> R.drawable.rounded_folder_24
+    LibraryTabId.JAM_HISTORY -> R.drawable.rounded_queue_music_24
 }
 
 private fun LibraryTabId.displayTitle(): String =

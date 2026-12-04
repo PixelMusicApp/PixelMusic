@@ -51,16 +51,25 @@ class AiPlaylistGenerator @Inject constructor(
     ): Result<AiPlaylistGenerationResult> {
         return try {
 
+            val isolatedSongs = if (com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
+                allSongs
+            } else {
+                allSongs.filter { !it.youtubeId.isNullOrBlank() || it.contentUriString.startsWith("youtube://") }
+            }
+
             // Get offline scored candidates to pass to LLM (much smaller context window than the whole library)
             val samplingPool = when {
-                candidateSongs.isNullOrEmpty().not() -> candidateSongs
+                candidateSongs.isNullOrEmpty().not() -> {
+                    if (com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) candidateSongs
+                    else candidateSongs.filter { !it.youtubeId.isNullOrBlank() || it.contentUriString.startsWith("youtube://") }
+                }
                 else -> {
                     val rankedForPrompt = dailyMixManager.getTopCandidatesForAi(
-                        allSongs = allSongs,
+                        allSongs = isolatedSongs,
                         favoriteSongIds = emptySet(),
                         limit = 100
                     )
-                    if (rankedForPrompt.isNotEmpty()) rankedForPrompt else allSongs
+                    if (rankedForPrompt.isNotEmpty()) rankedForPrompt else isolatedSongs
                 }
             }
 
@@ -83,7 +92,7 @@ class AiPlaylistGenerator @Inject constructor(
             }
 
             // Bring in the telemetry digest
-            val userDigest = digestGenerator.generateDigest(allSongs, isSafe)
+            val userDigest = digestGenerator.generateDigest(isolatedSongs, isSafe)
 
             val sanitizedUserPrompt = userPrompt
                 .replace("&", "&amp;")

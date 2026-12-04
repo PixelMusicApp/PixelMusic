@@ -94,8 +94,18 @@ class LibraryStateHolder @Inject constructor(
             _currentStorageFilter,
             userPreferencesRepository.hideLocalMediaFlow
         ) { filter, hideLocal ->
-            if (hideLocal) StorageFilter.ONLINE else filter
+            when {
+                !com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION -> StorageFilter.ONLINE
+                hideLocal -> StorageFilter.ONLINE
+                else -> filter
+            }
         }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val onDeviceSongsPagingFlow: Flow<androidx.paging.PagingData<Song>> =
+        _currentSongSortOption.flatMapLatest { sortOption ->
+            musicRepository.getPaginatedSongs(sortOption, StorageFilter.OFFLINE)
+        }.flowOn(Dispatchers.IO)
 
     // --- Paging flows wired to the local Room DB ---
 

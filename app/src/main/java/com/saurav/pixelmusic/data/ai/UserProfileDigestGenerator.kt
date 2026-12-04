@@ -33,7 +33,12 @@ class UserProfileDigestGenerator @Inject constructor(
      * Safe mode aggressively caps all sections to stay under ~1000 tokens.
      * Full mode provides deep context for maximum personalization quality.
      */
-    suspend fun generateDigest(allSongs: List<Song>, isSafeLimit: Boolean = true): String {
+    suspend fun generateDigest(allSongsInput: List<Song>, isSafeLimit: Boolean = true): String {
+        val allSongs = if (com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
+            allSongsInput
+        } else {
+            allSongsInput.filter { !it.youtubeId.isNullOrBlank() || it.contentUriString.startsWith("youtube://") }
+        }
         val targetLimit = if (isSafeLimit) SAFE_TARGET_CHAR_LIMIT else MAX_TARGET_CHAR_LIMIT
         val listenedLimit = if (isSafeLimit) SAFE_LISTENED_LIMIT else FULL_LISTENED_LIMIT
         val discoveryLimit = if (isSafeLimit) SAFE_DISCOVERY_LIMIT else FULL_DISCOVERY_LIMIT

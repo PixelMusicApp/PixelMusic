@@ -194,7 +194,12 @@ class DailyMixStateHolder @Inject constructor(
     ) {
         updateJob?.cancel()
         updateJob = scope?.launch(Dispatchers.IO) {
-            val localSongs = musicRepository.getAllSongsOnce()
+            val rawSongs = musicRepository.getAllSongsOnce()
+            val localSongs = if (com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
+                rawSongs
+            } else {
+                rawSongs.filter { !it.youtubeId.isNullOrBlank() || it.contentUriString.startsWith("youtube://") }
+            }
             val candidatePool = buildEnrichedCandidatePool(localSongs, forceRefresh)
             if (candidatePool.isNotEmpty()) {
                 val favoriteIds = favoriteSongIdsFlow.first()

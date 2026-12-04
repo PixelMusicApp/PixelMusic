@@ -292,7 +292,10 @@ class QuickPicksViewModel @Inject constructor(
             localHistoryList.map { it.songId }
         ).distinct()
         val localTopSongs = try {
-            if (allLookupIds.isNotEmpty()) musicRepository.getSongsByIdsOnce(allLookupIds) else emptyList()
+            if (allLookupIds.isNotEmpty()) {
+                musicRepository.getSongsByIdsOnce(allLookupIds)
+                    .filter { !it.youtubeId.isNullOrBlank() || it.contentUriString.startsWith("youtube://") }
+            } else emptyList()
         } catch (e: Exception) {
             emptyList()
         }
@@ -373,39 +376,15 @@ class QuickPicksViewModel @Inject constructor(
             }
         }
 
-        // Priority 4: Favorites
-        localFavoritesList.forEach { favoriteSong ->
-            val yId = favoriteSong.youtubeId ?: extractCleanYoutubeId(favoriteSong.id) ?: extractCleanYoutubeId(favoriteSong.contentUriString)
-            if (!yId.isNullOrBlank()) {
-                seedSongs.add(yId to favoriteSong.artist)
-            }
-        }
-
-        // Fallback seed resolution for local-only tracks without YouTube IDs (capped timeout so refresh stays fast)
-        if (seedSongs.distinctBy { it.first }.size < 2) {
-            val localSeedCandidates = (userTopPlayedSongs + localFavoritesList)
-                .filter { it.title.isNotBlank() && it.artist.isNotBlank() && !it.artist.equals("<unknown>", ignoreCase = true) }
-                .distinctBy { "${it.title.lowercase()}|${it.artist.lowercase()}" }
-                .let { if (isManualRefresh) it.take(6).shuffled().take(2) else it.take(2) }
-
-            val resolvedLocalSeeds = localSeedCandidates.map { song ->
-                async(Dispatchers.IO) {
-                    withTimeoutOrNull(2_000L) {
-                        try {
-                            val query = "${song.title} ${song.artist}".trim()
-                            val searchRes = YouTube.search(query, YouTube.SearchFilter.FILTER_SONG).getOrNull()
-                            val matchedSong = searchRes?.items?.filterIsInstance<SongItem>()?.firstOrNull()
-                            if (matchedSong != null && matchedSong.id.isNotBlank()) {
-                                matchedSong.id to song.artist
-                            } else null
-                        } catch (e: Exception) {
-                            null
-                        }
-                    }
+        // Priority 4: YTM Favorites only (on-device songs excluded from YTM recommendations)
+        localFavoritesList
+            .filter { !it.youtubeId.isNullOrBlank() || it.contentUriString.startsWith("youtube://") }
+            .forEach { favoriteSong ->
+                val yId = favoriteSong.youtubeId ?: extractCleanYoutubeId(favoriteSong.id) ?: extractCleanYoutubeId(favoriteSong.contentUriString)
+                if (!yId.isNullOrBlank()) {
+                    seedSongs.add(yId to favoriteSong.artist)
                 }
-            }.mapNotNull { it.await() }
-            seedSongs.addAll(resolvedLocalSeeds)
-        }
+            }
 
         // Deduplicate seeds while preserving priority order (top listened tracks first)
         val prioritizedSeedSongs = seedSongs.distinctBy { it.first }

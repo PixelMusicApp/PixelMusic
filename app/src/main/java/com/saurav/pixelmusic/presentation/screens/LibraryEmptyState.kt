@@ -142,6 +142,18 @@ private fun libraryEmptySpec(
             titleRes = R.string.lib_empty_playlists_title,
             subtitleRes = R.string.lib_empty_playlists_subtitle
         )
+
+        LibraryTabId.ON_DEVICE -> LibraryEmptySpec(
+            iconRes = R.drawable.rounded_folder_24,
+            titleRes = R.string.lib_empty_songs_offline_title,
+            subtitleRes = R.string.lib_empty_songs_offline_subtitle
+        )
+
+        LibraryTabId.JAM_HISTORY -> LibraryEmptySpec(
+            iconRes = R.drawable.rounded_queue_music_24,
+            titleRes = R.string.lib_empty_jam_title,
+            subtitleRes = R.string.lib_empty_jam_subtitle
+        )
     }
 }
 

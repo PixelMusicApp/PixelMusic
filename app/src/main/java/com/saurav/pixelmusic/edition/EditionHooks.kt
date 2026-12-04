@@ -11,6 +11,7 @@ import com.saurav.pixelmusic.data.database.MusicDao
 import com.saurav.pixelmusic.data.model.Album
 import com.saurav.pixelmusic.data.model.Artist
 import android.content.SharedPreferences
+import com.saurav.pixelmusic.data.model.JamHistoryEntry
 import com.saurav.pixelmusic.data.model.Playlist
 import com.saurav.pixelmusic.data.model.SearchFilterType
 import com.saurav.pixelmusic.data.model.SearchResultItem
@@ -475,6 +476,12 @@ interface EditionHooks {
     fun resetAndReseedAutoQueue()
 
     fun onPlayerSeekTo(song: Song?, positionMs: Long, isPlaying: Boolean)
+
+    fun observeJamHistory(): Flow<List<JamHistoryEntry>> = kotlinx.coroutines.flow.flowOf(emptyList())
+
+    suspend fun clearJamHistory() {}
+
+    suspend fun removeJamHistoryItem(videoId: String) {}
 }
 
 object EditionHooksRegistry {

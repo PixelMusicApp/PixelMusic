@@ -15,6 +15,7 @@ import com.saurav.pixelmusic.data.lastfm.LastFM
 import com.saurav.pixelmusic.data.model.Album
 import com.saurav.pixelmusic.data.model.Artist
 import com.saurav.pixelmusic.data.model.ArtistRef
+import com.saurav.pixelmusic.data.model.JamHistoryEntry
 import com.saurav.pixelmusic.data.model.Playlist
 import com.saurav.pixelmusic.data.model.SearchFilterType
 import com.saurav.pixelmusic.data.model.SearchResultItem
@@ -33,6 +34,7 @@ import com.saurav.pixelmusic.data.remote.youtube.YoutubeHelper
 import com.saurav.pixelmusic.data.remote.youtube.toNativeSong
 import com.saurav.pixelmusic.data.remote.youtube.upgradeThumbnailUrlToHighQuality
 import com.saurav.pixelmusic.data.repository.MusicRepository
+import com.saurav.pixelmusic.data.session.JamHistoryRepository
 import com.saurav.pixelmusic.data.session.PixelJamConnectionState
 import com.saurav.pixelmusic.data.session.PixelJamManager
 import com.saurav.pixelmusic.R
@@ -94,6 +96,7 @@ class YtmEditionHooks @Inject constructor(
     private val exoCache: ExoCache,
     private val datastoreRepository: DatastoreRepository,
     private val pixelJamManager: PixelJamManager,
+    private val jamHistoryRepository: JamHistoryRepository,
     private val youtubeLibrarySyncManager: dagger.Lazy<YouTubeLibrarySyncManager>,
     private val musicDao: MusicDao,
     private val favoritesDao: FavoritesDao,
@@ -216,6 +219,8 @@ class YtmEditionHooks @Inject constructor(
         durationMs: Long
     ) {
         if (!isPlaying || mediaItem == null) return
+        if (pixelJamManager.isActive()) return
+        if (!mediaItem.mediaId.startsWith("youtube_")) return
         val title = mediaItem.mediaMetadata.title?.toString().orEmpty()
         val artist = mediaItem.mediaMetadata.artist?.toString().orEmpty()
         if (title.isBlank() || artist.isBlank() || LastFM.sessionKey.isNullOrBlank()) return
@@ -867,6 +872,17 @@ class YtmEditionHooks @Inject constructor(
         if (videoId != lastPublishedVideoId) {
             lastPublishedVideoId = videoId
             lastPublishedIsPlaying = isPlaying
+            val room = pixelJamManager.uiState.value as? PixelJamUiState.InRoom
+            jamHistoryRepository.recordTrack(
+                videoId = videoId,
+                title = song.title,
+                artist = song.artist,
+                album = song.album,
+                artworkUrl = song.albumArtUriString.orEmpty(),
+                durationMs = song.duration,
+                roomCode = room?.roomCode.orEmpty(),
+                roomName = room?.roomName.orEmpty()
+            )
             pixelJamManager.sendPlaybackAction(
                 action = "change_track",
                 track = song.toPixelJamTrack(),
@@ -913,6 +929,17 @@ class YtmEditionHooks @Inject constructor(
             lastPublishedIsPlaying = snap.isPlaying
             lastPixelJamTrackStartAtMs = System.currentTimeMillis()
             _pixelJamSyncDriftMs.value = 0L
+            val room = pixelJamManager.uiState.value as? PixelJamUiState.InRoom
+            jamHistoryRepository.recordTrack(
+                videoId = remoteTrack.id,
+                title = remoteTrack.title.ifBlank { "Unknown title" },
+                artist = remoteTrack.artist,
+                album = remoteTrack.album,
+                artworkUrl = remoteTrack.artworkUrl,
+                durationMs = remoteTrack.durationMs,
+                roomCode = room?.roomCode.orEmpty(),
+                roomName = room?.roomName.orEmpty()
+            )
             val song = com.saurav.pixelmusic.data.model.youtube.Song(
                 youtubeId = remoteTrack.id,
                 title = remoteTrack.title.ifBlank { "Unknown title" },
@@ -1715,5 +1742,15 @@ class YtmEditionHooks @Inject constructor(
                 isPlaying = isPlaying
             )
         }
+    }
+
+    override fun observeJamHistory(): Flow<List<JamHistoryEntry>> = jamHistoryRepository.entries
+
+    override suspend fun clearJamHistory() {
+        jamHistoryRepository.clear()
+    }
+
+    override suspend fun removeJamHistoryItem(videoId: String) {
+        jamHistoryRepository.remove(videoId)
     }
 }

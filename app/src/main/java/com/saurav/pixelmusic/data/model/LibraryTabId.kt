@@ -13,7 +13,9 @@ enum class LibraryTabId(
     ARTISTS("ARTIST", "ARTIST", SortOption.ArtistNameAZ),
     PLAYLISTS("PLAYLISTS", "PLAYLISTS", SortOption.PlaylistNameAZ),
     FOLDERS("FOLDERS", "FOLDERS", SortOption.FolderNameAZ),
-    LIKED("LIKED", "LIKED", SortOption.LikedSongDateLiked);
+    LIKED("LIKED", "LIKED", SortOption.LikedSongDateLiked),
+    ON_DEVICE("ON_DEVICE", "ON DEVICE", SortOption.SongTitleAZ),
+    JAM_HISTORY("JAM_HISTORY", "JAM", SortOption.SongDateAdded);
 
     companion object {
         fun fromStorageKey(key: String): LibraryTabId =
