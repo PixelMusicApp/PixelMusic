@@ -3,7 +3,7 @@ package com.saurav.pixelmusic.presentation.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.saurav.pixelmusic.data.model.Song
-import com.saurav.pixelmusic.data.repository.MusicRepository
+import com.saurav.pixelmusic.data.preferences.PlaylistPreferencesRepository
 import com.saurav.pixelmusic.data.stats.PlaybackStatsRepository
 import com.saurav.pixelmusic.data.stats.PlaybackStatsRepository.PlaybackStatsSummary
 import com.saurav.pixelmusic.data.stats.StatsTimeRange
@@ -23,7 +23,8 @@ import timber.log.Timber
 @HiltViewModel
 class StatsViewModel @Inject constructor(
     private val playbackStatsRepository: PlaybackStatsRepository,
-    private val musicRepository: MusicRepository
+    private val musicRepository: MusicRepository,
+    private val playlistPreferencesRepository: PlaylistPreferencesRepository
 ) : ViewModel() {
 
     data class StatsUiState(
@@ -159,12 +160,37 @@ class StatsViewModel @Inject constructor(
     }
 
     fun requestStatsRefresh() {
+        cachedSongs = null
         playbackStatsRepository.requestRefresh()
     }
 
     fun forceRegenerateStats() {
         cachedSongs = null
         playbackStatsRepository.requestRefresh()
+    }
+
+    fun saveTopSongsPlaylist(
+        name: String,
+        songIds: List<String>,
+        onResult: (playlistId: String?) -> Unit
+    ) {
+        if (songIds.isEmpty()) {
+            onResult(null)
+            return
+        }
+        viewModelScope.launch {
+            val createdId = runCatching {
+                withContext(Dispatchers.IO) {
+                    playlistPreferencesRepository.createPlaylist(
+                        name = name,
+                        songIds = songIds.distinct()
+                    ).id
+                }
+            }.onFailure { throwable ->
+                Timber.e(throwable, "Failed to create top songs playlist")
+            }.getOrNull()
+            onResult(createdId)
+        }
     }
 
     private suspend fun loadSongs(): List<Song> {

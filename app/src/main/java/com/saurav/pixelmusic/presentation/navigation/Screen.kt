@@ -56,6 +56,10 @@ sealed class Screen(val route: String) {
     object RecentlyPlayed : Screen("recently_played")
     object QuickPicksAll : Screen("quick_picks_all")
     object Stats : Screen("stats")
+    object Wrapped : Screen("wrapped?year={year}") {
+        fun createRoute(year: Int? = null) =
+            if (year != null) "wrapped?year=$year" else "wrapped"
+    }
     object DJSpace : Screen("dj_space")
 
     object AlbumDetail : Screen("album_detail/{albumId}") {
