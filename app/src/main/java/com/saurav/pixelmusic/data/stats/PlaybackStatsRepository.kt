@@ -443,15 +443,21 @@ class PlaybackStatsRepository @Inject constructor(
             }
             // Filter out unknown/placeholder artist entries — they clutter the top list
             .filter { it.artist != UNKNOWN_ARTIST && it.artist.normalizedArtistKey() != "unknown artist" }
-            .groupBy { it.artist }
-            .map { (artist, artistSongs) ->
+            .groupBy { it.artist.normalizedArtistKey() }
+            .map { (_, artistSongs) ->
+                val canonicalName = artistSongs
+                    .groupingBy { it.artist }
+                    .eachCount()
+                    .maxByOrNull { it.value }
+                    ?.key
+                    ?: artistSongs.first().artist
                 val flattened = artistSongs.flatMap { it.segments }
                 val uniqueSongCount = artistSongs
                     .map { it.songId }
                     .toSet()
                     .size
                 ArtistPlaybackSummary(
-                    artist = artist,
+                    artist = canonicalName,
                     totalDurationMs = flattened.sumOf { it.durationMs },
                     playCount = flattened.size,
                     uniqueSongs = uniqueSongCount
@@ -644,7 +650,8 @@ class PlaybackStatsRepository @Inject constructor(
         )
 
         val uniqueArtists = summary.songs
-            .map { it.artist.trim().lowercase(Locale.ROOT) }
+            .flatMap { splitIndividualArtistNames(it.artist) }
+            .map { it.normalizedArtistKey() }
             .filter { it.isNotBlank() && it != "unknown artist" }
             .distinct()
             .size
@@ -1038,23 +1045,41 @@ class PlaybackStatsRepository @Inject constructor(
         val segments: List<PlaybackSegment>
     )
 
+    private val artistSplitRegex = Regex(
+        """\s*(?:,|;|•|×|&|/|\bfeat\.?|\bft\.?|\bfeaturing\b|\bwith\b|\bx\b)\s*""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private fun splitIndividualArtistNames(raw: String): List<String> {
+        val cleaned = raw.trim()
+            .replace("(", " ")
+            .replace(")", " ")
+        if (cleaned.isBlank()) return emptyList()
+        return artistSplitRegex.split(cleaned)
+            .map { it.trim().trim(',', ';', '&', '/', '•', '×', '-') }
+            .filter { part ->
+                val key = part.normalizedArtistKey()
+                part.isNotBlank() &&
+                    key != "unknown artist" &&
+                    key != "various artists" &&
+                    key != "various"
+            }
+    }
+
     private fun statsArtistNames(song: Song?, fallbackEventArtist: String? = null): List<String> {
-        if (song == null) {
-            val eventArtist = fallbackEventArtist?.trim()?.takeIf { it.isNotBlank() }
-            return listOf(eventArtist ?: UNKNOWN_ARTIST)
+        val rawCandidates = when {
+            song == null -> listOfNotNull(fallbackEventArtist)
+            song.artists.isNotEmpty() -> song.artists
+                .sortedByDescending { it.isPrimary }
+                .map { it.name }
+            else -> listOfNotNull(
+                song.displayArtist.takeIf { it.isNotBlank() } ?: fallbackEventArtist
+            )
         }
-
-        val separatedArtists = song.artists
-            .sortedByDescending { it.isPrimary }
-            .map { it.name.trim() }
-            .filter { it.isNotBlank() }
+        val splitArtists = rawCandidates
+            .flatMap { splitIndividualArtistNames(it) }
             .distinctBy { it.normalizedArtistKey() }
-        if (separatedArtists.isNotEmpty()) {
-            return separatedArtists
-        }
-
-        val fallbackArtist = song.displayArtist.trim()
-        return listOf(fallbackArtist.ifBlank { fallbackEventArtist?.trim()?.takeIf { it.isNotBlank() } ?: UNKNOWN_ARTIST })
+        return splitArtists.ifEmpty { listOf(UNKNOWN_ARTIST) }
     }
 
     private fun String.normalizedArtistKey(): String = trim().lowercase(Locale.ROOT)

@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import com.saurav.pixelmusic.data.preferences.PlaylistPreferencesRepository
@@ -18,6 +19,10 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.time.LocalDate
 import javax.inject.Inject
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -27,7 +32,10 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import timber.log.Timber
 
 @HiltViewModel
@@ -59,11 +67,26 @@ class WrappedViewModel @Inject constructor(
     private var activeSlotIsA: Boolean = true
     private var djLoopJob: Job? = null
     private var crossfadeJob: Job? = null
+    private var prefetchJob: Job? = null
+    private val transitionMutex = Mutex()
     private var currentLoadedSongId: String? = null
     private var lastTrackStartMs: Long = 0L
     private var soundtrackPool: List<SongPlaybackSummary> = emptyList()
+    private var userManuallyPaused: Boolean = false
+
+    @Volatile
+    private var preResolvedNext: Pair<SongPlaybackSummary, String>? = null
+
     @Volatile
     private var cachedSongs: List<com.saurav.pixelmusic.data.model.Song>? = null
+
+    companion object {
+        private const val TARGET_VOLUME = 0.78f
+        private const val CROSSFADE_STEPS = 48
+        private const val CROSSFADE_STEP_MS = 50L // 2.4s smooth equal-power crossfade
+        private const val READY_TIMEOUT_MS = 9_000L
+        private const val PAGE_BROWSE_MIN_HOLD_MS = 10_000L
+    }
 
     fun load(initialYear: Int? = null) {
         viewModelScope.launch {
@@ -144,7 +167,7 @@ class WrappedViewModel @Inject constructor(
 
     /**
      * Starts a continuous shuffled soundtrack from the user's most-listened and recently played
-     * tracks, randomly switching songs with a smooth dual-player crossfade while browsing Wrapped.
+     * tracks, randomly switching songs with a smooth equal-power dual-player crossfade.
      */
     fun startWrappedSoundtrack(summary: WrappedSummary) {
         val pool = buildList {
@@ -176,13 +199,15 @@ class WrappedViewModel @Inject constructor(
         djLoopJob = viewModelScope.launch {
             while (isActive) {
                 if (!_uiState.value.isAudioPaused) {
-                    val nextSong = pickRandomNextSong()
-                    if (nextSong != null) {
-                        crossfadeToSong(nextSong)
+                    val prefetched = consumePrefetchedNext()
+                    val targetSong = prefetched?.first ?: pickRandomNextSong()
+                    if (targetSong != null) {
+                        crossfadeToSong(targetSong, prefetched?.second)
+                        schedulePrefetchNext()
                     }
                 }
-                // Let each track play smoothly for ~18–22 seconds before crossfading to a new random pick
-                val holdMs = (18_000L..22_000L).random()
+                // Let each track play cleanly for ~20–24 seconds before crossfading
+                val holdMs = (20_000L..24_000L).random()
                 var elapsed = 0L
                 while (elapsed < holdMs && isActive) {
                     delay(500L)
@@ -195,17 +220,37 @@ class WrappedViewModel @Inject constructor(
     }
 
     /**
-     * Optionally triggers an early smooth crossfade to a new random top/recent song when the user
-     * browses to a new slide (rate-limited so rapid swiping doesn't cut audio abruptly).
+     * Smoothly triggers an early equal-power crossfade to a new random top/recent song when the
+     * user browses slides, rate-limited and mutex-serialized so swiping never causes pops or cuts.
      */
     fun onWrappedPageBrowsed() {
         if (_uiState.value.isAudioPaused || soundtrackPool.size <= 1) return
+        if (transitionMutex.isLocked) return
         val now = System.currentTimeMillis()
-        if (now - lastTrackStartMs < 7_500L) return
-        val nextSong = pickRandomNextSong() ?: return
-        crossfadeJob?.cancel()
+        if (now - lastTrackStartMs < PAGE_BROWSE_MIN_HOLD_MS) return
+        val prefetched = consumePrefetchedNext()
+        val nextSong = prefetched?.first ?: pickRandomNextSong() ?: return
+        if (crossfadeJob?.isActive == true) return
         crossfadeJob = viewModelScope.launch {
-            crossfadeToSong(nextSong)
+            crossfadeToSong(nextSong, prefetched?.second)
+            schedulePrefetchNext()
+        }
+    }
+
+    private fun consumePrefetchedNext(): Pair<SongPlaybackSummary, String>? {
+        val candidate = preResolvedNext ?: return null
+        preResolvedNext = null
+        return candidate.takeIf { it.first.songId != currentLoadedSongId }
+    }
+
+    private fun schedulePrefetchNext() {
+        if (soundtrackPool.size <= 1) return
+        prefetchJob?.cancel()
+        prefetchJob = viewModelScope.launch(Dispatchers.IO) {
+            delay(2_500L)
+            val nextSong = pickRandomNextSong() ?: return@launch
+            val url = runCatching { resolveHighlightUri(nextSong) }.getOrNull() ?: return@launch
+            preResolvedNext = nextSong to url
         }
     }
 
@@ -216,84 +261,144 @@ class WrappedViewModel @Inject constructor(
         return (if (candidates.isNotEmpty()) candidates else soundtrackPool).random()
     }
 
-    private suspend fun crossfadeToSong(songSummary: SongPlaybackSummary) {
-        val streamUrl = withContext(Dispatchers.IO) {
-            resolveHighlightUri(songSummary)
+    private suspend fun crossfadeToSong(
+        songSummary: SongPlaybackSummary,
+        prefetchedUrl: String? = null
+    ) {
+        val streamUrl = prefetchedUrl ?: withContext(Dispatchers.IO) {
+            runCatching { resolveHighlightUri(songSummary) }.getOrNull()
         } ?: return
 
-        if (_uiState.value.isAudioPaused) return
+        transitionMutex.withLock {
+            if (_uiState.value.isAudioPaused) return
+            if (songSummary.songId == currentLoadedSongId && activePlayer()?.isPlaying == true) return
 
-        val outgoing = activePlayer()
-        val incoming = inactivePlayer() ?: createIsolatedPlayer().also {
-            if (activeSlotIsA) playerB = it else playerA = it
-        }
+            val outgoing = activePlayer()
+            val incoming = inactivePlayer() ?: createIsolatedPlayer().also {
+                if (activeSlotIsA) playerB = it else playerA = it
+            }
 
-        currentLoadedSongId = songSummary.songId
-        lastTrackStartMs = System.currentTimeMillis()
-        _uiState.update {
-            it.copy(
-                activeHighlightSongId = songSummary.songId,
-                activeTrackTitle = songSummary.title,
-                activeTrackArtist = songSummary.artist
-            )
-        }
-
-        var soughtToHook = false
-        val listener = object : Player.Listener {
-            override fun onPlaybackStateChanged(playbackState: Int) {
-                if (playbackState == Player.STATE_READY && !soughtToHook) {
-                    soughtToHook = true
-                    val dur = incoming.duration
-                    if (dur > 45_000L) {
-                        incoming.seekTo((dur * 0.28).toLong())
+            // Prepare incoming completely silently and paused until STATE_READY
+            val readyDeferred = CompletableDeferred<Boolean>()
+            val readyListener = object : Player.Listener {
+                override fun onPlaybackStateChanged(playbackState: Int) {
+                    if (playbackState == Player.STATE_READY) {
+                        readyDeferred.complete(true)
+                    } else if (playbackState == Player.STATE_ENDED) {
+                        readyDeferred.complete(false)
                     }
                 }
-            }
-        }
-        incoming.addListener(listener)
-        incoming.volume = 0f
-        incoming.setMediaItem(MediaItem.fromUri(streamUrl))
-        incoming.prepare()
-        incoming.playWhenReady = !_uiState.value.isAudioPaused
 
-        // Swap active slot so pause/resume controls the new incoming player
-        activeSlotIsA = !activeSlotIsA
-
-        val targetVol = 0.72f
-        val startOutgoingVol = outgoing?.volume ?: 0f
-        val steps = 22
-        for (i in 1..steps) {
-            delay(100L)
-            if (_uiState.value.isAudioPaused) break
-            val progress = i.toFloat() / steps.toFloat()
-            incoming.volume = progress * targetVol
-            if (outgoing != null && startOutgoingVol > 0f) {
-                outgoing.volume = (1f - progress) * startOutgoingVol
+                override fun onPlayerError(error: PlaybackException) {
+                    Timber.w(error, "Wrapped preview stream error for %s", songSummary.title)
+                    readyDeferred.complete(false)
+                }
             }
-        }
-        incoming.removeListener(listener)
-        runCatching {
-            outgoing?.volume = 0f
-            outgoing?.pause()
-            outgoing?.clearMediaItems()
+
+            runCatching {
+                incoming.stop()
+                incoming.clearMediaItems()
+                incoming.volume = 0f
+                incoming.playWhenReady = false
+                incoming.repeatMode = Player.REPEAT_MODE_ONE
+                incoming.addListener(readyListener)
+                incoming.setMediaItem(MediaItem.fromUri(streamUrl))
+                incoming.prepare()
+            }.onFailure {
+                incoming.removeListener(readyListener)
+                return
+            }
+
+            val isReady = withTimeoutOrNull(READY_TIMEOUT_MS) { readyDeferred.await() } == true
+            incoming.removeListener(readyListener)
+
+            if (!isReady || _uiState.value.isAudioPaused) {
+                runCatching {
+                    incoming.stop()
+                    incoming.clearMediaItems()
+                }
+                return
+            }
+
+            // Seek cleanly to the chorus/hook (~28%) while STILL paused & silent so there is zero blip
+            val dur = incoming.duration
+            if (dur > 45_000L) {
+                incoming.seekTo((dur * 0.28).toLong())
+                delay(120L)
+            }
+
+            if (_uiState.value.isAudioPaused) {
+                runCatching {
+                    incoming.stop()
+                    incoming.clearMediaItems()
+                }
+                return
+            }
+
+            // Begin audible equal-power crossfade
+            incoming.volume = 0f
+            incoming.playWhenReady = true
+            activeSlotIsA = !activeSlotIsA
+            currentLoadedSongId = songSummary.songId
+            lastTrackStartMs = System.currentTimeMillis()
+            _uiState.update {
+                it.copy(
+                    activeHighlightSongId = songSummary.songId,
+                    activeTrackTitle = songSummary.title,
+                    activeTrackArtist = songSummary.artist
+                )
+            }
+
+            val startOutgoingVol = outgoing?.volume ?: 0f
+            for (i in 1..CROSSFADE_STEPS) {
+                delay(CROSSFADE_STEP_MS)
+                if (_uiState.value.isAudioPaused) break
+                val t = i.toFloat() / CROSSFADE_STEPS.toFloat()
+                // Equal-power sin/cos curve keeps perceived loudness steady throughout the transition
+                val inGain = sin(t * PI / 2.0).toFloat()
+                val outGain = cos(t * PI / 2.0).toFloat()
+                incoming.volume = (inGain * TARGET_VOLUME).coerceIn(0f, TARGET_VOLUME)
+                if (outgoing != null && startOutgoingVol > 0f) {
+                    outgoing.volume = (outGain * startOutgoingVol).coerceIn(0f, startOutgoingVol)
+                }
+            }
+
+            runCatching {
+                outgoing?.volume = 0f
+                outgoing?.pause()
+                outgoing?.clearMediaItems()
+            }
         }
     }
 
     fun toggleAudioPause(): Boolean {
         val nextPaused = !_uiState.value.isAudioPaused
-        _uiState.update { it.copy(isAudioPaused = nextPaused) }
-        activePlayer()?.playWhenReady = !nextPaused
-        if (nextPaused) {
-            inactivePlayer()?.playWhenReady = false
-        }
+        userManuallyPaused = nextPaused
+        setAudioPausedInternal(nextPaused)
         return nextPaused
     }
 
-    fun setAudioPaused(paused: Boolean) {
+    fun onLifecycleBackgrounded() {
+        if (!_uiState.value.isAudioPaused) {
+            setAudioPausedInternal(true)
+        }
+    }
+
+    fun onLifecycleForegrounded() {
+        if (!userManuallyPaused && _uiState.value.isAudioPaused) {
+            setAudioPausedInternal(false)
+        }
+    }
+
+    private fun setAudioPausedInternal(paused: Boolean) {
         _uiState.update { it.copy(isAudioPaused = paused) }
-        activePlayer()?.playWhenReady = !paused
+        val active = activePlayer()
         if (paused) {
+            active?.playWhenReady = false
             inactivePlayer()?.playWhenReady = false
+        } else {
+            active?.volume = TARGET_VOLUME
+            active?.playWhenReady = true
         }
     }
 
@@ -302,6 +407,9 @@ class WrappedViewModel @Inject constructor(
         djLoopJob = null
         crossfadeJob?.cancel()
         crossfadeJob = null
+        prefetchJob?.cancel()
+        prefetchJob = null
+        preResolvedNext = null
         currentLoadedSongId = null
         _uiState.update {
             it.copy(

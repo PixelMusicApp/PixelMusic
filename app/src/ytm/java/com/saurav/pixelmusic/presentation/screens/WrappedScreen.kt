@@ -17,10 +17,12 @@ import android.widget.Toast
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateIntAsState
@@ -32,12 +34,14 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas as ComposeCanvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -108,14 +112,19 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.core.content.FileProvider
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.saurav.pixelmusic.R
@@ -343,13 +352,31 @@ fun WrappedScreen(
     val slides = WrappedSlide.entries
     val pagerState = rememberPagerState(pageCount = { slides.size })
 
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    LaunchedEffect(Unit) {
+        // Pause main player so Wrapped's isolated soundtrack never overlaps active playback
+        if (playerViewModel.stablePlayerState.value.isPlaying) {
+            playerViewModel.playPause()
+        }
+    }
+
     LaunchedEffect(initialYear) {
         wrappedViewModel.load(initialYear)
     }
 
-    // Release isolated background ExoPlayer cleanly when leaving Wrapped
-    DisposableEffect(Unit) {
+    // Pause Wrapped audio when app goes to background and release cleanly on exit
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_STOP -> wrappedViewModel.onLifecycleBackgrounded()
+                Lifecycle.Event.ON_START -> wrappedViewModel.onLifecycleForegrounded()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
             wrappedViewModel.releasePreviewPlayer()
         }
     }
@@ -467,7 +494,7 @@ fun WrappedScreen(
                             color = animatedOnBg
                         )
                     }
-                    uiState.activeTrackTitle?.let { trackTitle ->
+                    val trackDisplay = uiState.activeTrackTitle?.let { trackTitle ->
                         val trackLabel = buildString {
                             append(trackTitle)
                             uiState.activeTrackArtist?.takeIf { it.isNotBlank() }?.let {
@@ -475,13 +502,29 @@ fun WrappedScreen(
                                 append(it)
                             }
                         }
-                        Text(
-                            text = if (uiState.isAudioPaused) "Paused · $trackLabel" else "♪ $trackLabel",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = animatedOnBg.copy(alpha = 0.72f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        if (uiState.isAudioPaused) "Paused · $trackLabel" else "♪ $trackLabel"
+                    }
+                    AnimatedContent(
+                        targetState = trackDisplay,
+                        transitionSpec = {
+                            (fadeIn(tween(340, easing = FastOutSlowInEasing)) +
+                                slideInVertically(tween(340, easing = FastOutSlowInEasing)) { it / 2 })
+                                .togetherWith(
+                                    fadeOut(tween(200, easing = FastOutSlowInEasing)) +
+                                        slideOutVertically(tween(200, easing = FastOutSlowInEasing)) { -it / 2 }
+                                )
+                        },
+                        label = "wrapped_track_banner"
+                    ) { label ->
+                        if (label != null) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = animatedOnBg.copy(alpha = 0.74f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
 
@@ -494,7 +537,7 @@ fun WrappedScreen(
                                     else R.drawable.rounded_pause_24
                                 ),
                                 contentDescription = if (uiState.isAudioPaused) "Play preview" else "Pause preview",
-                                tint = palette.onBackground,
+                                tint = animatedOnBg,
                                 modifier = Modifier.size(22.dp)
                             )
                         }
@@ -518,7 +561,7 @@ fun WrappedScreen(
                                 Icon(
                                     imageVector = Icons.Rounded.Share,
                                     contentDescription = "Share",
-                                    tint = palette.onBackground,
+                                    tint = animatedOnBg,
                                     modifier = Modifier.size(21.dp)
                                 )
                             }
@@ -528,7 +571,7 @@ fun WrappedScreen(
                         Icon(
                             imageVector = Icons.Rounded.Close,
                             contentDescription = "Close",
-                            tint = palette.onBackground,
+                            tint = animatedOnBg,
                             modifier = Modifier.size(22.dp)
                         )
                     }
@@ -1277,32 +1320,38 @@ private fun ArtistDeckStorySlide(summary: WrappedSummary, palette: SlidePalette,
     val artists = remember(summary.topArtists) { summary.topArtists.take(5) }
     val totalListeningMs = summary.totalDurationMs.coerceAtLeast(1L)
     var selectedIdx by remember(summary.year, isOffScreen) { mutableStateOf(0) }
-    var flipped by remember(selectedIdx, isOffScreen) { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val dragOffsetY = remember(summary.year, isOffScreen) { Animatable(0f) }
+    val dismissThresholdPx = with(density) { 68.dp.toPx() }
+    val flyOutPx = with(density) { 210.dp.toPx() }
 
-    val flipRotation by animateFloatAsState(
-        targetValue = if (flipped) 180f else 0f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessLow),
-        label = "artist_card_flip"
-    )
-    val cardScale = animateFloatAsState(
-        targetValue = if (revealed) 1f else 0.86f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow),
-        label = "artist_deck_scale"
-    )
     val cardShapes = listOf(
         MaterialShapes.Clover8Leaf.toShape(),
         MaterialShapes.Gem.toShape(),
         MaterialShapes.Cookie9Sided.toShape(),
         MaterialShapes.Sunny.toShape(),
-        MaterialShapes.Cookie4Sided.toShape()
+        MaterialShapes.VerySunny.toShape()
     )
-    val tabAccents = listOf(
+    val rankAccents = listOf(
         Color(0xFFC5D5FF) to Color(0xFF14213D),
         Color(0xFFD7C6FF) to Color(0xFF241642),
         Color(0xFFB5EAD7) to Color(0xFF0E3328),
         Color(0xFFFFD6A5) to Color(0xFF3E2408),
         Color(0xFFFFC6D9) to Color(0xFF3E1223)
     )
+
+    fun cycleToNextCard(directionUp: Boolean = true) {
+        if (artists.size <= 1) return
+        scope.launch {
+            dragOffsetY.animateTo(
+                targetValue = if (directionUp) -flyOutPx else flyOutPx,
+                animationSpec = tween(durationMillis = 210, easing = FastOutSlowInEasing)
+            )
+            selectedIdx = (selectedIdx + 1) % artists.size
+            dragOffsetY.snapTo(0f)
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -1311,161 +1360,287 @@ private fun ArtistDeckStorySlide(summary: WrappedSummary, palette: SlidePalette,
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        StoryBadgePill("Top artist cards", palette)
-        Spacer(modifier = Modifier.height(14.dp))
-        val activeArtist = artists.getOrNull(selectedIdx)
-        if (activeArtist == null) {
+        StoryBadgePill("Top artist stack", palette)
+        Spacer(modifier = Modifier.height(10.dp))
+        Text(
+            text = "Your stacked lineup",
+            style = MaterialTheme.typography.headlineMedium,
+            fontWeight = FontWeight.ExtraBold,
+            color = palette.onBackground,
+            textAlign = TextAlign.Center
+        )
+        Spacer(modifier = Modifier.height(22.dp))
+
+        if (artists.isEmpty()) {
             Text(
-                text = "Listen to more artists to collect their cards.",
+                text = "Listen to more artists to unlock your stack.",
                 style = MaterialTheme.typography.bodyLarge,
                 color = palette.onBackground.copy(alpha = 0.8f)
             )
         } else {
-            val artistArt = remember(activeArtist.artist, summary.topSongs) {
-                summary.topSongs.firstOrNull {
-                    it.artist.contains(activeArtist.artist, ignoreCase = true)
-                }?.albumArtUri ?: summary.topSongs.firstOrNull()?.albumArtUri
-            }
-            val sharePct = ((activeArtist.totalDurationMs.toFloat() / totalListeningMs.toFloat()) * 100f)
-                .roundToInt()
-                .coerceIn(1, 100)
-            val (tabBg, tabOnBg) = tabAccents[selectedIdx % tabAccents.size]
-            val artShape = cardShapes[selectedIdx % cardShapes.size]
+            val visibleDepthCount = minOf(artists.size, 4)
+            val dragProgress = (dragOffsetY.value.absoluteValue / dismissThresholdPx).coerceIn(0f, 1f)
 
-            Surface(
-                shape = RoundedCornerShape(32.dp),
-                color = palette.cardBg,
+            // iOS Notification-style layered stack: front card interactive, rear cards peeking below with depth
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(340.dp)
-                    .graphicsLayer {
-                        scaleX = cardScale.value
-                        scaleY = cardScale.value
-                        rotationY = flipRotation
-                        cameraDistance = 14f * density
-                    }
-                    .clip(RoundedCornerShape(32.dp))
-                    .clickable { flipped = !flipped }
+                    .height(312.dp),
+                contentAlignment = Alignment.TopCenter
             ) {
-                if (flipRotation <= 90f) {
-                    Row(modifier = Modifier.fillMaxSize()) {
+                for (depth in (visibleDepthCount - 1) downTo 0) {
+                    val artistIdx = (selectedIdx + depth) % artists.size
+                    val artist = artists[artistIdx]
+                    val isFront = depth == 0
+
+                    val targetScale = when (depth) {
+                        0 -> 1f
+                        1 -> 0.94f + (0.06f * dragProgress)
+                        2 -> 0.88f + (0.06f * dragProgress)
+                        else -> 0.82f + (0.06f * dragProgress)
+                    }
+                    val targetOffsetDp = when (depth) {
+                        0 -> 0.dp
+                        1 -> (24f - 18f * dragProgress).dp
+                        2 -> (44f - 16f * dragProgress).dp
+                        else -> (60f - 12f * dragProgress).dp
+                    }
+                    val targetAlpha = when {
+                        !revealed -> 0f
+                        depth == 0 -> (1f - (dragOffsetY.value.absoluteValue / (flyOutPx * 1.15f))).coerceIn(0.25f, 1f)
+                        depth == 1 -> 0.96f
+                        depth == 2 -> 0.84f
+                        else -> 0.62f
+                    }
+
+                    val animatedScale by animateFloatAsState(
+                        targetValue = if (revealed) targetScale else 0.86f,
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioMediumBouncy,
+                            stiffness = Spring.StiffnessLow
+                        ),
+                        label = "ios_stack_scale_$depth"
+                    )
+                    val animatedOffsetY by animateDpAsState(
+                        targetValue = if (revealed) targetOffsetDp else 0.dp,
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioMediumBouncy,
+                            stiffness = Spring.StiffnessLow
+                        ),
+                        label = "ios_stack_offset_$depth"
+                    )
+                    val animatedAlpha by animateFloatAsState(
+                        targetValue = targetAlpha,
+                        animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
+                        label = "ios_stack_alpha_$depth"
+                    )
+
+                    val surfaceColor = when (depth) {
+                        0 -> palette.cardBg
+                        1 -> lerp(palette.cardBg, palette.background, 0.22f)
+                        2 -> lerp(palette.cardBg, palette.background, 0.42f)
+                        else -> lerp(palette.cardBg, palette.background, 0.58f)
+                    }
+                    val (accentBg, accentOnBg) = rankAccents[artistIdx % rankAccents.size]
+                    val artShape = cardShapes[artistIdx % cardShapes.size]
+                    val artistArt = remember(artist.artist, summary.topSongs) {
+                        summary.topSongs.firstOrNull {
+                            it.artist.contains(artist.artist, ignoreCase = true)
+                        }?.albumArtUri ?: summary.topSongs.firstOrNull()?.albumArtUri
+                    }
+                    val sharePct = ((artist.totalDurationMs.toFloat() / totalListeningMs.toFloat()) * 100f)
+                        .roundToInt()
+                        .coerceIn(1, 100)
+
+                    val frontGestureModifier = if (isFront && artists.size > 1) {
+                        Modifier
+                            .pointerInput(selectedIdx, artists.size) {
+                                detectVerticalDragGestures(
+                                    onDragEnd = {
+                                        val current = dragOffsetY.value
+                                        if (current.absoluteValue > dismissThresholdPx) {
+                                            cycleToNextCard(directionUp = current < 0f)
+                                        } else {
+                                            scope.launch {
+                                                dragOffsetY.animateTo(
+                                                    targetValue = 0f,
+                                                    animationSpec = spring(
+                                                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                                                        stiffness = Spring.StiffnessMediumLow
+                                                    )
+                                                )
+                                            }
+                                        }
+                                    },
+                                    onDragCancel = {
+                                        scope.launch {
+                                            dragOffsetY.animateTo(
+                                                targetValue = 0f,
+                                                animationSpec = spring(
+                                                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                                                    stiffness = Spring.StiffnessMediumLow
+                                                )
+                                            )
+                                        }
+                                    },
+                                    onVerticalDrag = { change, dragAmount ->
+                                        change.consume()
+                                        scope.launch {
+                                            dragOffsetY.snapTo(
+                                                (dragOffsetY.value + dragAmount).coerceIn(-flyOutPx, flyOutPx)
+                                            )
+                                        }
+                                    }
+                                )
+                            }
+                            .clickable { cycleToNextCard(directionUp = true) }
+                    } else {
+                        Modifier
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(30.dp),
+                        color = surfaceColor,
+                        shadowElevation = when (depth) {
+                            0 -> 10.dp
+                            1 -> 6.dp
+                            2 -> 3.dp
+                            else -> 1.dp
+                        },
+                        modifier = Modifier
+                            .zIndex((visibleDepthCount - depth).toFloat())
+                            .fillMaxWidth()
+                            .height(242.dp)
+                            .graphicsLayer {
+                                scaleX = animatedScale
+                                scaleY = animatedScale
+                                translationY = animatedOffsetY.toPx() + if (isFront) dragOffsetY.value else 0f
+                                rotationX = if (isFront) (-dragOffsetY.value / flyOutPx) * 8f else 0f
+                                cameraDistance = 16f * density
+                                alpha = animatedAlpha
+                            }
+                            .clip(RoundedCornerShape(30.dp))
+                            .then(frontGestureModifier)
+                    ) {
                         Column(
                             modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight()
-                                .padding(22.dp),
+                                .fillMaxSize()
+                                .padding(horizontal = 20.dp, vertical = 18.dp),
                             verticalArrangement = Arrangement.SpaceBetween
                         ) {
-                            SmartImage(
-                                model = artistArt,
-                                contentDescription = activeArtist.artist,
-                                shape = artShape,
-                                modifier = Modifier
-                                    .size(136.dp)
-                                    .clip(artShape)
-                            )
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(
-                                    text = activeArtist.artist,
-                                    style = MaterialTheme.typography.headlineMedium.copy(fontSize = 26.sp, lineHeight = 30.sp),
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = palette.onCard,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
+                            // Top notification-style header row
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = accentBg
+                                ) {
+                                    Text(
+                                        text = if (artistIdx == 0) "#1 TOP ARTIST" else "#${artistIdx + 1} ARTIST",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = accentOnBg,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                                    )
+                                }
+                                Surface(
+                                    shape = CircleShape,
+                                    color = palette.onCard.copy(alpha = 0.12f)
+                                ) {
+                                    Text(
+                                        text = "${summary.year}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = palette.onCard.copy(alpha = 0.85f),
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+
+                            // Center artist identity row
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(16.dp)
+                            ) {
+                                SmartImage(
+                                    model = artistArt,
+                                    contentDescription = artist.artist,
+                                    shape = artShape,
+                                    modifier = Modifier
+                                        .size(86.dp)
+                                        .clip(artShape)
                                 )
-                                Text(
-                                    text = "${formatListeningDurationCompact(activeArtist.totalDurationMs)} · $sharePct% of your year",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = palette.onCard.copy(alpha = 0.78f)
-                                )
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = artist.artist,
+                                        style = MaterialTheme.typography.headlineSmall.copy(fontSize = 23.sp, lineHeight = 27.sp),
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = palette.onCard,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "${artist.uniqueSongs} ${if (artist.uniqueSongs == 1) "song" else "songs"} in rotation",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = palette.onCard.copy(alpha = 0.72f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+
+                            // Bottom 3-pill tonal stats strip
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                val chipBg = palette.onCard.copy(alpha = 0.10f)
+                                listOf(
+                                    formatListeningDurationCompact(artist.totalDurationMs) to "Time",
+                                    "${artist.playCount}×" to "Plays",
+                                    "$sharePct%" to "Share"
+                                ).forEach { (value, label) ->
+                                    Surface(
+                                        shape = RoundedCornerShape(16.dp),
+                                        color = chipBg,
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally
+                                        ) {
+                                            Text(
+                                                text = value,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = palette.onCard,
+                                                maxLines = 1
+                                            )
+                                            Text(
+                                                text = label,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = palette.onCard.copy(alpha = 0.68f),
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
-                        Box(
-                            modifier = Modifier
-                                .width(54.dp)
-                                .fillMaxHeight()
-                                .background(tabBg)
-                                .padding(vertical = 18.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.SpaceBetween,
-                                modifier = Modifier.fillMaxHeight()
-                            ) {
-                                Text(
-                                    text = "#${selectedIdx + 1}",
-                                    style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = tabOnBg
-                                )
-                                Text(
-                                    text = "${summary.year}",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = tabOnBg.copy(alpha = 0.82f)
-                                )
-                            }
-                        }
-                    }
-                } else {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .graphicsLayer { rotationY = 180f }
-                            .padding(24.dp),
-                        verticalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = "#${selectedIdx + 1} · ${activeArtist.artist}",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = palette.onCard,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text("Total plays", style = MaterialTheme.typography.bodyLarge, color = palette.onCard.copy(alpha = 0.75f))
-                                Text("${activeArtist.playCount}×", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = palette.onCard)
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text("Unique songs", style = MaterialTheme.typography.bodyLarge, color = palette.onCard.copy(alpha = 0.75f))
-                                Text("${activeArtist.uniqueSongs}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = palette.onCard)
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text("Time together", style = MaterialTheme.typography.bodyLarge, color = palette.onCard.copy(alpha = 0.75f))
-                                Text(formatListeningDurationCompact(activeArtist.totalDurationMs), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = palette.onCard)
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text("Share of ${summary.year}", style = MaterialTheme.typography.bodyLarge, color = palette.onCard.copy(alpha = 0.75f))
-                                Text("$sharePct%", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = tabBg)
-                            }
-                        }
-                        Text(
-                            text = "Tap card to flip back",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = palette.onCard.copy(alpha = 0.65f)
-                        )
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(10.dp))
             Text(
-                text = "Tap card to flip · Pick a rank below",
+                text = "Swipe up or tap card to cycle",
                 style = MaterialTheme.typography.labelMedium,
                 color = palette.onBackground.copy(alpha = 0.72f)
             )
@@ -1473,18 +1648,24 @@ private fun ArtistDeckStorySlide(summary: WrappedSummary, palette: SlidePalette,
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 artists.indices.forEach { idx ->
                     val active = idx == selectedIdx
+                    val (pillBg, pillOnBg) = rankAccents[idx % rankAccents.size]
                     Surface(
                         shape = CircleShape,
-                        color = if (active) tabAccents[idx % tabAccents.size].first else palette.cardBg,
+                        color = if (active) pillBg else palette.cardBg,
                         modifier = Modifier
                             .clip(CircleShape)
-                            .clickable { selectedIdx = idx }
+                            .clickable {
+                                scope.launch {
+                                    dragOffsetY.snapTo(0f)
+                                    selectedIdx = idx
+                                }
+                            }
                     ) {
                         Text(
                             text = "#${idx + 1}",
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold,
-                            color = if (active) tabAccents[idx % tabAccents.size].second else palette.onCard,
+                            color = if (active) pillOnBg else palette.onCard,
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
                         )
                     }
