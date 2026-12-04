@@ -1516,7 +1516,7 @@ private fun ArtistDeckStorySlide(summary: WrappedSummary, palette: SlidePalette,
                                 scaleY = animatedScale
                                 translationY = animatedOffsetY.toPx() + if (isFront) dragOffsetY.value else 0f
                                 rotationX = if (isFront) (-dragOffsetY.value / flyOutPx) * 8f else 0f
-                                cameraDistance = 16f * density
+                                cameraDistance = 16f * this.density
                                 alpha = animatedAlpha
                             }
                             .clip(RoundedCornerShape(30.dp))
