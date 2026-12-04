@@ -1621,7 +1621,7 @@ suspend fun artist(browseId: String): Result<ArtistPage> = runCatching {
     suspend fun registerPlayback(
         playlistId: String? = null,
         playbackTracking: String,
-        cpn: String = generateCpn(),
+        cpn: String? = generateCpn(),
         authState: PlaybackAuthState = currentPlaybackAuthState(),
     ) = runCatching {
         val playbackUrl = playbackTracking.replace(
@@ -1641,7 +1641,7 @@ suspend fun artist(browseId: String): Result<ArtistPage> = runCatching {
     suspend fun registerWatchtime(
         playlistId: String? = null,
         watchtimeTracking: String,
-        cpn: String,
+        cpn: String? = generateCpn(),
         startTimeSec: Float,
         endTimeSec: Float,
         currentTimeSec: Float,

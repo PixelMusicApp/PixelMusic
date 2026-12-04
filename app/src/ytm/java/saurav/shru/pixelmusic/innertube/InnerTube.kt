@@ -409,9 +409,12 @@ class InnerTube {
             message.contains("invalid argument", ignoreCase = true)
     }
 
+    private fun urlAlreadyHasCpn(url: String): Boolean =
+        url.contains("?cpn=") || url.contains("&cpn=")
+
     suspend fun registerPlayback(
         url: String,
-        cpn: String,
+        cpn: String? = null,
         playlistId: String?,
         poToken: String? = null,
         client: YouTubeClient = YouTubeClient.WEB_REMIX,
@@ -421,7 +424,9 @@ class InnerTube {
             ytClient(client, true, authState = authState)
             parameter("ver", "2")
             parameter("c", client.clientName)
-            parameter("cpn", cpn)
+            if (!cpn.isNullOrBlank() && !urlAlreadyHasCpn(url)) {
+                parameter("cpn", cpn)
+            }
 
             if (!poToken.isNullOrBlank()) {
                 parameter("pot", poToken)
@@ -436,7 +441,7 @@ class InnerTube {
 
     suspend fun registerWatchtime(
         url: String,
-        cpn: String,
+        cpn: String? = null,
         playlistId: String?,
         startTimeSec: Float,
         endTimeSec: Float,
@@ -452,7 +457,9 @@ class InnerTube {
             ytClient(client, true, authState = authState)
             parameter("ver", "2")
             parameter("c", client.clientName)
-            parameter("cpn", cpn)
+            if (!cpn.isNullOrBlank() && !urlAlreadyHasCpn(url)) {
+                parameter("cpn", cpn)
+            }
             parameter("st", String.format(java.util.Locale.US, "%.3f", startTimeSec))
             parameter("et", String.format(java.util.Locale.US, "%.3f", endTimeSec))
             parameter("cmt", String.format(java.util.Locale.US, "%.3f", currentTimeSec))

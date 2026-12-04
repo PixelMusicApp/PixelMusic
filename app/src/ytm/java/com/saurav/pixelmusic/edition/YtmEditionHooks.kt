@@ -413,11 +413,17 @@ class YtmEditionHooks @Inject constructor(
         activeHistoryElapsedSec = 0f
         activeHistorySegmentStartSec = 0f
         activeHistoryLastTickMs = System.currentTimeMillis()
-        activeHistoryWatchtimeUrl = webRemixWatchtimeTrackingCache[videoId]
+        activeHistoryWatchtimeUrl = YoutubeHelper.watchtimeTrackingCache[videoId]
+            ?: webRemixWatchtimeTrackingCache[videoId]
 
         hooksScope.launch(Dispatchers.IO) {
-            var playbackUrl = webRemixPlaybackTrackingCache[videoId]
-            var watchtimeUrl = webRemixWatchtimeTrackingCache[videoId]
+            // Primary source: tracking URLs from the actual InnerTubeXPlayer streaming response
+            var playbackUrl = YoutubeHelper.playbackTrackingCache[videoId]
+                ?: webRemixPlaybackTrackingCache[videoId]
+            var watchtimeUrl = YoutubeHelper.watchtimeTrackingCache[videoId]
+                ?: webRemixWatchtimeTrackingCache[videoId]
+
+            // Fallback only when no streaming tracking URL exists for this video
             if (playbackUrl.isNullOrBlank() || watchtimeUrl.isNullOrBlank()) {
                 val resp = YouTube.player(
                     videoId = videoId,
@@ -446,19 +452,6 @@ class YtmEditionHooks @Inject constructor(
                     playlistId = playlistId,
                     playbackTracking = playbackUrl,
                     cpn = cpn
-                )
-            }
-            if (!watchtimeUrl.isNullOrBlank()) {
-                YouTube.registerWatchtime(
-                    playlistId = playlistId,
-                    watchtimeTracking = watchtimeUrl,
-                    cpn = cpn,
-                    startTimeSec = 0f,
-                    endTimeSec = 0f,
-                    currentTimeSec = 0f,
-                    durationSec = durationSec,
-                    state = "playing",
-                    isFinal = false
                 )
             }
         }
