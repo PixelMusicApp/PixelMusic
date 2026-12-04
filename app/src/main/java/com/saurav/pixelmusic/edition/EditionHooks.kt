@@ -465,6 +465,8 @@ interface EditionHooks {
 
     suspend fun likeYoutubeVideoResult(youtubeId: String, isFavorite: Boolean): Boolean
 
+    suspend fun likeYoutubePlaylist(playlistId: String, like: Boolean): Boolean = false
+
     suspend fun addToYoutubePlaylistResult(playlistId: String, videoId: String): String?
 
     suspend fun deleteYoutubeLocalPlaylist(context: Context, playlistId: String)

@@ -2,18 +2,25 @@ package com.saurav.pixelmusic.data.worker
 
 import android.content.Context
 import android.util.Log
+import com.saurav.pixelmusic.data.database.AlbumEntity
 import com.saurav.pixelmusic.data.database.ArtistEntity
 import com.saurav.pixelmusic.data.database.FavoritesDao
 import com.saurav.pixelmusic.data.database.FavoritesEntity
 import com.saurav.pixelmusic.data.database.MusicDao
+import com.saurav.pixelmusic.data.database.youtube.AppDatabase
+import com.saurav.pixelmusic.data.model.youtube.PlaylistInfo
 import com.saurav.pixelmusic.data.remote.youtube.toNativeSong
+import com.saurav.pixelmusic.data.remote.youtube.upgradeThumbnailUrlToHighQuality
 import com.saurav.pixelmusic.data.repository.MusicRepository
+import com.saurav.pixelmusic.presentation.viewmodel.SearchStateHolder
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import timber.log.Timber
 import saurav.shru.pixelmusic.innertube.YouTube
+import saurav.shru.pixelmusic.innertube.models.AlbumItem
 import saurav.shru.pixelmusic.innertube.models.ArtistItem
+import saurav.shru.pixelmusic.innertube.models.PlaylistItem
 import saurav.shru.pixelmusic.innertube.models.SongItem
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -37,10 +44,13 @@ class YouTubeLibrarySyncManager @Inject constructor(
         private const val TAG = "YTLibSync"
         private const val LIKED_SONGS_PLAYLIST = "LM"
         private const val BROWSE_SUBSCRIPTIONS = "FEmusic_library_corpus_artists"
+        private const val BROWSE_LIBRARY_SONGS = "FEmusic_liked_videos"
+        private const val BROWSE_LIBRARY_ALBUMS = "FEmusic_liked_albums"
+        private const val BROWSE_LIBRARY_PLAYLISTS = "FEmusic_liked_playlists"
     }
 
     /**
-     * Performs a full YouTube library sync (subscribed artists + liked songs).
+     * Performs a full YouTube library sync (artists, liked songs, library songs, saved albums, playlists).
      * Runs on IO dispatcher; safe to call from any coroutine.
      */
     suspend fun syncNow() = withContext(Dispatchers.IO) {
@@ -53,6 +63,21 @@ class YouTubeLibrarySyncManager @Inject constructor(
             syncLikedSongs()
         } catch (e: Exception) {
             Timber.tag(TAG).w(e, "Failed to sync liked songs")
+        }
+        try {
+            syncLibrarySongs()
+        } catch (e: Exception) {
+            Timber.tag(TAG).w(e, "Failed to sync library songs")
+        }
+        try {
+            syncSavedAlbums()
+        } catch (e: Exception) {
+            Timber.tag(TAG).w(e, "Failed to sync saved albums")
+        }
+        try {
+            syncLibraryPlaylists()
+        } catch (e: Exception) {
+            Timber.tag(TAG).w(e, "Failed to sync library playlists")
         }
     }
 
@@ -161,6 +186,93 @@ class YouTubeLibrarySyncManager @Inject constructor(
 
     private fun ytSongId(youtubeId: String): Long =
         -(15_000_000_000_000L + youtubeId.hashCode().toLong().absoluteValue)
+
+    private suspend fun syncLibrarySongs() {
+        val firstPage = YouTube.library(BROWSE_LIBRARY_SONGS).getOrNull() ?: return
+        val items = mutableListOf<SongItem>()
+        items += firstPage.items.filterIsInstance<SongItem>()
+        var continuation = firstPage.continuation
+        var pages = 0
+        while (continuation != null && pages < 5) {
+            pages++
+            val next = YouTube.libraryContinuation(continuation).getOrNull() ?: break
+            items += next.items.filterIsInstance<SongItem>()
+            continuation = next.continuation
+        }
+        if (items.isNotEmpty()) {
+            musicRepository.insertYoutubeSongs(items.map { it.toNativeSong() })
+            Timber.tag(TAG).d("Synced ${items.size} library songs to DB")
+        }
+    }
+
+    private suspend fun syncSavedAlbums() {
+        val firstPage = YouTube.library(BROWSE_LIBRARY_ALBUMS).getOrNull() ?: return
+        val items = mutableListOf<AlbumItem>()
+        items += firstPage.items.filterIsInstance<AlbumItem>()
+        var continuation = firstPage.continuation
+        var pages = 0
+        while (continuation != null && pages < 5) {
+            pages++
+            val next = YouTube.libraryContinuation(continuation).getOrNull() ?: break
+            items += next.items.filterIsInstance<AlbumItem>()
+            continuation = next.continuation
+        }
+        if (items.isEmpty()) return
+        val now = System.currentTimeMillis()
+        val entities = items.map { item ->
+            val albumId = ytAlbumId(item.title)
+            val artistName = item.artists?.joinToString(", ") { it.name }.orEmpty().ifBlank { "Various Artists" }
+            SearchStateHolder.albumIdMap[albumId] = item.browseId
+            SearchStateHolder.albumNameMap[albumId] = item.title to artistName
+            AlbumEntity(
+                id = albumId,
+                title = item.title,
+                artistName = artistName,
+                artistId = ytArtistId(artistName),
+                albumArtUriString = upgradeThumbnailUrlToHighQuality(item.thumbnail),
+                songCount = 0,
+                dateAdded = now,
+                year = item.year ?: 0
+            )
+        }
+        musicDao.insertAlbumsIgnoreConflicts(entities)
+        Timber.tag(TAG).d("Synced ${entities.size} saved albums to DB")
+    }
+
+    private suspend fun syncLibraryPlaylists() {
+        val firstPage = YouTube.library(BROWSE_LIBRARY_PLAYLISTS).getOrNull() ?: return
+        val items = mutableListOf<PlaylistItem>()
+        items += firstPage.items.filterIsInstance<PlaylistItem>()
+        var continuation = firstPage.continuation
+        var pages = 0
+        while (continuation != null && pages < 5) {
+            pages++
+            val next = YouTube.libraryContinuation(continuation).getOrNull() ?: break
+            items += next.items.filterIsInstance<PlaylistItem>()
+            continuation = next.continuation
+        }
+        if (items.isEmpty()) return
+        val repo = AppDatabase.getInstance(context).playlistRepository()
+        items.forEach { item ->
+            val cleanId = item.id.removePrefix("VL")
+            if (cleanId.isNotBlank() && cleanId != "LM" && cleanId != "SE") {
+                val existing = repo.getPlaylistById(cleanId)
+                if (existing == null) {
+                    repo.insertPlaylist(
+                        PlaylistInfo(
+                            id = cleanId,
+                            title = item.title,
+                            coverHref = upgradeThumbnailUrlToHighQuality(item.thumbnail).orEmpty()
+                        )
+                    )
+                }
+            }
+        }
+        Timber.tag(TAG).d("Synced ${items.size} library playlists")
+    }
+
+    private fun ytAlbumId(title: String): Long =
+        -(16_000_000_000_000L + title.lowercase().hashCode().toLong().absoluteValue)
 
     private fun ytArtistId(name: String): Long =
         -(17_000_000_000_000L + name.lowercase().hashCode().toLong().absoluteValue)

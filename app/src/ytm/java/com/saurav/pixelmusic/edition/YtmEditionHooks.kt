@@ -379,8 +379,12 @@ class YtmEditionHooks @Inject constructor(
     ) {
         withContext(Dispatchers.IO) {
             runCatching {
+                val cleanPlId = playlistId.removePrefix("yt_").removePrefix("youtube_")
                 val repo = AppDatabase.getInstance(context).playlistRepository()
-                val existing = repo.getPlaylistById(playlistId)
+                val existing = repo.getPlaylistById(cleanPlId) ?: repo.getPlaylistById(playlistId)
+                if (existing != null && existing.info.title != name && name.isNotBlank()) {
+                    runCatching { YouTube.renamePlaylist(cleanPlId, name) }
+                }
                 if (existing != null) {
                     repo.insertPlaylist(
                         existing.info.copy(
@@ -564,12 +568,19 @@ class YtmEditionHooks @Inject constructor(
         limit: Int
     ): List<SearchResultItem> = withContext(Dispatchers.IO) {
         runCatching {
+            if (filter == SearchFilterType.ALL) {
+                searchContinuation = null
+                val summary = YouTube.searchSummary(query).getOrNull() ?: return@withContext emptyList()
+                val items = summary.summaries.flatMap { it.items }.distinctBy { it.id }
+                return@withContext mapYtItemsToSearchResults(items)
+            }
             val ytFilter = when (filter) {
                 SearchFilterType.SONGS -> YouTube.SearchFilter.FILTER_SONG
+                SearchFilterType.VIDEOS -> YouTube.SearchFilter.FILTER_VIDEO
                 SearchFilterType.ALBUMS -> YouTube.SearchFilter.FILTER_ALBUM
                 SearchFilterType.ARTISTS -> YouTube.SearchFilter.FILTER_ARTIST
                 SearchFilterType.PLAYLISTS -> YouTube.SearchFilter.FILTER_COMMUNITY_PLAYLIST
-                else -> YouTube.SearchFilter.FILTER_SONG
+                SearchFilterType.ALL -> YouTube.SearchFilter.FILTER_SONG
             }
             val result = YouTube.search(query, ytFilter).getOrNull() ?: return@withContext emptyList()
             searchContinuation = result.continuation
@@ -600,15 +611,18 @@ class YtmEditionHooks @Inject constructor(
             when (item) {
                 is SongItem -> SearchResultItem.SongItem(item.toNativeSong())
                 is AlbumItem -> {
+                    val artistName = item.artists?.joinToString(", ") { it.name }.orEmpty()
                     val alb = Album(
                         id = -(16_000_000_000_000L + abs(item.title.lowercase().hashCode().toLong())),
                         title = item.title,
-                        artist = item.artists?.joinToString(", ") { it.name }.orEmpty(),
+                        artist = artistName,
                         year = item.year ?: 0,
                         albumArtUriString = upgradeThumbnailUrlToHighQuality(item.thumbnail),
                         songCount = 0,
                         dateAdded = System.currentTimeMillis()
                     )
+                    com.saurav.pixelmusic.presentation.viewmodel.SearchStateHolder.albumIdMap[alb.id] = item.browseId
+                    com.saurav.pixelmusic.presentation.viewmodel.SearchStateHolder.albumNameMap[alb.id] = item.title to artistName
                     SearchResultItem.AlbumItem(alb)
                 }
                 is ArtistItem -> {
@@ -618,6 +632,8 @@ class YtmEditionHooks @Inject constructor(
                         songCount = 0,
                         imageUrl = upgradeThumbnailUrlToHighQuality(item.thumbnail)
                     )
+                    com.saurav.pixelmusic.presentation.viewmodel.SearchStateHolder.artistIdMap[art.id] = item.id
+                    com.saurav.pixelmusic.presentation.viewmodel.SearchStateHolder.artistNameMap[art.id] = item.title
                     SearchResultItem.ArtistItem(art)
                 }
                 is PlaylistItem -> {
@@ -1686,6 +1702,12 @@ class YtmEditionHooks @Inject constructor(
     override suspend fun likeYoutubeVideoResult(youtubeId: String, isFavorite: Boolean): Boolean =
         withContext(Dispatchers.IO) {
             YouTube.likeVideo(youtubeId, isFavorite).isSuccess
+        }
+
+    override suspend fun likeYoutubePlaylist(playlistId: String, like: Boolean): Boolean =
+        withContext(Dispatchers.IO) {
+            val cleanId = playlistId.removePrefix("yt_").removePrefix("youtube_")
+            YouTube.likePlaylist(cleanId, like).isSuccess
         }
 
     override suspend fun addToYoutubePlaylistResult(playlistId: String, videoId: String): String? =
