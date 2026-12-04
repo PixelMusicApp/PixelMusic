@@ -127,7 +127,9 @@ import com.saurav.pixelmusic.R
 import com.saurav.pixelmusic.data.stats.PlaybackStatsRepository
 import com.saurav.pixelmusic.data.stats.StatsTimeRange
 import com.saurav.pixelmusic.presentation.components.CollapsibleCommonTopBar
+import com.saurav.pixelmusic.presentation.components.ExpressiveGroupedCardSpacing
 import com.saurav.pixelmusic.presentation.components.ExpressiveTopBarContent
+import com.saurav.pixelmusic.presentation.components.expressiveGroupedCardShape
 import com.saurav.pixelmusic.presentation.components.MiniPlayerHeight
 import com.saurav.pixelmusic.presentation.components.SmartImage
 import com.saurav.pixelmusic.presentation.screens.TabAnimation
@@ -692,60 +694,62 @@ private fun DailyRhythmCard(
                 }
             }
 
-            slots.chunked(2).forEachIndexed { rowIdx, pair ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    pair.forEachIndexed { colIdx, (title, window, ms) ->
-                        val idx = rowIdx * 2 + colIdx
-                        val isPeak = title == peakTitle && ms > 0L
-                        val target = (ms.toFloat() / maxSlotMs.toFloat()).coerceIn(0.05f, 1f)
-                        val animatedFraction by animateFloatAsState(
-                            targetValue = if (animateBars) target else 0f,
-                            animationSpec = tween(durationMillis = 1050, delayMillis = idx * 80, easing = FastOutSlowInEasing),
-                            label = "rhythm_slot_$idx"
-                        )
-                        Surface(
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(22.dp),
-                            color = if (isPeak) {
-                                MaterialTheme.colorScheme.primaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.surfaceContainerLowest
-                            }
+            Column(verticalArrangement = Arrangement.spacedBy(ExpressiveGroupedCardSpacing)) {
+                slots.forEachIndexed { idx, (title, window, ms) ->
+                    val isPeak = title == peakTitle && ms > 0L
+                    val target = (ms.toFloat() / maxSlotMs.toFloat()).coerceIn(0.05f, 1f)
+                    val animatedFraction by animateFloatAsState(
+                        targetValue = if (animateBars) target else 0f,
+                        animationSpec = tween(durationMillis = 1050, delayMillis = idx * 80, easing = FastOutSlowInEasing),
+                        label = "rhythm_slot_$idx"
+                    )
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = expressiveGroupedCardShape(idx, slots.size),
+                        color = if (isPeak) {
+                            MaterialTheme.colorScheme.primaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerLowest
+                        }
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Column(
-                                modifier = Modifier.padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(
-                                    text = title,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = if (isPeak) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
-                                )
+                                Column {
+                                    Text(
+                                        text = title,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (isPeak) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = window,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (isPeak) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f) else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                                 Text(
                                     text = formatListeningDurationCompact(ms),
-                                    style = ExpTitleTypography.titleLarge,
+                                    style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = if (isPeak) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.primary
                                 )
-                                LinearProgressIndicator(
-                                    progress = { animatedFraction },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(6.dp)
-                                        .clip(CircleShape),
-                                    color = if (isPeak) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary,
-                                    trackColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
-                                )
-                                Text(
-                                    text = window,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (isPeak) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f) else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
                             }
+                            LinearProgressIndicator(
+                                progress = { animatedFraction },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(7.dp)
+                                    .clip(CircleShape),
+                                color = if (isPeak) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary,
+                                trackColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                            )
                         }
                     }
                 }
@@ -1107,17 +1111,19 @@ private fun ListeningHabitsCard(
                 val emDash = stringResource(R.string.presentation_batch_g_stats_em_dash)
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                    verticalArrangement = Arrangement.spacedBy(ExpressiveGroupedCardSpacing)
                 ) {
                     HabitMetric(
                         icon = painterResource(R.drawable.rounded_history_24),
                         label = stringResource(R.string.presentation_batch_g_stats_habit_total_sessions),
-                        value = summary.totalSessions.toString()
+                        value = summary.totalSessions.toString(),
+                        shape = expressiveGroupedCardShape(0, 4)
                     )
                     HabitMetric(
                         icon = painterResource(R.drawable.rounded_hearing_24),
                         label = stringResource(R.string.presentation_batch_g_stats_habit_avg_session),
-                        value = formatListeningDurationCompact(summary.averageSessionDurationMs)
+                        value = formatListeningDurationCompact(summary.averageSessionDurationMs),
+                        shape = expressiveGroupedCardShape(1, 4)
                     )
                     HabitMetric(
                         icon = painterResource(R.drawable.rounded_bolt_24),
@@ -1126,12 +1132,14 @@ private fun ListeningHabitsCard(
                             formatListeningDurationCompact(summary.longestSessionDurationMs)
                         } else {
                             emDash
-                        }
+                        },
+                        shape = expressiveGroupedCardShape(2, 4)
                     )
                     HabitMetric(
                         icon = painterResource(R.drawable.rounded_auto_graph_24),
                         label = stringResource(R.string.presentation_batch_g_stats_habit_sessions_per_day),
-                        value = String.format(Locale.US, "%.1f", summary.averageSessionsPerDay)
+                        value = String.format(Locale.US, "%.1f", summary.averageSessionsPerDay),
+                        shape = expressiveGroupedCardShape(3, 4)
                     )
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
@@ -1162,14 +1170,15 @@ private fun ListeningHabitsCard(
 private fun HabitMetric(
     icon: Painter,
     label: String,
-    value: String
+    value: String,
+    shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(18.dp)
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
+            .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceContainerLowest)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -1763,7 +1772,7 @@ private fun CategoryHorizontalBarChart(
 
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(ExpressiveGroupedCardSpacing)
     ) {
         entries.forEachIndexed { index, entry ->
             val progress = (entry.durationMs.toFloat() / maxDuration.toFloat()).coerceIn(0f, 1f)
@@ -1774,7 +1783,7 @@ private fun CategoryHorizontalBarChart(
                 palette.contentColor.copy(alpha = 0.06f)
             }
             Surface(
-                shape = RoundedCornerShape(22.dp),
+                shape = expressiveGroupedCardShape(index, entries.size),
                 color = rowColor
             ) {
                 Column(
@@ -2532,9 +2541,9 @@ private fun SongStatsCard(
             } else {
                 Column(
                     modifier = Modifier.animateContentSize(),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    verticalArrangement = Arrangement.spacedBy(ExpressiveGroupedCardSpacing)
                 ) {
-                    displayedSongs.forEach { songSummary ->
+                    displayedSongs.forEachIndexed { displayIndex, songSummary ->
                         val position = positions[songSummary.songId] ?: songs.indexOf(songSummary)
                         val accentColor = when {
                             position == 0 -> MaterialTheme.colorScheme.primary
@@ -2551,13 +2560,14 @@ private fun SongStatsCard(
                             position < 3 -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.36f)
                             else -> MaterialTheme.colorScheme.surfaceContainerLow
                         }
+                        val rowShape = expressiveGroupedCardShape(displayIndex, displayedSongs.size)
 
                         Surface(
-                            shape = RoundedCornerShape(20.dp),
+                            shape = rowShape,
                             color = rowContainerColor,
                             modifier = if (onPlaySong != null) {
                                 Modifier
-                                    .clip(RoundedCornerShape(20.dp))
+                                    .clip(rowShape)
                                     .clickable { onPlaySong(songSummary) }
                             } else {
                                 Modifier
@@ -2815,11 +2825,11 @@ private fun TrackDistributionOverview(
         }
 
         if (slices.isNotEmpty()) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                slices.forEach { slice ->
+            Column(verticalArrangement = Arrangement.spacedBy(ExpressiveGroupedCardSpacing)) {
+                slices.forEachIndexed { sliceIndex, slice ->
                     val share = (slice.durationMs.toFloat() / totalDurationMs.coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
                     Surface(
-                        shape = RoundedCornerShape(16.dp),
+                        shape = expressiveGroupedCardShape(sliceIndex, slices.size),
                         color = MaterialTheme.colorScheme.surfaceContainerLowest
                     ) {
                         Row(

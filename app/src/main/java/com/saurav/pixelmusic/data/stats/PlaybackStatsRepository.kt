@@ -205,7 +205,10 @@ class PlaybackStatsRepository @Inject constructor(
         val listeningAge: Int = 24,
         val topFanBadge: String = "Top 5% Listener",
         val quizArtistOptions: List<String> = emptyList(),
-        val manifestJson: String = "{}"
+        val manifestJson: String = "{}",
+        val totalSessions: Int = 0,
+        val peakHourOfDay: Int = 21,
+        val hourlyDurationsMs: List<Long> = List(24) { 0L }
     )
 
     suspend fun recordPlayback(
@@ -671,6 +674,12 @@ class PlaybackStatsRepository @Inject constructor(
             topArtistHours >= 1.5 -> "Top 5% Fan"
             else -> "Rising Listener"
         }
+        val hourlyTotals = LongArray(24)
+        summary.dayListeningDistribution?.buckets?.forEach { bucket ->
+            val hr = (bucket.startMinute / 60).coerceIn(0, 23)
+            hourlyTotals[hr] += bucket.totalDurationMs
+        }
+        val peakHourOfDay = hourlyTotals.indices.maxByOrNull { hourlyTotals[it] } ?: 21
         val quizArtistOptions = buildQuizArtistOptions(summary.topArtists)
         val manifestJson = gson.toJson(
             mapOf(
@@ -711,7 +720,10 @@ class PlaybackStatsRepository @Inject constructor(
             listeningAge = listeningAge,
             topFanBadge = topFanBadge,
             quizArtistOptions = quizArtistOptions,
-            manifestJson = manifestJson
+            manifestJson = manifestJson,
+            totalSessions = summary.totalSessions,
+            peakHourOfDay = peakHourOfDay,
+            hourlyDurationsMs = hourlyTotals.toList()
         )
     }
 
