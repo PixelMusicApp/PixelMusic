@@ -326,6 +326,7 @@ class InnerTube {
         playlistId: String?,
         signatureTimestamp: Int?,
         poToken: String? = null,
+        cpn: String? = null,
         setLogin: Boolean = true,
         authState: PlaybackAuthState = currentAuthState(),
     ) = withRetry {
@@ -337,6 +338,7 @@ class InnerTube {
                 playlistId = playlistId,
                 signatureTimestamp = signatureTimestamp,
                 poToken = poToken,
+                cpn = cpn,
                 setLogin = setLogin,
                 authState = authState,
                 includeDataSyncId = includeDataSyncId,
@@ -349,6 +351,7 @@ class InnerTube {
                 playlistId = playlistId,
                 signatureTimestamp = signatureTimestamp,
                 poToken = poToken,
+                cpn = cpn,
                 setLogin = setLogin,
                 authState = authState,
                 includeDataSyncId = false,
@@ -362,11 +365,15 @@ class InnerTube {
         playlistId: String?,
         signatureTimestamp: Int?,
         poToken: String?,
+        cpn: String? = null,
         setLogin: Boolean,
         authState: PlaybackAuthState,
         includeDataSyncId: Boolean,
     ) = httpClient.post("player") {
         ytClient(client, setLogin = setLogin, authState = authState)
+        if (!cpn.isNullOrBlank()) {
+            parameter("cpn", cpn)
+        }
         setBody(
             PlayerBody(
                 context = client.toContext(
@@ -394,6 +401,7 @@ class InnerTube {
                 serviceIntegrityDimensions = poToken?.let {
                     PlayerBody.ServiceIntegrityDimensions(poToken = it)
                 },
+                cpn = cpn,
             )
         )
     }
@@ -424,6 +432,11 @@ class InnerTube {
     ) = withRetry {
         httpClient.get(url) {
             ytClient(client, true, authState = authState)
+            val nowMs = System.currentTimeMillis().toString()
+            headers {
+                append("X-Goog-Event-Time", nowMs)
+                append("X-Goog-Request-Time", nowMs)
+            }
             if (!urlHasParam(url, "ver")) {
                 parameter("ver", "2")
             }
@@ -449,9 +462,9 @@ class InnerTube {
         url: String,
         cpn: String? = null,
         playlistId: String?,
-        startTimeSec: Float,
-        endTimeSec: Float,
-        currentTimeSec: Float,
+        st: String,
+        et: String,
+        cmt: String,
         durationSec: Float,
         state: String = "playing",
         isFinal: Boolean = false,
@@ -461,6 +474,11 @@ class InnerTube {
     ) = withRetry {
         httpClient.get(url) {
             ytClient(client, true, authState = authState)
+            val nowMs = System.currentTimeMillis().toString()
+            headers {
+                append("X-Goog-Event-Time", nowMs)
+                append("X-Goog-Request-Time", nowMs)
+            }
             if (!urlHasParam(url, "ver")) {
                 parameter("ver", "2")
             }
@@ -470,9 +488,9 @@ class InnerTube {
             if (!cpn.isNullOrBlank() && !urlHasParam(url, "cpn")) {
                 parameter("cpn", cpn)
             }
-            parameter("st", String.format(java.util.Locale.US, "%.3f", startTimeSec))
-            parameter("et", String.format(java.util.Locale.US, "%.3f", endTimeSec))
-            parameter("cmt", String.format(java.util.Locale.US, "%.3f", currentTimeSec))
+            parameter("st", st)
+            parameter("et", et)
+            parameter("cmt", cmt)
             if (durationSec > 0f) {
                 parameter("len", String.format(java.util.Locale.US, "%.3f", durationSec))
             }
@@ -483,9 +501,35 @@ class InnerTube {
             if (!poToken.isNullOrBlank() && !urlHasParam(url, "pot")) {
                 parameter("pot", poToken)
             }
-            if (!playlistId.isNullOrBlank()) {
+            if (!playlistId.isNullOrBlank() && !urlHasParam(url, "list")) {
                 parameter("list", playlistId)
                 parameter("referrer", "https://music.youtube.com/playlist?list=$playlistId")
+            }
+        }
+    }
+
+    suspend fun atr(
+        url: String,
+        cpn: String,
+        poToken: String? = null,
+        client: YouTubeClient = YouTubeClient.WEB_REMIX,
+        authState: PlaybackAuthState = currentAuthState(),
+    ) = withRetry {
+        httpClient.post(url) {
+            ytClient(client, true, authState = authState)
+            val nowMs = System.currentTimeMillis().toString()
+            headers {
+                append("X-Goog-Event-Time", nowMs)
+                append("X-Goog-Request-Time", nowMs)
+            }
+            if (!urlHasParam(url, "c")) {
+                parameter("c", client.clientName)
+            }
+            if (!urlHasParam(url, "cpn")) {
+                parameter("cpn", cpn)
+            }
+            if (!poToken.isNullOrBlank() && !urlHasParam(url, "pot")) {
+                parameter("pot", poToken)
             }
         }
     }

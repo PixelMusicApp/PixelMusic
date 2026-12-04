@@ -51,6 +51,8 @@ data class PlayerResponse(
         val formats: List<Format>?,
         val adaptiveFormats: List<Format>,
         val expiresInSeconds: Int? = null,
+        @SerialName("serverAbrStreamingUrl")
+        val serverAbrStreamingUrl: String? = null,
     ) {
         @Serializable
         data class Format(

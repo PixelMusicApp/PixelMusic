@@ -1599,6 +1599,7 @@ suspend fun artist(browseId: String): Result<ArtistPage> = runCatching {
         client: YouTubeClient,
         signatureTimestamp: Int? = null,
         poToken: String? = null,
+        cpn: String? = null,
         setLogin: Boolean = true,
         authState: PlaybackAuthState = currentPlaybackAuthState(),
     ): Result<PlayerResponse> = runCatching {
@@ -1609,6 +1610,7 @@ suspend fun artist(browseId: String): Result<ArtistPage> = runCatching {
             playlistId = playlistId,
             signatureTimestamp = signatureTimestamp,
             poToken = resolvedPoToken,
+            cpn = cpn,
             setLogin = setLogin,
             authState = authState,
         ).body<PlayerResponse>()
@@ -1642,9 +1644,9 @@ suspend fun artist(browseId: String): Result<ArtistPage> = runCatching {
         playlistId: String? = null,
         watchtimeTracking: String,
         cpn: String? = generateCpn(),
-        startTimeSec: Float,
-        endTimeSec: Float,
-        currentTimeSec: Float,
+        st: String,
+        et: String,
+        cmt: String,
         durationSec: Float,
         state: String = "playing",
         isFinal: Boolean = false,
@@ -1659,12 +1661,30 @@ suspend fun artist(browseId: String): Result<ArtistPage> = runCatching {
             url = watchtimeUrl,
             cpn = cpn,
             playlistId = playlistId,
-            startTimeSec = startTimeSec,
-            endTimeSec = endTimeSec,
-            currentTimeSec = currentTimeSec,
+            st = st,
+            et = et,
+            cmt = cmt,
             durationSec = durationSec,
             state = state,
             isFinal = isFinal,
+            poToken = resolveGvsPoToken(authState),
+            authState = authState,
+        )
+    }
+
+    suspend fun atr(
+        atrTracking: String,
+        cpn: String,
+        authState: PlaybackAuthState = currentPlaybackAuthState(),
+    ) = runCatching {
+        val atrUrl = atrTracking.replace(
+            "https://s.youtube.com",
+            "https://music.youtube.com",
+        )
+
+        innerTube.atr(
+            url = atrUrl,
+            cpn = cpn,
             poToken = resolveGvsPoToken(authState),
             authState = authState,
         )

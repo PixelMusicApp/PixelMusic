@@ -77,6 +77,7 @@ object YoutubeHelper {
     private val failedStreamClientsUntil = ConcurrentHashMap<String, Long>()
     val playbackTrackingCache = ConcurrentHashMap<String, String>()
     val watchtimeTrackingCache = ConcurrentHashMap<String, String>()
+    val atrTrackingCache = ConcurrentHashMap<String, String>()
     private const val FAILED_CLIENT_BACKOFF_MS = 10 * 60 * 1000L
     @Volatile private var lastSuccessfulClientKey: String? = null
 
@@ -735,6 +736,9 @@ private suspend fun getSongUrlFromYoutube(
         }
         playbackData.playbackTracking?.videostatsWatchtimeUrl?.baseUrl?.let {
             watchtimeTrackingCache[videoId] = it
+        }
+        playbackData.playbackTracking?.atrUrl?.baseUrl?.let {
+            atrTrackingCache[videoId] = it
         }
 
         if (!requireM4a || isM4a) {
