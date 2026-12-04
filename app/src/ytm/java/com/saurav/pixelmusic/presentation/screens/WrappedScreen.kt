@@ -646,13 +646,70 @@ fun WrappedScreen(
                             }
                         }
                     }
-                    IconButton(onClick = { navController.popBackStack() }) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = "Close",
-                            tint = animatedOnBg,
-                            modifier = Modifier.size(22.dp)
-                        )
+                    val currentSummary = uiState.summary
+                    if (currentSlide == WrappedSlide.SUMMARY && currentSummary != null && currentSummary.totalPlayCount > 0) {
+                        IconButton(
+                            onClick = {
+                                scope.launch {
+                                    saveWrappedPosterToPictures(
+                                        context = context,
+                                        summary = currentSummary,
+                                        bgArgb = palette.background.toArgb(),
+                                        cardArgb = palette.cardBg.toArgb(),
+                                        onCardArgb = palette.onCard.toArgb(),
+                                        textArgb = palette.onBackground.toArgb()
+                                    )
+                                }
+                            },
+                            modifier = Modifier.semantics { contentDescription = "Download PNG" }
+                        ) {
+                            ComposeCanvas(modifier = Modifier.size(20.dp)) {
+                                val stroke = 2.dp.toPx()
+                                val w = size.width
+                                val h = size.height
+                                val cx = w / 2f
+                                // Arrow shaft
+                                drawLine(
+                                    color = animatedOnBg,
+                                    start = Offset(cx, h * 0.14f),
+                                    end = Offset(cx, h * 0.68f),
+                                    strokeWidth = stroke,
+                                    cap = StrokeCap.Round
+                                )
+                                // Arrow head
+                                drawLine(
+                                    color = animatedOnBg,
+                                    start = Offset(cx - w * 0.22f, h * 0.46f),
+                                    end = Offset(cx, h * 0.68f),
+                                    strokeWidth = stroke,
+                                    cap = StrokeCap.Round
+                                )
+                                drawLine(
+                                    color = animatedOnBg,
+                                    start = Offset(cx + w * 0.22f, h * 0.46f),
+                                    end = Offset(cx, h * 0.68f),
+                                    strokeWidth = stroke,
+                                    cap = StrokeCap.Round
+                                )
+                                // Tray base
+                                drawLine(
+                                    color = animatedOnBg,
+                                    start = Offset(w * 0.18f, h * 0.86f),
+                                    end = Offset(w * 0.82f, h * 0.86f),
+                                    strokeWidth = stroke,
+                                    cap = StrokeCap.Round
+                                )
+                            }
+                        }
+                    } else {
+                        IconButton(onClick = { navController.popBackStack() }) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Close",
+                                tint = animatedOnBg,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -3102,110 +3159,184 @@ private fun SummaryStorySlide(
     onShare: () -> Unit,
     onSavePlaylist: () -> Unit
 ) {
+    val reducedMotion = rememberReducedMotion()
     val revealed = rememberSlideRevealState(isSettled, isOffScreen, summary.year)
     val rawMinutes = (summary.totalDurationMs / 60000L).toInt().coerceAtLeast(0)
     val totalMinutes by animateIntAsState(
-        targetValue = if (revealed) rawMinutes else 0,
-        animationSpec = tween(950, easing = FastOutSlowInEasing),
+        targetValue = if (revealed || reducedMotion) rawMinutes else 0,
+        animationSpec = tween(if (reducedMotion) 0 else 900, easing = WrappedEaseOut),
         label = "summary_minutes"
     )
+    val tonalSurface = palette.onBackground.copy(alpha = 0.09f)
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 22.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Text(
-            text = "PixelWrapped ${summary.year}",
-            style = MaterialTheme.typography.headlineMedium,
-            fontWeight = FontWeight.ExtraBold,
-            color = palette.onBackground
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "PixelWrapped ${summary.year}",
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.ExtraBold,
+                color = palette.onBackground,
+                modifier = Modifier.semantics { heading() }
+            )
+            Surface(
+                shape = CircleShape,
+                color = tonalSurface
+            ) {
+                Text(
+                    text = summary.topFanBadge,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = palette.onBackground,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                )
+            }
+        }
 
-        // Dark hero minutes pill
+        // Hero minutes card
         Surface(
             shape = RoundedCornerShape(28.dp),
             color = palette.cardBg,
             modifier = Modifier.fillMaxWidth()
         ) {
             Row(
-                modifier = Modifier.padding(16.dp),
+                modifier = Modifier.padding(18.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(18.dp)
             ) {
                 SmartImage(
                     model = summary.topSongs.firstOrNull()?.albumArtUri,
                     contentDescription = null,
-                    shape = RoundedCornerShape(18.dp),
+                    shape = RoundedCornerShape(20.dp),
                     modifier = Modifier
-                        .size(72.dp)
-                        .clip(RoundedCornerShape(18.dp))
+                        .size(76.dp)
+                        .clip(RoundedCornerShape(20.dp))
                 )
-                Column {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
                         text = "$totalMinutes",
                         style = MaterialTheme.typography.displayMedium.copy(
-                            fontSize = 42.sp,
-                            lineHeight = 46.sp,
+                            fontSize = 44.sp,
+                            lineHeight = 48.sp,
                             fontFeatureSettings = "tnum"
                         ),
                         fontWeight = FontWeight.ExtraBold,
                         color = palette.onCard
                     )
                     Text(
-                        text = "minutes · ${summary.longestStreakDays}d best streak · ${summary.repeatRatePercent}% repeat",
+                        text = "minutes · ${summary.totalPlayCount} plays",
                         style = MaterialTheme.typography.titleSmall,
-                        color = palette.onCard.copy(alpha = 0.84f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        fontWeight = FontWeight.SemiBold,
+                        color = palette.onCard.copy(alpha = 0.88f)
+                    )
+                    Text(
+                        text = "${summary.longestStreakDays}d best streak · ${summary.repeatRatePercent}% repeat",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = palette.onCard.copy(alpha = 0.74f)
                     )
                 }
             }
         }
 
-        // Two-column Top Artists & Top Songs
+        // Two-column Top Artists & Top Songs inside matching tonal bento cards
         Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    text = "Top artists",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = palette.onBackground.copy(alpha = 0.7f)
-                )
-                summary.topArtists.take(5).forEachIndexed { idx, artist ->
+            Surface(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight(),
+                shape = RoundedCornerShape(24.dp),
+                color = tonalSurface
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
                     Text(
-                        text = "${idx + 1}  ${artist.artist}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = palette.onBackground,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        text = "Top artists",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = palette.onBackground.copy(alpha = 0.76f)
                     )
+                    summary.topArtists.take(5).forEachIndexed { idx, artist ->
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "${idx + 1}",
+                                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                                fontWeight = FontWeight.Bold,
+                                color = palette.onBackground.copy(alpha = 0.60f)
+                            )
+                            Text(
+                                text = artist.artist,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = palette.onBackground,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
                 }
             }
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    text = "Top songs",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = palette.onBackground.copy(alpha = 0.7f)
-                )
-                summary.topSongs.take(5).forEachIndexed { idx, song ->
+            Surface(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight(),
+                shape = RoundedCornerShape(24.dp),
+                color = tonalSurface
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
                     Text(
-                        text = "${idx + 1}  ${song.title}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = palette.onBackground,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        text = "Top songs",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = palette.onBackground.copy(alpha = 0.76f)
                     )
+                    summary.topSongs.take(5).forEachIndexed { idx, song ->
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "${idx + 1}",
+                                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                                fontWeight = FontWeight.Bold,
+                                color = palette.onBackground.copy(alpha = 0.60f)
+                            )
+                            Text(
+                                text = song.title,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = palette.onBackground,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
                 }
             }
         }
 
-        // Top Genre + Personality tiles (equal-height grid)
+        // Top Genre + Personality tiles (equal-height grid, 2-line personality so it never truncates early)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -3217,16 +3348,16 @@ private fun SummaryStorySlide(
                     .weight(1f)
                     .fillMaxHeight(),
                 shape = RoundedCornerShape(22.dp),
-                color = palette.onBackground.copy(alpha = 0.08f)
+                color = tonalSurface
             ) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Top genre", style = MaterialTheme.typography.labelMedium, color = palette.onBackground.copy(alpha = 0.7f))
+                    Text("Top genre", style = MaterialTheme.typography.labelMedium, color = palette.onBackground.copy(alpha = 0.76f))
                     Text(
-                        text = summary.topGenres.firstOrNull()?.genre ?: "Mixed",
+                        text = summary.topGenres.firstOrNull()?.genre ?: "Diverse",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = palette.onBackground,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
@@ -3236,28 +3367,34 @@ private fun SummaryStorySlide(
                     .weight(1f)
                     .fillMaxHeight(),
                 shape = RoundedCornerShape(22.dp),
-                color = palette.onBackground.copy(alpha = 0.08f)
+                color = tonalSurface
             ) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Personality", style = MaterialTheme.typography.labelMedium, color = palette.onBackground.copy(alpha = 0.7f))
+                    Text("Personality", style = MaterialTheme.typography.labelMedium, color = palette.onBackground.copy(alpha = 0.76f))
                     Text(
                         text = summary.listeningPersonaTitle,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = palette.onBackground,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
             }
         }
 
-        // Save Top Songs Playlist button
+        // Palette-matched Save Top Songs Playlist button
         FilledTonalButton(
             onClick = onSavePlaylist,
             enabled = summary.topSongs.isNotEmpty() && !isSavingPlaylist,
             shape = CircleShape,
-            modifier = Modifier.fillMaxWidth()
+            colors = ButtonDefaults.filledTonalButtonColors(
+                containerColor = palette.onBackground.copy(alpha = 0.12f),
+                contentColor = palette.onBackground
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 48.dp)
         ) {
             Icon(
                 imageVector = if (savedPlaylistId != null) Icons.Rounded.Check else Icons.Rounded.Add,
@@ -3265,15 +3402,18 @@ private fun SummaryStorySlide(
             )
             Spacer(modifier = Modifier.width(8.dp))
             Text(
-                when {
+                text = when {
                     savedPlaylistId != null -> "Saved PixelWrapped ${summary.year} Playlist"
                     isSavingPlaylist -> "Saving Playlist…"
                     else -> "Save Top Songs Playlist"
-                }
+                },
+                maxLines = 1,
+                softWrap = false,
+                fontWeight = FontWeight.SemiBold
             )
         }
 
-        // Bottom Replay / Save PNG / Share Recap row
+        // Bottom Replay / Share Recap row (1-tap PNG download is in the top-right bar)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -3281,18 +3421,17 @@ private fun SummaryStorySlide(
             FilledTonalButton(
                 onClick = onReplay,
                 shape = CircleShape,
-                modifier = Modifier.weight(0.9f)
+                colors = ButtonDefaults.filledTonalButtonColors(
+                    containerColor = palette.onBackground.copy(alpha = 0.12f),
+                    contentColor = palette.onBackground
+                ),
+                modifier = Modifier
+                    .weight(1f)
+                    .defaultMinSize(minHeight = 48.dp)
             ) {
                 Icon(imageVector = Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("Replay")
-            }
-            FilledTonalButton(
-                onClick = onSaveImage,
-                shape = CircleShape,
-                modifier = Modifier.weight(0.9f)
-            ) {
-                Text("Save")
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Replay", maxLines = 1, softWrap = false, fontWeight = FontWeight.SemiBold)
             }
             Button(
                 onClick = onShare,
@@ -3301,11 +3440,13 @@ private fun SummaryStorySlide(
                     containerColor = palette.cardBg,
                     contentColor = palette.onCard
                 ),
-                modifier = Modifier.weight(1.2f)
+                modifier = Modifier
+                    .weight(1f)
+                    .defaultMinSize(minHeight = 48.dp)
             ) {
                 Icon(imageVector = Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("Share")
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Share", maxLines = 1, softWrap = false, fontWeight = FontWeight.SemiBold)
             }
         }
     }
