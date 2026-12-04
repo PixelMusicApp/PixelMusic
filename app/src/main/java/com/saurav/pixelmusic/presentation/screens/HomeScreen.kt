@@ -304,8 +304,7 @@ fun HomeScreen(
                 ytmHomeHistorySongs = ytHistory.mapIndexed { idx, s ->
                     com.saurav.pixelmusic.presentation.model.RecentlyPlayedSongUiModel(
                         song = s,
-                        lastPlayedTimestamp = now - (idx * 60_000L),
-                        playCount = 1
+                        lastPlayedTimestamp = now - (idx * 60_000L)
                     )
                 }
             }
