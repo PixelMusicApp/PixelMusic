@@ -46,7 +46,9 @@ class WrappedViewModel @Inject constructor(
         val isSavingPlaylist: Boolean = false,
         val savedPlaylistId: String? = null,
         val isAudioPaused: Boolean = false,
-        val activeHighlightSongId: String? = null
+        val activeHighlightSongId: String? = null,
+        val activeTrackTitle: String? = null,
+        val activeTrackArtist: String? = null
     )
 
     private val _uiState = MutableStateFlow(WrappedUiState())
@@ -228,7 +230,13 @@ class WrappedViewModel @Inject constructor(
 
         currentLoadedSongId = songSummary.songId
         lastTrackStartMs = System.currentTimeMillis()
-        _uiState.update { it.copy(activeHighlightSongId = songSummary.songId) }
+        _uiState.update {
+            it.copy(
+                activeHighlightSongId = songSummary.songId,
+                activeTrackTitle = songSummary.title,
+                activeTrackArtist = songSummary.artist
+            )
+        }
 
         var soughtToHook = false
         val listener = object : Player.Listener {
@@ -295,7 +303,13 @@ class WrappedViewModel @Inject constructor(
         crossfadeJob?.cancel()
         crossfadeJob = null
         currentLoadedSongId = null
-        _uiState.update { it.copy(activeHighlightSongId = null) }
+        _uiState.update {
+            it.copy(
+                activeHighlightSongId = null,
+                activeTrackTitle = null,
+                activeTrackArtist = null
+            )
+        }
         runCatching {
             playerA?.stop()
             playerA?.clearMediaItems()

@@ -164,12 +164,12 @@ private fun Modifier.proportionalCardFill(
     progressProvider: () -> Float
 ): Modifier = drawWithCache {
     val fillPath = Path()
-    val maxRadiusPx = 22.dp.toPx()
     onDrawBehind {
         val fraction = progressProvider().coerceIn(0f, 1f)
         if (fraction > 0f) {
             val fillWidth = size.width * fraction
-            val rightRadius = minOf(maxRadiusPx, size.height / 2f, fillWidth / 2f)
+            // True semicircle / circle-style pill cap on the leading edge
+            val rightRadius = minOf(size.height / 2f, fillWidth / 2f)
             val rightCorner = CornerRadius(rightRadius, rightRadius)
             fillPath.reset()
             fillPath.addRoundRect(
