@@ -797,6 +797,25 @@ fun LibraryScreen(
                                 if (!com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
                                     Surface(
                                         onClick = {
+                                            navController.navigateSafely(Screen.RecentlyPlayed.route)
+                                        },
+                                        shape = CircleShape,
+                                        color = MaterialTheme.colorScheme.primaryContainer,
+                                        tonalElevation = 0.dp,
+                                        shadowElevation = 0.dp,
+                                        modifier = Modifier.size(44.dp)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                painter = painterResource(R.drawable.rounded_history_24),
+                                                contentDescription = "History",
+                                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                modifier = Modifier.size(22.dp)
+                                            )
+                                        }
+                                    }
+                                    Surface(
+                                        onClick = {
                                             navController.navigateSafely(Screen.SmartMix.route)
                                         },
                                         shape = CircleShape,
@@ -1316,28 +1335,7 @@ onViewToggleChange = { isChecked ->
                                         }
                                     }
                                 } else null,
-                                extraContent = if (!isFoldersTab && !com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
-                                    {
-                                        Spacer(modifier = Modifier.height(12.dp))
-                                        Text(
-                                            text = stringResource(R.string.presentation_batch_d_cloud_sources_heading),
-                                            style = MaterialTheme.typography.headlineSmall,
-                                            fontFamily = com.saurav.pixelmusic.ui.theme.GoogleSansRounded,
-                                            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-                                            modifier = Modifier.padding(start = 2.dp, bottom = 8.dp)
-                                        )
-                                        com.saurav.pixelmusic.presentation.components.LibrarySheetToggleCard(
-                                            label = stringResource(R.string.presentation_batch_d_cloud_only),
-                                            checked = playerUiState.hideLocalMedia,
-                                            boxBackgroundColor = if (playerUiState.hideLocalMedia)
-                                                MaterialTheme.colorScheme.tertiary
-                                            else
-                                                MaterialTheme.colorScheme.surfaceContainerLow,
-                                            boxCornerRadius = if (playerUiState.hideLocalMedia) 18.dp else 50.dp,
-                                            onCheckedChange = { playerViewModel.setHideLocalMedia(it) }
-                                        )
-                                    }
-                                } else null
+                                extraContent = null
                             )
                         }
 

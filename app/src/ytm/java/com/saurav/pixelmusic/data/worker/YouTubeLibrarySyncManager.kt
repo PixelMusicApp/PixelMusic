@@ -244,7 +244,7 @@ class YouTubeLibrarySyncManager @Inject constructor(
         // Note: if both corpora succeeded, we know the exact account library set;
         // if only one succeeded, still mark fetched items in_library = 1 without wiping the other corpus.
         val allAccountLibrarySongIds = (likedNumericIds + libraryNumericIds).distinct()
-        if (lmSucceeded && libSucceeded) {
+        if (lmSucceeded || libSucceeded) {
             musicDao.clearAllYoutubeSongsInLibrary()
         }
         allAccountLibrarySongIds.chunked(SQL_CHUNK_SIZE).forEach { chunk ->
