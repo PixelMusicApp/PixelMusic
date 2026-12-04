@@ -77,7 +77,10 @@ data class PlaylistUiState(
 
     // Cloud Playlist Upload State
     val cloudUploadTasks: List<CloudUploadTask> = emptyList(),
-    val cloudUploadProgress: CloudUploadProgress = CloudUploadProgress()
+    val cloudUploadProgress: CloudUploadProgress = CloudUploadProgress(),
+
+    // YTM remote playlist library save state
+    val isCurrentPlaylistSavedToYtm: Boolean = false
 )
 
 sealed class PlaylistSongsOrderMode {
@@ -704,6 +707,19 @@ class PlaylistViewModel @Inject constructor(
     fun togglePinPlaylist(playlistId: String) {
         viewModelScope.launch {
             playlistPreferencesRepository.togglePinPlaylist(playlistId)
+        }
+    }
+
+    fun toggleSavePlaylistToYtmLibrary(playlistId: String) {
+        val cleanId = playlistId.removePrefix("yt_").removePrefix("youtube_").removePrefix("VL")
+        if (cleanId.isBlank() || isFolderPlaylistId(playlistId)) return
+        val nextSaved = !_uiState.value.isCurrentPlaylistSavedToYtm
+        _uiState.update { it.copy(isCurrentPlaylistSavedToYtm = nextSaved) }
+        viewModelScope.launch(Dispatchers.IO) {
+            val ok = editionHooks.likeYoutubePlaylist(cleanId, nextSaved)
+            if (!ok) {
+                _uiState.update { it.copy(isCurrentPlaylistSavedToYtm = !nextSaved) }
+            }
         }
     }
 

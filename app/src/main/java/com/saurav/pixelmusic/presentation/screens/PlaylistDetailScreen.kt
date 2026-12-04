@@ -773,6 +773,31 @@ fun PlaylistDetailScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        val isRemoteYtmPlaylist = !com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION &&
+                            !isFolderPlaylist &&
+                            (currentPlaylist.id.startsWith("yt_") ||
+                                currentPlaylist.id.startsWith("VL") ||
+                                currentPlaylist.id.startsWith("PL") ||
+                                currentPlaylist.id.startsWith("RD") ||
+                                currentPlaylist.source == "YOUTUBE")
+                        if (isRemoteYtmPlaylist) {
+                            FilledTonalIconButton(
+                                modifier = Modifier.size(42.dp),
+                                colors = IconButtonDefaults.filledIconButtonColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.82f),
+                                    contentColor = MaterialTheme.colorScheme.onSurface
+                                ),
+                                onClick = { playlistViewModel.toggleSavePlaylistToYtmLibrary(currentPlaylist.id) }
+                            ) {
+                                Icon(
+                                    painter = painterResource(
+                                        if (uiState.isCurrentPlaylistSavedToYtm) R.drawable.round_favorite_24
+                                        else R.drawable.rounded_favorite_border_24
+                                    ),
+                                    contentDescription = if (uiState.isCurrentPlaylistSavedToYtm) "Remove playlist from YouTube Music library" else "Save playlist to YouTube Music library"
+                                )
+                            }
+                        }
                         FilledTonalIconButton(
                             modifier = Modifier.size(42.dp),
                             colors = IconButtonDefaults.filledIconButtonColors(
