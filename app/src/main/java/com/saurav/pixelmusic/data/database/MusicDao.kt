@@ -1233,7 +1233,8 @@ interface MusicDao {
             COALESCE(NULLIF(TRIM(albums.album_art_uri_string), ''), MAX(songs.album_art_uri_string)) AS album_art_uri_string,
             COUNT(songs.id) AS song_count,
             COALESCE(albums.date_added, MAX(songs.date_added)) AS date_added,
-            COALESCE(albums.year, MAX(songs.year)) AS year
+            COALESCE(albums.year, MAX(songs.year)) AS year,
+            COALESCE(MAX(albums.in_library), 0) AS in_library
         FROM songs
         LEFT JOIN albums ON albums.id = songs.album_id
         WHERE (:applyDirectoryFilter = 0 OR songs.id < 0 OR songs.parent_directory_path IN (:allowedParentDirs))
@@ -1257,7 +1258,7 @@ interface MusicDao {
 
     @Query("""
         SELECT artists.id, artists.name, artists.image_url, artists.custom_image_uri,
-               artists.channel_id, COUNT(DISTINCT songs.id) AS track_count
+               artists.channel_id, artists.in_library, COUNT(DISTINCT songs.id) AS track_count
         FROM artists
         INNER JOIN songs ON songs.artist_id = artists.id
         WHERE (:applyDirectoryFilter = 0 OR songs.id < 0 OR songs.parent_directory_path IN (:allowedParentDirs))
@@ -1337,7 +1338,8 @@ interface MusicDao {
             albums.album_art_uri_string AS album_art_uri_string,
             COUNT(songs.id) AS song_count,
             albums.date_added AS date_added,
-            albums.year AS year
+            albums.year AS year,
+            albums.in_library AS in_library
         FROM songs
         INNER JOIN albums ON albums.id = songs.album_id
         WHERE (:applyDirectoryFilter = 0 OR songs.id < 0 OR songs.parent_directory_path IN (:allowedParentDirs))
@@ -1378,7 +1380,8 @@ interface MusicDao {
             albums.album_artist,
             albums.album_art_uri_string,
             albums.date_added,
-            albums.year
+            albums.year,
+            albums.in_library
         HAVING COUNT(songs.id) >= :minTracks
         ORDER BY albums.title ASC
     """)
@@ -1399,7 +1402,8 @@ interface MusicDao {
             COALESCE(NULLIF(TRIM(albums.album_art_uri_string), ''), MAX(songs.album_art_uri_string)) AS album_art_uri_string,
             COUNT(songs.id) AS song_count,
             COALESCE(albums.date_added, MAX(songs.date_added)) AS date_added,
-            COALESCE(albums.year, MAX(songs.year)) AS year
+            COALESCE(albums.year, MAX(songs.year)) AS year,
+            COALESCE(MAX(albums.in_library), 0) AS in_library
         FROM songs
         LEFT JOIN albums ON albums.id = songs.album_id
         WHERE (:applyDirectoryFilter = 0 OR songs.id < 0 OR songs.parent_directory_path IN (:allowedParentDirs))
@@ -1467,7 +1471,8 @@ interface MusicDao {
             albums.album_art_uri_string AS album_art_uri_string,
             COUNT(songs.id) AS song_count,
             albums.date_added AS date_added,
-            albums.year AS year
+            albums.year AS year,
+            albums.in_library AS in_library
         FROM songs
         INNER JOIN albums ON albums.id = songs.album_id
         WHERE (:applyDirectoryFilter = 0 OR songs.id < 0 OR songs.parent_directory_path IN (:allowedParentDirs))
@@ -1508,7 +1513,8 @@ interface MusicDao {
             albums.album_artist,
             albums.album_art_uri_string,
             albums.date_added,
-            albums.year
+            albums.year,
+            albums.in_library
         HAVING COUNT(songs.id) >= :minTracks
         ORDER BY
             CASE WHEN :sortOrder = 'album_title_az' THEN albums.title END COLLATE NOCASE ASC,
@@ -1549,7 +1555,8 @@ interface MusicDao {
                 WHERE songs.album_id = albums.id
             ) AS song_count,
             albums.date_added AS date_added,
-            albums.year AS year
+            albums.year AS year,
+            albums.in_library AS in_library
         FROM albums
         WHERE albums.id = :albumId
         LIMIT 1
@@ -1570,7 +1577,8 @@ interface MusicDao {
                 WHERE songs.album_id = albums.id
             ) AS song_count,
             albums.date_added AS date_added,
-            albums.year AS year
+            albums.year AS year,
+            albums.in_library AS in_library
         FROM albums
         WHERE albums.title LIKE '%' || :query || '%'
         AND song_count >= :minTracks
@@ -1592,7 +1600,8 @@ interface MusicDao {
             albums.album_art_uri_string AS album_art_uri_string,
             COUNT(songs.id) AS song_count,
             albums.date_added AS date_added,
-            albums.year AS year
+            albums.year AS year,
+            albums.in_library AS in_library
         FROM songs
         INNER JOIN albums ON albums.id = songs.album_id
         WHERE (:applyDirectoryFilter = 0 OR songs.id < 0 OR songs.parent_directory_path IN (:allowedParentDirs))
@@ -1617,7 +1626,8 @@ interface MusicDao {
             albums.album_artist,
             albums.album_art_uri_string,
             albums.date_added,
-            albums.year
+            albums.year,
+            albums.in_library
         HAVING COUNT(songs.id) >= :minTracks
         ORDER BY albums.title ASC
     """)
@@ -1637,7 +1647,8 @@ interface MusicDao {
             albums.album_art_uri_string AS album_art_uri_string,
             COUNT(songs.id) AS song_count,
             albums.date_added AS date_added,
-            albums.year AS year
+            albums.year AS year,
+            albums.in_library AS in_library
         FROM albums
         LEFT JOIN songs ON albums.id = songs.album_id
         WHERE albums.artist_id = :artistId
@@ -1649,7 +1660,8 @@ interface MusicDao {
             albums.album_artist,
             albums.album_art_uri_string,
             albums.date_added,
-            albums.year
+            albums.year,
+            albums.in_library
         ORDER BY albums.title ASC
     """)
     fun getAlbumsByArtistId(artistId: Long): Flow<List<AlbumEntity>>
@@ -1664,7 +1676,8 @@ interface MusicDao {
             albums.album_art_uri_string AS album_art_uri_string,
             COUNT(songs.id) AS song_count,
             albums.date_added AS date_added,
-            albums.year AS year
+            albums.year AS year,
+            albums.in_library AS in_library
         FROM songs
         INNER JOIN albums ON albums.id = songs.album_id
         WHERE (:applyDirectoryFilter = 0 OR songs.id < 0 OR songs.parent_directory_path IN (:allowedParentDirs))
@@ -1677,7 +1690,8 @@ interface MusicDao {
             albums.album_artist,
             albums.album_art_uri_string,
             albums.date_added,
-            albums.year
+            albums.year,
+            albums.in_library
         HAVING COUNT(songs.id) >= :minTracks
         ORDER BY albums.title ASC
     """)
@@ -1715,7 +1729,7 @@ interface MusicDao {
 
     @Query("""
         SELECT artists.id, artists.name, artists.image_url, artists.custom_image_uri,
-               artists.channel_id, COUNT(DISTINCT songs.id) AS track_count
+               artists.channel_id, artists.in_library, COUNT(DISTINCT songs.id) AS track_count
         FROM artists
         LEFT JOIN song_artist_cross_ref ON song_artist_cross_ref.artist_id = artists.id
         LEFT JOIN songs ON song_artist_cross_ref.song_id = songs.id AND (
@@ -1782,6 +1796,7 @@ interface MusicDao {
             ) AS image_url,
             MAX(NULLIF(artists.custom_image_uri, '')) AS custom_image_uri,
             NULL AS channel_id,
+            0 AS in_library,
             COUNT(DISTINCT songs.id) AS track_count
         FROM artists
         INNER JOIN song_artist_cross_ref ON song_artist_cross_ref.artist_id = artists.id
@@ -1827,6 +1842,7 @@ interface MusicDao {
             ) AS image_url,
             MAX(NULLIF(TRIM(artists.custom_image_uri), '')) AS custom_image_uri,
             MAX(NULLIF(TRIM(artists.channel_id), '')) AS channel_id,
+            1 AS in_library,
             COUNT(DISTINCT songs.id) AS track_count
         FROM artists
         LEFT JOIN song_artist_cross_ref ON song_artist_cross_ref.artist_id = artists.id
@@ -1920,7 +1936,7 @@ interface MusicDao {
 
     @Query("""
         SELECT artists.id, artists.name, artists.image_url, artists.custom_image_uri,
-               artists.channel_id, COUNT(DISTINCT songs.id) AS track_count
+               artists.channel_id, artists.in_library, COUNT(DISTINCT songs.id) AS track_count
         FROM artists
         LEFT JOIN song_artist_cross_ref ON song_artist_cross_ref.artist_id = artists.id
         LEFT JOIN songs ON song_artist_cross_ref.song_id = songs.id AND (
@@ -2041,7 +2057,7 @@ interface MusicDao {
 
     @Query("""
         SELECT artists.id, artists.name, artists.image_url, artists.custom_image_uri,
-               artists.channel_id, COUNT(DISTINCT songs.id) AS track_count
+               artists.channel_id, artists.in_library, COUNT(DISTINCT songs.id) AS track_count
         FROM artists
         LEFT JOIN song_artist_cross_ref ON song_artist_cross_ref.artist_id = artists.id
         LEFT JOIN songs ON song_artist_cross_ref.song_id = songs.id AND (
@@ -2459,7 +2475,7 @@ interface MusicDao {
      */
     @Query("""
         SELECT artists.id, artists.name, artists.image_url, artists.custom_image_uri,
-               artists.channel_id, COUNT(DISTINCT song_artist_cross_ref.song_id) AS track_count
+               artists.channel_id, artists.in_library, COUNT(DISTINCT song_artist_cross_ref.song_id) AS track_count
         FROM artists
         LEFT JOIN song_artist_cross_ref ON artists.id = song_artist_cross_ref.artist_id
         GROUP BY artists.id
@@ -2472,7 +2488,7 @@ interface MusicDao {
      */
     @Query("""
         SELECT artists.id, artists.name, artists.image_url, artists.custom_image_uri,
-               artists.channel_id, COUNT(DISTINCT songs.id) AS track_count
+               artists.channel_id, artists.in_library, COUNT(DISTINCT songs.id) AS track_count
         FROM songs
         INNER JOIN song_artist_cross_ref ON song_artist_cross_ref.song_id = songs.id
         INNER JOIN artists ON artists.id = song_artist_cross_ref.artist_id
