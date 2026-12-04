@@ -178,6 +178,11 @@ class YtmEditionHooks @Inject constructor(
                 if (settings.dataSyncId.isNotBlank()) {
                     YouTube.dataSyncId = settings.dataSyncId
                 }
+                if (YouTube.visitorData.isNullOrBlank()) {
+                    YouTube.visitorData().getOrNull()?.let { fresh ->
+                        if (fresh.isNotBlank()) YouTube.visitorData = fresh
+                    }
+                }
             }
             runCatching {
                 val key = userPreferencesRepository.lastfmApiKeyFlow.first()

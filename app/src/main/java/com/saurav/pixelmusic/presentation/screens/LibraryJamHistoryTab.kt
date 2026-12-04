@@ -25,7 +25,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -119,7 +118,7 @@ fun LibraryJamHistoryTab(
                     }
                     TextButton(onClick = onClearAll) {
                         Icon(
-                            imageVector = Icons.Rounded.DeleteSweep,
+                            painter = painterResource(R.drawable.rounded_delete_24),
                             contentDescription = "Clear Jam history",
                             modifier = Modifier.size(18.dp)
                         )
@@ -147,9 +146,7 @@ fun LibraryJamHistoryTab(
             )
             val shape = expressiveGroupedCardShape(
                 index = index,
-                count = entries.size,
-                outerRadius = 22.dp,
-                innerRadius = 10.dp
+                totalCount = entries.size
             )
             val timeLabel = remember(entry.playedAtMs) {
                 if (entry.playedAtMs > 0L) {
