@@ -106,7 +106,7 @@ class AuthViewModel @Inject constructor(
                 return@launch
             }
 
-            val activeSlot = datastoreRepository.activeYtAccountSlotOnce()
+            val activeSlot = datastoreRepository.activeYtAccount.first()
             val normalizedNew = normalizeCookies(cookieStr)
             val normalizedActive = normalizeCookies(datastoreRepository.ytRawCookies(activeSlot))
             val targetSlot = when {
