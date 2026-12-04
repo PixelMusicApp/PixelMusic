@@ -120,7 +120,7 @@ class SearchStateHolder @Inject constructor(
                     val source = if (com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
                         SearchSource.LOCAL
                     } else {
-                        SearchSource.YOUTUBE
+                        SearchSource.ONLINE
                     }
                     val cacheKey = buildCacheKey(source, filter, query)
 

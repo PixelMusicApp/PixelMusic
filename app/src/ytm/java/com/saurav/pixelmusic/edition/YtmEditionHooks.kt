@@ -178,9 +178,16 @@ class YtmEditionHooks @Inject constructor(
                 if (settings.dataSyncId.isNotBlank()) {
                     YouTube.dataSyncId = settings.dataSyncId
                 }
+                val savedVisitor = datastoreRepository.visitorDataFlow.first()
+                if (savedVisitor.isNotBlank()) {
+                    YouTube.visitorData = savedVisitor
+                }
                 if (YouTube.visitorData.isNullOrBlank()) {
                     YouTube.visitorData().getOrNull()?.let { fresh ->
-                        if (fresh.isNotBlank()) YouTube.visitorData = fresh
+                        if (fresh.isNotBlank()) {
+                            YouTube.visitorData = fresh
+                            datastoreRepository.saveVisitorData(fresh)
+                        }
                     }
                 }
             }
@@ -590,6 +597,8 @@ class YtmEditionHooks @Inject constructor(
                 SearchFilterType.ARTISTS -> YouTube.SearchFilter.FILTER_ARTIST
                 SearchFilterType.PLAYLISTS -> YouTube.SearchFilter.FILTER_COMMUNITY_PLAYLIST
                 SearchFilterType.FEATURED_PLAYLISTS -> YouTube.SearchFilter.FILTER_FEATURED_PLAYLIST
+                SearchFilterType.PODCASTS -> YouTube.SearchFilter.FILTER_PODCAST
+                SearchFilterType.EPISODES -> YouTube.SearchFilter.FILTER_EPISODE
                 SearchFilterType.ALL -> YouTube.SearchFilter.FILTER_SONG
             }
             val result = YouTube.search(query, ytFilter).getOrNull() ?: return@withContext emptyList()
@@ -1718,6 +1727,11 @@ class YtmEditionHooks @Inject constructor(
         withContext(Dispatchers.IO) {
             val cleanId = playlistId.removePrefix("yt_").removePrefix("youtube_")
             YouTube.likePlaylist(cleanId, like).isSuccess
+        }
+
+    override suspend fun sendYoutubeFeedback(feedbackTokens: List<String>): Boolean =
+        withContext(Dispatchers.IO) {
+            YouTube.feedback(feedbackTokens).isSuccess
         }
 
     override suspend fun addToYoutubePlaylistResult(playlistId: String, videoId: String): String? =

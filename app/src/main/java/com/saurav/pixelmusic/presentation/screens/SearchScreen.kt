@@ -211,7 +211,7 @@ fun SearchScreen(
     val searchSource = if (com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
         SearchSource.LOCAL
     } else {
-        SearchSource.YOUTUBE
+        SearchSource.ONLINE
     }
     val allDeviceSongs by playerViewModel.allSongsFlow.collectAsStateWithLifecycle()
     val deviceQuickSearches = remember(allDeviceSongs) {
@@ -532,7 +532,9 @@ fun SearchScreen(
                                     SearchFilterType.ALBUMS,
                                     SearchFilterType.ARTISTS,
                                     SearchFilterType.PLAYLISTS,
-                                    SearchFilterType.FEATURED_PLAYLISTS
+                                    SearchFilterType.FEATURED_PLAYLISTS,
+                                    SearchFilterType.PODCASTS,
+                                    SearchFilterType.EPISODES
                                 )
                             }
                         }
@@ -1258,6 +1260,8 @@ fun SearchResultsList(
             SearchFilterType.ARTISTS -> listOf(SearchFilterType.ARTISTS)
             SearchFilterType.PLAYLISTS -> listOf(SearchFilterType.PLAYLISTS)
             SearchFilterType.FEATURED_PLAYLISTS -> listOf(SearchFilterType.FEATURED_PLAYLISTS)
+            SearchFilterType.PODCASTS -> listOf(SearchFilterType.PODCASTS)
+            SearchFilterType.EPISODES -> listOf(SearchFilterType.EPISODES)
         }
     }
 
@@ -1354,6 +1358,8 @@ fun SearchResultsList(
                             SearchFilterType.ARTISTS -> "Artists"
                             SearchFilterType.PLAYLISTS -> "Playlists"
                             SearchFilterType.FEATURED_PLAYLISTS -> "Featured"
+                            SearchFilterType.PODCASTS -> "Podcasts"
+                            SearchFilterType.EPISODES -> "Episodes"
                             else -> "Results"
                         },
                         count = itemsForSection.size
@@ -1910,6 +1916,8 @@ fun SearchFilterChip(
             Text(
                 text = when (filterType) {
                     SearchFilterType.FEATURED_PLAYLISTS -> "Featured"
+                    SearchFilterType.PODCASTS -> "Podcasts"
+                    SearchFilterType.EPISODES -> "Episodes"
                     else -> filterType.name.lowercase().replaceFirstChar { it.titlecase() }
                 },
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium

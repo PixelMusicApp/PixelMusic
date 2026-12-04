@@ -674,6 +674,8 @@ class MusicRepositoryImpl @Inject constructor(
                 SearchFilterType.ARTISTS -> searchArtists(query).map { artists -> artists.map { SearchResultItem.ArtistItem(it) } }
                 SearchFilterType.PLAYLISTS -> playlistsFlow.map { playlists -> playlists.map { SearchResultItem.PlaylistItem(it) } }
                 SearchFilterType.FEATURED_PLAYLISTS,
+                SearchFilterType.PODCASTS,
+                SearchFilterType.EPISODES,
                 SearchFilterType.VIDEOS -> flowOf(emptyList())
             }
         }.flowOn(Dispatchers.Default)
@@ -745,6 +747,8 @@ class MusicRepositoryImpl @Inject constructor(
             SearchFilterType.ARTISTS -> localArtists()
             SearchFilterType.PLAYLISTS -> localPlaylists()
             SearchFilterType.FEATURED_PLAYLISTS,
+            SearchFilterType.PODCASTS,
+            SearchFilterType.EPISODES,
             SearchFilterType.VIDEOS -> emptyList()
         }
     }

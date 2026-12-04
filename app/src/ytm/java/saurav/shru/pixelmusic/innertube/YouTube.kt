@@ -1492,6 +1492,12 @@ suspend fun artist(browseId: String): Result<ArtistPage> = runCatching {
             innerTube.unlikeVideo(WEB_REMIX, videoId)
     }
 
+    suspend fun feedback(feedbackTokens: List<String>): Result<Unit> = runCatching {
+        if (feedbackTokens.isNotEmpty()) {
+            innerTube.feedback(WEB_REMIX, feedbackTokens)
+        }
+    }
+
     suspend fun likePlaylist(playlistId: String, like: Boolean) = runCatching {
         if (like)
             innerTube.likePlaylist(WEB_REMIX, playlistId)
@@ -1799,6 +1805,8 @@ suspend fun artist(browseId: String): Result<ArtistPage> = runCatching {
             val FILTER_ARTIST = SearchFilter("EgWKAQIgAWoKEAkQChAFEAMQBA%3D%3D")
             val FILTER_FEATURED_PLAYLIST = SearchFilter("EgeKAQQoADgBagwQDhAKEAMQBRAJEAQ%3D")
             val FILTER_COMMUNITY_PLAYLIST = SearchFilter("EgeKAQQoAEABagoQAxAEEAoQCRAF")
+            val FILTER_PODCAST = SearchFilter("EgWKAQJYAWoKEAkQChAFEAMQBA%3D%3D")
+            val FILTER_EPISODE = SearchFilter("EgWKAQJIAWoKEAkQChAFEAMQBA%3D%3D")
         }
     }
 

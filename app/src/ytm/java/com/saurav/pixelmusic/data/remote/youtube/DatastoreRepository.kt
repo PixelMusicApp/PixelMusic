@@ -59,6 +59,7 @@ open class DatastoreRepository(private val context: Context) {
         val PRELOAD_QUEUE_ENABLED = booleanPreferencesKey("preload_queue_enabled")
         val PRELOAD_QUEUE_SIZE = intPreferencesKey("preload_queue_size")
         val PERSISTENT_QUEUE = stringPreferencesKey("persistent_queue")
+        val VISITOR_DATA = stringPreferencesKey("yt_visitor_data")
         val YT_USERNAME = stringPreferencesKey("yt_username")
         val YT_HANDLE = stringPreferencesKey("yt_handle")
         val YT_AVATAR_URL = stringPreferencesKey("yt_avatar_url")
@@ -181,6 +182,17 @@ open class DatastoreRepository(private val context: Context) {
         context.youtubeDataStore.edit { prefs ->
             val key = if ((prefs[PreferenceKeys.ACTIVE_YT_ACCOUNT] ?: 1) == 2) PreferenceKeys.YT2_COOKIES else PreferenceKeys.COOKIES
             prefs[key] = cookies.toRawCookie()
+        }
+    }
+
+    val visitorDataFlow = context.youtubeDataStore.data.map { prefs ->
+        prefs[PreferenceKeys.VISITOR_DATA] ?: ""
+    }
+
+    suspend fun saveVisitorData(visitorData: String) {
+        if (visitorData.isBlank()) return
+        context.youtubeDataStore.edit { prefs ->
+            prefs[PreferenceKeys.VISITOR_DATA] = visitorData
         }
     }
 

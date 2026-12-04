@@ -778,6 +778,29 @@ class InnerTube {
         }
     }
 
+    @kotlinx.serialization.Serializable
+    private data class FeedbackBody(
+        val context: Context,
+        val feedbackTokens: List<String>,
+        val isFeedbackTokenUnauthenticated: Boolean = false
+    )
+
+    suspend fun feedback(
+        client: YouTubeClient,
+        feedbackTokens: List<String>
+    ) = withRetry {
+        httpClient.post("feedback") {
+            ytClient(client, setLogin = true)
+            setBody(
+                FeedbackBody(
+                    context = client.toContext(locale, visitorData, dataSyncId),
+                    feedbackTokens = feedbackTokens,
+                    isFeedbackTokenUnauthenticated = cookie == null
+                )
+            )
+        }
+    }
+
     suspend fun deletePlaylist(
         client: YouTubeClient,
         playlistId: String,

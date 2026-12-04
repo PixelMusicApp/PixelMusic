@@ -423,10 +423,10 @@ class ExploreViewModel @Inject constructor(
                         }
 
                         val deepCutsDeferred = async {
-                            YouTube.search(
-                                query = "$userActivityQuery hits",
-                                filter = YouTube.SearchFilter.FILTER_SONG
-                            ).getOrNull()?.items?.filterIsInstance<SongItem>().orEmpty()
+                            YouTube.browse("FEmusic_charts").getOrNull()
+                                ?.items?.flatMap { it.items }
+                                ?.filterIsInstance<SongItem>()
+                                .orEmpty()
                         }
 
                         val cachedArtistBrowseId = explorePrefs.getString("artist_id_${userActivityQuery}", null)
