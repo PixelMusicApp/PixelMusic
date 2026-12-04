@@ -42,8 +42,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LargeExtendedFloatingActionButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material.icons.rounded.Bookmark
-import androidx.compose.material.icons.rounded.BookmarkBorder
+
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -428,7 +427,10 @@ fun AlbumDetailScreen(
                                 .padding(top = 8.dp, end = 16.dp)
                         ) {
                             Icon(
-                                imageVector = if (uiState.isSavedToYtmLibrary) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                                painter = painterResource(
+                                    if (uiState.isSavedToYtmLibrary) R.drawable.rounded_bookmark_24
+                                    else R.drawable.rounded_bookmark_border_24
+                                ),
                                 contentDescription = if (uiState.isSavedToYtmLibrary) {
                                     "Remove album from YouTube Music library"
                                 } else {
