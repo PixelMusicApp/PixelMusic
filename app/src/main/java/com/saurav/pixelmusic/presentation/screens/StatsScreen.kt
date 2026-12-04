@@ -1165,38 +1165,57 @@ private fun ListeningHabitsCard(
                 )
             } else {
                 val emDash = stringResource(R.string.presentation_batch_g_stats_em_dash)
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(ExpressiveGroupedCardSpacing)
-                ) {
-                    HabitMetric(
-                        icon = painterResource(R.drawable.rounded_history_24),
-                        label = stringResource(R.string.presentation_batch_g_stats_habit_total_sessions),
-                        value = summary.totalSessions.toString(),
-                        shape = expressiveGroupedCardShape(0, 4)
-                    )
-                    HabitMetric(
-                        icon = painterResource(R.drawable.rounded_hearing_24),
-                        label = stringResource(R.string.presentation_batch_g_stats_habit_avg_session),
-                        value = formatListeningDurationCompact(summary.averageSessionDurationMs),
-                        shape = expressiveGroupedCardShape(1, 4)
-                    )
-                    HabitMetric(
-                        icon = painterResource(R.drawable.rounded_bolt_24),
-                        label = stringResource(R.string.presentation_batch_g_stats_habit_longest_session),
-                        value = if (summary.longestSessionDurationMs > 0L) {
-                            formatListeningDurationCompact(summary.longestSessionDurationMs)
-                        } else {
-                            emDash
-                        },
-                        shape = expressiveGroupedCardShape(2, 4)
-                    )
-                    HabitMetric(
-                        icon = painterResource(R.drawable.rounded_auto_graph_24),
-                        label = stringResource(R.string.presentation_batch_g_stats_habit_sessions_per_day),
-                        value = String.format(Locale.US, "%.1f", summary.averageSessionsPerDay),
-                        shape = expressiveGroupedCardShape(3, 4)
-                    )
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(IntrinsicSize.Min),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        HabitGridTile(
+                            icon = painterResource(R.drawable.rounded_history_24),
+                            label = stringResource(R.string.presentation_batch_g_stats_habit_total_sessions),
+                            value = summary.totalSessions.toString(),
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                        )
+                        HabitGridTile(
+                            icon = painterResource(R.drawable.rounded_hearing_24),
+                            label = stringResource(R.string.presentation_batch_g_stats_habit_avg_session),
+                            value = formatListeningDurationCompact(summary.averageSessionDurationMs),
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(IntrinsicSize.Min),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        HabitGridTile(
+                            icon = painterResource(R.drawable.rounded_bolt_24),
+                            label = stringResource(R.string.presentation_batch_g_stats_habit_longest_session),
+                            value = if (summary.longestSessionDurationMs > 0L) {
+                                formatListeningDurationCompact(summary.longestSessionDurationMs)
+                            } else {
+                                emDash
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                        )
+                        HabitGridTile(
+                            icon = painterResource(R.drawable.rounded_auto_graph_24),
+                            label = stringResource(R.string.presentation_batch_g_stats_habit_sessions_per_day),
+                            value = String.format(Locale.US, "%.1f", summary.averageSessionsPerDay),
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                        )
+                    }
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
                 HighlightRow(
@@ -1223,38 +1242,54 @@ private fun ListeningHabitsCard(
 }
 
 @Composable
-private fun HabitMetric(
+private fun HabitGridTile(
     icon: Painter,
     label: String,
     value: String,
-    shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(18.dp)
+    modifier: Modifier = Modifier
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(MaterialTheme.colorScheme.surfaceContainerLowest)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    Surface(
+        modifier = modifier.defaultMinSize(minHeight = 112.dp),
+        shape = RoundedCornerShape(22.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLowest
     ) {
-        Icon(
-            painter = icon,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary
-        )
-        Column {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Text(
-                text = value,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurface
-            )
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    painter = icon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = value,
+                    style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum"),
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }
@@ -1377,7 +1412,8 @@ private enum class CategoryDimension(
 private data class CategoryMetricEntry(
     val label: String,
     val durationMs: Long,
-    val supporting: String
+    val supporting: String,
+    val artUri: String? = null
 )
 
 private enum class TimelineChartLayout {
@@ -1485,39 +1521,32 @@ private fun ListeningTimelineSection(
             )
         }
 
-        CompositionLocalProvider(
-            LocalMinimumInteractiveComponentSize provides 0.dp
+        val selectedMetricIndex = remember(selectedMetric) { TimelineMetric.entries.indexOf(selectedMetric).coerceAtLeast(0) }
+        PrimaryScrollableTabRow(
+            selectedTabIndex = selectedMetricIndex,
+            edgePadding = 0.dp,
+            divider = {},
+            containerColor = Color.Transparent,
+            indicator = {}
         ) {
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                items(TimelineMetric.entries.size) { idx ->
-                    val metric = TimelineMetric.entries[idx]
-                    val isSelected = metric == selectedMetric
-                    FilterChip(
-                        selected = isSelected,
-                        onClick = { onMetricSelected(metric) },
-                        label = {
-                            Text(
-                                text = stringResource(metric.displayNameRes),
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                maxLines = 1
-                            )
-                        },
-                        shape = CircleShape,
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.primary,
-                            selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
-                            containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                            labelColor = MaterialTheme.colorScheme.onSurface
-                        ),
-                        border = FilterChipDefaults.filterChipBorder(
-                            borderColor = Color.Transparent,
-                            selectedBorderColor = Color.Transparent,
-                            enabled = true,
-                            selected = isSelected
-                        )
+            TimelineMetric.entries.forEachIndexed { idx, metric ->
+                val isSelected = idx == selectedMetricIndex
+                val title = stringResource(metric.displayNameRes)
+                TabAnimation(
+                    index = idx,
+                    selectedIndex = selectedMetricIndex,
+                    onClick = { onMetricSelected(metric) },
+                    selectedColor = MaterialTheme.colorScheme.primary,
+                    onSelectedColor = MaterialTheme.colorScheme.onPrimary,
+                    unselectedColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                    onUnselectedColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    title = title
+                ) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                        maxLines = 1
                     )
                 }
             }
@@ -1640,41 +1669,34 @@ private fun CategoryMetricsSection(
             )
         }
 
-        CompositionLocalProvider(
-            LocalMinimumInteractiveComponentSize provides 0.dp
+        val orderedDimensions = remember { CategoryDimension.entries.reversed() }
+        val selectedDimIndex = remember(selectedDimension) { orderedDimensions.indexOf(selectedDimension).coerceAtLeast(0) }
+        PrimaryScrollableTabRow(
+            selectedTabIndex = selectedDimIndex,
+            edgePadding = 0.dp,
+            divider = {},
+            containerColor = Color.Transparent,
+            indicator = {}
         ) {
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(0.dp)
-            ) {
-                CategoryDimension.entries.reversed().forEach { dimension ->
-                    val isSelected = dimension == selectedDimension
-                    val chipPalette = categoryPaletteFor(dimension)
-                    val chipShape = CircleShape
-                    FilterChip(
-                        selected = isSelected,
-                        onClick = { onDimensionSelected(dimension) },
-                        label = {
-                            Text(
-                                text = stringResource(dimension.displayNameRes),
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
-                            )
-                        },
-                        shape = chipShape,
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = chipPalette.accentColor,
-                            selectedLabelColor = chipPalette.accentOnColor,
-                            containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                            labelColor = MaterialTheme.colorScheme.onSurface
-                        ),
-                        elevation = FilterChipDefaults.filterChipElevation(elevation = 0.dp),
-                        border = FilterChipDefaults.filterChipBorder(
-                            borderColor = Color.Transparent,
-                            selectedBorderColor = Color.Transparent,
-                            enabled = true,
-                            selected = isSelected
-                        )
+            orderedDimensions.forEachIndexed { idx, dimension ->
+                val isSelected = idx == selectedDimIndex
+                val chipPalette = categoryPaletteFor(dimension)
+                val title = stringResource(dimension.displayNameRes)
+                TabAnimation(
+                    index = idx,
+                    selectedIndex = selectedDimIndex,
+                    onClick = { onDimensionSelected(dimension) },
+                    selectedColor = chipPalette.accentColor,
+                    onSelectedColor = chipPalette.accentOnColor,
+                    unselectedColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                    onUnselectedColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    title = title
+                ) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                        maxLines = 1
                     )
                 }
             }
@@ -1694,6 +1716,9 @@ private fun CategoryMetricsSection(
             }
 
             CategoryDimension.Artist -> summary?.topArtists.orEmpty().map {
+                val artistArt = summary?.topSongs?.firstOrNull { song ->
+                    song.artist.contains(it.artist, ignoreCase = true)
+                }?.albumArtUri
                 CategoryMetricEntry(
                     label = it.artist,
                     durationMs = it.totalDurationMs,
@@ -1701,7 +1726,8 @@ private fun CategoryMetricsSection(
                         R.string.presentation_batch_g_stats_plays_tracks,
                         it.playCount,
                         it.uniqueSongs
-                    )
+                    ),
+                    artUri = artistArt
                 )
             }
 
@@ -1713,7 +1739,8 @@ private fun CategoryMetricsSection(
                         R.string.presentation_batch_g_stats_plays_tracks,
                         it.playCount,
                         it.uniqueSongs
-                    )
+                    ),
+                    artUri = it.albumArtUri
                 )
             }
 
@@ -1727,7 +1754,8 @@ private fun CategoryMetricsSection(
                 CategoryMetricEntry(
                     label = it.title,
                     durationMs = it.totalDurationMs,
-                    supporting = supportingParts.joinToString(separator = " • ")
+                    supporting = supportingParts.joinToString(separator = " • "),
+                    artUri = it.albumArtUri
                 )
             }
         }.filter { it.durationMs > 0L }
@@ -1782,7 +1810,11 @@ private fun CategoryMetricsSection(
                                 )
                             }
                         }
-                        CategoryHorizontalBarChart(entries = dimensionEntries, palette = activePalette)
+                        CategoryHorizontalBarChart(
+                            entries = dimensionEntries,
+                            palette = activePalette,
+                            dimension = dimension
+                        )
                     }
                 }
             }
@@ -1794,6 +1826,7 @@ private fun CategoryMetricsSection(
 private fun CategoryHorizontalBarChart(
     entries: List<CategoryMetricEntry>,
     palette: CategoryChartPalette,
+    dimension: CategoryDimension,
     modifier: Modifier = Modifier
 ) {
     if (entries.isEmpty()) return
@@ -1827,27 +1860,58 @@ private fun CategoryHorizontalBarChart(
                 shape = expressiveGroupedCardShape(index, entries.size),
                 color = baseColor
             ) {
+                val topShape = MaterialShapes.SoftBurst.toShape()
+                val regularShape = if (dimension == CategoryDimension.Artist) CircleShape else RoundedCornerShape(14.dp)
+                val artShape = if (isTop) topShape else regularShape
+                val artSize = if (isTop) 56.dp else 44.dp
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .proportionalCardFill(fillColor = fillColor) { animatedProgress.value }
-                        .padding(horizontal = 14.dp, vertical = 15.dp),
+                        .padding(horizontal = 14.dp, vertical = if (isTop) 16.dp else 13.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    CategoryRankBadge(
-                        rank = index + 1,
-                        accentColor = palette.accentColor,
-                        accentOnColor = palette.accentOnColor,
-                        highlighted = isTop
-                    )
+                    if (entry.artUri != null) {
+                        SmartImage(
+                            model = entry.artUri,
+                            contentDescription = entry.label,
+                            shape = artShape,
+                            modifier = Modifier
+                                .size(artSize)
+                                .clip(artShape)
+                        )
+                    } else if (isTop) {
+                        Box(
+                            modifier = Modifier
+                                .size(artSize)
+                                .clip(topShape)
+                                .background(palette.accentColor),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "1",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = palette.accentOnColor
+                            )
+                        }
+                    } else {
+                        CategoryRankBadge(
+                            rank = index + 1,
+                            accentColor = palette.accentColor,
+                            accentOnColor = palette.accentOnColor,
+                            highlighted = false
+                        )
+                    }
                     Column(
                         modifier = Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         Text(
                             text = entry.label,
-                            style = MaterialTheme.typography.titleSmall,
+                            style = if (isTop) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleSmall,
+                            fontWeight = if (isTop) FontWeight.Bold else FontWeight.SemiBold,
                             color = palette.contentColor,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis

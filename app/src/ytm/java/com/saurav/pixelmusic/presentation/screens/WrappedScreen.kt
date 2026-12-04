@@ -47,6 +47,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
@@ -109,6 +110,7 @@ import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -123,6 +125,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -1115,6 +1118,65 @@ private fun StoryBadgePill(text: String, palette: SlidePalette) {
 }
 
 @Composable
+private fun WrappedExpressiveHaloFrame(
+    shape: Shape,
+    size: Dp,
+    haloColor: Color,
+    reducedMotion: Boolean = false,
+    modifier: Modifier = Modifier,
+    content: @Composable BoxScope.() -> Unit
+) {
+    val spinDeg = if (reducedMotion) {
+        remember { mutableStateOf(0f) }
+    } else {
+        val transition = rememberInfiniteTransition(label = "wrapped_halo_spin")
+        transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 28000, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "halo_rot"
+        )
+    }
+    Box(
+        modifier = modifier.size(size * 1.24f),
+        contentAlignment = Alignment.Center
+    ) {
+        // Outer shadow halo (+18° offset)
+        Box(
+            modifier = Modifier
+                .size(size * 1.22f)
+                .graphicsLayer { rotationZ = spinDeg.value + 18f }
+                .clip(shape)
+                .background(haloColor.copy(alpha = 0.16f))
+        )
+        // Mid shadow halo (-14° counter-rotating)
+        Box(
+            modifier = Modifier
+                .size(size * 1.13f)
+                .graphicsLayer { rotationZ = -(spinDeg.value * 0.72f) - 14f }
+                .clip(shape)
+                .background(haloColor.copy(alpha = 0.26f))
+        )
+        // Inner shadow halo (+8° slow drift)
+        Box(
+            modifier = Modifier
+                .size(size * 1.06f)
+                .graphicsLayer { rotationZ = (spinDeg.value * 0.45f) + 8f }
+                .clip(shape)
+                .background(haloColor.copy(alpha = 0.38f))
+        )
+        Box(
+            modifier = Modifier.size(size),
+            contentAlignment = Alignment.Center,
+            content = content
+        )
+    }
+}
+
+@Composable
 private fun IntroStorySlide(
     summary: WrappedSummary,
     palette: SlidePalette,
@@ -1157,29 +1219,36 @@ private fun IntroStorySlide(
         ) {
             StoryBadgePill("✦ PixelWrapped", palette)
         }
-        Spacer(modifier = Modifier.height(28.dp))
-        Box(
-            modifier = Modifier
-                .size(216.dp)
-                .graphicsLayer {
-                    scaleX = scale.value
-                    scaleY = scale.value
-                    rotationZ = rotation.value
-                }
-                .clip(badgeShape)
-                .background(palette.cardBg),
-            contentAlignment = Alignment.Center
+        Spacer(modifier = Modifier.height(20.dp))
+        WrappedExpressiveHaloFrame(
+            shape = badgeShape,
+            size = 204.dp,
+            haloColor = palette.cardBg,
+            reducedMotion = reducedMotion,
+            modifier = Modifier.graphicsLayer {
+                scaleX = scale.value
+                scaleY = scale.value
+                rotationZ = rotation.value
+            }
         ) {
-            Text(
-                text = "${summary.year}",
-                style = MaterialTheme.typography.displayLarge.copy(
-                    fontSize = 54.sp,
-                    lineHeight = 58.sp,
-                    fontFeatureSettings = "tnum"
-                ),
-                fontWeight = FontWeight.ExtraBold,
-                color = palette.onCard
-            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(badgeShape)
+                    .background(palette.cardBg),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "${summary.year}",
+                    style = MaterialTheme.typography.displayLarge.copy(
+                        fontSize = 54.sp,
+                        lineHeight = 58.sp,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    fontWeight = FontWeight.ExtraBold,
+                    color = palette.onCard
+                )
+            }
         }
         Spacer(modifier = Modifier.height(34.dp))
         AnimatedVisibility(
@@ -1405,19 +1474,26 @@ private fun PodiumSongStorySlide(
         }
         Spacer(modifier = Modifier.height(24.dp))
         if (song != null) {
-            SmartImage(
-                model = song.albumArtUri,
-                contentDescription = "Play ${song.title}",
+            WrappedExpressiveHaloFrame(
                 shape = shapeForRank,
-                modifier = Modifier
-                    .size(226.dp)
-                    .graphicsLayer {
-                        scaleX = artScale
-                        scaleY = artScale
-                    }
-                    .clip(shapeForRank)
-                    .clickable { onPlaySong(song) }
-            )
+                size = 212.dp,
+                haloColor = palette.pillBg,
+                reducedMotion = reducedMotion,
+                modifier = Modifier.graphicsLayer {
+                    scaleX = artScale
+                    scaleY = artScale
+                }
+            ) {
+                SmartImage(
+                    model = song.albumArtUri,
+                    contentDescription = "Play ${song.title}",
+                    shape = shapeForRank,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(shapeForRank)
+                        .clickable { onPlaySong(song) }
+                )
+            }
             Spacer(modifier = Modifier.height(26.dp))
             Text(
                 text = song.title,
@@ -1484,18 +1560,25 @@ private fun TopSongStorySlide(summary: WrappedSummary, palette: SlidePalette, is
                 color = palette.onBackground
             )
         } else {
-            SmartImage(
-                model = topSong.albumArtUri,
-                contentDescription = topSong.title,
+            WrappedExpressiveHaloFrame(
                 shape = artShape,
-                modifier = Modifier
-                    .size(234.dp)
-                    .graphicsLayer {
-                        scaleX = entryScale.value
-                        scaleY = entryScale.value
-                    }
-                    .clip(artShape)
-            )
+                size = 216.dp,
+                haloColor = palette.cardBg,
+                reducedMotion = rememberReducedMotion(),
+                modifier = Modifier.graphicsLayer {
+                    scaleX = entryScale.value
+                    scaleY = entryScale.value
+                }
+            ) {
+                SmartImage(
+                    model = topSong.albumArtUri,
+                    contentDescription = topSong.title,
+                    shape = artShape,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(artShape)
+                )
+            }
             Spacer(modifier = Modifier.height(28.dp))
             AnimatedVisibility(
                 visible = revealed,
@@ -2136,18 +2219,25 @@ private fun TopArtistsStorySlide(summary: WrappedSummary, palette: SlidePalette,
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(18.dp)
             ) {
-                SmartImage(
-                    model = topArtistArt,
-                    contentDescription = topArtist.artist,
+                WrappedExpressiveHaloFrame(
                     shape = artistHeroShape,
-                    modifier = Modifier
-                        .size(128.dp)
-                        .graphicsLayer {
-                            scaleX = heroScale.value
-                            scaleY = heroScale.value
-                        }
-                        .clip(artistHeroShape)
-                )
+                    size = 114.dp,
+                    haloColor = palette.cardBg,
+                    reducedMotion = rememberReducedMotion(),
+                    modifier = Modifier.graphicsLayer {
+                        scaleX = heroScale.value
+                        scaleY = heroScale.value
+                    }
+                ) {
+                    SmartImage(
+                        model = topArtistArt,
+                        contentDescription = topArtist.artist,
+                        shape = artistHeroShape,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(artistHeroShape)
+                    )
+                }
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
                         text = topArtist.artist,
@@ -2852,30 +2942,41 @@ private fun MilestonesStorySlide(summary: WrappedSummary, palette: SlidePalette,
     ) {
         StoryBadgePill("Listening milestones", palette)
         Spacer(modifier = Modifier.height(16.dp))
-        Box(
-            modifier = Modifier
-                .size(164.dp)
-                .graphicsLayer {
-                    scaleX = badgeScale.value
-                    scaleY = badgeScale.value
-                }
-                .clip(ageShape)
-                .background(palette.pillBg),
-            contentAlignment = Alignment.Center
+        WrappedExpressiveHaloFrame(
+            shape = ageShape,
+            size = 152.dp,
+            haloColor = palette.pillBg,
+            reducedMotion = rememberReducedMotion(),
+            modifier = Modifier.graphicsLayer {
+                scaleX = badgeScale.value
+                scaleY = badgeScale.value
+            }
         ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    text = "$animatedAge",
-                    style = MaterialTheme.typography.displayLarge.copy(fontSize = 52.sp, lineHeight = 56.sp),
-                    fontWeight = FontWeight.ExtraBold,
-                    color = palette.onPill
-                )
-                Text(
-                    text = "music age",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = palette.onPill.copy(alpha = 0.82f)
-                )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(ageShape)
+                    .background(palette.pillBg),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = "$animatedAge",
+                        style = MaterialTheme.typography.displayLarge.copy(
+                            fontSize = 52.sp,
+                            lineHeight = 56.sp,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        fontWeight = FontWeight.ExtraBold,
+                        color = palette.onPill
+                    )
+                    Text(
+                        text = "music age",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = palette.onPill.copy(alpha = 0.82f)
+                    )
+                }
             }
         }
         Spacer(modifier = Modifier.height(22.dp))
@@ -2968,23 +3069,30 @@ private fun PersonalityStorySlide(summary: WrappedSummary, palette: SlidePalette
     ) {
         StoryBadgePill("Listening personality", palette)
         Spacer(modifier = Modifier.height(28.dp))
-        Box(
-            modifier = Modifier
-                .size(168.dp)
-                .graphicsLayer {
-                    scaleX = badgeScale.value
-                    scaleY = badgeScale.value
-                }
-                .clip(badgeShape)
-                .background(palette.cardBg),
-            contentAlignment = Alignment.Center
+        WrappedExpressiveHaloFrame(
+            shape = badgeShape,
+            size = 156.dp,
+            haloColor = palette.cardBg,
+            reducedMotion = rememberReducedMotion(),
+            modifier = Modifier.graphicsLayer {
+                scaleX = badgeScale.value
+                scaleY = badgeScale.value
+            }
         ) {
-            Icon(
-                imageVector = Icons.Rounded.Favorite,
-                contentDescription = null,
-                tint = palette.onCard,
-                modifier = Modifier.size(56.dp)
-            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(badgeShape)
+                    .background(palette.cardBg),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Favorite,
+                    contentDescription = null,
+                    tint = palette.onCard,
+                    modifier = Modifier.size(54.dp)
+                )
+            }
         }
         Spacer(modifier = Modifier.height(28.dp))
         AnimatedVisibility(
