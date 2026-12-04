@@ -320,7 +320,7 @@ class YtmEditionHooks @Inject constructor(
                 resetActiveHistorySession()
             }
             if (isPlaying) {
-                val playlistId = mediaItem.mediaMetadata.extras?.getString("playlistId")
+                val playlistId = mediaItem?.mediaMetadata?.extras?.getString("playlistId")
                 startYoutubeHistorySession(
                     videoId = videoId,
                     playlistId = playlistId,
@@ -1824,7 +1824,14 @@ class YtmEditionHooks @Inject constructor(
                                 title = resolvedTitle,
                                 coverHref = resolvedThumb ?: existing.info.coverHref
                             ),
-                            songs = allYtSongs
+                            unsortedSongs = allYtSongs,
+                            crossRefs = allYtSongs.mapIndexed { idx, s ->
+                                com.saurav.pixelmusic.data.model.youtube.PlaylistSongCrossRef(
+                                    playlistId = cleanPl,
+                                    songId = s.youtubeId,
+                                    position = idx
+                                )
+                            }
                         ),
                         songDataSource = db.songRepository()
                     )
