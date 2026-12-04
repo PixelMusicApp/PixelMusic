@@ -36,7 +36,13 @@ import com.saurav.pixelmusic.presentation.screens.NewReleasesScreen
 import com.saurav.pixelmusic.presentation.screens.PixelJamSettingsScreen
 import com.saurav.pixelmusic.presentation.screens.PodcastsScreen
 import com.saurav.pixelmusic.presentation.screens.QuickPicksAllScreen
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import com.saurav.pixelmusic.presentation.screens.SmartMixScreen
+import com.saurav.pixelmusic.presentation.screens.WrappedScreen
 import com.saurav.pixelmusic.presentation.screens.youtube.AuthScreen
 import com.saurav.pixelmusic.presentation.viewmodel.FavoriteArtistReleasesViewModel
 import com.saurav.pixelmusic.presentation.viewmodel.PlayerViewModel
@@ -143,6 +149,35 @@ class YtmEditionUiBridge @Inject constructor() : EditionUiBridge {
             }
             composable(Screen.PixelJamSettings.route) {
                 PixelJamSettingsScreen(navController = navController)
+            }
+            composable(
+                route = Screen.Wrapped.route,
+                arguments = listOf(
+                    navArgument("year") {
+                        type = NavType.IntType
+                        defaultValue = -1
+                    }
+                ),
+                enterTransition = {
+                    fadeIn(tween(650, easing = FastOutSlowInEasing)) +
+                        scaleIn(initialScale = 0.94f, animationSpec = tween(700, easing = FastOutSlowInEasing))
+                },
+                exitTransition = {
+                    fadeOut(tween(500, easing = FastOutSlowInEasing))
+                },
+                popEnterTransition = {
+                    fadeIn(tween(650, easing = FastOutSlowInEasing))
+                },
+                popExitTransition = {
+                    fadeOut(tween(550, easing = FastOutSlowInEasing))
+                }
+            ) { backStackEntry ->
+                val yearArg = backStackEntry.arguments?.getInt("year")?.takeIf { it > 2000 }
+                WrappedScreen(
+                    navController = navController,
+                    playerViewModel = playerViewModel,
+                    initialYear = yearArg
+                )
             }
             composable(
                 route = Screen.YoutubeAuth.route,
