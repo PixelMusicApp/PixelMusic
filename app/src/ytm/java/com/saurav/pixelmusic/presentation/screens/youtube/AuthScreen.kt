@@ -37,7 +37,7 @@ fun AuthScreen(
                     onBack()
                 }
                 AuthViewModel.ScreenEvent.Out.LoginDuplicate -> {
-                    Toast.makeText(context, "This account is already added", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, "This account is already signed in", Toast.LENGTH_SHORT).show()
                     onBack()
                 }
             }

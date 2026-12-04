@@ -189,6 +189,19 @@ class YtmEditionHooks @Inject constructor(
                 if (settings.dataSyncId.isNotBlank()) {
                     YouTube.dataSyncId = settings.dataSyncId
                 }
+                // Backfill blank profile on existing installs without requiring re-login
+                if (rawCookie.isNotBlank() && datastoreRepository.ytUsername.first().isBlank()) {
+                    runCatching {
+                        val info = YouTube.accountInfo().getOrNull()
+                        if (info != null && info.name.isNotBlank()) {
+                            datastoreRepository.updateYtAccountProfile(
+                                name = info.name,
+                                handle = info.channelHandle.orEmpty(),
+                                avatarUrl = info.thumbnailUrl.orEmpty()
+                            )
+                        }
+                    }
+                }
                 val savedVisitor = datastoreRepository.visitorDataFlow.first()
                 if (savedVisitor.isNotBlank()) {
                     YouTube.visitorData = savedVisitor
@@ -704,6 +717,20 @@ class YtmEditionHooks @Inject constructor(
         YouTube.dataSyncId = dataSyncId
         datastoreRepository.saveCookies(Cookies(cookieString))
         datastoreRepository.saveDataSyncId(dataSyncId)
+        if (cookieString.isNotBlank()) {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    val info = YouTube.accountInfo().getOrNull()
+                    if (info != null && info.name.isNotBlank()) {
+                        datastoreRepository.updateYtAccountProfile(
+                            name = info.name,
+                            handle = info.channelHandle.orEmpty(),
+                            avatarUrl = info.thumbnailUrl.orEmpty()
+                        )
+                    }
+                }
+            }
+        }
     }
 
     override fun hasYoutubeLoginCookie(): Boolean = !YouTube.cookie.isNullOrBlank()
@@ -1663,6 +1690,21 @@ class YtmEditionHooks @Inject constructor(
         datastoreRepository.setActiveYtAccount(slot)
         val raw = datastoreRepository.ytRawCookies(slot)
         YouTube.cookie = raw
+        if (raw.isNotBlank() && datastoreRepository.ytUsername.first().isBlank()) {
+            hooksScope.launch(Dispatchers.IO) {
+                runCatching {
+                    val info = YouTube.accountInfo().getOrNull()
+                    if (info != null && info.name.isNotBlank()) {
+                        datastoreRepository.updateYtAccountProfile(
+                            slot = slot,
+                            name = info.name,
+                            handle = info.channelHandle.orEmpty(),
+                            avatarUrl = info.thumbnailUrl.orEmpty()
+                        )
+                    }
+                }
+            }
+        }
     }
 
     override suspend fun removeYtAccount(slot: Int): Boolean {

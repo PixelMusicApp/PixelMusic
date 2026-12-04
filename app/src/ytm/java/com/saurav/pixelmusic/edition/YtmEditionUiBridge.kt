@@ -310,14 +310,31 @@ class YtmEditionUiBridge @Inject constructor() : EditionUiBridge {
     ) {
         if (!showDialog) return
         if (useAuthViewModel) {
+            val context = LocalContext.current
             val authViewModel: AuthViewModel = hiltViewModel()
             val fullToken by authViewModel.getFullTokenString().collectAsStateWithLifecycle(initialValue = "")
+            LaunchedEffect(authViewModel) {
+                authViewModel.eventFlow.collect { event ->
+                    when (event) {
+                        AuthViewModel.ScreenEvent.Out.LoginDuplicate -> {
+                            com.saurav.pixelmusic.presentation.components.PixelToast.makeText(
+                                context,
+                                "This account is already signed in",
+                                android.widget.Toast.LENGTH_SHORT
+                            ).show()
+                            onDismiss()
+                        }
+                        AuthViewModel.ScreenEvent.Out.LoginCompleted -> {
+                            onTokenSaved(fullToken)
+                        }
+                    }
+                }
+            }
             AdvancedTokenLoginDialog(
                 currentCookie = fullToken,
                 onDismiss = onDismiss,
                 onSaveToken = { token ->
                     authViewModel.saveManualCookie(token)
-                    onTokenSaved(token)
                 }
             )
         } else {

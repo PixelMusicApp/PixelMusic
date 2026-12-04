@@ -299,14 +299,27 @@ fun AccountsScreen(
         if (showTokenDialog) {
             val authViewModel: AuthViewModel = hiltViewModel()
             val fullToken by authViewModel.getFullTokenString().collectAsStateWithLifecycle(initialValue = "")
-            
+
+            LaunchedEffect(authViewModel) {
+                authViewModel.eventFlow.collect { event ->
+                    when (event) {
+                        AuthViewModel.ScreenEvent.Out.LoginDuplicate -> {
+                            showTokenDialog = false
+                            Toast.makeText(context, "This account is already signed in", Toast.LENGTH_SHORT).show()
+                        }
+                        AuthViewModel.ScreenEvent.Out.LoginCompleted -> {
+                            showTokenDialog = false
+                            Toast.makeText(context, "Cookie saved! Syncing library...", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            }
+
             AdvancedTokenLoginDialog(
                 currentCookie = fullToken,
                 onDismiss = { showTokenDialog = false },
                 onSaveToken = { token ->
-                    showTokenDialog = false
                     authViewModel.saveManualCookie(token)
-                    Toast.makeText(context, "Cookie saved! Syncing library...", Toast.LENGTH_SHORT).show()
                 }
             )
         }

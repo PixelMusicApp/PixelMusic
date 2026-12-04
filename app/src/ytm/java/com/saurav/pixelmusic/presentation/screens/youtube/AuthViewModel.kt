@@ -48,6 +48,7 @@ class AuthViewModel @Inject constructor(
                 }
                 datastoreRepository.saveYtAccountSession(slot, Cookies(cookies), null, "", "", "")
                 YouTube.cookie = cookies
+                fetchAndStoreProfile(slot)
                 _eventsChannel.emit(ScreenEvent.Out.LoginCompleted)
                 // Trigger an immediate background synchronization of user playlists and library
                 syncManager.fullSync()
@@ -120,12 +121,35 @@ class AuthViewModel @Inject constructor(
                 if (dataSyncId.isNotEmpty()) {
                     YouTube.dataSyncId = dataSyncId
                 }
+                if (accountName.isBlank()) {
+                    fetchAndStoreProfile(slot)
+                }
             }
 
             // 5. Complete the login and trigger the background sync
             _uiState.update { it.copy(isLoggedIn = true) }
             _eventsChannel.emit(ScreenEvent.Out.LoginCompleted)
             syncManager.fullSync()
+        }
+    }
+
+    /**
+     * Best-effort fetch of YouTube account profile (name, handle, avatar) via InnerTube.
+     * Never fails login if the network call errors — startup backfill will retry on next launch.
+     */
+    private suspend fun fetchAndStoreProfile(slot: Int) {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                val info = YouTube.accountInfo().getOrNull() ?: return@runCatching
+                if (info.name.isNotBlank()) {
+                    datastoreRepository.updateYtAccountProfile(
+                        slot = slot,
+                        name = info.name,
+                        handle = info.channelHandle.orEmpty(),
+                        avatarUrl = info.thumbnailUrl.orEmpty()
+                    )
+                }
+            }
         }
     }
 

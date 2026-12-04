@@ -285,6 +285,30 @@ open class DatastoreRepository(private val context: Context) {
     }
 
     /**
+     * Updates only the display profile fields (name, handle, avatar URL) for [slot]
+     * (or the currently active account when [slot] is null) without touching cookies or dataSyncId.
+     */
+    suspend fun updateYtAccountProfile(
+        slot: Int? = null,
+        name: String,
+        handle: String,
+        avatarUrl: String,
+    ) {
+        context.youtubeDataStore.edit { prefs ->
+            val targetSlot = slot ?: (prefs[PreferenceKeys.ACTIVE_YT_ACCOUNT] ?: 1)
+            if (targetSlot == 2) {
+                if (name.isNotBlank()) prefs[PreferenceKeys.YT2_USERNAME] = name
+                if (handle.isNotBlank()) prefs[PreferenceKeys.YT2_HANDLE] = handle
+                if (avatarUrl.isNotBlank()) prefs[PreferenceKeys.YT2_AVATAR_URL] = avatarUrl
+            } else {
+                if (name.isNotBlank()) prefs[PreferenceKeys.YT_USERNAME] = name
+                if (handle.isNotBlank()) prefs[PreferenceKeys.YT_HANDLE] = handle
+                if (avatarUrl.isNotBlank()) prefs[PreferenceKeys.YT_AVATAR_URL] = avatarUrl
+            }
+        }
+    }
+
+    /**
      * Removes the account in [slot]. If the removed account was active and
      * another account exists, that account is promoted into slot 1 and
      * becomes active.
