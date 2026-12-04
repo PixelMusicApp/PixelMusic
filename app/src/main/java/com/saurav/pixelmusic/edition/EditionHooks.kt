@@ -51,7 +51,11 @@ data class ArtistFullPageResult(
     val subscriberCount: String?,
     val albumsMoreRef: ArtistBrowseMoreRef?,
     val singlesMoreRef: ArtistBrowseMoreRef?,
-    val songsMoreRef: ArtistBrowseMoreRef?
+    val songsMoreRef: ArtistBrowseMoreRef?,
+    val radioPlaylistId: String? = null,
+    val radioVideoId: String? = null,
+    val shufflePlaylistId: String? = null,
+    val shuffleVideoId: String? = null
 )
 
 data class ArtistItemsPageResult(

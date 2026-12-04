@@ -59,6 +59,10 @@ data class ArtistDetailUiState(
     val albumsMoreEndpoint: ArtistBrowseMoreRef? = null,
     val singlesMoreEndpoint: ArtistBrowseMoreRef? = null,
     val songsMoreEndpoint: ArtistBrowseMoreRef? = null,
+    val radioPlaylistId: String? = null,
+    val radioVideoId: String? = null,
+    val shufflePlaylistId: String? = null,
+    val shuffleVideoId: String? = null,
     val allItems: List<ArtistAlbumSection> = emptyList(),
     val isAllItemsLoading: Boolean = false,
     val allItemsContinuation: String? = null,
@@ -280,7 +284,11 @@ class ArtistDetailViewModel @Inject constructor(
                             browseId = browseId,
                             albumsMoreEndpoint = artistPageResult.albumsMoreRef,
                             singlesMoreEndpoint = artistPageResult.singlesMoreRef,
-                            songsMoreEndpoint = artistPageResult.songsMoreRef
+                            songsMoreEndpoint = artistPageResult.songsMoreRef,
+                            radioPlaylistId = artistPageResult.radioPlaylistId,
+                            radioVideoId = artistPageResult.radioVideoId,
+                            shufflePlaylistId = artistPageResult.shufflePlaylistId,
+                            shuffleVideoId = artistPageResult.shuffleVideoId
                         )
                     } else if (numericId != null) {
                         loadLocalArtistFallback(numericId, Exception("Artist page unavailable"))

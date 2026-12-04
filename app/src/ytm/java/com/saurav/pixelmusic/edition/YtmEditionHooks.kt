@@ -1326,10 +1326,14 @@ class YtmEditionHooks @Inject constructor(
                     albumSections = albumSections,
                     singlesAndEPs = singlesAndEPs,
                     description = page.description,
-                    subscriberCount = null,
+                    subscriberCount = page.artist.subscriberCountText ?: page.artist.monthlyListenerCountText,
                     albumsMoreRef = albumsMoreRef,
                     singlesMoreRef = singlesMoreRef,
-                    songsMoreRef = songsMoreRef
+                    songsMoreRef = songsMoreRef,
+                    radioPlaylistId = page.artist.radioEndpoint?.playlistId,
+                    radioVideoId = page.artist.radioEndpoint?.videoId,
+                    shufflePlaylistId = page.artist.shuffleEndpoint?.playlistId,
+                    shuffleVideoId = page.artist.shuffleEndpoint?.videoId
                 )
             }.getOrNull()
         }
