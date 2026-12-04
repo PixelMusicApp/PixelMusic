@@ -1,26 +1,34 @@
 package com.saurav.pixelmusic.data.remote.youtube
 
 import android.content.Context
+import com.saurav.pixelmusic.data.worker.YouTubeLibrarySyncManager
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
+import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
-/**
- * YouTube Liked Songs sync removed — local library syncing disabled.
- * This class is kept as a stub so all injection call sites still compile.
- */
 @EntryPoint
 @InstallIn(SingletonComponent::class)
 interface LikedSongsSyncHelperEntryPoint {
     fun pixelMusicDatabase(): com.saurav.pixelmusic.data.database.PixelMusicDatabase
     fun musicDao(): com.saurav.pixelmusic.data.database.MusicDao
     fun favoritesDao(): com.saurav.pixelmusic.data.database.FavoritesDao
+    fun youtubeLibrarySyncManager(): YouTubeLibrarySyncManager
 }
 
 object LikedSongsSyncHelper {
-    /** No-op: YouTube liked songs sync has been removed. */
     fun syncLikedSongsIfNeeded(context: Context, scope: CoroutineScope) {
-        // Sync removed intentionally
+        scope.launch(Dispatchers.IO) {
+            runCatching {
+                val entryPoint = EntryPointAccessors.fromApplication(
+                    context.applicationContext,
+                    LikedSongsSyncHelperEntryPoint::class.java
+                )
+                entryPoint.youtubeLibrarySyncManager().syncSongsAndLikes()
+            }
+        }
     }
 }

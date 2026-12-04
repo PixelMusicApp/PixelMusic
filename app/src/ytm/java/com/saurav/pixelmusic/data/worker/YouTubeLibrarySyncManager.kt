@@ -1,7 +1,6 @@
 package com.saurav.pixelmusic.data.worker
 
 import android.content.Context
-import android.util.Log
 import com.saurav.pixelmusic.data.database.AlbumEntity
 import com.saurav.pixelmusic.data.database.ArtistEntity
 import com.saurav.pixelmusic.data.database.FavoritesDao
@@ -9,6 +8,7 @@ import com.saurav.pixelmusic.data.database.FavoritesEntity
 import com.saurav.pixelmusic.data.database.MusicDao
 import com.saurav.pixelmusic.data.database.youtube.AppDatabase
 import com.saurav.pixelmusic.data.model.youtube.PlaylistInfo
+import com.saurav.pixelmusic.data.preferences.UserPreferencesRepository
 import com.saurav.pixelmusic.data.remote.youtube.toNativeSong
 import com.saurav.pixelmusic.data.remote.youtube.upgradeThumbnailUrlToHighQuality
 import com.saurav.pixelmusic.data.repository.MusicRepository
@@ -27,10 +27,11 @@ import javax.inject.Singleton
 import kotlin.math.absoluteValue
 
 /**
- * Syncs YouTube library data (subscribed artists, liked songs, user albums) into the local
- * Room database so the Library paging flows can display them in the UI.
+ * Bidirectional mirror sync of the signed-in YouTube Music account's library into the local Room DB.
  *
- * Call [syncNow] once per app session; it is a no-op if the user is not logged in to YouTube.
+ * The YouTube account is the single source of truth: items removed/unliked/unsubscribed on the
+ * account are dropped from library membership on sync. Cached songs from search/browse/playback
+ * stay in the DB as cache rows with in_library = 0 and never leak into Library tabs.
  */
 @Singleton
 class YouTubeLibrarySyncManager @Inject constructor(
@@ -38,6 +39,7 @@ class YouTubeLibrarySyncManager @Inject constructor(
     private val musicDao: MusicDao,
     private val favoritesDao: FavoritesDao,
     private val musicRepository: MusicRepository,
+    private val userPreferencesRepository: UserPreferencesRepository,
 ) {
 
     companion object {
@@ -48,27 +50,27 @@ class YouTubeLibrarySyncManager @Inject constructor(
         private const val BROWSE_LIBRARY_ALBUMS = "FEmusic_liked_albums"
         private const val BROWSE_LIBRARY_PLAYLISTS = "FEmusic_liked_playlists"
         private const val BROWSE_SAVED_PODCASTS = "FEmusic_library_non_music_audio_list"
+        private const val SQL_CHUNK_SIZE = 450
     }
 
     /**
-     * Performs a full YouTube library sync (artists, liked songs, library songs, saved albums, playlists).
-     * Runs on IO dispatcher; safe to call from any coroutine.
+     * Performs a full bidirectional YouTube library sync.
+     * No-op if the user is not signed in to YouTube.
      */
     suspend fun syncNow() = withContext(Dispatchers.IO) {
+        if (YouTube.cookie.isNullOrBlank()) {
+            Timber.tag(TAG).d("Skipping syncNow: no YouTube login cookie")
+            return@withContext
+        }
         try {
             syncSubscribedArtists()
         } catch (e: Exception) {
             Timber.tag(TAG).w(e, "Failed to sync subscribed artists")
         }
         try {
-            syncLikedSongs()
+            syncSongsAndLikes()
         } catch (e: Exception) {
-            Timber.tag(TAG).w(e, "Failed to sync liked songs")
-        }
-        try {
-            syncLibrarySongs()
-        } catch (e: Exception) {
-            Timber.tag(TAG).w(e, "Failed to sync library songs")
+            Timber.tag(TAG).w(e, "Failed to sync songs & likes")
         }
         try {
             syncSavedAlbums()
@@ -76,160 +78,200 @@ class YouTubeLibrarySyncManager @Inject constructor(
             Timber.tag(TAG).w(e, "Failed to sync saved albums")
         }
         try {
-            syncLibraryPlaylists()
+            syncPlaylistsAndPodcasts()
         } catch (e: Exception) {
-            Timber.tag(TAG).w(e, "Failed to sync library playlists")
-        }
-        try {
-            syncSavedPodcasts()
-        } catch (e: Exception) {
-            Timber.tag(TAG).w(e, "Failed to sync saved podcasts")
+            Timber.tag(TAG).w(e, "Failed to sync playlists & podcasts")
         }
     }
 
     // ---------------------------------------------------------------------------
-    // Subscribed artists
+    // Subscribed artists (insert + update thumbnail + remove unsubscribed)
     // ---------------------------------------------------------------------------
 
-    private suspend fun syncSubscribedArtists() {
+    suspend fun syncSubscribedArtists() = withContext(Dispatchers.IO) {
+        if (YouTube.cookie.isNullOrBlank()) return@withContext
         Timber.tag(TAG).d("Syncing subscribed artists from YouTube…")
         val allArtistItems = mutableListOf<ArtistItem>()
 
-        // Fetch first page
         val firstPage = YouTube.library(BROWSE_SUBSCRIPTIONS).getOrNull()
         if (firstPage == null) {
             Timber.tag(TAG).d("No subscriptions page returned (user may not be logged in)")
-            return
+            return@withContext
         }
 
         allArtistItems += firstPage.items.filterIsInstance<ArtistItem>()
 
-        // Fetch continuation pages (YouTube returns them in batches)
         var continuation = firstPage.continuation
-        while (continuation != null) {
+        var guard = 0
+        while (continuation != null && guard < 40) {
+            guard++
             val next = YouTube.libraryContinuation(continuation).getOrNull() ?: break
             allArtistItems += next.items.filterIsInstance<ArtistItem>()
             continuation = next.continuation
         }
 
-        if (allArtistItems.isEmpty()) {
-            Timber.tag(TAG).d("No subscribed artists found")
-            return
-        }
-
-        // Convert to ArtistEntity and insert (IGNORE conflict = keep existing track_count)
-        val entities = allArtistItems.mapNotNull { item ->
+        val entities = allArtistItems.map { item ->
             val id = ytArtistId(item.title)
+            val highResThumb = upgradeThumbnailUrlToHighQuality(item.thumbnail)?.takeIf { it.isNotBlank() }
+                ?: item.thumbnail?.takeIf { it.isNotBlank() }
+            if (item.id.isNotBlank()) {
+                SearchStateHolder.artistIdMap[id] = item.id
+            }
             ArtistEntity(
                 id = id,
                 name = item.title,
                 trackCount = 0,
-                imageUrl = item.thumbnail,
-                channelId = item.id // browse id like UC…
+                imageUrl = highResThumb,
+                channelId = item.id,
+                inLibrary = true
             )
         }
 
-        musicDao.insertArtistsIgnoreConflicts(entities)
-        Timber.tag(TAG).d("Synced ${entities.size} subscribed artists to DB")
+        // Upsert (updates existing artist rows with fresh imageUrl, channelId, and inLibrary = true)
+        if (entities.isNotEmpty()) {
+            musicDao.insertArtists(entities)
+        }
+
+        // Reconcile membership: clear in_library for all YT artists, then re-mark the active set
+        musicDao.clearAllYoutubeArtistsInLibrary()
+        val activeIds = entities.map { it.id }.distinct()
+        activeIds.chunked(SQL_CHUNK_SIZE).forEach { chunk ->
+            musicDao.markArtistsInLibrary(chunk)
+        }
+
+        // Keep subscribedArtistIdsFlow aligned with the account
+        allArtistItems.forEach { item ->
+            val numericId = ytArtistId(item.title).toString()
+            userPreferencesRepository.subscribeArtist(numericId, true)
+            if (item.id.isNotBlank()) {
+                userPreferencesRepository.subscribeArtist(item.id, true)
+            }
+        }
+
+        Timber.tag(TAG).d("Reconciled ${activeIds.size} subscribed artists in DB")
     }
 
     // ---------------------------------------------------------------------------
-    // Liked songs
+    // Liked songs (LM) + Library songs (FEmusic_liked_videos)
     // ---------------------------------------------------------------------------
 
-    suspend fun syncLikedSongs() = withContext(Dispatchers.IO) {
-        Timber.tag(TAG).d("Syncing liked songs from YouTube playlist LM…")
-        val allSongItems = mutableListOf<SongItem>()
+    suspend fun syncLikedSongs() = syncSongsAndLikes()
 
-        val firstPage = YouTube.playlist(LIKED_SONGS_PLAYLIST).getOrNull()
-        if (firstPage == null) {
-            Timber.tag(TAG).d("Could not load liked songs playlist (not logged in?)")
+    suspend fun syncSongsAndLikes() = withContext(Dispatchers.IO) {
+        if (YouTube.cookie.isNullOrBlank()) return@withContext
+        Timber.tag(TAG).d("Syncing liked songs (LM) and library songs (FEmusic_liked_videos)…")
+
+        // 1. Fetch all liked songs from playlist LM
+        val likedItems = mutableListOf<SongItem>()
+        val lmFirst = YouTube.playlist(LIKED_SONGS_PLAYLIST).getOrNull()
+        val lmSucceeded = lmFirst != null
+        if (lmFirst != null) {
+            likedItems += lmFirst.songs
+            var continuation = lmFirst.songsContinuation ?: lmFirst.continuation
+            var guard = 0
+            while (continuation != null && guard < 100) {
+                guard++
+                val next = YouTube.playlistContinuation(continuation).getOrNull() ?: break
+                likedItems += next.songs
+                continuation = next.continuation
+            }
+        }
+
+        // 2. Fetch all library songs from FEmusic_liked_videos
+        val libraryItems = mutableListOf<SongItem>()
+        val libFirst = YouTube.library(BROWSE_LIBRARY_SONGS).getOrNull()
+        val libSucceeded = libFirst != null
+        if (libFirst != null) {
+            libraryItems += libFirst.items.filterIsInstance<SongItem>()
+            var continuation = libFirst.continuation
+            var guard = 0
+            while (continuation != null && guard < 100) {
+                guard++
+                val next = YouTube.libraryContinuation(continuation).getOrNull() ?: break
+                libraryItems += next.items.filterIsInstance<SongItem>()
+                continuation = next.continuation
+            }
+        }
+
+        if (!lmSucceeded && !libSucceeded) {
+            Timber.tag(TAG).d("Neither LM nor FEmusic_liked_videos returned data; skipping reconciliation")
             return@withContext
         }
 
-        allSongItems += firstPage.songs
-
-        // Fetch all continuation pages (each has ~100 songs)
-        var continuation = firstPage.songsContinuation ?: firstPage.continuation
-        while (continuation != null) {
-            val next = YouTube.playlistContinuation(continuation).getOrNull() ?: break
-            allSongItems += next.songs
-            continuation = next.continuation
+        // Insert all fetched songs into cache table
+        val combinedSongs = (likedItems + libraryItems)
+            .distinctBy { it.id }
+            .map { it.toNativeSong() }
+        if (combinedSongs.isNotEmpty()) {
+            musicRepository.insertYoutubeSongs(combinedSongs)
         }
 
-        if (allSongItems.isEmpty()) {
-            Timber.tag(TAG).d("No liked songs found")
-            return@withContext
+        val likedNumericIds = likedItems.map { ytSongId(it.id) }.distinct()
+        val libraryNumericIds = libraryItems.map { ytSongId(it.id) }.distinct()
+
+        // Reconcile favorites (only when LM succeeded)
+        if (lmSucceeded) {
+            val baseTimestamp = System.currentTimeMillis()
+            val favoriteEntities = likedNumericIds.mapIndexed { index, numericId ->
+                FavoritesEntity(
+                    songId = numericId,
+                    isFavorite = true,
+                    timestamp = baseTimestamp - index
+                )
+            }
+            favoritesDao.deleteAllYoutubeFavorites()
+            if (favoriteEntities.isNotEmpty()) {
+                favoriteEntities.chunked(SQL_CHUNK_SIZE).forEach { chunk ->
+                    favoritesDao.insertAll(chunk)
+                }
+            }
+            musicDao.clearAllYoutubeSongsFavoriteFlag()
+            likedNumericIds.chunked(SQL_CHUNK_SIZE).forEach { chunk ->
+                musicDao.markSongsFavoriteFlag(chunk)
+            }
+            Timber.tag(TAG).d("Reconciled ${likedNumericIds.size} liked songs in DB")
         }
 
-        Timber.tag(TAG).d("Found ${allSongItems.size} liked songs, syncing to DB…")
-
-        // For each liked song: insert the song skeleton into the songs table,
-        // then mark it as favourite in the favorites table.
-        val songs = allSongItems.map { it.toNativeSong() }
-        musicRepository.insertYoutubeSongs(songs)
-
-        val baseTimestamp = System.currentTimeMillis()
-        val favoriteEntities = songs.mapIndexedNotNull { index, song ->
-            val songIdStr = song.youtubeId ?: return@mapIndexedNotNull null
-            val numericId = ytSongId(songIdStr)
-            FavoritesEntity(
-                songId = numericId,
-                isFavorite = true,
-                timestamp = baseTimestamp - index
-            )
+        // Reconcile in_library membership for songs
+        // Note: if both corpora succeeded, we know the exact account library set;
+        // if only one succeeded, still mark fetched items in_library = 1 without wiping the other corpus.
+        val allAccountLibrarySongIds = (likedNumericIds + libraryNumericIds).distinct()
+        if (lmSucceeded && libSucceeded) {
+            musicDao.clearAllYoutubeSongsInLibrary()
         }
-
-        if (favoriteEntities.isNotEmpty()) {
-            favoritesDao.insertAll(favoriteEntities)
-            Timber.tag(TAG).d("Marked ${favoriteEntities.size} songs as liked in DB")
+        allAccountLibrarySongIds.chunked(SQL_CHUNK_SIZE).forEach { chunk ->
+            musicDao.markSongsInLibrary(chunk)
         }
+        Timber.tag(TAG).d("Reconciled ${allAccountLibrarySongIds.size} total library songs (LM=${likedNumericIds.size}, Library=${libraryNumericIds.size})")
     }
 
     // ---------------------------------------------------------------------------
-    // Stable ID helpers (must match MusicRepositoryImpl)
+    // Saved albums (FEmusic_liked_albums)
     // ---------------------------------------------------------------------------
 
-    private fun ytSongId(youtubeId: String): Long =
-        -(15_000_000_000_000L + youtubeId.hashCode().toLong().absoluteValue)
-
-    private suspend fun syncLibrarySongs() {
-        val firstPage = YouTube.library(BROWSE_LIBRARY_SONGS).getOrNull() ?: return
-        val items = mutableListOf<SongItem>()
-        items += firstPage.items.filterIsInstance<SongItem>()
-        var continuation = firstPage.continuation
-        var pages = 0
-        while (continuation != null && pages < 5) {
-            pages++
-            val next = YouTube.libraryContinuation(continuation).getOrNull() ?: break
-            items += next.items.filterIsInstance<SongItem>()
-            continuation = next.continuation
-        }
-        if (items.isNotEmpty()) {
-            musicRepository.insertYoutubeSongs(items.map { it.toNativeSong() })
-            Timber.tag(TAG).d("Synced ${items.size} library songs to DB")
-        }
-    }
-
-    private suspend fun syncSavedAlbums() {
-        val firstPage = YouTube.library(BROWSE_LIBRARY_ALBUMS).getOrNull() ?: return
+    suspend fun syncSavedAlbums() = withContext(Dispatchers.IO) {
+        if (YouTube.cookie.isNullOrBlank()) return@withContext
+        val firstPage = YouTube.library(BROWSE_LIBRARY_ALBUMS).getOrNull() ?: return@withContext
         val items = mutableListOf<AlbumItem>()
         items += firstPage.items.filterIsInstance<AlbumItem>()
         var continuation = firstPage.continuation
-        var pages = 0
-        while (continuation != null && pages < 5) {
-            pages++
+        var guard = 0
+        while (continuation != null && guard < 50) {
+            guard++
             val next = YouTube.libraryContinuation(continuation).getOrNull() ?: break
             items += next.items.filterIsInstance<AlbumItem>()
             continuation = next.continuation
         }
-        if (items.isEmpty()) return
+
         val now = System.currentTimeMillis()
         val entities = items.map { item ->
             val albumId = ytAlbumId(item.title)
             val artistName = item.artists?.joinToString(", ") { it.name }.orEmpty().ifBlank { "Various Artists" }
             SearchStateHolder.albumIdMap[albumId] = item.browseId
             SearchStateHolder.albumNameMap[albumId] = item.title to artistName
+            if (item.playlistId.isNotBlank()) {
+                SearchStateHolder.albumPlaylistIdMap[albumId] = item.playlistId
+            }
             AlbumEntity(
                 id = albumId,
                 title = item.title,
@@ -238,76 +280,104 @@ class YouTubeLibrarySyncManager @Inject constructor(
                 albumArtUriString = upgradeThumbnailUrlToHighQuality(item.thumbnail),
                 songCount = 0,
                 dateAdded = now,
-                year = item.year ?: 0
+                year = item.year ?: 0,
+                inLibrary = true
             )
         }
-        musicDao.insertAlbumsIgnoreConflicts(entities)
-        Timber.tag(TAG).d("Synced ${entities.size} saved albums to DB")
+
+        if (entities.isNotEmpty()) {
+            musicDao.insertAlbums(entities)
+        }
+        musicDao.clearAllYoutubeAlbumsInLibrary()
+        val activeIds = entities.map { it.id }.distinct()
+        activeIds.chunked(SQL_CHUNK_SIZE).forEach { chunk ->
+            musicDao.markAlbumsInLibrary(chunk)
+        }
+        Timber.tag(TAG).d("Reconciled ${activeIds.size} saved albums in DB")
     }
 
-    private suspend fun syncLibraryPlaylists() {
-        val firstPage = YouTube.library(BROWSE_LIBRARY_PLAYLISTS).getOrNull() ?: return
+    // ---------------------------------------------------------------------------
+    // Library playlists (FEmusic_liked_playlists) & Saved podcasts
+    // ---------------------------------------------------------------------------
+
+    suspend fun syncPlaylistsAndPodcasts() = withContext(Dispatchers.IO) {
+        if (YouTube.cookie.isNullOrBlank()) return@withContext
+        val playlistsPage = YouTube.library(BROWSE_LIBRARY_PLAYLISTS).getOrNull()
+        val podcastsPage = YouTube.library(BROWSE_SAVED_PODCASTS).getOrNull()
+        if (playlistsPage == null && podcastsPage == null) return@withContext
+
         val items = mutableListOf<PlaylistItem>()
-        items += firstPage.items.filterIsInstance<PlaylistItem>()
-        var continuation = firstPage.continuation
-        var pages = 0
-        while (continuation != null && pages < 5) {
-            pages++
-            val next = YouTube.libraryContinuation(continuation).getOrNull() ?: break
-            items += next.items.filterIsInstance<PlaylistItem>()
-            continuation = next.continuation
+        if (playlistsPage != null) {
+            items += playlistsPage.items.filterIsInstance<PlaylistItem>()
+            var continuation = playlistsPage.continuation
+            var guard = 0
+            while (continuation != null && guard < 40) {
+                guard++
+                val next = YouTube.libraryContinuation(continuation).getOrNull() ?: break
+                items += next.items.filterIsInstance<PlaylistItem>()
+                continuation = next.continuation
+            }
         }
-        if (items.isEmpty()) return
+        if (podcastsPage != null) {
+            items += podcastsPage.items.filterIsInstance<PlaylistItem>()
+            var continuation = podcastsPage.continuation
+            var guard = 0
+            while (continuation != null && guard < 20) {
+                guard++
+                val next = YouTube.libraryContinuation(continuation).getOrNull() ?: break
+                items += next.items.filterIsInstance<PlaylistItem>()
+                continuation = next.continuation
+            }
+        }
+
         val repo = AppDatabase.getInstance(context).playlistRepository()
+        val activeCleanIds = mutableSetOf<String>()
+
         items.forEach { item ->
             val cleanId = item.id.removePrefix("VL")
             if (cleanId.isNotBlank() && cleanId != "LM" && cleanId != "SE") {
+                activeCleanIds.add(cleanId)
                 val existing = repo.getPlaylistById(cleanId)
+                val cover = upgradeThumbnailUrlToHighQuality(item.thumbnail).orEmpty()
                 if (existing == null) {
                     repo.insertPlaylist(
                         PlaylistInfo(
                             id = cleanId,
                             title = item.title,
-                            coverHref = upgradeThumbnailUrlToHighQuality(item.thumbnail).orEmpty()
+                            coverHref = cover
+                        )
+                    )
+                } else if (existing.info.title != item.title || (cover.isNotBlank() && existing.info.coverHref != cover)) {
+                    repo.insertPlaylist(
+                        existing.info.copy(
+                            title = item.title,
+                            coverHref = cover.ifBlank { existing.info.coverHref }
                         )
                     )
                 }
             }
         }
-        Timber.tag(TAG).d("Synced ${items.size} library playlists")
+
+        // Remove playlists that were deleted or unliked on the account
+        if (playlistsPage != null) {
+            val storedPlaylists = repo.getAll()
+            storedPlaylists.forEach { stored ->
+                val storedId = stored.info.id
+                if (storedId != "_downloaded_" && storedId !in activeCleanIds) {
+                    repo.deleteFullPlaylist(storedId)
+                }
+            }
+        }
+
+        Timber.tag(TAG).d("Reconciled ${activeCleanIds.size} library playlists & podcasts")
     }
 
-    private suspend fun syncSavedPodcasts() {
-        val firstPage = YouTube.library(BROWSE_SAVED_PODCASTS).getOrNull() ?: return
-        val items = mutableListOf<PlaylistItem>()
-        items += firstPage.items.filterIsInstance<PlaylistItem>()
-        var continuation = firstPage.continuation
-        var pages = 0
-        while (continuation != null && pages < 3) {
-            pages++
-            val next = YouTube.libraryContinuation(continuation).getOrNull() ?: break
-            items += next.items.filterIsInstance<PlaylistItem>()
-            continuation = next.continuation
-        }
-        if (items.isEmpty()) return
-        val repo = AppDatabase.getInstance(context).playlistRepository()
-        items.forEach { item ->
-            val cleanId = item.id.removePrefix("VL")
-            if (cleanId.isNotBlank()) {
-                val existing = repo.getPlaylistById(cleanId)
-                if (existing == null) {
-                    repo.insertPlaylist(
-                        PlaylistInfo(
-                            id = cleanId,
-                            title = item.title,
-                            coverHref = upgradeThumbnailUrlToHighQuality(item.thumbnail).orEmpty()
-                        )
-                    )
-                }
-            }
-        }
-        Timber.tag(TAG).d("Synced ${items.size} saved podcasts")
-    }
+    // ---------------------------------------------------------------------------
+    // Stable ID helpers (must match MusicRepositoryImpl)
+    // ---------------------------------------------------------------------------
+
+    private fun ytSongId(youtubeId: String): Long =
+        -(15_000_000_000_000L + youtubeId.hashCode().toLong().absoluteValue)
 
     private fun ytAlbumId(title: String): Long =
         -(16_000_000_000_000L + title.lowercase().hashCode().toLong().absoluteValue)

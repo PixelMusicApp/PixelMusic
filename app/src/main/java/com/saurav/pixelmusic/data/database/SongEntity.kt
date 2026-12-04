@@ -39,6 +39,7 @@ object SourceType {
         Index(value = ["date_added"], unique = false),
         Index(value = ["duration"], unique = false),
         Index(value = ["source_type"], unique = false),
+        Index(value = ["in_library"], unique = false),
         Index(value = ["parent_directory_path", "source_type", "album_id"], unique = false),
         Index(value = ["parent_directory_path", "source_type", "id"], unique = false)
     ],
@@ -84,7 +85,8 @@ data class SongEntity(
     @ColumnInfo(name = "telegram_file_id") val telegramFileId: Int? = null,
     @ColumnInfo(name = "artists_json") val artistsJson: String? = null,
     @ColumnInfo(name = "source_type", defaultValue = "0") val sourceType: Int = SourceType.LOCAL,
-    @ColumnInfo(name = "album_browse_id") val albumBrowseId: String? = null
+    @ColumnInfo(name = "album_browse_id") val albumBrowseId: String? = null,
+    @ColumnInfo(name = "in_library", defaultValue = "0") val inLibrary: Boolean = false
 )
 
 private fun SongEntity.toSongInternal(artists: List<ArtistRef>): Song {

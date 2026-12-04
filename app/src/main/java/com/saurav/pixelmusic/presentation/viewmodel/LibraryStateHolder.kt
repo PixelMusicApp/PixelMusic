@@ -127,7 +127,11 @@ class LibraryStateHolder @Inject constructor(
             val effectiveMinTracks = if (filter == StorageFilter.OFFLINE || filter == StorageFilter.ONLINE) 1 else minTracks
             Triple(sort, filter, effectiveMinTracks)
         }.flatMapLatest { (sortOption, filter, minTracks) ->
-            musicRepository.getPaginatedAlbums(sortOption, filter, minTracks)
+            if (filter == StorageFilter.ONLINE && !com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
+                musicRepository.getPaginatedYouTubeLibraryAlbums(sortOption)
+            } else {
+                musicRepository.getPaginatedAlbums(sortOption, filter, minTracks)
+            }
         }.flowOn(Dispatchers.IO)
 
     @OptIn(ExperimentalCoroutinesApi::class)

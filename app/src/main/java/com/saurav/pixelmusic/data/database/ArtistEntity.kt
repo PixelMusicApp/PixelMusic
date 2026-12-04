@@ -9,7 +9,10 @@ import com.saurav.pixelmusic.utils.normalizeMetadataTextOrEmpty
 
 @Entity(
     tableName = "artists",
-    indices = [Index(value = ["name"], unique = false)] // Índice en el nombre para búsquedas rápidas
+    indices = [
+        Index(value = ["name"], unique = false), // Índice en el nombre para búsquedas rápidas
+        Index(value = ["in_library"], unique = false)
+    ]
 )
 data class ArtistEntity(
     @PrimaryKey val id: Long,
@@ -17,7 +20,8 @@ data class ArtistEntity(
     @ColumnInfo(name = "track_count") val trackCount: Int,
     @ColumnInfo(name = "image_url") val imageUrl: String? = null,
     @ColumnInfo(name = "custom_image_uri") val customImageUri: String? = null,
-    @ColumnInfo(name = "channel_id") val channelId: String? = null
+    @ColumnInfo(name = "channel_id") val channelId: String? = null,
+    @ColumnInfo(name = "in_library", defaultValue = "0") val inLibrary: Boolean = false
 )
 
 fun ArtistEntity.toArtist(): Artist {

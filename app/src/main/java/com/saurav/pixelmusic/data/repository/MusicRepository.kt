@@ -35,6 +35,10 @@ interface MusicRepository {
         minTracks: Int = 1
     ): Flow<PagingData<Album>>
 
+    fun getPaginatedYouTubeLibraryAlbums(
+        sortOption: com.saurav.pixelmusic.data.model.SortOption
+    ): Flow<PagingData<Album>>
+
     /**
      * Returns paginated artists for efficient display in library tabs.
      */
@@ -296,6 +300,8 @@ interface MusicRepository {
      * Setea explícitamente el estado favorito de una canción, persistiendo metadatos para canciones de YouTube si es necesario.
      */
     suspend fun setFavoriteStatusWithMetadata(song: Song, isFavorite: Boolean, awaitRemoteSync: Boolean = false)
+
+    suspend fun setFavoriteStatusWithMetadataResult(song: Song, isFavorite: Boolean): Boolean
 
     /**
      * Obtiene IDs de canciones favoritas directamente desde Room (tabla favorites).

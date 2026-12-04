@@ -33,6 +33,12 @@ interface FavoritesDao {
     @Query("SELECT * FROM favorites")
     suspend fun getAllFavoritesOnce(): List<FavoritesEntity>
 
+    @Query("DELETE FROM favorites WHERE songId < 0 AND songId NOT IN (:keepIds)")
+    suspend fun deleteYoutubeFavoritesExcept(keepIds: List<Long>)
+
+    @Query("DELETE FROM favorites WHERE songId < 0")
+    suspend fun deleteAllYoutubeFavorites()
+
     @Query("DELETE FROM favorites")
     suspend fun clearAll()
 

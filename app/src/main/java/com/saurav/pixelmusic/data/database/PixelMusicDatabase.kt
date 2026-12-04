@@ -24,7 +24,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         AiUsageEntity::class,
         RelatedSongMap::class
     ],
-    version = 46,
+    version = 47,
     exportSchema = true
 )
 abstract class PixelMusicDatabase : RoomDatabase() {
@@ -1164,6 +1164,19 @@ abstract class PixelMusicDatabase : RoomDatabase() {
                 // Wipe Jellyfin
                 db.execSQL("DROP TABLE IF EXISTS jellyfin_songs")
                 db.execSQL("DROP TABLE IF EXISTS jellyfin_playlists")
+            }
+        }
+
+        val MIGRATION_46_47 = object : Migration(46, 47) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE songs ADD COLUMN in_library INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_songs_in_library ON songs(in_library)")
+                db.execSQL("ALTER TABLE albums ADD COLUMN in_library INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_albums_in_library ON albums(in_library)")
+                db.execSQL("ALTER TABLE artists ADD COLUMN in_library INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_artists_in_library ON artists(in_library)")
+                // Seed existing favorited YouTube songs into in_library until the next account sync reconciles.
+                db.execSQL("UPDATE songs SET in_library = 1 WHERE source_type != 0 AND (is_favorite = 1 OR id IN (SELECT songId FROM favorites WHERE isFavorite = 1))")
             }
         }
     }

@@ -214,6 +214,22 @@ class MusicRepositoryImpl @Inject constructor(
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
+    override fun getPaginatedYouTubeLibraryAlbums(
+        sortOption: SortOption
+    ): Flow<PagingData<Album>> {
+        return flowOf(
+            Pager(
+                config = defaultLibraryPagingConfig,
+                pagingSourceFactory = {
+                    musicDao.getYouTubeLibraryAlbumsPaginated(sortOrder = sortOption.storageKey)
+                }
+            ).flow
+        ).flatMapLatest { it }
+            .map { pagingData -> pagingData.map { entity -> entity.toAlbum() } }
+            .flowOn(Dispatchers.IO)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
     override fun getPaginatedArtists(
         sortOption: SortOption,
         storageFilter: StorageFilter
@@ -1139,6 +1155,7 @@ class MusicRepositoryImpl @Inject constructor(
             songId.toLongOrNull() ?: return@withContext
         }
 
+        val previousFav = favoritesDao.isFavorite(id) ?: false
         if (isFavorite) {
             if (youtubeId != null) {
                 val exists = musicDao.getSongsByIdsListSimple(listOf(id)).isNotEmpty()
@@ -1172,17 +1189,25 @@ class MusicRepositoryImpl @Inject constructor(
                     isFavorite = true
                 )
             )
+            musicDao.setFavoriteStatus(id, true)
+            if (youtubeId != null) musicDao.setSongInLibrary(id, true)
         } else {
             favoritesDao.removeFavorite(id)
+            musicDao.setFavoriteStatus(id, false)
         }
 
-        if (youtubeId != null) {
-            repositoryScope.launch(Dispatchers.IO) {
-                try {
-                    editionHooks.likeYoutubeVideo(youtubeId, isFavorite)
-                } catch (e: Exception) {
-                    Timber.tag("MusicRepository").e(e, "Failed to sync remote favorite to YouTube for $youtubeId")
+        if (youtubeId != null && !com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
+            val ok = runCatching { editionHooks.likeYoutubeVideoResult(youtubeId, isFavorite) }.getOrDefault(false)
+            if (!ok) {
+                Timber.tag("MusicRepository").w("YouTube likeVideo failed for $youtubeId; reverting local state")
+                if (previousFav) {
+                    favoritesDao.setFavorite(com.saurav.pixelmusic.data.database.FavoritesEntity(songId = id, isFavorite = true))
+                    musicDao.setFavoriteStatus(id, true)
+                } else {
+                    favoritesDao.removeFavorite(id)
+                    musicDao.setFavoriteStatus(id, false)
                 }
+                return@withContext
             }
         }
 
@@ -1192,17 +1217,23 @@ class MusicRepositoryImpl @Inject constructor(
         }
     }
 
-    override suspend fun setFavoriteStatusWithMetadata(song: Song, isFavorite: Boolean, awaitRemoteSync: Boolean) = withContext(Dispatchers.IO) {
-        val youtubeId = song.youtubeId 
+    override suspend fun setFavoriteStatusWithMetadata(song: Song, isFavorite: Boolean, awaitRemoteSync: Boolean) {
+        setFavoriteStatusWithMetadataResult(song, isFavorite)
+    }
+
+    override suspend fun setFavoriteStatusWithMetadataResult(song: Song, isFavorite: Boolean): Boolean = withContext(Dispatchers.IO) {
+        val youtubeId = song.youtubeId
             ?: if (song.id.startsWith("youtube_")) song.id.substringAfter("youtube_")
-               else if (song.contentUriString.startsWith("youtube://")) song.contentUriString.substringAfter("youtube://")
-               else null
-               
+            else if (song.contentUriString.startsWith("youtube://")) song.contentUriString.substringAfter("youtube://")
+            else null
+
         val id = if (youtubeId != null) {
             toUnifiedYoutubeSongId(youtubeId)
         } else {
-            song.id.toLongOrNull() ?: return@withContext
+            song.id.toLongOrNull() ?: return@withContext false
         }
+
+        val previousFav = favoritesDao.isFavorite(id) ?: false
 
         if (isFavorite) {
             if (youtubeId != null) {
@@ -1230,28 +1261,30 @@ class MusicRepositoryImpl @Inject constructor(
                     isFavorite = true
                 )
             )
+            musicDao.setFavoriteStatus(id, true)
+            if (youtubeId != null) musicDao.setSongInLibrary(id, true)
         } else {
             favoritesDao.removeFavorite(id)
+            musicDao.setFavoriteStatus(id, false)
         }
 
-        if (youtubeId != null) {
-            val syncCall = suspend {
-                try {
-                    editionHooks.likeYoutubeVideo(youtubeId, isFavorite)
-                } catch (e: Exception) {
-                    Timber.tag("MusicRepository").e(e, "Failed to sync remote favorite to YouTube for $youtubeId")
+        if (youtubeId != null && !com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
+            val ok = runCatching { editionHooks.likeYoutubeVideoResult(youtubeId, isFavorite) }.getOrDefault(false)
+            if (!ok) {
+                Timber.tag("MusicRepository").w("YouTube likeVideo failed for $youtubeId; reverting local state")
+                if (previousFav) {
+                    favoritesDao.setFavorite(com.saurav.pixelmusic.data.database.FavoritesEntity(songId = id, isFavorite = true))
+                    musicDao.setFavoriteStatus(id, true)
+                } else {
+                    favoritesDao.removeFavorite(id)
+                    musicDao.setFavoriteStatus(id, false)
                 }
-            }
-            if (awaitRemoteSync) {
-                syncCall()
-            } else {
-                repositoryScope.launch(Dispatchers.IO) {
-                    syncCall()
-                }
+                return@withContext false
             }
         }
 
         handleDownloadOnLike(song, isFavorite)
+        true
     }
 
     override suspend fun getFavoriteSongIdsOnce(): Set<String> = withContext(Dispatchers.IO) {

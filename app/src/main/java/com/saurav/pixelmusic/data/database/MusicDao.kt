@@ -70,7 +70,8 @@ private const val SONG_DETAIL_PROJECTION = """
     songs.telegram_file_id AS telegram_file_id,
     songs.artists_json AS artists_json,
     songs.source_type AS source_type,
-    songs.album_browse_id AS album_browse_id
+    songs.album_browse_id AS album_browse_id,
+    songs.in_library AS in_library
 """
 
 // Projection for list queries: excludes lyrics to prevent CursorWindow overflow (2MB limit)
@@ -80,7 +81,7 @@ private const val SONG_LIST_PROJECTION = """
     content_uri_string, album_art_uri_string, duration, genre, file_path,
     parent_directory_path, is_favorite, NULL AS lyrics, track_number, disc_number,
     year, date_added, mime_type, bitrate, sample_rate, telegram_chat_id,
-    telegram_file_id, artists_json, source_type, album_browse_id
+    telegram_file_id, artists_json, source_type, album_browse_id, in_library
 """
 
 // Projection for list queries with table alias: excludes lyrics to prevent CursorWindow overflow
@@ -89,7 +90,7 @@ private const val SONG_LIST_TABLE_PROJECTION = """
     songs.content_uri_string, songs.album_art_uri_string, songs.duration, songs.genre, songs.file_path,
     songs.parent_directory_path, songs.is_favorite, NULL AS lyrics, songs.track_number, songs.disc_number,
     songs.year, songs.date_added, songs.mime_type, songs.bitrate, songs.sample_rate, songs.telegram_chat_id,
-    songs.telegram_file_id, songs.artists_json, songs.source_type, songs.album_browse_id
+    songs.telegram_file_id, songs.artists_json, songs.source_type, songs.album_browse_id, songs.in_library
 """
 
 data class DeviceCapabilitySongRow(
@@ -183,7 +184,9 @@ interface MusicDao {
                         albumId = if (keepExistingAlbum) existing.albumId else incoming.albumId,
                         albumBrowseId = incoming.albumBrowseId ?: existing.albumBrowseId,
                         trackNumber = if (incoming.trackNumber > 0) incoming.trackNumber else existing.trackNumber,
-                        year = if (incoming.year > 0) incoming.year else existing.year
+                        year = if (incoming.year > 0) incoming.year else existing.year,
+                        isFavorite = existing.isFavorite || incoming.isFavorite,
+                        inLibrary = existing.inLibrary || incoming.inLibrary
                     )
                 }
             }
@@ -200,7 +203,23 @@ interface MusicDao {
             if (rowId == -1L) albumsToUpdate.add(albums[index])
         }
         if (albumsToUpdate.isNotEmpty()) {
-            updateAlbums(albumsToUpdate)
+            val existingById = albumsToUpdate.map { it.id }
+                .chunked(500)
+                .flatMap { getAlbumsByIds(it) }
+                .associateBy { it.id }
+            val mergedAlbums = albumsToUpdate.map { incoming ->
+                val existing = existingById[incoming.id]
+                if (existing == null) {
+                    incoming
+                } else {
+                    incoming.copy(
+                        albumArtUriString = incoming.albumArtUriString?.takeIf { it.isNotBlank() } ?: existing.albumArtUriString,
+                        year = if (incoming.year > 0) incoming.year else existing.year,
+                        inLibrary = existing.inLibrary || incoming.inLibrary
+                    )
+                }
+            }
+            updateAlbums(mergedAlbums)
         }
     }
 
@@ -223,9 +242,10 @@ interface MusicDao {
                     incoming
                 } else {
                     incoming.copy(
-                        imageUrl = incoming.imageUrl ?: existing.imageUrl,
+                        imageUrl = incoming.imageUrl?.takeIf { it.isNotBlank() } ?: existing.imageUrl,
                         customImageUri = incoming.customImageUri ?: existing.customImageUri,
-                        channelId = incoming.channelId ?: existing.channelId
+                        channelId = incoming.channelId?.takeIf { it.isNotBlank() } ?: existing.channelId,
+                        inLibrary = existing.inLibrary || incoming.inLibrary
                     )
                 }
             }
@@ -800,31 +820,33 @@ interface MusicDao {
         FROM songs
         WHERE (:applyDirectoryFilter = 0 OR id < 0 OR parent_directory_path IN (:allowedParentDirs))
         AND (
-            source_type = 0
-            OR is_favorite = 1
-            OR (file_path IS NOT NULL AND file_path != '')
-            OR CAST(id AS TEXT) IN (SELECT song_id FROM playlist_songs)
-            OR content_uri_string IN (SELECT REPLACE(song_id, 'youtube_', 'youtube://') FROM playlist_songs)
-            OR CAST(id AS TEXT) IN (SELECT song_id FROM song_engagements WHERE play_count > 0)
-            OR content_uri_string IN (SELECT REPLACE(song_id, 'youtube_', 'youtube://') FROM song_engagements WHERE play_count > 0)
-            OR (
-                artist_id IN (SELECT id FROM artists WHERE channel_id IS NOT NULL AND channel_id != '')
-                AND id NOT IN (SELECT related_song_id FROM related_song_map)
-            )
-        )
-        AND (
-            :filterMode = 0
-            OR (
-                :filterMode = 1
-                AND (source_type = 0 OR (file_path IS NOT NULL AND file_path != ''))
-            )
-            OR (
+            (
                 :filterMode = 2
                 AND source_type != 0
+                AND (
+                    in_library = 1
+                    OR id IN (SELECT songId FROM favorites WHERE isFavorite = 1)
+                )
             )
             OR (
-                :filterMode = 3
-                AND (file_path IS NOT NULL AND file_path != '')
+                :filterMode != 2
+                AND (
+                    source_type = 0
+                    OR in_library = 1
+                    OR id IN (SELECT songId FROM favorites WHERE isFavorite = 1)
+                    OR (file_path IS NOT NULL AND file_path != '')
+                )
+                AND (
+                    :filterMode = 0
+                    OR (
+                        :filterMode = 1
+                        AND (source_type = 0 OR (file_path IS NOT NULL AND file_path != ''))
+                    )
+                    OR (
+                        :filterMode = 3
+                        AND (file_path IS NOT NULL AND file_path != '')
+                    )
+                )
             )
         )
         ORDER BY
@@ -856,31 +878,33 @@ interface MusicDao {
         FROM songs
         WHERE (:applyDirectoryFilter = 0 OR id < 0 OR parent_directory_path IN (:allowedParentDirs))
         AND (
-            source_type = 0
-            OR is_favorite = 1
-            OR (file_path IS NOT NULL AND file_path != '')
-            OR CAST(id AS TEXT) IN (SELECT song_id FROM playlist_songs)
-            OR content_uri_string IN (SELECT REPLACE(song_id, 'youtube_', 'youtube://') FROM playlist_songs)
-            OR CAST(id AS TEXT) IN (SELECT song_id FROM song_engagements WHERE play_count > 0)
-            OR content_uri_string IN (SELECT REPLACE(song_id, 'youtube_', 'youtube://') FROM song_engagements WHERE play_count > 0)
-            OR (
-                artist_id IN (SELECT id FROM artists WHERE channel_id IS NOT NULL AND channel_id != '')
-                AND id NOT IN (SELECT related_song_id FROM related_song_map)
-            )
-        )
-        AND (
-            :filterMode = 0
-            OR (
-                :filterMode = 1
-                AND (source_type = 0 OR (file_path IS NOT NULL AND file_path != ''))
-            )
-            OR (
+            (
                 :filterMode = 2
                 AND source_type != 0
+                AND (
+                    in_library = 1
+                    OR id IN (SELECT songId FROM favorites WHERE isFavorite = 1)
+                )
             )
             OR (
-                :filterMode = 3
-                AND (file_path IS NOT NULL AND file_path != '')
+                :filterMode != 2
+                AND (
+                    source_type = 0
+                    OR in_library = 1
+                    OR id IN (SELECT songId FROM favorites WHERE isFavorite = 1)
+                    OR (file_path IS NOT NULL AND file_path != '')
+                )
+                AND (
+                    :filterMode = 0
+                    OR (
+                        :filterMode = 1
+                        AND (source_type = 0 OR (file_path IS NOT NULL AND file_path != ''))
+                    )
+                    OR (
+                        :filterMode = 3
+                        AND (file_path IS NOT NULL AND file_path != '')
+                    )
+                )
             )
         )
         ORDER BY
@@ -1807,22 +1831,12 @@ interface MusicDao {
         FROM artists
         LEFT JOIN song_artist_cross_ref ON song_artist_cross_ref.artist_id = artists.id
         LEFT JOIN songs ON song_artist_cross_ref.song_id = songs.id AND (
-            songs.source_type = 0
-            OR songs.is_favorite = 1
+            songs.in_library = 1
             OR songs.id IN (SELECT songId FROM favorites WHERE isFavorite = 1)
-            OR (songs.file_path IS NOT NULL AND songs.file_path != '')
-            OR CAST(songs.id AS TEXT) IN (SELECT song_id FROM playlist_songs)
-            OR songs.content_uri_string IN (SELECT REPLACE(song_id, 'youtube_', 'youtube://') FROM playlist_songs)
-            OR CAST(songs.id AS TEXT) IN (SELECT song_id FROM song_engagements WHERE play_count > 0)
-            OR songs.content_uri_string IN (SELECT REPLACE(song_id, 'youtube_', 'youtube://') FROM song_engagements WHERE play_count > 0)
-            OR (
-                songs.artist_id IN (SELECT id FROM artists WHERE channel_id IS NOT NULL AND channel_id != '')
-                AND songs.id NOT IN (SELECT related_song_id FROM related_song_map)
-            )
         )
         WHERE artists.id < 0
+          AND artists.in_library = 1
           AND TRIM(artists.name) != ''
-          AND ((artists.channel_id IS NOT NULL AND artists.channel_id != '') OR songs.id IS NOT NULL)
         GROUP BY LOWER(TRIM(artists.name))
         ORDER BY
             CASE WHEN :sortOrder = 'artist_name_az' THEN TRIM(artists.name) END COLLATE NOCASE ASC,
@@ -1837,11 +1851,69 @@ interface MusicDao {
     ): PagingSource<Int, ArtistEntity>
 
     @Query("""
+        SELECT * FROM albums
+        WHERE id < 0 AND in_library = 1
+        ORDER BY
+            CASE WHEN :sortOrder = 'album_title_az' THEN title END COLLATE NOCASE ASC,
+            CASE WHEN :sortOrder = 'album_title_za' THEN title END COLLATE NOCASE DESC,
+            CASE WHEN :sortOrder = 'album_artist' THEN COALESCE(NULLIF(TRIM(album_artist), ''), artist_name) END COLLATE NOCASE ASC,
+            CASE WHEN :sortOrder = 'album_artist_desc' THEN COALESCE(NULLIF(TRIM(album_artist), ''), artist_name) END COLLATE NOCASE DESC,
+            CASE WHEN :sortOrder = 'album_release_year' THEN year END DESC,
+            CASE WHEN :sortOrder = 'album_release_year_asc' THEN year END ASC,
+            CASE WHEN :sortOrder = 'album_date_added' THEN date_added END DESC,
+            CASE WHEN :sortOrder = 'album_size_asc' THEN song_count END ASC,
+            CASE WHEN :sortOrder = 'album_size_desc' THEN song_count END DESC,
+            title COLLATE NOCASE ASC,
+            id ASC
+    """)
+    fun getYouTubeLibraryAlbumsPaginated(sortOrder: String): PagingSource<Int, AlbumEntity>
+
+    @Query("SELECT * FROM albums WHERE id IN (:albumIds)")
+    suspend fun getAlbumsByIds(albumIds: List<Long>): List<AlbumEntity>
+
+    @Query("SELECT in_library FROM albums WHERE id = :albumId")
+    suspend fun isAlbumInLibrary(albumId: Long): Boolean?
+
+    @Query("UPDATE songs SET in_library = :inLibrary WHERE id = :songId")
+    suspend fun setSongInLibrary(songId: Long, inLibrary: Boolean)
+
+    @Query("UPDATE songs SET in_library = 1 WHERE id IN (:songIds)")
+    suspend fun markSongsInLibrary(songIds: List<Long>)
+
+    @Query("UPDATE songs SET in_library = 0 WHERE source_type != 0")
+    suspend fun clearAllYoutubeSongsInLibrary()
+
+    @Query("UPDATE songs SET is_favorite = 0 WHERE source_type != 0")
+    suspend fun clearAllYoutubeSongsFavoriteFlag()
+
+    @Query("UPDATE songs SET is_favorite = 1 WHERE id IN (:songIds)")
+    suspend fun markSongsFavoriteFlag(songIds: List<Long>)
+
+    @Query("UPDATE albums SET in_library = :inLibrary WHERE id = :albumId")
+    suspend fun setAlbumInLibrary(albumId: Long, inLibrary: Boolean)
+
+    @Query("UPDATE albums SET in_library = 0 WHERE id < 0")
+    suspend fun clearAllYoutubeAlbumsInLibrary()
+
+    @Query("UPDATE albums SET in_library = 1 WHERE id IN (:albumIds)")
+    suspend fun markAlbumsInLibrary(albumIds: List<Long>)
+
+    @Query("UPDATE artists SET in_library = :inLibrary WHERE id = :artistId")
+    suspend fun setArtistInLibrary(artistId: Long, inLibrary: Boolean)
+
+    @Query("UPDATE artists SET in_library = 0 WHERE id < 0")
+    suspend fun clearAllYoutubeArtistsInLibrary()
+
+    @Query("UPDATE artists SET in_library = 1 WHERE id IN (:artistIds)")
+    suspend fun markArtistsInLibrary(artistIds: List<Long>)
+
+    @Query("""
         SELECT * FROM artists
         WHERE id < 0
           AND (image_url IS NULL OR TRIM(image_url) = '')
           AND (custom_image_uri IS NULL OR TRIM(custom_image_uri) = '')
           AND TRIM(name) != ''
+        ORDER BY in_library DESC, name COLLATE NOCASE ASC
         LIMIT 80
     """)
     suspend fun getYouTubeArtistsMissingImage(): List<ArtistEntity>
