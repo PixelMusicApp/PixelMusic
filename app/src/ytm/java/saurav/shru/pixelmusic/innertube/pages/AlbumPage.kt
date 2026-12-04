@@ -29,6 +29,9 @@ data class AlbumPage(
     val album: AlbumItem,
     val songs: List<SongItem>,
     val otherVersions: List<AlbumItem>,
+    val isSaved: Boolean? = null,
+    val saveFeedbackToken: String? = null,
+    val removeFeedbackToken: String? = null,
 ) {
     companion object {
         fun getPlaylistId(response: BrowseResponse): String? {
@@ -106,6 +109,36 @@ data class AlbumPage(
             } ?: emptyList()
 
             return artists
+        }
+
+        data class LibrarySaveInfo(
+            val isSaved: Boolean?,
+            val saveFeedbackToken: String?,
+            val removeFeedbackToken: String?,
+        )
+
+        fun getLibrarySaveInfo(response: BrowseResponse): LibrarySaveInfo {
+            val header = getHeader(response) ?: return LibrarySaveInfo(null, null, null)
+            val saveButton = header.buttons.firstNotNullOfOrNull { btn ->
+                val tb = btn.toggleButtonRenderer ?: return@firstNotNullOfOrNull null
+                val iconType = tb.defaultIcon?.iconType.orEmpty()
+                val toggledType = tb.toggledIcon?.iconType.orEmpty()
+                val isLibraryBtn = iconType.contains("BOOKMARK", ignoreCase = true) ||
+                    iconType.contains("LIBRARY", ignoreCase = true) ||
+                    toggledType.contains("BOOKMARK", ignoreCase = true) ||
+                    toggledType.contains("LIBRARY", ignoreCase = true) ||
+                    tb.defaultServiceEndpoint?.likeEndpoint != null ||
+                    tb.defaultServiceEndpoint?.feedbackEndpoint != null
+                if (isLibraryBtn) tb else null
+            }
+            if (saveButton != null) {
+                return LibrarySaveInfo(
+                    isSaved = saveButton.isToggled,
+                    saveFeedbackToken = saveButton.defaultServiceEndpoint?.feedbackEndpoint?.feedbackToken,
+                    removeFeedbackToken = saveButton.toggledServiceEndpoint?.feedbackEndpoint?.feedbackToken,
+                )
+            }
+            return LibrarySaveInfo(null, null, null)
         }
 
         private fun getHeader(response: BrowseResponse): MusicResponsiveHeaderRenderer? {

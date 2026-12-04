@@ -385,7 +385,8 @@ object YouTube {
 
     suspend fun album(browseId: String, withSongs: Boolean = true): Result<AlbumPage> = runCatching {
         val normalizedBrowseId = if (browseId.startsWith("OLAK5uy_")) "VL$browseId" else browseId
-        val response = innerTube.browse(WEB_REMIX, normalizedBrowseId).body<BrowseResponse>()
+        val response = innerTube.browse(WEB_REMIX, normalizedBrowseId, setLogin = true).body<BrowseResponse>()
+        val saveInfo = AlbumPage.getLibrarySaveInfo(response)
         val playlistId = AlbumPage.getPlaylistId(response)
             ?: browseId.removePrefix("VL").removePrefix("MPREb_").let {
                 if (it.startsWith("OLAK5uy_")) it else "OLAK5uy_$it"
@@ -443,7 +444,10 @@ object YouTube {
                 ?.mapNotNull { it.musicTwoRowItemRenderer }
                 ?.mapNotNull(NewReleaseAlbumPage::fromMusicTwoRowItemRenderer)
                 ?.distinctBy { it.id }
-                .orEmpty()
+                .orEmpty(),
+            isSaved = saveInfo.isSaved,
+            saveFeedbackToken = saveInfo.saveFeedbackToken,
+            removeFeedbackToken = saveInfo.removeFeedbackToken,
         )
     }
 

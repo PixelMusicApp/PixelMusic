@@ -48,6 +48,8 @@ class SearchStateHolder @Inject constructor(
         const val SEARCH_CACHE_SIZE = 120
         val albumIdMap = java.util.concurrent.ConcurrentHashMap<Long, String>()
         val albumPlaylistIdMap = java.util.concurrent.ConcurrentHashMap<Long, String>()
+        val albumSavedStateMap = java.util.concurrent.ConcurrentHashMap<Long, Boolean>()
+        val albumFeedbackTokenMap = java.util.concurrent.ConcurrentHashMap<Long, Pair<String?, String?>>()
         val albumNameMap = java.util.concurrent.ConcurrentHashMap<Long, Pair<String, String>>()
         val artistIdMap = java.util.concurrent.ConcurrentHashMap<Long, String>()
         val artistNameMap = java.util.concurrent.ConcurrentHashMap<Long, String>()

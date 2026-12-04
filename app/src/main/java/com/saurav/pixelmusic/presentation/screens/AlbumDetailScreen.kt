@@ -42,7 +42,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LargeExtendedFloatingActionButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -426,17 +427,14 @@ fun AlbumDetailScreen(
                                 .statusBarsPadding()
                                 .padding(top = 8.dp, end = 16.dp)
                         ) {
-                            if (uiState.isSavedToYtmLibrary) {
-                                Icon(
-                                    painter = painterResource(R.drawable.round_favorite_24),
-                                    contentDescription = "Remove album from YouTube Music library"
-                                )
-                            } else {
-                                Icon(
-                                    imageVector = Icons.Filled.FavoriteBorder,
-                                    contentDescription = "Save album to YouTube Music library"
-                                )
-                            }
+                            Icon(
+                                imageVector = if (uiState.isSavedToYtmLibrary) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                                contentDescription = if (uiState.isSavedToYtmLibrary) {
+                                    "Remove album from YouTube Music library"
+                                } else {
+                                    "Save album to YouTube Music library"
+                                }
+                            )
                         }
                     }
                 }

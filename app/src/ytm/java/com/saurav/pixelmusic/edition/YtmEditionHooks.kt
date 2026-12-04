@@ -789,6 +789,12 @@ class YtmEditionHooks @Inject constructor(
             albumItem.playlistId?.takeIf { it.isNotBlank() }?.let { plId ->
                 com.saurav.pixelmusic.presentation.viewmodel.SearchStateHolder.albumPlaylistIdMap[albumId] = plId
             }
+            page.isSaved?.let { saved ->
+                com.saurav.pixelmusic.presentation.viewmodel.SearchStateHolder.albumSavedStateMap[albumId] = saved
+                runCatching { musicDao.setAlbumInLibrary(albumId, saved) }
+            }
+            com.saurav.pixelmusic.presentation.viewmodel.SearchStateHolder.albumFeedbackTokenMap[albumId] =
+                page.saveFeedbackToken to page.removeFeedbackToken
             album to songs
         }.getOrNull()
     }

@@ -180,7 +180,8 @@ class AlbumDetailViewModel @Inject constructor(
                     }
                     if (resolvedAlbum != null) {
                         val playlistId = SearchStateHolder.albumPlaylistIdMap[resolvedAlbum.id]
-                        val savedInDb = withContext(Dispatchers.IO) {
+                        val liveSaved = SearchStateHolder.albumSavedStateMap[resolvedAlbum.id]
+                        val savedInDb = liveSaved ?: withContext(Dispatchers.IO) {
                             musicDao.isAlbumInLibrary(resolvedAlbum.id) == true
                         }
                         _uiState.value = AlbumDetailUiState(
@@ -220,16 +221,27 @@ class AlbumDetailViewModel @Inject constructor(
     }
 
     fun toggleSaveToYtmLibrary() {
-        val playlistId = _uiState.value.onlinePlaylistId ?: return
+        val playlistId = _uiState.value.onlinePlaylistId
         val albumId = _uiState.value.album?.id
+        val tokens = albumId?.let { SearchStateHolder.albumFeedbackTokenMap[it] }
+        val feedbackToken = if (!_uiState.value.isSavedToYtmLibrary) tokens?.first else tokens?.second
+        if (playlistId == null && feedbackToken.isNullOrBlank()) return
+
         val nextSaved = !_uiState.value.isSavedToYtmLibrary
         _uiState.update { it.copy(isSavedToYtmLibrary = nextSaved) }
         viewModelScope.launch(Dispatchers.IO) {
-            val ok = editionHooks.likeYoutubePlaylist(playlistId, nextSaved)
+            val ok = if (!feedbackToken.isNullOrBlank()) {
+                editionHooks.sendYoutubeFeedback(listOf(feedbackToken))
+            } else if (playlistId != null) {
+                editionHooks.likeYoutubePlaylist(playlistId, nextSaved)
+            } else {
+                false
+            }
             if (!ok) {
                 _uiState.update { it.copy(isSavedToYtmLibrary = !nextSaved) }
             } else {
                 if (albumId != null) {
+                    SearchStateHolder.albumSavedStateMap[albumId] = nextSaved
                     runCatching { musicDao.setAlbumInLibrary(albumId, nextSaved) }
                 }
                 runCatching { editionHooks.syncYoutubeSavedAlbums() }
