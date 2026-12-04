@@ -511,11 +511,11 @@ class PlaybackStatsRepository @Inject constructor(
         )
 
         val todayDate = Instant.ofEpochMilli(nowMillis).atZone(zoneId).toLocalDate()
-        var currentStreak = 0
+        var activeStreakDays = 0
         if (eventsByDay.isNotEmpty()) {
             var cursor = if (eventsByDay.containsKey(todayDate)) todayDate else todayDate.minusDays(1)
             while (eventsByDay.containsKey(cursor)) {
-                currentStreak += 1
+                activeStreakDays += 1
                 cursor = cursor.minusDays(1)
             }
         }
@@ -579,7 +579,7 @@ class PlaybackStatsRepository @Inject constructor(
             peakTimeline = peakTimeline,
             peakDayLabel = peakDayLabel,
             peakDayDurationMs = peakDayDuration,
-            currentStreakDays = currentStreak,
+            currentStreakDays = activeStreakDays,
             previousPeriodDurationMs = previousPeriodDurationMs,
             durationDeltaPercent = durationDeltaPercent,
             newTracksCount = newTracksCount,

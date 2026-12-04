@@ -922,7 +922,7 @@ fun HomeScreen(
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Rounded.AutoAwesome,
+                                            imageVector = Icons.Rounded.Star,
                                             contentDescription = "Open Wrapped",
                                             tint = MaterialTheme.colorScheme.onTertiary,
                                             modifier = Modifier.size(20.dp)
