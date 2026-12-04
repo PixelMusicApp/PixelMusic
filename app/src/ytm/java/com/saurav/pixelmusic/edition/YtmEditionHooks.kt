@@ -413,17 +413,15 @@ class YtmEditionHooks @Inject constructor(
         activeHistoryElapsedSec = 0f
         activeHistorySegmentStartSec = 0f
         activeHistoryLastTickMs = System.currentTimeMillis()
-        activeHistoryWatchtimeUrl = YoutubeHelper.watchtimeTrackingCache[videoId]
-            ?: webRemixWatchtimeTrackingCache[videoId]
+        activeHistoryWatchtimeUrl = webRemixWatchtimeTrackingCache[videoId]
 
         hooksScope.launch(Dispatchers.IO) {
-            // Primary source: tracking URLs from the actual InnerTubeXPlayer streaming response
-            var playbackUrl = YoutubeHelper.playbackTrackingCache[videoId]
-                ?: webRemixPlaybackTrackingCache[videoId]
-            var watchtimeUrl = YoutubeHelper.watchtimeTrackingCache[videoId]
-                ?: webRemixWatchtimeTrackingCache[videoId]
+            // History must be recorded with tracking URLs from a logged-in WEB_REMIX player
+            // response. URLs from the streaming clients (no-auth / IOS / VR) are anonymous and
+            // YouTube does not attach those plays to the account history.
+            var playbackUrl = webRemixPlaybackTrackingCache[videoId]
+            var watchtimeUrl = webRemixWatchtimeTrackingCache[videoId]
 
-            // Fallback only when no streaming tracking URL exists for this video
             if (playbackUrl.isNullOrBlank() || watchtimeUrl.isNullOrBlank()) {
                 val resp = YouTube.player(
                     videoId = videoId,
@@ -444,6 +442,14 @@ class YtmEditionHooks @Inject constructor(
                     }
                 }
             }
+            if (playbackUrl.isNullOrBlank() || watchtimeUrl.isNullOrBlank()) {
+                android.util.Log.w(
+                    "YtHistory",
+                    "WEB_REMIX tracking URLs missing for $videoId; falling back to streaming URLs"
+                )
+                if (playbackUrl.isNullOrBlank()) playbackUrl = YoutubeHelper.playbackTrackingCache[videoId]
+                if (watchtimeUrl.isNullOrBlank()) watchtimeUrl = YoutubeHelper.watchtimeTrackingCache[videoId]
+            }
             if (activeHistoryVideoId == videoId) {
                 activeHistoryWatchtimeUrl = watchtimeUrl
             }
@@ -452,7 +458,11 @@ class YtmEditionHooks @Inject constructor(
                     playlistId = playlistId,
                     playbackTracking = playbackUrl,
                     cpn = cpn
-                )
+                ).onFailure {
+                    android.util.Log.w("YtHistory", "registerPlayback failed for $videoId: ${it.message}")
+                }.onSuccess {
+                    android.util.Log.d("YtHistory", "registerPlayback ok for $videoId")
+                }
             }
         }
         startPeriodicWatchtimeReporting()
@@ -472,7 +482,7 @@ class YtmEditionHooks @Inject constructor(
     private fun flushActiveWatchtime(state: String, isFinal: Boolean) {
         val videoId = activeHistoryVideoId ?: return
         val cpn = activeHistoryCpn ?: return
-        val watchtimeUrl = activeHistoryWatchtimeUrl ?: YoutubeHelper.watchtimeTrackingCache[videoId] ?: return
+        val watchtimeUrl = activeHistoryWatchtimeUrl ?: return
         val now = System.currentTimeMillis()
         if (activeHistoryLastTickMs > 0L) {
             val deltaSec = ((now - activeHistoryLastTickMs).coerceAtLeast(0L)) / 1000f
@@ -496,7 +506,9 @@ class YtmEditionHooks @Inject constructor(
                 durationSec = durationSec,
                 state = state,
                 isFinal = isFinal
-            )
+            ).onFailure {
+                android.util.Log.w("YtHistory", "registerWatchtime failed for $videoId: ${it.message}")
+            }
         }
     }
 
