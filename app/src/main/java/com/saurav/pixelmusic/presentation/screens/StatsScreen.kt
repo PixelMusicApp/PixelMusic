@@ -362,17 +362,19 @@ fun StatsScreen(
                                 modifier = Modifier.padding(horizontal = 20.dp)
                             )
                         }
-                        item {
-                            TopArtistsCard(
-                                summary = summary,
-                                modifier = Modifier.padding(horizontal = 20.dp)
-                            )
-                        }
-                        item {
-                            TopAlbumsCard(
-                                summary = summary,
-                                modifier = Modifier.padding(horizontal = 20.dp)
-                            )
+                        if (BuildConfig.IS_OFFLINE_EDITION) {
+                            item {
+                                TopArtistsCard(
+                                    summary = summary,
+                                    modifier = Modifier.padding(horizontal = 20.dp)
+                                )
+                            }
+                            item {
+                                TopAlbumsCard(
+                                    summary = summary,
+                                    modifier = Modifier.padding(horizontal = 20.dp)
+                                )
+                            }
                         }
                         item {
                             TrackConcentrationCard(
@@ -426,10 +428,12 @@ fun StatsScreen(
                 val solidAlpha = (collapseFraction * 2f).coerceIn(0f, 1f)
                 val backgroundColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = solidAlpha)
 
+                val headerShape = RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp)
                 Column(
                     modifier = Modifier
-                        .background(backgroundColor)
-                        .padding(bottom = 8.dp) // Reduced padding below tabs
+                        .clip(headerShape)
+                        .background(backgroundColor, headerShape)
+                        .padding(bottom = 12.dp)
                 ) {
                     CollapsibleCommonTopBar(
                         title = stringResource(R.string.presentation_batch_g_stats_title),
@@ -641,12 +645,13 @@ private fun DailyRhythmCard(
         }
     }
     val slots = listOf(
-        "Morning (5am–12pm)" to morningMs,
-        "Afternoon (12pm–5pm)" to afternoonMs,
-        "Evening (5pm–10pm)" to eveningMs,
-        "Late Night (10pm–5am)" to lateNightMs
+        Triple("Morning", "5am–12pm", morningMs),
+        Triple("Afternoon", "12pm–5pm", afternoonMs),
+        Triple("Evening", "5pm–10pm", eveningMs),
+        Triple("Late Night", "10pm–5am", lateNightMs)
     )
-    val maxSlotMs = slots.maxOfOrNull { it.second }?.coerceAtLeast(1L) ?: 1L
+    val maxSlotMs = slots.maxOfOrNull { it.third }?.coerceAtLeast(1L) ?: 1L
+    val peakTitle = slots.maxByOrNull { it.third }?.first ?: "Evening"
     var animateBars by remember(distribution) { mutableStateOf(false) }
     LaunchedEffect(distribution) {
         delay(80)
@@ -655,61 +660,93 @@ private fun DailyRhythmCard(
 
     Card(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(28.dp),
+        shape = RoundedCornerShape(30.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 22.dp, vertical = 20.dp),
+            modifier = Modifier.padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Text(
-                text = "Daily Listening Rhythm",
-                style = MaterialTheme.typography.titleLargeEmphasized,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            slots.forEachIndexed { idx, (label, ms) ->
-                val target = (ms.toFloat() / maxSlotMs.toFloat()).coerceIn(0f, 1f)
-                val animatedFraction by animateFloatAsState(
-                    targetValue = if (animateBars) target else 0f,
-                    animationSpec = tween(durationMillis = 1050, delayMillis = idx * 80, easing = FastOutSlowInEasing),
-                    label = "rhythm_slot_$idx"
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Daily Listening Rhythm",
+                    style = MaterialTheme.typography.titleLargeEmphasized,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
                 )
                 Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLowest
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primaryContainer
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = formatListeningDurationCompact(ms),
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                        LinearProgressIndicator(
-                            progress = { animatedFraction },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(7.dp)
-                                .clip(CircleShape),
-                            color = MaterialTheme.colorScheme.primary,
-                            trackColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+                    Text(
+                        text = "Peak: $peakTitle",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                    )
+                }
+            }
+
+            slots.chunked(2).forEachIndexed { rowIdx, pair ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    pair.forEachIndexed { colIdx, (title, window, ms) ->
+                        val idx = rowIdx * 2 + colIdx
+                        val isPeak = title == peakTitle && ms > 0L
+                        val target = (ms.toFloat() / maxSlotMs.toFloat()).coerceIn(0.05f, 1f)
+                        val animatedFraction by animateFloatAsState(
+                            targetValue = if (animateBars) target else 0f,
+                            animationSpec = tween(durationMillis = 1050, delayMillis = idx * 80, easing = FastOutSlowInEasing),
+                            label = "rhythm_slot_$idx"
                         )
+                        Surface(
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(22.dp),
+                            color = if (isPeak) {
+                                MaterialTheme.colorScheme.primaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerLowest
+                            }
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = title,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (isPeak) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = formatListeningDurationCompact(ms),
+                                    style = ExpTitleTypography.titleLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isPeak) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.primary
+                                )
+                                LinearProgressIndicator(
+                                    progress = { animatedFraction },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(6.dp)
+                                        .clip(CircleShape),
+                                    color = if (isPeak) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary,
+                                    trackColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                                )
+                                Text(
+                                    text = window,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (isPeak) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f) else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -1412,11 +1449,11 @@ private fun ListeningTimelineSection(
         CompositionLocalProvider(
             LocalMinimumInteractiveComponentSize provides 0.dp
         ) {
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(0.dp)
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                TimelineMetric.entries.forEach { metric ->
+                items(TimelineMetric.entries.size) { idx ->
+                    val metric = TimelineMetric.entries[idx]
                     val isSelected = metric == selectedMetric
                     FilterChip(
                         selected = isSelected,
@@ -1424,11 +1461,12 @@ private fun ListeningTimelineSection(
                         label = {
                             Text(
                                 text = stringResource(metric.displayNameRes),
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1
                             )
                         },
-                        shape = CircleShape, // Fully rounded
+                        shape = CircleShape,
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = MaterialTheme.colorScheme.primary,
                             selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
@@ -1655,27 +1693,58 @@ private fun CategoryMetricsSection(
             }
         }.filter { it.durationMs > 0L }
 
-        if (entries.isEmpty()) {
-            StatsEmptyState(
-                icon = painterResource(R.drawable.rounded_music_note_24),
-                title = stringResource(R.string.presentation_batch_g_stats_empty_no_category_title),
-                subtitle = stringResource(R.string.presentation_batch_g_stats_empty_no_category_subtitle)
-            )
-        } else {
-            Card(
-                shape = RoundedCornerShape(28.dp),
-                colors = CardDefaults.cardColors(containerColor = palette.containerColor)
-            ) {
-                Column(
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 24.dp),
-                    verticalArrangement = Arrangement.spacedBy(20.dp)
+        val topThreeEntries = remember(entries) { entries.take(3) }
+        AnimatedContent(
+            targetState = selectedDimension to topThreeEntries,
+            transitionSpec = {
+                (fadeIn(tween(550, easing = FastOutSlowInEasing)) +
+                    scaleIn(initialScale = 0.97f, animationSpec = tween(600, easing = FastOutSlowInEasing)))
+                    .togetherWith(fadeOut(tween(350, easing = FastOutSlowInEasing)))
+            },
+            label = "category_pill_content"
+        ) { (dimension, dimensionEntries) ->
+            val activePalette = categoryPaletteFor(dimension)
+            if (dimensionEntries.isEmpty()) {
+                StatsEmptyState(
+                    icon = painterResource(R.drawable.rounded_music_note_24),
+                    title = stringResource(R.string.presentation_batch_g_stats_empty_no_category_title),
+                    subtitle = stringResource(R.string.presentation_batch_g_stats_empty_no_category_subtitle)
+                )
+            } else {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(28.dp),
+                    colors = CardDefaults.cardColors(containerColor = activePalette.containerColor)
                 ) {
-                    Text(
-                        text = stringResource(selectedDimension.cardTitleRes),
-                        style = MaterialTheme.typography.titleLargeEmphasized,
-                        color = palette.contentColor
-                    )
-                    CategoryHorizontalBarChart(entries = entries, palette = palette)
+                    Column(
+                        modifier = Modifier.padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = stringResource(dimension.cardTitleRes),
+                                style = MaterialTheme.typography.titleLargeEmphasized,
+                                color = activePalette.contentColor
+                            )
+                            Surface(
+                                shape = CircleShape,
+                                color = activePalette.accentColor.copy(alpha = 0.16f)
+                            ) {
+                                Text(
+                                    text = "Top 3",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = activePalette.contentColor,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+                        CategoryHorizontalBarChart(entries = dimensionEntries, palette = activePalette)
+                    }
                 }
             }
         }

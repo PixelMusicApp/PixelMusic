@@ -201,7 +201,11 @@ class PlaybackStatsRepository @Inject constructor(
         val peakTimeOfDayLabel: String,
         val listeningPersonaTitle: String,
         val listeningPersonaSubtitle: String,
-        val repeatRatePercent: Int
+        val repeatRatePercent: Int,
+        val listeningAge: Int = 24,
+        val topFanBadge: String = "Top 5% Listener",
+        val quizArtistOptions: List<String> = emptyList(),
+        val manifestJson: String = "{}"
     )
 
     suspend fun recordPlayback(
@@ -615,7 +619,7 @@ class PlaybackStatsRepository @Inject constructor(
             targetYear.plusYears(1).atDay(1).atStartOfDay(zoneId).toInstant().toEpochMilli() - 1L,
             System.currentTimeMillis()
         )
-        val yearEvents = allEvents.mapNotNull { event ->
+        val rawYearEvents = allEvents.mapNotNull { event ->
             val s = event.startMillis()
             val e = event.endMillis()
             if (e < yearStart || s > yearEnd) return@mapNotNull null
@@ -624,6 +628,9 @@ class PlaybackStatsRepository @Inject constructor(
             val cd = (ce - cs).coerceAtLeast(0L)
             if (cd <= 0L) null else event.copy(timestamp = ce, durationMs = cd, startTimestamp = cs, endTimestamp = ce)
         }
+        // Apply 30-second valid-listen threshold for Wrapped when qualifying streams exist
+        val qualifiedYearEvents = rawYearEvents.filter { it.durationMs >= WRAPPED_MIN_LISTEN_MS }
+        val yearEvents = if (qualifiedYearEvents.isNotEmpty()) qualifiedYearEvents else rawYearEvents
 
         val summary = buildSummaryFromEvents(
             range = StatsTimeRange.YEAR,
@@ -651,6 +658,32 @@ class PlaybackStatsRepository @Inject constructor(
             repeatRatePercent = repeatRate
         )
 
+        val listeningAge = computeListeningAge(
+            uniqueSongs = summary.uniqueSongs,
+            repeatRatePercent = repeatRate,
+            peakTimeOfDay = peakTimeOfDay
+        )
+        val topArtistHours = (summary.topArtists.firstOrNull()?.totalDurationMs ?: 0L) / 3600000.0
+        val topFanBadge = when {
+            topArtistHours >= 40.0 -> "Top 0.1% Fan"
+            topArtistHours >= 15.0 -> "Top 0.5% Fan"
+            topArtistHours >= 5.0 -> "Top 1% Listener"
+            topArtistHours >= 1.5 -> "Top 5% Fan"
+            else -> "Rising Listener"
+        }
+        val quizArtistOptions = buildQuizArtistOptions(summary.topArtists)
+        val manifestJson = gson.toJson(
+            mapOf(
+                "year" to year,
+                "minutes" to (summary.totalDurationMs / 60000L),
+                "plays" to summary.totalPlayCount,
+                "persona" to personaTitle,
+                "listeningAge" to listeningAge,
+                "topFanBadge" to topFanBadge,
+                "slides" to listOf("intro", "counter", "quiz", "top_track", "ranked", "persona", "bento")
+            )
+        )
+
         WrappedSummary(
             year = year,
             availableYears = availableYears,
@@ -674,7 +707,11 @@ class PlaybackStatsRepository @Inject constructor(
             peakTimeOfDayLabel = peakTimeOfDay,
             listeningPersonaTitle = personaTitle,
             listeningPersonaSubtitle = personaSubtitle,
-            repeatRatePercent = repeatRate
+            repeatRatePercent = repeatRate,
+            listeningAge = listeningAge,
+            topFanBadge = topFanBadge,
+            quizArtistOptions = quizArtistOptions,
+            manifestJson = manifestJson
         )
     }
 
@@ -699,6 +736,32 @@ class PlaybackStatsRepository @Inject constructor(
             "Evening" to evening,
             "Late Night" to lateNight
         ).maxByOrNull { it.second }?.first ?: "Evening"
+    }
+
+    private fun computeListeningAge(
+        uniqueSongs: Int,
+        repeatRatePercent: Int,
+        peakTimeOfDay: String
+    ): Int {
+        val base = when (peakTimeOfDay) {
+            "Late Night" -> 21
+            "Morning" -> 29
+            "Afternoon" -> 26
+            else -> 24
+        }
+        val explorationOffset = when {
+            uniqueSongs >= 150 && repeatRatePercent < 40 -> -3
+            repeatRatePercent >= 65 -> 5
+            else -> 1
+        }
+        return (base + explorationOffset).coerceIn(18, 45)
+    }
+
+    private fun buildQuizArtistOptions(topArtists: List<ArtistPlaybackSummary>): List<String> {
+        val topName = topArtists.firstOrNull()?.artist ?: return emptyList()
+        val others = topArtists.drop(1).map { it.artist }.filter { it.isNotBlank() && it != topName }
+        val pool = (listOf(topName) + others).distinct().take(4)
+        return if (pool.size <= 1) pool else pool.sortedBy { it.hashCode() }
     }
 
     private fun computeListeningPersona(
@@ -1432,6 +1495,7 @@ class PlaybackStatsRepository @Inject constructor(
         const val UNKNOWN_ARTIST = "Unknown Artist"
         private val MAX_HISTORY_AGE_MS = TimeUnit.DAYS.toMillis(730) // Keep roughly two years of history
         private const val SEGMENT_JOIN_TOLERANCE_MS = 0L
+        private const val WRAPPED_MIN_LISTEN_MS = 30_000L
         /** Genre values that are placeholder/fallback and should not appear in top-genre stats. */
         val UNKNOWN_GENRE_KEYS: Set<String> = setOf(
             "Unknown Genre", "unknown genre", "YouTube Music", "youtube music"
