@@ -69,8 +69,11 @@ import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.material3.HorizontalDivider
@@ -153,21 +156,36 @@ import androidx.compose.ui.unit.sp
 import androidx.annotation.StringRes
 import androidx.compose.ui.res.stringResource
 import com.saurav.pixelmusic.presentation.stats.displayNameRes
-import com.saurav.pixelmusic.ui.theme.ExpTitleTypography
 
 private const val PULL_TO_REFRESH_MIN_DURATION_MS = 3500L
 
 private fun Modifier.proportionalCardFill(
     fillColor: Color,
     progressProvider: () -> Float
-): Modifier = drawBehind {
-    val fraction = progressProvider().coerceIn(0f, 1f)
-    if (fraction > 0f) {
-        drawRect(
-            color = fillColor,
-            topLeft = Offset.Zero,
-            size = Size(width = size.width * fraction, height = size.height)
-        )
+): Modifier = drawWithCache {
+    val fillPath = Path()
+    val maxRadiusPx = 22.dp.toPx()
+    onDrawBehind {
+        val fraction = progressProvider().coerceIn(0f, 1f)
+        if (fraction > 0f) {
+            val fillWidth = size.width * fraction
+            val rightRadius = minOf(maxRadiusPx, size.height / 2f, fillWidth / 2f)
+            val rightCorner = CornerRadius(rightRadius, rightRadius)
+            fillPath.reset()
+            fillPath.addRoundRect(
+                RoundRect(
+                    left = 0f,
+                    top = 0f,
+                    right = fillWidth,
+                    bottom = size.height,
+                    topLeftCornerRadius = CornerRadius.Zero,
+                    bottomLeftCornerRadius = CornerRadius.Zero,
+                    topRightCornerRadius = rightCorner,
+                    bottomRightCornerRadius = rightCorner
+                )
+            )
+            drawPath(path = fillPath, color = fillColor)
+        }
     }
 }
 
@@ -880,7 +898,7 @@ private fun HeroCard(
         ) { targetValue ->
             Text(
                 text = targetValue,
-                style = ExpTitleTypography.displayMedium.copy(fontSize = 32.sp),
+                style = MaterialTheme.typography.displayMedium.copy(fontSize = 32.sp, lineHeight = 36.sp),
                 fontWeight = FontWeight.Bold,
                 color = contentColor
             )
@@ -1390,20 +1408,12 @@ private data class TrackShareSlice(
     val color: Color
 )
 
-@OptIn(ExperimentalTextApi::class)
 @Composable
 private fun rememberStatsSectionTitleStyle(): TextStyle {
-    return remember {
-        androidx.compose.ui.text.TextStyle(
-            fontFamily = FontFamily(
-                Font(
-                    resId = R.font.gflex_variable,
-                    variationSettings = FontVariation.Settings(
-                        FontVariation.weight(570)
-                    )
-                )
-            ),
-            fontWeight = FontWeight(570),
+    val base = MaterialTheme.typography.headlineSmall
+    return remember(base) {
+        base.copy(
+            fontWeight = FontWeight.SemiBold,
             fontSize = 24.sp,
             lineHeight = 28.sp,
             letterSpacing = (-0.2).sp
@@ -1411,25 +1421,17 @@ private fun rememberStatsSectionTitleStyle(): TextStyle {
     }
 }
 
-@OptIn(ExperimentalTextApi::class)
 @Composable
 private fun rememberStatsAxisLabelStyle(range: StatsTimeRange): TextStyle {
+    val base = MaterialTheme.typography.labelSmall
     val fontSize = when (range) {
         StatsTimeRange.DAY, StatsTimeRange.WEEK -> 10.sp
         StatsTimeRange.MONTH, StatsTimeRange.ALL -> 11.sp
         StatsTimeRange.YEAR -> 10.sp
     }
-    return remember(range, fontSize) {
-        TextStyle(
-            fontFamily = FontFamily(
-                Font(
-                    resId = R.font.gflex_variable,
-                    variationSettings = FontVariation.Settings(
-                        FontVariation.weight(520)
-                    )
-                )
-            ),
-            fontWeight = FontWeight(520),
+    return remember(base, range, fontSize) {
+        base.copy(
+            fontWeight = FontWeight.Medium,
             fontSize = fontSize,
             lineHeight = if (range == StatsTimeRange.YEAR) 12.sp else 11.sp,
             letterSpacing = 0.sp
@@ -1437,24 +1439,14 @@ private fun rememberStatsAxisLabelStyle(range: StatsTimeRange): TextStyle {
     }
 }
 
-@OptIn(ExperimentalTextApi::class)
 @Composable
 private fun rememberStatsMetricValueStyle(compact: Boolean): TextStyle {
-    return remember(compact) {
-        TextStyle(
-            fontFamily = FontFamily(
-                Font(
-                    resId = R.font.genre_variable,
-                    variationSettings = FontVariation.Settings(
-                        FontVariation.weight(650),
-                        FontVariation.width(95f),
-                        FontVariation.grade(30)
-                    )
-                )
-            ),
-            fontWeight = FontWeight(650),
-            fontSize = if (compact) 10.sp else 12.sp,
-            lineHeight = if (compact) 12.sp else 14.sp,
+    val base = MaterialTheme.typography.labelMedium
+    return remember(base, compact) {
+        base.copy(
+            fontWeight = FontWeight.SemiBold,
+            fontSize = if (compact) 11.sp else 13.sp,
+            lineHeight = if (compact) 13.sp else 15.sp,
             letterSpacing = 0.sp
         )
     }
@@ -3001,15 +2993,22 @@ private fun TrackDistributionStats(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
             Surface(
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight(),
+                shape = RoundedCornerShape(16.dp),
                 color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
             ) {
                 Column(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
                         text = String.format(Locale.US, "%.1f", averagePlaysPerTrack),
@@ -3024,13 +3023,15 @@ private fun TrackDistributionStats(
                 }
             }
             Surface(
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight(),
+                shape = RoundedCornerShape(16.dp),
                 color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.52f)
             ) {
                 Column(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
                         text = uniqueTracks.toString(),

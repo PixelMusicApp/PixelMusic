@@ -180,6 +180,31 @@ object CustomFontManager {
         }
     }
 
+    fun resolveTypeface(context: Context, fontMode: String, bold: Boolean = false): Typeface {
+        val style = if (bold) Typeface.BOLD else Typeface.NORMAL
+        return when (fontMode) {
+            AppFontMode.SYSTEM -> Typeface.create(Typeface.DEFAULT, style)
+            AppFontMode.APP_DEFAULT -> {
+                val base = runCatching {
+                    androidx.core.content.res.ResourcesCompat.getFont(context, R.font.gflex_variable)
+                }.getOrNull() ?: Typeface.DEFAULT
+                Typeface.create(base, style)
+            }
+            else -> {
+                val pack = installedPacks.firstOrNull { it.id == fontMode }
+                val fontsDir = getFontsDir(context)
+                val targetName = if (bold) (pack?.boldFileName ?: pack?.regularFileName) else pack?.regularFileName
+                val file = targetName?.let { File(fontsDir, it) }?.takeIf { it.exists() }
+                val base = file?.let { runCatching { Typeface.createFromFile(it) }.getOrNull() }
+                    ?: runCatching {
+                        androidx.core.content.res.ResourcesCompat.getFont(context, R.font.gflex_variable)
+                    }.getOrNull()
+                    ?: Typeface.DEFAULT
+                Typeface.create(base, style)
+            }
+        }
+    }
+
     fun getDisplayNameForMode(fontMode: String): String {
         return when (fontMode) {
             AppFontMode.APP_DEFAULT -> "PixelMusic Default"

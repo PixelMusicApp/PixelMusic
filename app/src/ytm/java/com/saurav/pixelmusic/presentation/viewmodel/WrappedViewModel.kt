@@ -52,9 +52,14 @@ class WrappedViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(WrappedUiState())
     val uiState: StateFlow<WrappedUiState> = _uiState.asStateFlow()
 
-    private var previewPlayer: ExoPlayer? = null
-    private var highlightJob: Job? = null
+    private var playerA: ExoPlayer? = null
+    private var playerB: ExoPlayer? = null
+    private var activeSlotIsA: Boolean = true
+    private var djLoopJob: Job? = null
+    private var crossfadeJob: Job? = null
     private var currentLoadedSongId: String? = null
+    private var lastTrackStartMs: Long = 0L
+    private var soundtrackPool: List<SongPlaybackSummary> = emptyList()
     @Volatile
     private var cachedSongs: List<com.saurav.pixelmusic.data.model.Song>? = null
 
@@ -120,110 +125,191 @@ class WrappedViewModel @Inject constructor(
         }
     }
 
+    private fun createIsolatedPlayer(): ExoPlayer {
+        return ExoPlayer.Builder(context)
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(C.USAGE_MEDIA)
+                    .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+                    .build(),
+                false
+            )
+            .build()
+    }
+
+    private fun activePlayer(): ExoPlayer? = if (activeSlotIsA) playerA else playerB
+    private fun inactivePlayer(): ExoPlayer? = if (activeSlotIsA) playerB else playerA
+
     /**
-     * Plays a 14-second highlight snippet of [songSummary] using an isolated private
-     * ExoPlayer instance — completely invisible to the MiniPlayer and Now Playing screen.
+     * Starts a continuous shuffled soundtrack from the user's most-listened and recently played
+     * tracks, randomly switching songs with a smooth dual-player crossfade while browsing Wrapped.
      */
-    fun playBackgroundHighlight(songSummary: SongPlaybackSummary?) {
-        if (songSummary == null) {
-            stopBackgroundHighlight()
-            return
+    fun startWrappedSoundtrack(summary: WrappedSummary) {
+        val pool = buildList {
+            addAll(summary.topSongs.take(15))
+            if (size < 6) {
+                val existingIds = mapTo(HashSet()) { it.songId }
+                val fallbackSongs = cachedSongs.orEmpty()
+                    .sortedByDescending { it.dateAdded }
+                    .filter { it.id !in existingIds }
+                    .take(10)
+                fallbackSongs.forEach { song ->
+                    add(
+                        SongPlaybackSummary(
+                            songId = song.id,
+                            title = song.title,
+                            artist = song.artist,
+                            albumArtUri = song.albumArtUriString,
+                            totalDurationMs = song.duration,
+                            playCount = 1
+                        )
+                    )
+                }
+            }
         }
-        if (currentLoadedSongId == songSummary.songId && previewPlayer?.isPlaying == true) {
-            return
-        }
-        highlightJob?.cancel()
-        currentLoadedSongId = songSummary.songId
-        _uiState.update { it.copy(activeHighlightSongId = songSummary.songId) }
+        if (pool.isEmpty()) return
+        soundtrackPool = pool
+        if (djLoopJob?.isActive == true) return
 
-        highlightJob = viewModelScope.launch {
-            val streamUrl = withContext(Dispatchers.IO) {
-                resolveHighlightUri(songSummary)
-            } ?: return@launch
-
-            if (!isActive || _uiState.value.isAudioPaused) return@launch
-
-            val player = previewPlayer ?: ExoPlayer.Builder(context)
-                .setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setUsage(C.USAGE_MEDIA)
-                        .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
-                        .build(),
-                    false
-                )
-                .build()
-                .also { previewPlayer = it }
-
-            var soughtToHighlight = false
-            val listener = object : Player.Listener {
-                override fun onPlaybackStateChanged(playbackState: Int) {
-                    if (playbackState == Player.STATE_READY && !soughtToHighlight) {
-                        soughtToHighlight = true
-                        val dur = player.duration
-                        if (dur > 45_000L) {
-                            player.seekTo((dur * 0.30).toLong())
-                        }
+        djLoopJob = viewModelScope.launch {
+            while (isActive) {
+                if (!_uiState.value.isAudioPaused) {
+                    val nextSong = pickRandomNextSong()
+                    if (nextSong != null) {
+                        crossfadeToSong(nextSong)
+                    }
+                }
+                // Let each track play smoothly for ~18–22 seconds before crossfading to a new random pick
+                val holdMs = (18_000L..22_000L).random()
+                var elapsed = 0L
+                while (elapsed < holdMs && isActive) {
+                    delay(500L)
+                    if (!_uiState.value.isAudioPaused) {
+                        elapsed += 500L
                     }
                 }
             }
-            player.addListener(listener)
-            player.volume = 0f
-            player.setMediaItem(MediaItem.fromUri(streamUrl))
-            player.prepare()
-            player.playWhenReady = !_uiState.value.isAudioPaused
+        }
+    }
 
-            // Smooth slow fade-in (1.2s)
-            val steps = 12
-            for (i in 1..steps) {
-                if (!isActive) break
-                delay(100L)
-                if (!_uiState.value.isAudioPaused) {
-                    player.volume = (i.toFloat() / steps.toFloat()) * 0.72f
+    /**
+     * Optionally triggers an early smooth crossfade to a new random top/recent song when the user
+     * browses to a new slide (rate-limited so rapid swiping doesn't cut audio abruptly).
+     */
+    fun onWrappedPageBrowsed() {
+        if (_uiState.value.isAudioPaused || soundtrackPool.size <= 1) return
+        val now = System.currentTimeMillis()
+        if (now - lastTrackStartMs < 7_500L) return
+        val nextSong = pickRandomNextSong() ?: return
+        crossfadeJob?.cancel()
+        crossfadeJob = viewModelScope.launch {
+            crossfadeToSong(nextSong)
+        }
+    }
+
+    private fun pickRandomNextSong(): SongPlaybackSummary? {
+        if (soundtrackPool.isEmpty()) return null
+        if (soundtrackPool.size == 1) return soundtrackPool.first()
+        val candidates = soundtrackPool.filter { it.songId != currentLoadedSongId }
+        return (if (candidates.isNotEmpty()) candidates else soundtrackPool).random()
+    }
+
+    private suspend fun crossfadeToSong(songSummary: SongPlaybackSummary) {
+        val streamUrl = withContext(Dispatchers.IO) {
+            resolveHighlightUri(songSummary)
+        } ?: return
+
+        if (_uiState.value.isAudioPaused) return
+
+        val outgoing = activePlayer()
+        val incoming = inactivePlayer() ?: createIsolatedPlayer().also {
+            if (activeSlotIsA) playerB = it else playerA = it
+        }
+
+        currentLoadedSongId = songSummary.songId
+        lastTrackStartMs = System.currentTimeMillis()
+        _uiState.update { it.copy(activeHighlightSongId = songSummary.songId) }
+
+        var soughtToHook = false
+        val listener = object : Player.Listener {
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_READY && !soughtToHook) {
+                    soughtToHook = true
+                    val dur = incoming.duration
+                    if (dur > 45_000L) {
+                        incoming.seekTo((dur * 0.28).toLong())
+                    }
                 }
             }
+        }
+        incoming.addListener(listener)
+        incoming.volume = 0f
+        incoming.setMediaItem(MediaItem.fromUri(streamUrl))
+        incoming.prepare()
+        incoming.playWhenReady = !_uiState.value.isAudioPaused
 
-            // Play highlight for ~12.5s
-            delay(12_500L)
+        // Swap active slot so pause/resume controls the new incoming player
+        activeSlotIsA = !activeSlotIsA
 
-            // Smooth slow fade-out (1.4s)
-            for (i in steps downTo 0) {
-                if (!isActive) break
-                delay(115L)
-                player.volume = (i.toFloat() / steps.toFloat()) * 0.72f
+        val targetVol = 0.72f
+        val startOutgoingVol = outgoing?.volume ?: 0f
+        val steps = 22
+        for (i in 1..steps) {
+            delay(100L)
+            if (_uiState.value.isAudioPaused) break
+            val progress = i.toFloat() / steps.toFloat()
+            incoming.volume = progress * targetVol
+            if (outgoing != null && startOutgoingVol > 0f) {
+                outgoing.volume = (1f - progress) * startOutgoingVol
             }
-
-            player.removeListener(listener)
-            player.pause()
+        }
+        incoming.removeListener(listener)
+        runCatching {
+            outgoing?.volume = 0f
+            outgoing?.pause()
+            outgoing?.clearMediaItems()
         }
     }
 
     fun toggleAudioPause(): Boolean {
         val nextPaused = !_uiState.value.isAudioPaused
         _uiState.update { it.copy(isAudioPaused = nextPaused) }
-        previewPlayer?.playWhenReady = !nextPaused
+        activePlayer()?.playWhenReady = !nextPaused
+        if (nextPaused) {
+            inactivePlayer()?.playWhenReady = false
+        }
         return nextPaused
     }
 
     fun setAudioPaused(paused: Boolean) {
         _uiState.update { it.copy(isAudioPaused = paused) }
-        previewPlayer?.playWhenReady = !paused
+        activePlayer()?.playWhenReady = !paused
+        if (paused) {
+            inactivePlayer()?.playWhenReady = false
+        }
     }
 
     fun stopBackgroundHighlight() {
-        highlightJob?.cancel()
-        highlightJob = null
+        djLoopJob?.cancel()
+        djLoopJob = null
+        crossfadeJob?.cancel()
+        crossfadeJob = null
         currentLoadedSongId = null
         _uiState.update { it.copy(activeHighlightSongId = null) }
         runCatching {
-            previewPlayer?.stop()
-            previewPlayer?.clearMediaItems()
+            playerA?.stop()
+            playerA?.clearMediaItems()
+            playerB?.stop()
+            playerB?.clearMediaItems()
         }
     }
 
     fun releasePreviewPlayer() {
         stopBackgroundHighlight()
-        runCatching { previewPlayer?.release() }
-        previewPlayer = null
+        runCatching { playerA?.release() }
+        runCatching { playerB?.release() }
+        playerA = null
+        playerB = null
     }
 
     private suspend fun resolveHighlightUri(songSummary: SongPlaybackSummary): String? {
