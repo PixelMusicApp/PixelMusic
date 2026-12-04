@@ -223,6 +223,19 @@ class WrappedViewModel @Inject constructor(
      * Smoothly triggers an early equal-power crossfade to a new random top/recent song when the
      * user browses slides, rate-limited and mutex-serialized so swiping never causes pops or cuts.
      */
+    fun playHighlightSong(song: SongPlaybackSummary) {
+        if (song.songId == currentLoadedSongId && activePlayer()?.isPlaying == true) return
+        if (_uiState.value.isAudioPaused) {
+            userManuallyPaused = false
+            _uiState.update { it.copy(isAudioPaused = false) }
+        }
+        crossfadeJob?.cancel()
+        crossfadeJob = viewModelScope.launch {
+            crossfadeToSong(song)
+            schedulePrefetchNext()
+        }
+    }
+
     fun onWrappedPageBrowsed() {
         if (_uiState.value.isAudioPaused || soundtrackPool.size <= 1) return
         if (transitionMutex.isLocked) return
