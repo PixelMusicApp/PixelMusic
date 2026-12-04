@@ -206,6 +206,7 @@ fun AccountsScreen(
                 YouTubeAccountCard(
                     account = youtubeAccount,
                     isSyncing = isSyncing,
+                    lastHistoryReport = uiState.lastHistoryReport,
                     onSignIn = {
                         openService(
                             context = context,
@@ -707,6 +708,7 @@ private fun safeStartActivity(
 private fun YouTubeAccountCard(
     account: ExternalAccountUiModel?,
     isSyncing: Boolean,
+    lastHistoryReport: String? = null,
     onSignIn: () -> Unit,
     onAdvancedLogin: () -> Unit,
     onSync: () -> Unit,
@@ -810,6 +812,15 @@ private fun YouTubeAccountCard(
                         )
                     }
                 }
+
+                Text(
+                    text = "Last history report: ${lastHistoryReport ?: "None yet"}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color.White.copy(alpha = 0.78f),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 4.dp)
+                )
 
                 HorizontalDivider(color = Color.White.copy(alpha = 0.15f))
 

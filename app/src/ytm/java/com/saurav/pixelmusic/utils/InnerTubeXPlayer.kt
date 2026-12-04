@@ -134,6 +134,7 @@ object InnerTubeXPlayer {
             val excludedClients = failedStreamClients(videoId)
             val cm = connectivityManager ?: applicationContext?.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
             val streamQuality = if (cm != null) audioQuality.toInnerTubeX(cm) else InnerTubeXAudioQuality.AUTO
+            var usedCpn = generateClientPlaybackNonce()
             val stream = try {
                 requireNotNull(
                     bundle().extractor.extract(
@@ -141,7 +142,7 @@ object InnerTubeXPlayer {
                         hints = hints,
                         excludedClients = excludedClients,
                         audioQuality = streamQuality,
-                        clientPlaybackNonce = generateClientPlaybackNonce(),
+                        clientPlaybackNonce = usedCpn,
                     ),
                 ) { "InnerTubeX returned no playable stream" }
             } catch (firstError: Exception) {
@@ -153,18 +154,19 @@ object InnerTubeXPlayer {
                     allowSabr = false,
                     allowBoundedRange = false,
                 )
+                usedCpn = generateClientPlaybackNonce()
                 requireNotNull(
                     bundle().extractor.extract(
                         videoId = videoId,
                         hints = retryHints,
                         excludedClients = emptySet(),
                         audioQuality = streamQuality,
-                        clientPlaybackNonce = generateClientPlaybackNonce(),
+                        clientPlaybackNonce = usedCpn,
                     ),
                 ) { "InnerTubeX returned no playable stream after bundle refresh" }
             }
             check(stream.sabrBootstrap == null) { "SABR is not supported by this playback engine" }
-            Result.success(stream.toPlaybackData())
+            Result.success(stream.toPlaybackData(usedCpn))
         } catch (error: CancellationException) {
             throw error
         } catch (error: StreamResolveException) {
@@ -360,6 +362,7 @@ object InnerTubeXPlayer {
         val requireBoundedRange: Boolean,
         val rangeChunkSizeBytes: Long,
         val useRangeChunks: Boolean,
+        val clientPlaybackNonce: String? = null,
     )
 
     private data class ExtractionBundle(
@@ -424,7 +427,7 @@ object InnerTubeXPlayer {
                 }
         }
 
-    private fun ExtractedStream.toPlaybackData(): PlaybackData {
+    private fun ExtractedStream.toPlaybackData(cpn: String? = null): PlaybackData {
         val metadata = mediaMetadata
         val tracking = playbackTracking
         val fullMimeType =
@@ -501,6 +504,7 @@ object InnerTubeXPlayer {
             requireBoundedRange = this.requireBoundedRange,
             rangeChunkSizeBytes = this.rangeChunkSizeBytes,
             useRangeChunks = this.useRangeChunks,
+            clientPlaybackNonce = cpn,
         )
     }
 }

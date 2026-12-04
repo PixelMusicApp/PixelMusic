@@ -35,7 +35,8 @@ data class ExternalAccountUiModel(
 data class AccountsUiState(
     val connectedAccounts: List<ExternalAccountUiModel> = emptyList(),
     val disconnectedServices: List<ExternalServiceAccount> = emptyList(),
-    val userName: String? = null
+    val userName: String? = null,
+    val lastHistoryReport: String? = null
 )
 
 @HiltViewModel
@@ -80,8 +81,9 @@ class AccountsViewModel @Inject constructor(
         youtubeStateFlow,
         lastfmStateFlow,
         loggingOutServices,
-        datastoreRepository.ytUsername
-    ) { (youtubeConnected, youtubePlaylistCount), (lastfmConnected, lastfmUsername, lastfmScrobbleEnabled), activeLogouts, ytName ->
+        datastoreRepository.ytUsername,
+        com.saurav.pixelmusic.data.remote.youtube.YoutubeHelper.lastHistoryReportStatus
+    ) { (youtubeConnected, youtubePlaylistCount), (lastfmConnected, lastfmUsername, lastfmScrobbleEnabled), activeLogouts, ytName, lastHistoryReport ->
 
         val calculatedUserName = when {
             youtubeConnected && ytName.isNotBlank() -> ytName
@@ -125,7 +127,8 @@ class AccountsViewModel @Inject constructor(
         AccountsUiState(
             connectedAccounts = connectedAccounts,
             disconnectedServices = disconnectedServices,
-            userName = calculatedUserName
+            userName = calculatedUserName,
+            lastHistoryReport = lastHistoryReport
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AccountsUiState())
 

@@ -238,9 +238,9 @@ class InnerTube {
                 append("X-Goog-AuthUser", "0")
                 authState.cookie?.let { cookie ->
                     append("cookie", cookie)
-                    if ("SAPISID" !in cookieMap) return@let
+                    val sapisidCookie = cookieMap["SAPISID"] ?: cookieMap["__Secure-3PAPISID"] ?: return@let
                     val currentTime = System.currentTimeMillis() / 1000
-                    val sapisidHash = sha1("$currentTime ${cookieMap["SAPISID"]} $requestOrigin")
+                    val sapisidHash = sha1("$currentTime $sapisidCookie $requestOrigin")
                     append("Authorization", "SAPISIDHASH ${currentTime}_${sapisidHash}")
                 }
             }
@@ -491,7 +491,7 @@ class InnerTube {
             parameter("st", st)
             parameter("et", et)
             parameter("cmt", cmt)
-            if (durationSec > 0f) {
+            if (durationSec > 0f && !urlHasParam(url, "len")) {
                 parameter("len", String.format(java.util.Locale.US, "%.3f", durationSec))
             }
             parameter("state", state)
@@ -510,7 +510,8 @@ class InnerTube {
 
     suspend fun atr(
         url: String,
-        cpn: String,
+        cpn: String? = null,
+        playlistId: String? = null,
         poToken: String? = null,
         client: YouTubeClient = YouTubeClient.WEB_REMIX,
         authState: PlaybackAuthState = currentAuthState(),
@@ -522,11 +523,12 @@ class InnerTube {
                 append("X-Goog-Event-Time", nowMs)
                 append("X-Goog-Request-Time", nowMs)
             }
-            if (!urlHasParam(url, "c")) {
-                parameter("c", client.clientName)
-            }
-            if (!urlHasParam(url, "cpn")) {
+            if (!cpn.isNullOrBlank() && !urlHasParam(url, "cpn")) {
                 parameter("cpn", cpn)
+            }
+            if (!playlistId.isNullOrBlank() && !urlHasParam(url, "list")) {
+                parameter("list", playlistId)
+                parameter("referrer", "https://music.youtube.com/playlist?list=$playlistId")
             }
             if (!poToken.isNullOrBlank() && !urlHasParam(url, "pot")) {
                 parameter("pot", poToken)

@@ -18,6 +18,8 @@ import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -78,6 +80,9 @@ object YoutubeHelper {
     val playbackTrackingCache = ConcurrentHashMap<String, String>()
     val watchtimeTrackingCache = ConcurrentHashMap<String, String>()
     val atrTrackingCache = ConcurrentHashMap<String, String>()
+    val streamingCpnCache = ConcurrentHashMap<String, String>()
+    val trackingCacheUpdated = MutableSharedFlow<String>(extraBufferCapacity = 16)
+    val lastHistoryReportStatus = MutableStateFlow<String?>(null)
     private const val FAILED_CLIENT_BACKOFF_MS = 10 * 60 * 1000L
     @Volatile private var lastSuccessfulClientKey: String? = null
 
@@ -731,14 +736,23 @@ private suspend fun getSongUrlFromYoutube(
             mimeType.contains("m4a", ignoreCase = true) ||
             mimeType.contains("aac", ignoreCase = true)
 
+        playbackData.clientPlaybackNonce?.takeIf { it.isNotBlank() }?.let {
+            streamingCpnCache[videoId] = it
+        }
+        var trackingPopulated = false
         playbackData.playbackTracking?.videostatsPlaybackUrl?.baseUrl?.let {
             playbackTrackingCache[videoId] = it
+            trackingPopulated = true
         }
         playbackData.playbackTracking?.videostatsWatchtimeUrl?.baseUrl?.let {
             watchtimeTrackingCache[videoId] = it
+            trackingPopulated = true
         }
         playbackData.playbackTracking?.atrUrl?.baseUrl?.let {
             atrTrackingCache[videoId] = it
+        }
+        if (trackingPopulated) {
+            trackingCacheUpdated.tryEmit(videoId)
         }
 
         if (!requireM4a || isM4a) {

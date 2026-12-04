@@ -122,6 +122,7 @@ class YtmEditionHooks @Inject constructor(
     private var activeHistoryPlaylistId: String? = null
     private var activeHistoryCpn: String? = null
     private var activeHistoryWatchtimeUrl: String? = null
+    @Volatile private var activeHistorySource: String? = null
     private var activeHistoryDurationSec: Float = 0f
     private var activeHistorySegmentStartSec: Float = 0f
     private var activeHistoryPrevSegmentStartSec: Float = 0f
@@ -227,6 +228,24 @@ class YtmEditionHooks @Inject constructor(
                 if (sk.isNotBlank()) LastFM.sessionKey = sk
             }
             runCatching { InnerTubeXPlayer.prewarm() }
+        }
+        hooksScope.launch(Dispatchers.IO) {
+            YoutubeHelper.trackingCacheUpdated.collect { updatedVideoId ->
+                historyMutex.withLock {
+                    if (updatedVideoId == activeHistoryVideoId && activeHistorySource != "streaming") {
+                        val cachedPlayback = YoutubeHelper.playbackTrackingCache[updatedVideoId]
+                        val cachedWatchtime = YoutubeHelper.watchtimeTrackingCache[updatedVideoId]
+                        if (!cachedPlayback.isNullOrBlank() || !cachedWatchtime.isNullOrBlank()) {
+                            android.util.Log.d("YtHistory", "Streaming tracking cache filled mid-song for $updatedVideoId; switching to streaming")
+                            startYoutubeHistorySession(
+                                videoId = updatedVideoId,
+                                playlistId = activeHistoryPlaylistId,
+                                durationSec = activeHistoryDurationSec
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -414,16 +433,39 @@ class YtmEditionHooks @Inject constructor(
     private fun formatSec(sec: Float): String =
         String.format(java.util.Locale.US, "%.3f", sec)
 
+    private fun extractCpnFromUrl(url: String?): String? =
+        url?.let { runCatching { android.net.Uri.parse(it).getQueryParameter("cpn") }.getOrNull() }
+            ?.takeIf { it.isNotBlank() }
+
+    private fun recordHistoryStatus(step: String, source: String, videoId: String, outcome: String) {
+        val timeStr = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date())
+        YoutubeHelper.lastHistoryReportStatus.value = "$step $outcome ($source • $videoId @ $timeStr)"
+    }
+
     private fun startYoutubeHistorySession(
         videoId: String,
         playlistId: String?,
         durationSec: Float
     ) {
         initHistoryJob?.cancel()
-        val cpn = YouTube.generateCpn()
+        val cachedPlayback = YoutubeHelper.playbackTrackingCache[videoId]
+        val cachedWatchtime = YoutubeHelper.watchtimeTrackingCache[videoId]
+        val cachedAtr = YoutubeHelper.atrTrackingCache[videoId]
+        val hasStreamingCache = !cachedPlayback.isNullOrBlank() || !cachedWatchtime.isNullOrBlank()
+        val source = if (hasStreamingCache) "streaming" else "webremix"
+        val initialCpn = if (hasStreamingCache) {
+            extractCpnFromUrl(cachedPlayback)
+                ?: extractCpnFromUrl(cachedWatchtime)
+                ?: extractCpnFromUrl(cachedAtr)
+                ?: YoutubeHelper.streamingCpnCache[videoId]
+        } else {
+            YouTube.generateCpn()
+        }
+
         activeHistoryVideoId = videoId
         activeHistoryPlaylistId = playlistId
-        activeHistoryCpn = cpn
+        activeHistorySource = source
+        activeHistoryCpn = initialCpn
         activeHistoryDurationSec = durationSec
         activeHistoryElapsedSec = 0f
         activeHistorySegmentStartSec = 5.54f
@@ -432,37 +474,40 @@ class YtmEditionHooks @Inject constructor(
         activeHistoryWatchtimeUrl = null
 
         initHistoryJob = hooksScope.launch(Dispatchers.IO) {
-            // Mint tracking URLs with the session's CPN via logged-in WEB_REMIX player request
-            val resp = YouTube.player(
-                videoId = videoId,
-                playlistId = playlistId,
-                cpn = cpn,
-                client = YouTubeClient.WEB_REMIX,
-                setLogin = true
-            ).getOrNull()
+            val playbackUrl: String?
+            val watchtimeUrl: String?
+            val atrUrl: String?
+            val cpn: String?
 
-            val fexp = resp?.streamingData?.serverAbrStreamingUrl
-                ?.let { runCatching { android.net.Uri.parse(it).getQueryParameter("fexp") }.getOrNull() }
-                ?.takeIf { it.isNotBlank() }
+            if (hasStreamingCache) {
+                playbackUrl = cachedPlayback
+                watchtimeUrl = cachedWatchtime
+                atrUrl = cachedAtr
+                cpn = initialCpn
+            } else {
+                // Fallback only when streaming caches are empty: mint via logged-in WEB_REMIX player request
+                val fallbackCpn = initialCpn ?: YouTube.generateCpn()
+                val resp = YouTube.player(
+                    videoId = videoId,
+                    playlistId = playlistId,
+                    cpn = fallbackCpn,
+                    client = YouTubeClient.WEB_REMIX,
+                    setLogin = true
+                ).getOrNull()
 
-            val playbackUrl = appendFexpParam(
-                resp?.playbackTracking?.videostatsPlaybackUrl?.baseUrl
-                    ?: YoutubeHelper.playbackTrackingCache[videoId],
-                fexp
-            )
-            val watchtimeUrl = appendFexpParam(
-                resp?.playbackTracking?.videostatsWatchtimeUrl?.baseUrl
-                    ?: YoutubeHelper.watchtimeTrackingCache[videoId],
-                fexp
-            )
-            val atrUrl = appendFexpParam(
-                resp?.playbackTracking?.atrUrl?.baseUrl
-                    ?: YoutubeHelper.atrTrackingCache[videoId],
-                fexp
-            )
+                val fexp = resp?.streamingData?.serverAbrStreamingUrl
+                    ?.let { runCatching { android.net.Uri.parse(it).getQueryParameter("fexp") }.getOrNull() }
+                    ?.takeIf { it.isNotBlank() }
 
-            if (activeHistoryVideoId != videoId) return@launch
+                playbackUrl = appendFexpParam(resp?.playbackTracking?.videostatsPlaybackUrl?.baseUrl, fexp)
+                watchtimeUrl = appendFexpParam(resp?.playbackTracking?.videostatsWatchtimeUrl?.baseUrl, fexp)
+                atrUrl = appendFexpParam(resp?.playbackTracking?.atrUrl?.baseUrl, fexp)
+                cpn = fallbackCpn
+            }
+
+            if (activeHistoryVideoId != videoId || activeHistorySource != source) return@launch
             activeHistoryWatchtimeUrl = watchtimeUrl
+            activeHistoryCpn = cpn
 
             // (a) GET videostatsPlaybackUrl
             if (!playbackUrl.isNullOrBlank()) {
@@ -471,9 +516,11 @@ class YtmEditionHooks @Inject constructor(
                     playbackTracking = playbackUrl,
                     cpn = cpn
                 ).onFailure {
-                    android.util.Log.w("YtHistory", "registerPlayback failed for $videoId: ${it.message}")
-                }.onSuccess {
-                    android.util.Log.d("YtHistory", "registerPlayback ok for $videoId")
+                    android.util.Log.w("YtHistory", "registerPlayback ($source) failed for $videoId: ${it.message}")
+                    recordHistoryStatus("playback", source, videoId, "err: ${it.message}")
+                }.onSuccess { resp ->
+                    android.util.Log.d("YtHistory", "registerPlayback ($source) HTTP ${resp.status.value} for $videoId")
+                    recordHistoryStatus("playback", source, videoId, "HTTP ${resp.status.value}")
                 }
             }
 
@@ -489,20 +536,27 @@ class YtmEditionHooks @Inject constructor(
                     durationSec = durationSec,
                     state = "playing",
                     isFinal = false
-                )
+                ).onFailure {
+                    android.util.Log.w("YtHistory", "initial watchtime ($source) failed for $videoId: ${it.message}")
+                }.onSuccess { resp ->
+                    android.util.Log.d("YtHistory", "initial watchtime ($source) HTTP ${resp.status.value} for $videoId")
+                }
             }
 
             // (c) After ~5 seconds, POST atrUrl
             delay(5_000L)
-            if (activeHistoryVideoId != videoId) return@launch
+            if (activeHistoryVideoId != videoId || activeHistorySource != source) return@launch
             if (!atrUrl.isNullOrBlank()) {
                 YouTube.atr(
                     atrTracking = atrUrl,
-                    cpn = cpn
+                    cpn = cpn,
+                    playlistId = playlistId
                 ).onFailure {
-                    android.util.Log.w("YtHistory", "atr failed for $videoId: ${it.message}")
-                }.onSuccess {
-                    android.util.Log.d("YtHistory", "atr ok for $videoId")
+                    android.util.Log.w("YtHistory", "atr ($source) failed for $videoId: ${it.message}")
+                    recordHistoryStatus("atr", source, videoId, "err: ${it.message}")
+                }.onSuccess { resp ->
+                    android.util.Log.d("YtHistory", "atr ($source) HTTP ${resp.status.value} for $videoId")
+                    recordHistoryStatus("atr", source, videoId, "HTTP ${resp.status.value}")
                 }
             }
 
@@ -525,7 +579,12 @@ class YtmEditionHooks @Inject constructor(
                     durationSec = durationSec,
                     state = "playing",
                     isFinal = false
-                )
+                ).onFailure {
+                    android.util.Log.w("YtHistory", "watchtime init2 ($source) failed for $videoId: ${it.message}")
+                }.onSuccess { resp ->
+                    android.util.Log.d("YtHistory", "watchtime init2 ($source) HTTP ${resp.status.value} for $videoId")
+                    recordHistoryStatus("watchtime", source, videoId, "HTTP ${resp.status.value}")
+                }
                 activeHistoryPrevSegmentStartSec = 5.54f
                 activeHistorySegmentStartSec = elapsed
             }
@@ -546,7 +605,8 @@ class YtmEditionHooks @Inject constructor(
 
     private fun flushActiveWatchtime(state: String, isFinal: Boolean) {
         val videoId = activeHistoryVideoId ?: return
-        val cpn = activeHistoryCpn ?: return
+        val cpn = activeHistoryCpn
+        val source = activeHistorySource ?: "streaming"
         val watchtimeUrl = activeHistoryWatchtimeUrl ?: return
         val now = System.currentTimeMillis()
         if (activeHistoryLastTickMs > 0L) {
@@ -572,7 +632,9 @@ class YtmEditionHooks @Inject constructor(
                     state = state,
                     isFinal = true
                 ).onFailure {
-                    android.util.Log.w("YtHistory", "registerWatchtime(final) failed for $videoId: ${it.message}")
+                    android.util.Log.w("YtHistory", "registerWatchtime(final, $source) failed for $videoId: ${it.message}")
+                }.onSuccess { resp ->
+                    recordHistoryStatus("watchtime(final)", source, videoId, "HTTP ${resp.status.value}")
                 }
             }
             return
@@ -599,7 +661,9 @@ class YtmEditionHooks @Inject constructor(
                 state = state,
                 isFinal = false
             ).onFailure {
-                android.util.Log.w("YtHistory", "registerWatchtime failed for $videoId: ${it.message}")
+                android.util.Log.w("YtHistory", "registerWatchtime ($source) failed for $videoId: ${it.message}")
+            }.onSuccess { resp ->
+                recordHistoryStatus("watchtime", source, videoId, "HTTP ${resp.status.value}")
             }
         }
     }
@@ -613,6 +677,7 @@ class YtmEditionHooks @Inject constructor(
         activeHistoryPlaylistId = null
         activeHistoryCpn = null
         activeHistoryWatchtimeUrl = null
+        activeHistorySource = null
         activeHistoryDurationSec = 0f
         activeHistorySegmentStartSec = 0f
         activeHistoryPrevSegmentStartSec = 0f

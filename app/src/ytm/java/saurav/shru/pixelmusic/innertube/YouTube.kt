@@ -1635,7 +1635,7 @@ suspend fun artist(browseId: String): Result<ArtistPage> = runCatching {
             url = playbackUrl,
             playlistId = playlistId,
             cpn = cpn,
-            poToken = resolveGvsPoToken(authState),
+            poToken = null,
             authState = authState,
         )
     }
@@ -1667,14 +1667,15 @@ suspend fun artist(browseId: String): Result<ArtistPage> = runCatching {
             durationSec = durationSec,
             state = state,
             isFinal = isFinal,
-            poToken = resolveGvsPoToken(authState),
+            poToken = null,
             authState = authState,
         )
     }
 
     suspend fun atr(
         atrTracking: String,
-        cpn: String,
+        cpn: String? = null,
+        playlistId: String? = null,
         authState: PlaybackAuthState = currentPlaybackAuthState(),
     ) = runCatching {
         val atrUrl = atrTracking.replace(
@@ -1685,7 +1686,8 @@ suspend fun artist(browseId: String): Result<ArtistPage> = runCatching {
         innerTube.atr(
             url = atrUrl,
             cpn = cpn,
-            poToken = resolveGvsPoToken(authState),
+            playlistId = playlistId,
+            poToken = null,
             authState = authState,
         )
     }
