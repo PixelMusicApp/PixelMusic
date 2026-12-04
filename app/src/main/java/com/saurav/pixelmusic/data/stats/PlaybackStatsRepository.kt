@@ -226,8 +226,8 @@ class PlaybackStatsRepository @Inject constructor(
         val coercedDuration = durationMs.coerceAtLeast(0L)
         val start = (coercedTimestamp - coercedDuration).coerceAtLeast(0L)
         // Sanitize placeholder values — don't store known fallback/unknown strings
-        val safeGenre = genre?.takeIf { it.isNotBlank() && it !in UNKNOWN_GENRE_KEYS }
-        val safeAlbum = album?.takeIf { it.isNotBlank() && it !in UNKNOWN_ALBUM_KEYS }
+        val safeGenre = genre?.trim()?.takeIf { it.isNotEmpty() && !isUnknownGenre(it) }
+        val safeAlbum = album?.trim()?.takeIf { it.isNotEmpty() && !isUnknownAlbum(it) }
         val sanitizedEvent = PlaybackEvent(
             songId = songId,
             timestamp = coercedTimestamp,
@@ -360,7 +360,8 @@ class PlaybackStatsRepository @Inject constructor(
                 // Use stored event genre as fallback when song is no longer in library
                 val genre = songMap[songId]?.genre
                     ?: normalizedEvents.lastOrNull { it.songId == songId }?.genre
-                if (genre.isNullOrBlank() || genre in UNKNOWN_GENRE_KEYS) null else genre
+                val trimmed = genre?.trim()
+                if (trimmed.isNullOrEmpty() || isUnknownGenre(trimmed)) null else trimmed
             }
             .filterKeys { it != null }
             .map { (genre, groupedSongs) ->
@@ -473,9 +474,9 @@ class PlaybackStatsRepository @Inject constructor(
             .groupBy { (songId, _) ->
                 val song = songMap[songId]
                 // Use event-stored album as fallback; filter out known placeholder values
-                val rawAlbum = song?.album?.takeIf { it.isNotBlank() }
-                    ?: normalizedEvents.lastOrNull { it.songId == songId }?.album
-                if (rawAlbum.isNullOrBlank() || rawAlbum in UNKNOWN_ALBUM_KEYS) null else rawAlbum
+                val rawAlbum = (song?.album?.takeIf { it.isNotBlank() }
+                    ?: normalizedEvents.lastOrNull { it.songId == songId }?.album)?.trim()
+                if (rawAlbum.isNullOrEmpty() || isUnknownAlbum(rawAlbum)) null else rawAlbum
             }
             .filterKeys { it != null }
             .map { (album, groupedSongs) ->
@@ -686,7 +687,11 @@ class PlaybackStatsRepository @Inject constructor(
             val hr = (bucket.startMinute / 60).coerceIn(0, 23)
             hourlyTotals[hr] += bucket.totalDurationMs
         }
-        val peakHourOfDay = hourlyTotals.indices.maxByOrNull { hourlyTotals[it] } ?: 21
+        val peakHourOfDay = if (hourlyTotals.all { it == 0L }) {
+            21
+        } else {
+            hourlyTotals.indices.maxByOrNull { hourlyTotals[it] } ?: 21
+        }
         val quizArtistOptions = buildQuizArtistOptions(summary.topArtists)
         val manifestJson = gson.toJson(
             mapOf(
@@ -1533,14 +1538,21 @@ class PlaybackStatsRepository @Inject constructor(
         private val MAX_HISTORY_AGE_MS = TimeUnit.DAYS.toMillis(730) // Keep roughly two years of history
         private const val SEGMENT_JOIN_TOLERANCE_MS = 0L
         private const val WRAPPED_MIN_LISTEN_MS = 30_000L
-        /** Genre values that are placeholder/fallback and should not appear in top-genre stats. */
+        /** Genre values that are placeholder/fallback/source labels and should not appear in top-genre stats. */
         val UNKNOWN_GENRE_KEYS: Set<String> = setOf(
-            "Unknown Genre", "unknown genre", "YouTube Music", "youtube music"
+            "unknown genre", "unknown", "<unknown>", "youtube music", "youtube",
+            "local music", "local", "none", "other", "misc", "default", "n/a"
         )
-        /** Album values that are placeholder/fallback and should not appear in top-album stats. */
+        /** Album values that are placeholder/fallback/source labels and should not appear in top-album stats. */
         val UNKNOWN_ALBUM_KEYS: Set<String> = setOf(
-            "Unknown Album", "unknown album", "YouTube Music", "youtube music"
+            "unknown album", "unknown", "<unknown>", "youtube music", "youtube", "local music"
         )
+
+        private fun isUnknownGenre(value: String): Boolean =
+            value.trim().lowercase(Locale.US) in UNKNOWN_GENRE_KEYS
+
+        private fun isUnknownAlbum(value: String): Boolean =
+            value.trim().lowercase(Locale.US) in UNKNOWN_ALBUM_KEYS
     }
 }
 
