@@ -62,6 +62,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
@@ -103,11 +104,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
@@ -960,27 +963,116 @@ private fun rememberSlideRevealState(isSettled: Boolean, isOffScreen: Boolean, k
     return revealed
 }
 
+private const val WRAPPED_BLOB_STEPS = 180
+private val WRAPPED_COS = FloatArray(WRAPPED_BLOB_STEPS) { i ->
+    cos((2.0 * PI * i) / WRAPPED_BLOB_STEPS).toFloat()
+}
+private val WRAPPED_SIN = FloatArray(WRAPPED_BLOB_STEPS) { i ->
+    sin((2.0 * PI * i) / WRAPPED_BLOB_STEPS).toFloat()
+}
+
+private enum class WrappedBlobShapeKind {
+    VERY_SUNNY {
+        override fun rawRadiusAt(th: Double): Double = 1.0 + 0.135 * cos(10.0 * th)
+    },
+    SUNNY {
+        override fun rawRadiusAt(th: Double): Double = 1.0 + 0.095 * cos(8.0 * th)
+    },
+    SOFT_BURST {
+        override fun rawRadiusAt(th: Double): Double = 1.0 + 0.115 * cos(10.0 * th + PI / 10.0)
+    },
+    COOKIE_12 {
+        override fun rawRadiusAt(th: Double): Double = 1.0 + 0.065 * cos(12.0 * th)
+    },
+    COOKIE_9 {
+        override fun rawRadiusAt(th: Double): Double = 1.0 + 0.080 * cos(9.0 * th)
+    },
+    CLOVER_8 {
+        override fun rawRadiusAt(th: Double): Double = 1.0 + 0.100 * cos(8.0 * th + PI / 8.0)
+    },
+    CLOVER_4 {
+        override fun rawRadiusAt(th: Double): Double = 1.0 + 0.130 * cos(4.0 * th + PI / 4.0)
+    },
+    COOKIE_4 {
+        override fun rawRadiusAt(th: Double): Double = 1.0 + 0.085 * cos(4.0 * th)
+    },
+    GEM {
+        override fun rawRadiusAt(th: Double): Double = 1.0 + 0.072 * cos(6.0 * th)
+    },
+    PENTAGON {
+        override fun rawRadiusAt(th: Double): Double = 1.0 + 0.078 * cos(5.0 * th - PI / 2.0)
+    },
+    ARCH {
+        override fun rawRadiusAt(th: Double): Double =
+            1.0 + 0.105 * cos(3.0 * th - PI / 2.0) + 0.036 * cos(6.0 * th)
+    };
+
+    abstract fun rawRadiusAt(th: Double): Double
+
+    val radii: FloatArray by lazy {
+        val raw = DoubleArray(WRAPPED_BLOB_STEPS) { i ->
+            rawRadiusAt((2.0 * PI * i) / WRAPPED_BLOB_STEPS)
+        }
+        val maxR = raw.maxOrNull()?.coerceAtLeast(0.001) ?: 1.0
+        FloatArray(WRAPPED_BLOB_STEPS) { i -> (raw[i] / maxR).toFloat() }
+    }
+}
+
+private fun wrappedCornerShapesFor(slide: WrappedSlide): Pair<WrappedBlobShapeKind, WrappedBlobShapeKind> = when (slide) {
+    WrappedSlide.INTRO -> WrappedBlobShapeKind.VERY_SUNNY to WrappedBlobShapeKind.CLOVER_4
+    WrappedSlide.MINUTES -> WrappedBlobShapeKind.COOKIE_12 to WrappedBlobShapeKind.GEM
+    WrappedSlide.TOP_SONG_3 -> WrappedBlobShapeKind.SOFT_BURST to WrappedBlobShapeKind.ARCH
+    WrappedSlide.TOP_SONG_2 -> WrappedBlobShapeKind.ARCH to WrappedBlobShapeKind.COOKIE_12
+    WrappedSlide.TOP_SONG -> WrappedBlobShapeKind.CLOVER_8 to WrappedBlobShapeKind.SUNNY
+    WrappedSlide.TOP_SONGS -> WrappedBlobShapeKind.COOKIE_9 to WrappedBlobShapeKind.PENTAGON
+    WrappedSlide.ARTIST_DECK -> WrappedBlobShapeKind.GEM to WrappedBlobShapeKind.COOKIE_4
+    WrappedSlide.ARTIST_QUIZ -> WrappedBlobShapeKind.COOKIE_4 to WrappedBlobShapeKind.SOFT_BURST
+    WrappedSlide.TOP_ARTISTS -> WrappedBlobShapeKind.CLOVER_4 to WrappedBlobShapeKind.VERY_SUNNY
+    WrappedSlide.TOP_ALBUMS -> WrappedBlobShapeKind.ARCH to WrappedBlobShapeKind.COOKIE_12
+    WrappedSlide.GENRES -> WrappedBlobShapeKind.SUNNY to WrappedBlobShapeKind.SOFT_BURST
+    WrappedSlide.CLOCK -> WrappedBlobShapeKind.PENTAGON to WrappedBlobShapeKind.CLOVER_8
+    WrappedSlide.HABITS -> WrappedBlobShapeKind.COOKIE_4 to WrappedBlobShapeKind.COOKIE_9
+    WrappedSlide.MILESTONES -> WrappedBlobShapeKind.SOFT_BURST to WrappedBlobShapeKind.GEM
+    WrappedSlide.PERSONALITY -> WrappedBlobShapeKind.CLOVER_8 to WrappedBlobShapeKind.VERY_SUNNY
+    WrappedSlide.PLAYLIST_REVEAL -> WrappedBlobShapeKind.SUNNY to WrappedBlobShapeKind.ARCH
+    WrappedSlide.SUMMARY -> WrappedBlobShapeKind.COOKIE_9 to WrappedBlobShapeKind.CLOVER_4
+}
+
 @Composable
 private fun WrappedDecorativeBlobs(slide: WrappedSlide, blobColor: Color, reducedMotion: Boolean = false) {
-    val (topBlobShape, bottomBlobShape) = when (slide) {
-        WrappedSlide.INTRO -> MaterialShapes.VerySunny.toShape() to MaterialShapes.Clover4Leaf.toShape()
-        WrappedSlide.MINUTES -> MaterialShapes.Cookie12Sided.toShape() to MaterialShapes.Gem.toShape()
-        WrappedSlide.TOP_SONG_3 -> MaterialShapes.SoftBurst.toShape() to MaterialShapes.Arch.toShape()
-        WrappedSlide.TOP_SONG_2 -> MaterialShapes.Arch.toShape() to MaterialShapes.Cookie12Sided.toShape()
-        WrappedSlide.TOP_SONG -> MaterialShapes.Clover8Leaf.toShape() to MaterialShapes.Sunny.toShape()
-        WrappedSlide.TOP_SONGS -> MaterialShapes.Cookie9Sided.toShape() to MaterialShapes.Pentagon.toShape()
-        WrappedSlide.ARTIST_DECK -> MaterialShapes.Gem.toShape() to MaterialShapes.Cookie4Sided.toShape()
-        WrappedSlide.ARTIST_QUIZ -> MaterialShapes.Cookie4Sided.toShape() to MaterialShapes.SoftBurst.toShape()
-        WrappedSlide.TOP_ARTISTS -> MaterialShapes.Clover4Leaf.toShape() to MaterialShapes.VerySunny.toShape()
-        WrappedSlide.TOP_ALBUMS -> MaterialShapes.Arch.toShape() to MaterialShapes.Cookie12Sided.toShape()
-        WrappedSlide.GENRES -> MaterialShapes.Sunny.toShape() to MaterialShapes.SoftBurst.toShape()
-        WrappedSlide.CLOCK -> MaterialShapes.Pentagon.toShape() to MaterialShapes.Clover8Leaf.toShape()
-        WrappedSlide.HABITS -> MaterialShapes.Cookie4Sided.toShape() to MaterialShapes.Cookie9Sided.toShape()
-        WrappedSlide.MILESTONES -> MaterialShapes.SoftBurst.toShape() to MaterialShapes.Gem.toShape()
-        WrappedSlide.PERSONALITY -> MaterialShapes.Clover8Leaf.toShape() to MaterialShapes.VerySunny.toShape()
-        WrappedSlide.PLAYLIST_REVEAL -> MaterialShapes.Sunny.toShape() to MaterialShapes.Arch.toShape()
-        WrappedSlide.SUMMARY -> MaterialShapes.Cookie9Sided.toShape() to MaterialShapes.Clover4Leaf.toShape()
+    val (desiredTop, desiredBottom) = wrappedCornerShapesFor(slide)
+    val fromTopRadii = remember { desiredTop.radii.copyOf() }
+    val toTopRadii = remember { desiredTop.radii.copyOf() }
+    val fromBottomRadii = remember { desiredBottom.radii.copyOf() }
+    val toBottomRadii = remember { desiredBottom.radii.copyOf() }
+    var currentTargetTop by remember { mutableStateOf(desiredTop) }
+    var currentTargetBottom by remember { mutableStateOf(desiredBottom) }
+    val morphAnim = remember { Animatable(1f) }
+    val topPath = remember { Path() }
+    val bottomPath = remember { Path() }
+
+    LaunchedEffect(slide) {
+        if (desiredTop != currentTargetTop || desiredBottom != currentTargetBottom) {
+            val t = morphAnim.value.coerceIn(0f, 1f)
+            for (i in 0 until WRAPPED_BLOB_STEPS) {
+                fromTopRadii[i] += (toTopRadii[i] - fromTopRadii[i]) * t
+                fromBottomRadii[i] += (toBottomRadii[i] - fromBottomRadii[i]) * t
+            }
+            desiredTop.radii.copyInto(toTopRadii)
+            desiredBottom.radii.copyInto(toBottomRadii)
+            currentTargetTop = desiredTop
+            currentTargetBottom = desiredBottom
+            morphAnim.snapTo(0f)
+            morphAnim.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(
+                    durationMillis = if (reducedMotion) 180 else 760,
+                    easing = WrappedEaseOut
+                )
+            )
+        }
     }
+
     val blobRotation = if (reducedMotion) {
         remember { mutableStateOf(0f) }
     } else {
@@ -989,12 +1081,13 @@ private fun WrappedDecorativeBlobs(slide: WrappedSlide, blobColor: Color, reduce
             initialValue = 0f,
             targetValue = 360f,
             animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 44000, easing = LinearEasing),
+                animation = tween(durationMillis = 48000, easing = LinearEasing),
                 repeatMode = RepeatMode.Restart
             ),
             label = "blob_rot"
         )
     }
+
     Box(modifier = Modifier.fillMaxSize()) {
         Box(
             modifier = Modifier
@@ -1002,8 +1095,21 @@ private fun WrappedDecorativeBlobs(slide: WrappedSlide, blobColor: Color, reduce
                 .offset(x = 70.dp, y = (-40).dp)
                 .size(216.dp)
                 .graphicsLayer { rotationZ = blobRotation.value }
-                .clip(topBlobShape)
-                .background(blobColor)
+                .drawBehind {
+                    val t = morphAnim.value.coerceIn(0f, 1f)
+                    val cx = size.width * 0.5f
+                    val cy = size.height * 0.5f
+                    val baseR = size.minDimension * 0.485f
+                    topPath.rewind()
+                    for (i in 0 until WRAPPED_BLOB_STEPS) {
+                        val r = (fromTopRadii[i] + (toTopRadii[i] - fromTopRadii[i]) * t) * baseR
+                        val x = cx + r * WRAPPED_COS[i]
+                        val y = cy + r * WRAPPED_SIN[i]
+                        if (i == 0) topPath.moveTo(x, y) else topPath.lineTo(x, y)
+                    }
+                    topPath.close()
+                    drawPath(path = topPath, color = blobColor)
+                }
         )
         Box(
             modifier = Modifier
@@ -1011,8 +1117,21 @@ private fun WrappedDecorativeBlobs(slide: WrappedSlide, blobColor: Color, reduce
                 .offset(x = (-75).dp, y = 60.dp)
                 .size(236.dp)
                 .graphicsLayer { rotationZ = -blobRotation.value * 0.7f }
-                .clip(bottomBlobShape)
-                .background(blobColor)
+                .drawBehind {
+                    val t = morphAnim.value.coerceIn(0f, 1f)
+                    val cx = size.width * 0.5f
+                    val cy = size.height * 0.5f
+                    val baseR = size.minDimension * 0.485f
+                    bottomPath.rewind()
+                    for (i in 0 until WRAPPED_BLOB_STEPS) {
+                        val r = (fromBottomRadii[i] + (toBottomRadii[i] - fromBottomRadii[i]) * t) * baseR
+                        val x = cx + r * WRAPPED_COS[i]
+                        val y = cy + r * WRAPPED_SIN[i]
+                        if (i == 0) bottomPath.moveTo(x, y) else bottomPath.lineTo(x, y)
+                    }
+                    bottomPath.close()
+                    drawPath(path = bottomPath, color = blobColor)
+                }
         )
     }
 }
@@ -1122,54 +1241,132 @@ private fun WrappedExpressiveHaloFrame(
     shape: Shape,
     size: Dp,
     haloColor: Color,
+    backgroundColor: Color,
     reducedMotion: Boolean = false,
     modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit
 ) {
-    val spinDeg = if (reducedMotion) {
-        remember { mutableStateOf(0f) }
+    val spinDeg: () -> Float
+    val glowScale: () -> Float
+    val glowAlpha: () -> Float
+    val breatheScale: () -> Float
+
+    if (reducedMotion) {
+        spinDeg = { 0f }
+        glowScale = { 1f }
+        glowAlpha = { 0.85f }
+        breatheScale = { 1f }
     } else {
-        val transition = rememberInfiniteTransition(label = "wrapped_halo_spin")
-        transition.animateFloat(
+        val transition = rememberInfiniteTransition(label = "wrapped_halo_ai")
+        val spin = transition.animateFloat(
             initialValue = 0f,
             targetValue = 360f,
             animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 28000, easing = LinearEasing),
+                animation = tween(durationMillis = 52000, easing = LinearEasing),
                 repeatMode = RepeatMode.Restart
             ),
-            label = "halo_rot"
+            label = "wrapped_halo_spin"
         )
+        val gScale = transition.animateFloat(
+            initialValue = 0.96f,
+            targetValue = 1.08f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 6400, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "wrapped_glow_scale"
+        )
+        val gAlpha = transition.animateFloat(
+            initialValue = 0.68f,
+            targetValue = 0.96f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 4800, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "wrapped_glow_alpha"
+        )
+        val bScale = transition.animateFloat(
+            initialValue = 0.988f,
+            targetValue = 1.018f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 5600, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "wrapped_breathe_scale"
+        )
+        spinDeg = { spin.value }
+        glowScale = { gScale.value }
+        glowAlpha = { gAlpha.value }
+        breatheScale = { bScale.value }
     }
+
+    val outerHaloColor = remember(backgroundColor, haloColor) {
+        lerp(backgroundColor, haloColor, 0.34f)
+    }
+    val midHaloColor = remember(outerHaloColor, haloColor) {
+        lerp(outerHaloColor, haloColor, 0.44f)
+    }
+
     Box(
-        modifier = modifier.size(size * 1.24f),
+        modifier = modifier.size(size * 1.18f),
         contentAlignment = Alignment.Center
     ) {
-        // Outer shadow halo (+18° offset)
+        // Layer 1: Unclipped ambient radial palette glow (matching AI generation, slower tempo)
         Box(
             modifier = Modifier
-                .size(size * 1.22f)
-                .graphicsLayer { rotationZ = spinDeg.value + 18f }
-                .clip(shape)
-                .background(haloColor.copy(alpha = 0.16f))
+                .requiredSize(size * 1.65f)
+                .graphicsLayer {
+                    val s = glowScale()
+                    scaleX = s
+                    scaleY = s
+                    alpha = glowAlpha()
+                }
+                .background(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            haloColor.copy(alpha = 0.34f),
+                            haloColor.copy(alpha = 0.11f),
+                            Color.Transparent
+                        )
+                    )
+                )
         )
-        // Mid shadow halo (-14° counter-rotating)
+        // Layer 2: Signature +18° tonal expressive backing halo
         Box(
             modifier = Modifier
-                .size(size * 1.13f)
-                .graphicsLayer { rotationZ = -(spinDeg.value * 0.72f) - 14f }
+                .requiredSize(size * 1.13f)
+                .graphicsLayer {
+                    val s = breatheScale()
+                    scaleX = s
+                    scaleY = s
+                    rotationZ = spinDeg() + 18f
+                    alpha = 0.48f
+                }
                 .clip(shape)
-                .background(haloColor.copy(alpha = 0.26f))
+                .background(outerHaloColor)
         )
-        // Inner shadow halo (+8° slow drift)
+        // Layer 3: Counter-rotated -14° expressive cushion halo
         Box(
             modifier = Modifier
-                .size(size * 1.06f)
-                .graphicsLayer { rotationZ = (spinDeg.value * 0.45f) + 8f }
+                .requiredSize(size * 1.055f)
+                .graphicsLayer {
+                    val s = breatheScale()
+                    scaleX = s
+                    scaleY = s
+                    rotationZ = spinDeg() - 14f
+                    alpha = 0.42f
+                }
                 .clip(shape)
-                .background(haloColor.copy(alpha = 0.38f))
+                .background(midHaloColor)
         )
         Box(
-            modifier = Modifier.size(size),
+            modifier = Modifier
+                .size(size)
+                .graphicsLayer {
+                    val s = breatheScale()
+                    scaleX = s
+                    scaleY = s
+                },
             contentAlignment = Alignment.Center,
             content = content
         )
@@ -1224,6 +1421,7 @@ private fun IntroStorySlide(
             shape = badgeShape,
             size = 204.dp,
             haloColor = palette.cardBg,
+            backgroundColor = palette.background,
             reducedMotion = reducedMotion,
             modifier = Modifier.graphicsLayer {
                 scaleX = scale.value
@@ -1478,6 +1676,7 @@ private fun PodiumSongStorySlide(
                 shape = shapeForRank,
                 size = 212.dp,
                 haloColor = palette.pillBg,
+                backgroundColor = palette.background,
                 reducedMotion = reducedMotion,
                 modifier = Modifier.graphicsLayer {
                     scaleX = artScale
@@ -1564,6 +1763,7 @@ private fun TopSongStorySlide(summary: WrappedSummary, palette: SlidePalette, is
                 shape = artShape,
                 size = 216.dp,
                 haloColor = palette.cardBg,
+                backgroundColor = palette.background,
                 reducedMotion = rememberReducedMotion(),
                 modifier = Modifier.graphicsLayer {
                     scaleX = entryScale.value
@@ -2223,6 +2423,7 @@ private fun TopArtistsStorySlide(summary: WrappedSummary, palette: SlidePalette,
                     shape = artistHeroShape,
                     size = 114.dp,
                     haloColor = palette.cardBg,
+                    backgroundColor = palette.background,
                     reducedMotion = rememberReducedMotion(),
                     modifier = Modifier.graphicsLayer {
                         scaleX = heroScale.value
@@ -2946,6 +3147,7 @@ private fun MilestonesStorySlide(summary: WrappedSummary, palette: SlidePalette,
             shape = ageShape,
             size = 152.dp,
             haloColor = palette.pillBg,
+            backgroundColor = palette.background,
             reducedMotion = rememberReducedMotion(),
             modifier = Modifier.graphicsLayer {
                 scaleX = badgeScale.value
@@ -3073,6 +3275,7 @@ private fun PersonalityStorySlide(summary: WrappedSummary, palette: SlidePalette
             shape = badgeShape,
             size = 156.dp,
             haloColor = palette.cardBg,
+            backgroundColor = palette.background,
             reducedMotion = rememberReducedMotion(),
             modifier = Modifier.graphicsLayer {
                 scaleX = badgeScale.value
