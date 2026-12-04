@@ -55,6 +55,8 @@ class WrappedViewModel @Inject constructor(
     private var previewPlayer: ExoPlayer? = null
     private var highlightJob: Job? = null
     private var currentLoadedSongId: String? = null
+    @Volatile
+    private var cachedSongs: List<com.saurav.pixelmusic.data.model.Song>? = null
 
     fun load(initialYear: Int? = null) {
         viewModelScope.launch {
@@ -65,7 +67,7 @@ class WrappedViewModel @Inject constructor(
                     val targetYear = initialYear?.takeIf { it > 2000 }
                         ?: available.firstOrNull()
                         ?: LocalDate.now().year
-                    val songs = musicRepository.getAllSongsOnce()
+                    val songs = musicRepository.getAllSongsOnce().also { cachedSongs = it }
                     playbackStatsRepository.loadWrappedSummary(targetYear, songs)
                 }
             }.onSuccess { wrapped ->
@@ -225,7 +227,8 @@ class WrappedViewModel @Inject constructor(
     }
 
     private suspend fun resolveHighlightUri(songSummary: SongPlaybackSummary): String? {
-        val allSongs = runCatching { musicRepository.getAllSongsOnce() }.getOrDefault(emptyList())
+        val allSongs = cachedSongs
+            ?: runCatching { musicRepository.getAllSongsOnce().also { cachedSongs = it } }.getOrDefault(emptyList())
         val localMatch = allSongs.firstOrNull { it.id == songSummary.songId }
         val localUri = localMatch?.contentUriString?.takeIf {
             it.isNotBlank() && !it.startsWith("youtube://")

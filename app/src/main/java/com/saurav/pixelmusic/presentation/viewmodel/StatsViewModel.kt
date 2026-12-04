@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.withContext
 import timber.log.Timber
 
@@ -47,6 +48,7 @@ class StatsViewModel @Inject constructor(
 
     @Volatile
     private var cachedSongs: List<Song>? = null
+    private val summaryCache = ConcurrentHashMap<StatsTimeRange, PlaybackStatsSummary>()
 
     init {
         observeStatsRefreshFlow()
@@ -62,9 +64,24 @@ class StatsViewModel @Inject constructor(
         if (range == _uiState.value.selectedRange && !_uiState.value.isLoading) {
             return
         }
+        val cached = summaryCache[range]
+        if (cached != null) {
+            _uiState.update { current ->
+                current.copy(
+                    isLoading = false,
+                    isRefreshing = false,
+                    summary = cached,
+                    selectedRange = range
+                )
+            }
+            if (range == StatsTimeRange.WEEK) {
+                _weeklyOverview.value = cached
+            }
+            return
+        }
         refreshRange(
             range = range,
-            showLoading = true,
+            showLoading = _uiState.value.summary == null,
             updateWeeklyOverview = range == StatsTimeRange.WEEK
         )
     }
@@ -125,6 +142,7 @@ class StatsViewModel @Inject constructor(
                 }
             }
             summary.getOrNull()?.let { loaded ->
+                summaryCache[range] = loaded
                 if (updateWeeklyOverview) {
                     _weeklyOverview.value = loaded
                 }
@@ -146,6 +164,7 @@ class StatsViewModel @Inject constructor(
             playbackStatsRepository.refreshFlow
                 .drop(1)
                 .collectLatest {
+                    summaryCache.clear()
                     val selectedRange = _uiState.value.selectedRange
                     refreshRange(
                         range = selectedRange,
@@ -162,11 +181,13 @@ class StatsViewModel @Inject constructor(
 
     fun requestStatsRefresh() {
         cachedSongs = null
+        summaryCache.clear()
         playbackStatsRepository.requestRefresh()
     }
 
     fun forceRegenerateStats() {
         cachedSongs = null
+        summaryCache.clear()
         playbackStatsRepository.requestRefresh()
     }
 

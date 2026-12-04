@@ -69,15 +69,16 @@ import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.LinearWavyProgressIndicator
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.toShape
 import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.TabRowDefaults
@@ -88,6 +89,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -151,10 +153,23 @@ import androidx.compose.ui.unit.sp
 import androidx.annotation.StringRes
 import androidx.compose.ui.res.stringResource
 import com.saurav.pixelmusic.presentation.stats.displayNameRes
-import com.saurav.pixelmusic.utils.shapes.RoundedStarShape
 import com.saurav.pixelmusic.ui.theme.ExpTitleTypography
 
 private const val PULL_TO_REFRESH_MIN_DURATION_MS = 3500L
+
+private fun Modifier.proportionalCardFill(
+    fillColor: Color,
+    progressProvider: () -> Float
+): Modifier = drawBehind {
+    val fraction = progressProvider().coerceIn(0f, 1f)
+    if (fraction > 0f) {
+        drawRect(
+            color = fillColor,
+            topLeft = Offset.Zero,
+            size = Size(width = size.width * fraction, height = size.height)
+        )
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class, ExperimentalFoundationApi::class)
 @Composable
@@ -177,10 +192,10 @@ fun StatsScreen(
     val maxTopBarHeightPx = with(density) { maxTopBarHeight.toPx() }
 
     val topBarHeight = remember { Animatable(maxTopBarHeightPx) }
-    var collapseFraction by remember { mutableStateOf(0f) }
-
-    LaunchedEffect(topBarHeight.value) {
-        collapseFraction = 1f - ((topBarHeight.value - minTopBarHeightPx) / (maxTopBarHeightPx - minTopBarHeightPx)).coerceIn(0f, 1f)
+    val collapseFraction by remember(minTopBarHeightPx, maxTopBarHeightPx) {
+        derivedStateOf {
+            1f - ((topBarHeight.value - minTopBarHeightPx) / (maxTopBarHeightPx - minTopBarHeightPx)).coerceIn(0f, 1f)
+        }
     }
 
     val nestedScrollConnection = remember {
@@ -291,132 +306,122 @@ fun StatsScreen(
             } else {
                 val showDailyRhythm = summary?.range == StatsTimeRange.DAY || summary?.range == StatsTimeRange.WEEK
 
-                AnimatedContent(
-                    targetState = uiState.selectedRange,
-                    transitionSpec = {
-                        (fadeIn(tween(650, easing = FastOutSlowInEasing)) +
-                            scaleIn(initialScale = 0.97f, animationSpec = tween(700, easing = FastOutSlowInEasing)))
-                            .togetherWith(fadeOut(tween(450, easing = FastOutSlowInEasing)))
-                    },
-                    label = "stats_range_transition"
-                ) { _ ->
-                    LazyColumn(
-                        state = lazyListState,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .scrollMotionBlur(lazyListState = lazyListState),
-                        contentPadding = PaddingValues(
-                            top = currentTopBarHeightDp + tabsHeight + tabIndicatorExtraSpacing + tabContentSpacing + 0.dp,
-                            bottom = MiniPlayerHeight + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 16.dp
-                        ),
-                        verticalArrangement = Arrangement.spacedBy(24.dp)
-                    ) {
-                        if (!BuildConfig.IS_OFFLINE_EDITION) {
-                            item(key = "wrapped_banner") {
-                                WrappedEntryBannerCard(
-                                    onClick = { navController.navigateSafely(Screen.Wrapped.createRoute()) },
-                                    modifier = Modifier.padding(horizontal = 20.dp)
-                                )
-                            }
+                LazyColumn(
+                    state = lazyListState,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .scrollMotionBlur(lazyListState = lazyListState),
+                    contentPadding = PaddingValues(
+                        top = currentTopBarHeightDp + tabsHeight + tabIndicatorExtraSpacing + tabContentSpacing + 0.dp,
+                        bottom = MiniPlayerHeight + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 16.dp
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(24.dp)
+                ) {
+                    if (!BuildConfig.IS_OFFLINE_EDITION) {
+                        item(key = "wrapped_banner", contentType = "banner") {
+                            WrappedEntryBannerCard(
+                                onClick = { navController.navigateSafely(Screen.Wrapped.createRoute()) },
+                                modifier = Modifier.padding(horizontal = 20.dp)
+                            )
                         }
-                        item(key = "hero_section") {
-                            StatsHeroSection(
+                    }
+                    item(key = "hero_section", contentType = "hero") {
+                        StatsHeroSection(
+                            summary = summary,
+                            modifier = Modifier.padding(horizontal = 20.dp)
+                        )
+                    }
+                    if (!BuildConfig.IS_OFFLINE_EDITION && showDailyRhythm && summary?.dayListeningDistribution != null) {
+                        item(key = "daily_rhythm_card", contentType = "daily_rhythm") {
+                            DailyRhythmCard(
+                                distribution = summary.dayListeningDistribution,
+                                modifier = Modifier.padding(horizontal = 20.dp)
+                            )
+                        }
+                    }
+                    if (!BuildConfig.IS_OFFLINE_EDITION && summary != null && summary.totalPlayCount > 0) {
+                        item(key = "discovery_repeat_card", contentType = "discovery") {
+                            DiscoveryVsRepeatCard(
                                 summary = summary,
                                 modifier = Modifier.padding(horizontal = 20.dp)
                             )
                         }
-                        if (!BuildConfig.IS_OFFLINE_EDITION && showDailyRhythm && summary?.dayListeningDistribution != null) {
-                            item(key = "daily_rhythm_card") {
-                                DailyRhythmCard(
-                                    distribution = summary.dayListeningDistribution,
-                                    modifier = Modifier.padding(horizontal = 20.dp)
-                                )
-                            }
-                        }
-                        if (!BuildConfig.IS_OFFLINE_EDITION && summary != null && summary.totalPlayCount > 0) {
-                            item(key = "discovery_repeat_card") {
-                                DiscoveryVsRepeatCard(
-                                    summary = summary,
-                                    modifier = Modifier.padding(horizontal = 20.dp)
-                                )
-                            }
-                        }
-                        item {
-                            ListeningTimelineSection(
-                                summary = summary,
-                                selectedMetric = selectedTimelineMetric,
-                                onMetricSelected = { selectedTimelineMetric = it },
-                                modifier = Modifier.padding(horizontal = 20.dp)
-                            )
-                        }
-                        item {
-                            CategoryMetricsSection(
-                                summary = summary,
-                                selectedDimension = selectedCategoryDimension,
-                                onDimensionSelected = { selectedCategoryDimension = it },
-                                modifier = Modifier.padding(horizontal = 20.dp)
-                            )
-                        }
+                    }
+                    item(key = "timeline_section", contentType = "timeline") {
+                        ListeningTimelineSection(
+                            summary = summary,
+                            selectedMetric = selectedTimelineMetric,
+                            onMetricSelected = { selectedTimelineMetric = it },
+                            modifier = Modifier.padding(horizontal = 20.dp)
+                        )
+                    }
+                    item(key = "category_metrics", contentType = "categories") {
+                        CategoryMetricsSection(
+                            summary = summary,
+                            selectedDimension = selectedCategoryDimension,
+                            onDimensionSelected = { selectedCategoryDimension = it },
+                            modifier = Modifier.padding(horizontal = 20.dp)
+                        )
+                    }
 
-                        item {
-                            ListeningHabitsCard(
+                    item(key = "listening_habits", contentType = "habits") {
+                        ListeningHabitsCard(
+                            summary = summary,
+                            modifier = Modifier.padding(horizontal = 20.dp)
+                        )
+                    }
+                    if (BuildConfig.IS_OFFLINE_EDITION) {
+                        item(key = "top_artists", contentType = "top_artists") {
+                            TopArtistsCard(
                                 summary = summary,
                                 modifier = Modifier.padding(horizontal = 20.dp)
                             )
                         }
-                        if (BuildConfig.IS_OFFLINE_EDITION) {
-                            item {
-                                TopArtistsCard(
-                                    summary = summary,
-                                    modifier = Modifier.padding(horizontal = 20.dp)
-                                )
-                            }
-                            item {
-                                TopAlbumsCard(
-                                    summary = summary,
-                                    modifier = Modifier.padding(horizontal = 20.dp)
-                                )
-                            }
-                        }
-                        item {
-                            TrackConcentrationCard(
+                        item(key = "top_albums", contentType = "top_albums") {
+                            TopAlbumsCard(
                                 summary = summary,
                                 modifier = Modifier.padding(horizontal = 20.dp)
                             )
                         }
-                        item {
-                            SongStatsCard(
-                                summary = summary,
-                                onPlaySong = if (!BuildConfig.IS_OFFLINE_EDITION && playerViewModel != null) {
-                                    { songSummary ->
-                                        val ytId = songSummary.songId.removePrefix("youtube_")
-                                            .takeIf { it.isNotBlank() && songSummary.songId.startsWith("youtube_") }
-                                        val resolved = Song.emptySong().copy(
-                                            id = songSummary.songId,
-                                            title = songSummary.title,
-                                            artist = songSummary.artist,
-                                            albumArtUriString = songSummary.albumArtUri,
-                                            youtubeId = ytId,
-                                            contentUriString = if (!ytId.isNullOrBlank()) "youtube://$ytId" else ""
-                                        )
-                                        playerViewModel.playSong(resolved)
-                                    }
-                                } else null,
-                                onSaveTopPlaylist = if (!BuildConfig.IS_OFFLINE_EDITION) {
-                                    { rangeLabel, songIds ->
-                                        statsViewModel.saveTopSongsPlaylist(
-                                            name = "Top Tracks · $rangeLabel",
-                                            songIds = songIds
-                                        ) { createdId ->
-                                            if (createdId != null) {
-                                                navController.navigateSafely(Screen.PlaylistDetail.createRoute(createdId))
-                                            }
+                    }
+                    item(key = "track_concentration", contentType = "concentration") {
+                        TrackConcentrationCard(
+                            summary = summary,
+                            modifier = Modifier.padding(horizontal = 20.dp)
+                        )
+                    }
+                    item(key = "song_stats", contentType = "song_stats") {
+                        SongStatsCard(
+                            summary = summary,
+                            onPlaySong = if (!BuildConfig.IS_OFFLINE_EDITION && playerViewModel != null) {
+                                { songSummary ->
+                                    val ytId = songSummary.songId.removePrefix("youtube_")
+                                        .takeIf { it.isNotBlank() && songSummary.songId.startsWith("youtube_") }
+                                    val resolved = Song.emptySong().copy(
+                                        id = songSummary.songId,
+                                        title = songSummary.title,
+                                        artist = songSummary.artist,
+                                        albumArtUriString = songSummary.albumArtUri,
+                                        youtubeId = ytId,
+                                        contentUriString = if (!ytId.isNullOrBlank()) "youtube://$ytId" else ""
+                                    )
+                                    playerViewModel.playSong(resolved)
+                                }
+                            } else null,
+                            onSaveTopPlaylist = if (!BuildConfig.IS_OFFLINE_EDITION) {
+                                { rangeLabel, songIds ->
+                                    statsViewModel.saveTopSongsPlaylist(
+                                        name = "Top Tracks · $rangeLabel",
+                                        songIds = songIds
+                                    ) { createdId ->
+                                        if (createdId != null) {
+                                            navController.navigateSafely(Screen.PlaylistDetail.createRoute(createdId))
                                         }
                                     }
-                                } else null,
-                                modifier = Modifier.padding(horizontal = 20.dp)
-                            )
-                        }
+                                }
+                            } else null,
+                            modifier = Modifier.padding(horizontal = 20.dp)
+                        )
                     }
                 }
             }
@@ -591,10 +596,11 @@ private fun WrappedEntryBannerCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+            val sunnyShape = MaterialShapes.Sunny.toShape()
             Box(
                 modifier = Modifier
-                    .size(44.dp)
-                    .clip(CircleShape)
+                    .size(48.dp)
+                    .clip(sunnyShape)
                     .background(MaterialTheme.colorScheme.tertiary),
                 contentAlignment = Alignment.Center
             ) {
@@ -634,30 +640,34 @@ private fun DailyRhythmCard(
     distribution: PlaybackStatsRepository.DayListeningDistribution,
     modifier: Modifier = Modifier
 ) {
-    var morningMs = 0L
-    var afternoonMs = 0L
-    var eveningMs = 0L
-    var lateNightMs = 0L
-    distribution.buckets.forEach { bucket ->
-        when (bucket.startMinute / 60) {
-            in 5..11 -> morningMs += bucket.totalDurationMs
-            in 12..16 -> afternoonMs += bucket.totalDurationMs
-            in 17..21 -> eveningMs += bucket.totalDurationMs
-            else -> lateNightMs += bucket.totalDurationMs
+    val (slots, maxSlotMs, peakTitle) = remember(distribution) {
+        var morningMs = 0L
+        var afternoonMs = 0L
+        var eveningMs = 0L
+        var lateNightMs = 0L
+        distribution.buckets.forEach { bucket ->
+            when (bucket.startMinute / 60) {
+                in 5..11 -> morningMs += bucket.totalDurationMs
+                in 12..16 -> afternoonMs += bucket.totalDurationMs
+                in 17..21 -> eveningMs += bucket.totalDurationMs
+                else -> lateNightMs += bucket.totalDurationMs
+            }
         }
+        val computedSlots = listOf(
+            Triple("Morning", "5am–12pm", morningMs),
+            Triple("Afternoon", "12pm–5pm", afternoonMs),
+            Triple("Evening", "5pm–10pm", eveningMs),
+            Triple("Late Night", "10pm–5am", lateNightMs)
+        )
+        val maxMs = computedSlots.maxOfOrNull { it.third }?.coerceAtLeast(1L) ?: 1L
+        val peak = computedSlots.maxByOrNull { it.third }?.first ?: "Evening"
+        Triple(computedSlots, maxMs, peak)
     }
-    val slots = listOf(
-        Triple("Morning", "5am–12pm", morningMs),
-        Triple("Afternoon", "12pm–5pm", afternoonMs),
-        Triple("Evening", "5pm–10pm", eveningMs),
-        Triple("Late Night", "10pm–5am", lateNightMs)
-    )
-    val maxSlotMs = slots.maxOfOrNull { it.third }?.coerceAtLeast(1L) ?: 1L
-    val peakTitle = slots.maxByOrNull { it.third }?.first ?: "Evening"
-    var animateBars by remember(distribution) { mutableStateOf(false) }
+
+    var revealed by remember(distribution) { mutableStateOf(false) }
     LaunchedEffect(distribution) {
-        delay(80)
-        animateBars = true
+        delay(60)
+        revealed = true
     }
 
     Card(
@@ -671,14 +681,16 @@ private fun DailyRhythmCard(
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
                     text = "Daily Listening Rhythm",
                     style = MaterialTheme.typography.titleLargeEmphasized,
                     fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2,
+                    modifier = Modifier.weight(1f)
                 )
                 Surface(
                     shape = CircleShape,
@@ -689,6 +701,8 @@ private fun DailyRhythmCard(
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        maxLines = 1,
+                        softWrap = false,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                     )
                 }
@@ -697,58 +711,48 @@ private fun DailyRhythmCard(
             Column(verticalArrangement = Arrangement.spacedBy(ExpressiveGroupedCardSpacing)) {
                 slots.forEachIndexed { idx, (title, window, ms) ->
                     val isPeak = title == peakTitle && ms > 0L
-                    val target = (ms.toFloat() / maxSlotMs.toFloat()).coerceIn(0.05f, 1f)
-                    val animatedFraction by animateFloatAsState(
-                        targetValue = if (animateBars) target else 0f,
-                        animationSpec = tween(durationMillis = 1050, delayMillis = idx * 80, easing = FastOutSlowInEasing),
+                    val target = if (ms > 0L) (ms.toFloat() / maxSlotMs.toFloat()).coerceIn(0.06f, 1f) else 0f
+                    val animatedFraction = animateFloatAsState(
+                        targetValue = if (revealed) target else 0f,
+                        animationSpec = tween(durationMillis = 850, delayMillis = idx * 70, easing = FastOutSlowInEasing),
                         label = "rhythm_slot_$idx"
                     )
+                    val fillColor = if (isPeak) {
+                        MaterialTheme.colorScheme.primaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f)
+                    }
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = expressiveGroupedCardShape(idx, slots.size),
-                        color = if (isPeak) {
-                            MaterialTheme.colorScheme.primaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainerLowest
-                        }
+                        color = MaterialTheme.colorScheme.surfaceContainerLowest
                     ) {
-                        Column(
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .proportionalCardFill(fillColor = fillColor) { animatedFraction.value }
+                                .padding(horizontal = 16.dp, vertical = 16.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column {
-                                    Text(
-                                        text = title,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = if (isPeak) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Text(
-                                        text = window,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (isPeak) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f) else MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
-                                    text = formatListeningDurationCompact(ms),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (isPeak) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.primary
+                                    text = title,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (isPeak) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = window,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (isPeak) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f) else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                            LinearProgressIndicator(
-                                progress = { animatedFraction },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(7.dp)
-                                    .clip(CircleShape),
-                                color = if (isPeak) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary,
-                                trackColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                            Text(
+                                text = formatListeningDurationCompact(ms),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isPeak) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.primary
                             )
                         }
                     }
@@ -764,10 +768,17 @@ private fun DiscoveryVsRepeatCard(
     modifier: Modifier = Modifier
 ) {
     val total = (summary.newTracksCount + summary.repeatPlaysCount).coerceAtLeast(1)
-    val newRatio = (summary.newTracksCount.toFloat() / total.toFloat()).coerceIn(0.05f, 0.95f)
-    val animatedNewRatio by animateFloatAsState(
-        targetValue = newRatio,
-        animationSpec = tween(durationMillis = 1100, easing = FastOutSlowInEasing),
+    val newRatio = (summary.newTracksCount.toFloat() / total.toFloat()).coerceIn(0.06f, 0.94f)
+    val newPercent = ((summary.newTracksCount.toFloat() / total.toFloat()) * 100f).roundToInt()
+    val replayPercent = (100 - newPercent).coerceAtLeast(0)
+    var revealed by remember(summary.range) { mutableStateOf(false) }
+    LaunchedEffect(summary.range) {
+        delay(60)
+        revealed = true
+    }
+    val animatedNewRatio = animateFloatAsState(
+        targetValue = if (revealed) newRatio else 0f,
+        animationSpec = tween(durationMillis = 900, easing = FastOutSlowInEasing),
         label = "discovery_ratio"
     )
     Card(
@@ -776,8 +787,8 @@ private fun DiscoveryVsRepeatCard(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 22.dp, vertical = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Text(
                 text = "Discovery vs. Heavy Rotation",
@@ -785,35 +796,53 @@ private fun DiscoveryVsRepeatCard(
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurface
             )
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(14.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.tertiaryContainer)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(animatedNewRatio)
-                        .fillMaxHeight()
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primary)
-                )
-            }
-            Row(
+            Surface(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.tertiaryContainer
             ) {
-                Text(
-                    text = "New tracks: ${summary.newTracksCount}",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary
-                )
-                Text(
-                    text = "Replays: ${summary.repeatPlaysCount}",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.tertiary
-                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .proportionalCardFill(fillColor = MaterialTheme.colorScheme.primaryContainer) {
+                            animatedNewRatio.value
+                        }
+                        .padding(horizontal = 16.dp, vertical = 16.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "New tracks",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                        Text(
+                            text = "${summary.newTracksCount} · $newPercent%",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
+                    Column(
+                        horizontalAlignment = Alignment.End,
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = "Replays",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer
+                        )
+                        Text(
+                            text = "${summary.repeatPlaysCount} · $replayPercent%",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer
+                        )
+                    }
+                }
             }
         }
     }
@@ -840,12 +869,22 @@ private fun HeroCard(
             fontWeight = FontWeight.Medium,
             color = contentColor.copy(alpha = 0.85f)
         )
-        Text(
-            text = value,
-            style = ExpTitleTypography.displayMedium.copy(fontSize = 32.sp),
-            fontWeight = FontWeight.Bold,
-            color = contentColor
-        )
+        AnimatedContent(
+            targetState = value,
+            transitionSpec = {
+                (fadeIn(tween(320, easing = FastOutSlowInEasing)) +
+                    scaleIn(initialScale = 0.94f, animationSpec = tween(360, easing = FastOutSlowInEasing)))
+                    .togetherWith(fadeOut(tween(180, easing = FastOutSlowInEasing)))
+            },
+            label = "hero_value_anim"
+        ) { targetValue ->
+            Text(
+                text = targetValue,
+                style = ExpTitleTypography.displayMedium.copy(fontSize = 32.sp),
+                fontWeight = FontWeight.Bold,
+                color = contentColor
+            )
+        }
     }
 }
 
@@ -869,10 +908,11 @@ private fun StatsEmptyState(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            val emptyBadgeShape = MaterialShapes.Cookie9Sided.toShape()
             Box(
                 modifier = Modifier
                     .size(72.dp)
-                    .clip(RoundedStarShape(sides = 8, curve = 0.1, rotation = 0f))
+                    .clip(emptyBadgeShape)
                     .background(MaterialTheme.colorScheme.primaryContainer),
                 contentAlignment = Alignment.Center
             ) {
@@ -982,13 +1022,20 @@ private fun SummaryProgressRow(
     modifier: Modifier = Modifier
 ) {
     val displayLabel = label ?: stringResource(R.string.presentation_batch_g_stats_em_dash)
-    val progressValue = progress.coerceIn(0f, 1f)
+    val animatedProgress = animateFloatAsState(
+        targetValue = progress.coerceIn(0f, 1f),
+        animationSpec = tween(durationMillis = 750, easing = FastOutSlowInEasing),
+        label = "summary_progress_row"
+    )
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(24.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.9f))
+            .proportionalCardFill(fillColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)) {
+                animatedProgress.value
+            }
             .padding(horizontal = 20.dp, vertical = 18.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1007,15 +1054,6 @@ private fun SummaryProgressRow(
                 color = MaterialTheme.colorScheme.onSurface
             )
         }
-        LinearWavyProgressIndicator(
-            progress = { progressValue },
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(6.dp)
-                .clip(RoundedCornerShape(50)),
-            color = MaterialTheme.colorScheme.primary,
-            trackColor = MaterialTheme.colorScheme.surfaceVariant
-        )
         Text(
             text = supporting,
             style = MaterialTheme.typography.bodySmall,
@@ -1767,77 +1805,76 @@ private fun CategoryHorizontalBarChart(
     modifier: Modifier = Modifier
 ) {
     if (entries.isEmpty()) return
-    val maxDuration = entries.maxOf { it.durationMs }.coerceAtLeast(1L)
+    val maxDuration = remember(entries) { entries.maxOf { it.durationMs }.coerceAtLeast(1L) }
     val metricStyle = rememberStatsMetricValueStyle(compact = false)
+    var revealed by remember(entries) { mutableStateOf(false) }
+    LaunchedEffect(entries) {
+        delay(50)
+        revealed = true
+    }
 
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(ExpressiveGroupedCardSpacing)
     ) {
         entries.forEachIndexed { index, entry ->
-            val progress = (entry.durationMs.toFloat() / maxDuration.toFloat()).coerceIn(0f, 1f)
+            val progress = (entry.durationMs.toFloat() / maxDuration.toFloat()).coerceIn(0.06f, 1f)
+            val animatedProgress = animateFloatAsState(
+                targetValue = if (revealed) progress else 0f,
+                animationSpec = tween(durationMillis = 820, delayMillis = index * 75, easing = FastOutSlowInEasing),
+                label = "category_fill_$index"
+            )
             val isTop = index == 0
-            val rowColor = if (isTop) {
-                palette.accentColor.copy(alpha = 0.16f)
+            val baseColor = palette.contentColor.copy(alpha = 0.06f)
+            val fillColor = if (isTop) {
+                palette.accentColor.copy(alpha = 0.24f)
             } else {
-                palette.contentColor.copy(alpha = 0.06f)
+                palette.accentColor.copy(alpha = 0.14f)
             }
             Surface(
                 shape = expressiveGroupedCardShape(index, entries.size),
-                color = rowColor
+                color = baseColor
             ) {
-                Column(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .proportionalCardFill(fillColor = fillColor) { animatedProgress.value }
+                        .padding(horizontal = 14.dp, vertical = 15.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                    CategoryRankBadge(
+                        rank = index + 1,
+                        accentColor = palette.accentColor,
+                        accentOnColor = palette.accentOnColor,
+                        highlighted = isTop
+                    )
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        CategoryRankBadge(
-                            rank = index + 1,
-                            accentColor = palette.accentColor,
-                            accentOnColor = palette.accentOnColor,
-                            highlighted = isTop
+                        Text(
+                            text = entry.label,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = palette.contentColor,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
                         )
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
+                        if (entry.supporting.isNotBlank()) {
                             Text(
-                                text = entry.label,
-                                style = MaterialTheme.typography.titleSmall,
-                                color = palette.contentColor,
-                                maxLines = 2,
+                                text = entry.supporting,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = palette.contentColor.copy(alpha = 0.78f),
+                                maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            if (entry.supporting.isNotBlank()) {
-                                Text(
-                                    text = entry.supporting,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = palette.contentColor.copy(alpha = 0.76f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
                         }
-                        Text(
-                            text = formatListeningDurationCompact(entry.durationMs),
-                            style = metricStyle,
-                            fontWeight = if (isTop) FontWeight.SemiBold else FontWeight.Medium,
-                            color = palette.contentColor
-                        )
                     }
-
-                    LinearProgressIndicator(
-                        progress = { progress },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(8.dp)
-                            .clip(CircleShape),
-                        color = if (isTop) palette.accentColor else palette.accentColor.copy(alpha = 0.74f),
-                        trackColor = palette.contentColor.copy(alpha = 0.18f)
+                    Text(
+                        text = formatListeningDurationCompact(entry.durationMs),
+                        style = metricStyle,
+                        fontWeight = if (isTop) FontWeight.SemiBold else FontWeight.Medium,
+                        color = palette.contentColor
                     )
                 }
             }
@@ -1989,9 +2026,18 @@ private fun VerticalTimelineBarChart(
                     itemsIndexed(
                         items = entries,
                         key = { index, entry -> "${entry.label}-$index" }
-                    ) { _, entry ->
+                    ) { index, entry ->
                         val value = metric.extractValue(entry).coerceAtLeast(0.0)
-                        val progress = if (maxMetricValue > 0.0) (value / maxMetricValue).toFloat().coerceIn(0f, 1f) else 0f
+                        val targetProgress = if (maxMetricValue > 0.0) (value / maxMetricValue).toFloat().coerceIn(0f, 1f) else 0f
+                        val animatedProgress by animateFloatAsState(
+                            targetValue = targetProgress,
+                            animationSpec = tween(
+                                durationMillis = 720,
+                                delayMillis = (index * 35).coerceAtMost(280),
+                                easing = FastOutSlowInEasing
+                            ),
+                            label = "v_timeline_bar_$index"
+                        )
                         val isPeak = hasNonZeroValues && (maxMetricValue - value) <= maxMetricValue * 0.01
                         val label = formatTimelineLabelForRange(entry.label, range, blankLabel)
 
@@ -2018,7 +2064,7 @@ private fun VerticalTimelineBarChart(
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .fillMaxHeight(if (progress == 0f) 0f else progress)
+                                        .fillMaxHeight(animatedProgress)
                                         .clip(CircleShape)
                                         .background(if (isPeak) highlightColor else regularColor)
                                 )
@@ -2065,9 +2111,18 @@ private fun HorizontalTimelineBarChart(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        entries.forEach { entry ->
+        entries.forEachIndexed { index, entry ->
             val value = metric.extractValue(entry).coerceAtLeast(0.0)
-            val progress = if (maxMetricValue > 0.0) (value / maxMetricValue).toFloat().coerceIn(0f, 1f) else 0f
+            val targetProgress = if (maxMetricValue > 0.0) (value / maxMetricValue).toFloat().coerceIn(0f, 1f) else 0f
+            val animatedProgress by animateFloatAsState(
+                targetValue = targetProgress,
+                animationSpec = tween(
+                    durationMillis = 720,
+                    delayMillis = (index * 40).coerceAtMost(280),
+                    easing = FastOutSlowInEasing
+                ),
+                label = "h_timeline_bar_$index"
+            )
             val isPeak = hasNonZeroValues && (maxMetricValue - value) <= maxMetricValue * 0.01
             val label = formatTimelineLabelForRange(entry.label, range, blankLabel)
 
@@ -2100,7 +2155,7 @@ private fun HorizontalTimelineBarChart(
                         Box(
                             modifier = Modifier
                                 .fillMaxHeight()
-                                .fillMaxWidth(if (progress == 0f) 0f else progress)
+                                .fillMaxWidth(animatedProgress)
                                 .clip(CircleShape)
                                 .background(if (isPeak) highlightColor else regularColor)
                         )
@@ -2288,17 +2343,36 @@ private fun TopArtistsCard(
                     subtitle = stringResource(R.string.presentation_batch_g_stats_empty_no_artists_subtitle)
                 )
             } else {
-                val maxDuration = artists.maxOf { it.totalDurationMs }.coerceAtLeast(1L)
-                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                val maxDuration = remember(artists) { artists.maxOf { it.totalDurationMs }.coerceAtLeast(1L) }
+                var revealed by remember(artists) { mutableStateOf(false) }
+                LaunchedEffect(artists) {
+                    delay(50)
+                    revealed = true
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(ExpressiveGroupedCardSpacing)) {
                     artists.forEachIndexed { index, artistSummary ->
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val target = (artistSummary.totalDurationMs.toFloat() / maxDuration.toFloat()).coerceIn(0.06f, 1f)
+                        val animatedProgress = animateFloatAsState(
+                            targetValue = if (revealed) target else 0f,
+                            animationSpec = tween(durationMillis = 820, delayMillis = (index * 65).coerceAtMost(320), easing = FastOutSlowInEasing),
+                            label = "artist_fill_$index"
+                        )
+                        val fillColor = MaterialTheme.colorScheme.secondary.copy(alpha = if (index == 0) 0.24f else 0.14f)
+                        Surface(
+                            shape = expressiveGroupedCardShape(index, artists.size),
+                            color = contentColor.copy(alpha = 0.06f)
+                        ) {
                             Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .proportionalCardFill(fillColor = fillColor) { animatedProgress.value }
+                                    .padding(horizontal = 14.dp, vertical = 14.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(16.dp)
+                                horizontalArrangement = Arrangement.spacedBy(14.dp)
                             ) {
                                 ArtistAvatar(
                                     name = artistSummary.artist,
-                                    containerColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.18f),
+                                    containerColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.22f),
                                     contentColor = MaterialTheme.colorScheme.secondary
                                 )
                                 Column(modifier = Modifier.weight(1f)) {
@@ -2328,15 +2402,10 @@ private fun TopArtistsCard(
                                 Text(
                                     text = formatListeningDurationCompact(artistSummary.totalDurationMs),
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = supportingColor
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = contentColor
                                 )
                             }
-                            LinearProgressIndicator(
-                                progress = { (artistSummary.totalDurationMs.toFloat() / maxDuration.toFloat()).coerceIn(0f, 1f) },
-                                modifier = Modifier.fillMaxWidth(),
-                                color = MaterialTheme.colorScheme.secondary,
-                                trackColor = contentColor.copy(alpha = 0.18f)
-                            )
                         }
                     }
                 }
@@ -2405,19 +2474,39 @@ private fun TopAlbumsCard(
                     subtitle = stringResource(R.string.presentation_batch_g_stats_empty_no_albums_subtitle)
                 )
             } else {
-                val maxDuration = albums.maxOf { it.totalDurationMs }.coerceAtLeast(1L)
-                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                val maxDuration = remember(albums) { albums.maxOf { it.totalDurationMs }.coerceAtLeast(1L) }
+                var revealed by remember(albums) { mutableStateOf(false) }
+                LaunchedEffect(albums) {
+                    delay(50)
+                    revealed = true
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(ExpressiveGroupedCardSpacing)) {
                     albums.forEachIndexed { index, albumSummary ->
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val target = (albumSummary.totalDurationMs.toFloat() / maxDuration.toFloat()).coerceIn(0.06f, 1f)
+                        val animatedProgress = animateFloatAsState(
+                            targetValue = if (revealed) target else 0f,
+                            animationSpec = tween(durationMillis = 820, delayMillis = (index * 65).coerceAtMost(320), easing = FastOutSlowInEasing),
+                            label = "album_fill_$index"
+                        )
+                        val fillColor = MaterialTheme.colorScheme.tertiary.copy(alpha = if (index == 0) 0.24f else 0.14f)
+                        Surface(
+                            shape = expressiveGroupedCardShape(index, albums.size),
+                            color = contentColor.copy(alpha = 0.06f)
+                        ) {
                             Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .proportionalCardFill(fillColor = fillColor) { animatedProgress.value }
+                                    .padding(horizontal = 14.dp, vertical = 14.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(16.dp)
+                                horizontalArrangement = Arrangement.spacedBy(14.dp)
                             ) {
-                                SmartImage(crossfadeDurationMillis = 0, 
+                                SmartImage(
+                                    crossfadeDurationMillis = 0,
                                     model = albumSummary.albumArtUri,
                                     contentDescription = albumSummary.album,
                                     modifier = Modifier
-                                        .size(56.dp)
+                                        .size(54.dp)
                                         .clip(RoundedCornerShape(16.dp)),
                                     shape = RoundedCornerShape(16.dp)
                                 )
@@ -2448,15 +2537,10 @@ private fun TopAlbumsCard(
                                 Text(
                                     text = formatListeningDurationCompact(albumSummary.totalDurationMs),
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = supportingColor
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = contentColor
                                 )
                             }
-                            LinearProgressIndicator(
-                                progress = { (albumSummary.totalDurationMs.toFloat() / maxDuration.toFloat()).coerceIn(0f, 1f) },
-                                modifier = Modifier.fillMaxWidth(),
-                                color = MaterialTheme.colorScheme.tertiary,
-                                trackColor = contentColor.copy(alpha = 0.18f)
-                            )
                         }
                     }
                 }
@@ -2539,6 +2623,12 @@ private fun SongStatsCard(
                     subtitle = stringResource(R.string.presentation_batch_g_stats_empty_no_tracks_subtitle)
                 )
             } else {
+                var revealed by remember(songs) { mutableStateOf(false) }
+                LaunchedEffect(songs) {
+                    delay(50)
+                    revealed = true
+                }
+                val metricValueStyle = rememberStatsMetricValueStyle(compact = true)
                 Column(
                     modifier = Modifier.animateContentSize(),
                     verticalArrangement = Arrangement.spacedBy(ExpressiveGroupedCardSpacing)
@@ -2555,16 +2645,26 @@ private fun SongStatsCard(
                             position < 3 -> MaterialTheme.colorScheme.onSecondary
                             else -> MaterialTheme.colorScheme.onTertiary
                         }
-                        val rowContainerColor = when {
-                            position == 0 -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
-                            position < 3 -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.36f)
-                            else -> MaterialTheme.colorScheme.surfaceContainerLow
+                        val fillColor = when {
+                            position == 0 -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.78f)
+                            position < 3 -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.62f)
+                            else -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.42f)
                         }
+                        val targetProgress = (songSummary.totalDurationMs.toFloat() / maxDuration.toFloat()).coerceIn(0.06f, 1f)
+                        val animatedProgress = animateFloatAsState(
+                            targetValue = if (revealed) targetProgress else 0f,
+                            animationSpec = tween(
+                                durationMillis = 820,
+                                delayMillis = (displayIndex * 45).coerceAtMost(320),
+                                easing = FastOutSlowInEasing
+                            ),
+                            label = "song_fill_$displayIndex"
+                        )
                         val rowShape = expressiveGroupedCardShape(displayIndex, displayedSongs.size)
 
                         Surface(
                             shape = rowShape,
-                            color = rowContainerColor,
+                            color = MaterialTheme.colorScheme.surfaceContainerLowest,
                             modifier = if (onPlaySong != null) {
                                 Modifier
                                     .clip(rowShape)
@@ -2573,65 +2673,58 @@ private fun SongStatsCard(
                                 Modifier
                             }
                         ) {
-                            Column(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .proportionalCardFill(fillColor = fillColor) { animatedProgress.value }
+                                    .padding(horizontal = 14.dp, vertical = 13.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    CategoryRankBadge(
-                                        rank = position + 1,
-                                        accentColor = accentColor,
-                                        accentOnColor = accentOnColor,
-                                        highlighted = position == 0
-                                    )
-                                    SmartImage(crossfadeDurationMillis = 0, 
-                                        model = songSummary.albumArtUri,
-                                        contentDescription = songSummary.title,
-                                        modifier = Modifier
-                                            .size(52.dp)
-                                            .clip(RoundedCornerShape(14.dp)),
-                                        shape = RoundedCornerShape(14.dp)
-                                    )
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = songSummary.title,
-                                            style = MaterialTheme.typography.titleSmall,
-                                            color = contentColor
-                                        )
-                                        Text(
-                                            text = songSummary.artist,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = supportingColor,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Text(
-                                            text = stringResource(
-                                                R.string.presentation_batch_g_stats_n_plays,
-                                                songSummary.playCount
-                                            ),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = supportingColor
-                                        )
-                                    }
+                                CategoryRankBadge(
+                                    rank = position + 1,
+                                    accentColor = accentColor,
+                                    accentOnColor = accentOnColor,
+                                    highlighted = position == 0
+                                )
+                                SmartImage(
+                                    crossfadeDurationMillis = 0,
+                                    model = songSummary.albumArtUri,
+                                    contentDescription = songSummary.title,
+                                    modifier = Modifier
+                                        .size(52.dp)
+                                        .clip(RoundedCornerShape(14.dp)),
+                                    shape = RoundedCornerShape(14.dp)
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = formatListeningDurationCompact(songSummary.totalDurationMs),
-                                        style = rememberStatsMetricValueStyle(compact = true),
-                                        color = contentColor
+                                        text = songSummary.title,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = contentColor,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = songSummary.artist,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = supportingColor,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = stringResource(
+                                            R.string.presentation_batch_g_stats_n_plays,
+                                            songSummary.playCount
+                                        ),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = supportingColor
                                     )
                                 }
-
-                                LinearProgressIndicator(
-                                    progress = { (songSummary.totalDurationMs.toFloat() / maxDuration.toFloat()).coerceIn(0f, 1f) },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(7.dp)
-                                        .clip(CircleShape),
-                                    color = accentColor,
-                                    trackColor = supportingColor.copy(alpha = 0.20f)
+                                Text(
+                                    text = formatListeningDurationCompact(songSummary.totalDurationMs),
+                                    style = metricValueStyle,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = contentColor
                                 )
                             }
                         }
@@ -2825,9 +2918,19 @@ private fun TrackDistributionOverview(
         }
 
         if (slices.isNotEmpty()) {
+            var revealedSlices by remember(slices) { mutableStateOf(false) }
+            LaunchedEffect(slices) {
+                delay(60)
+                revealedSlices = true
+            }
             Column(verticalArrangement = Arrangement.spacedBy(ExpressiveGroupedCardSpacing)) {
                 slices.forEachIndexed { sliceIndex, slice ->
                     val share = (slice.durationMs.toFloat() / totalDurationMs.coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
+                    val animatedShare = animateFloatAsState(
+                        targetValue = if (revealedSlices) share else 0f,
+                        animationSpec = tween(durationMillis = 820, delayMillis = sliceIndex * 70, easing = FastOutSlowInEasing),
+                        label = "slice_fill_$sliceIndex"
+                    )
                     Surface(
                         shape = expressiveGroupedCardShape(sliceIndex, slices.size),
                         color = MaterialTheme.colorScheme.surfaceContainerLowest
@@ -2835,7 +2938,8 @@ private fun TrackDistributionOverview(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 9.dp),
+                                .proportionalCardFill(fillColor = slice.color.copy(alpha = 0.16f)) { animatedShare.value }
+                                .padding(horizontal = 12.dp, vertical = 11.dp),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -2954,6 +3058,16 @@ private fun TrackDistributionDonut(
     val strokePx = with(LocalDensity.current) { 18.dp.toPx() }
     val visualGapPx = with(LocalDensity.current) { 4.dp.toPx() }
     val trackColor = Color.Transparent
+    var revealed by remember(totalDurationMs, slices) { mutableStateOf(false) }
+    LaunchedEffect(totalDurationMs, slices) {
+        delay(60)
+        revealed = true
+    }
+    val sweepProgress by animateFloatAsState(
+        targetValue = if (revealed) 1f else 0f,
+        animationSpec = tween(durationMillis = 920, easing = FastOutSlowInEasing),
+        label = "donut_sweep"
+    )
     Box(
         modifier = modifier.size(158.dp),
         contentAlignment = Alignment.Center
@@ -2995,7 +3109,7 @@ private fun TrackDistributionDonut(
             )
 
             slices.forEach { slice ->
-                val rawSweep = (slice.durationMs.toFloat() / safeTotal) * 360f
+                val rawSweep = (slice.durationMs.toFloat() / safeTotal) * 360f * sweepProgress
                 val sweep = (rawSweep - gapAngle).coerceAtLeast(0f)
                 if (sweep > 0.2f) {
                     drawArc(
