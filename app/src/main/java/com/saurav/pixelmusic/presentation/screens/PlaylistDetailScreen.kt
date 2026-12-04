@@ -789,13 +789,17 @@ fun PlaylistDetailScreen(
                                 ),
                                 onClick = { playlistViewModel.toggleSavePlaylistToYtmLibrary(currentPlaylist.id) }
                             ) {
-                                Icon(
-                                    painter = painterResource(
-                                        if (uiState.isCurrentPlaylistSavedToYtm) R.drawable.round_favorite_24
-                                        else R.drawable.rounded_favorite_border_24
-                                    ),
-                                    contentDescription = if (uiState.isCurrentPlaylistSavedToYtm) "Remove playlist from YouTube Music library" else "Save playlist to YouTube Music library"
-                                )
+                                if (uiState.isCurrentPlaylistSavedToYtm) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.round_favorite_24),
+                                        contentDescription = "Remove playlist from YouTube Music library"
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Filled.FavoriteBorder,
+                                        contentDescription = "Save playlist to YouTube Music library"
+                                    )
+                                }
                             }
                         }
                         FilledTonalIconButton(
