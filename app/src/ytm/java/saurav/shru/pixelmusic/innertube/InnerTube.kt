@@ -434,6 +434,45 @@ class InnerTube {
         }
     }
 
+    suspend fun registerWatchtime(
+        url: String,
+        cpn: String,
+        playlistId: String?,
+        startTimeSec: Float,
+        endTimeSec: Float,
+        currentTimeSec: Float,
+        durationSec: Float,
+        state: String = "playing",
+        isFinal: Boolean = false,
+        poToken: String? = null,
+        client: YouTubeClient = YouTubeClient.WEB_REMIX,
+        authState: PlaybackAuthState = currentAuthState(),
+    ) = withRetry {
+        httpClient.get(url) {
+            ytClient(client, true, authState = authState)
+            parameter("ver", "2")
+            parameter("c", client.clientName)
+            parameter("cpn", cpn)
+            parameter("st", String.format(java.util.Locale.US, "%.3f", startTimeSec))
+            parameter("et", String.format(java.util.Locale.US, "%.3f", endTimeSec))
+            parameter("cmt", String.format(java.util.Locale.US, "%.3f", currentTimeSec))
+            if (durationSec > 0f) {
+                parameter("len", String.format(java.util.Locale.US, "%.3f", durationSec))
+            }
+            parameter("state", state)
+            if (isFinal) {
+                parameter("final", "1")
+            }
+            if (!poToken.isNullOrBlank()) {
+                parameter("pot", poToken)
+            }
+            if (!playlistId.isNullOrBlank()) {
+                parameter("list", playlistId)
+                parameter("referrer", "https://music.youtube.com/playlist?list=$playlistId")
+            }
+        }
+    }
+
     suspend fun browse(
         client: YouTubeClient,
         browseId: String? = null,

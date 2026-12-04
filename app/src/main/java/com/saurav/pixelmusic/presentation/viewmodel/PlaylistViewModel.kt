@@ -330,9 +330,7 @@ class PlaylistViewModel @Inject constructor(
                                 val success = editionHooks.fetchYoutubePlaylistPageWithSetIds(playlistId) { title, thumbnail, songs, setIds ->
                                     finalTitle = title
                                     finalThumbnail = thumbnail
-                                    accumulatedSongs.clear()
                                     accumulatedSongs.addAll(songs)
-                                    accumulatedSetIds.clear()
                                     accumulatedSetIds.addAll(setIds)
                                 }
                                 if (success && accumulatedSongs.isNotEmpty()) {
@@ -519,7 +517,10 @@ class PlaylistViewModel @Inject constructor(
             }
             var remotePlaylistId: String? = null
 
-            if (privacyStatus != "LOCAL" && editionHooks.hasYoutubeLoginCookie()) {
+            val shouldCreateOnYoutube = !com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION &&
+                editionHooks.hasYoutubeLoginCookie() &&
+                resolvedSmartRule == null
+            if (shouldCreateOnYoutube) {
                 val youtubeVideoIds = if (songs.isNotEmpty()) {
                     songs.mapNotNull { it.extractYoutubeId() }
                 } else {
@@ -534,28 +535,33 @@ class PlaylistViewModel @Inject constructor(
                         val playlistId = result.getOrThrow()
                         remotePlaylistId = playlistId
                         finalSource = "YOUTUBE"
+                        withContext(Dispatchers.IO) { editionHooks.syncYoutubePlaylists() }
                     }
                 } catch (e: Exception) {
                     Log.e("PlaylistViewModel", "Failed to create remote YouTube playlist", e)
                 }
             }
 
-            playlistPreferencesRepository.createPlaylist(
-                name = name,
-                songIds = resolvedSongIds,
-                isAiGenerated = isAiGenerated,
-                isQueueGenerated = isQueueGenerated,
-                coverImageUri = savedCoverPath,
-                coverColorArgb = coverColor,
-                coverIconName = coverIcon,
-                coverShapeType = coverShapeType,
-                coverShapeDetail1 = coverShapeDetail1,
-                coverShapeDetail2 = coverShapeDetail2,
-                coverShapeDetail3 = coverShapeDetail3,
-                coverShapeDetail4 = coverShapeDetail4,
-                customId = remotePlaylistId,
-                source = finalSource
-            )
+            // In YTM edition when created on YouTube, AppDatabase already holds the account playlist;
+            // skip duplicating it in localPlaylistDao.
+            if (remotePlaylistId == null) {
+                playlistPreferencesRepository.createPlaylist(
+                    name = name,
+                    songIds = resolvedSongIds,
+                    isAiGenerated = isAiGenerated,
+                    isQueueGenerated = isQueueGenerated,
+                    coverImageUri = savedCoverPath,
+                    coverColorArgb = coverColor,
+                    coverIconName = coverIcon,
+                    coverShapeType = coverShapeType,
+                    coverShapeDetail1 = coverShapeDetail1,
+                    coverShapeDetail2 = coverShapeDetail2,
+                    coverShapeDetail3 = coverShapeDetail3,
+                    coverShapeDetail4 = coverShapeDetail4,
+                    customId = null,
+                    source = finalSource
+                )
+            }
             _playlistCreationEvent.emit(true)
         }
     }
@@ -1474,10 +1480,10 @@ class PlaylistViewModel @Inject constructor(
                 }
             }
             val playlist = playlistPreferencesRepository.userPlaylistsFlow.first().find { it.id == playlistId }
-            if (playlist != null && playlist.source == "YOUTUBE") {
+            if (playlist != null && (playlist.source == "YOUTUBE" || playlist.id.startsWith("yt_"))) {
                 if (cleanVideoId.isNotBlank()) {
                     try {
-                        val cleanPlaylistId = playlist.id.removePrefix("VL")
+                        val cleanPlaylistId = playlist.id.removePrefix("yt_").removePrefix("youtube_").removePrefix("VL")
                         editionHooks.removeFromYoutubePlaylistByVideoId(cleanPlaylistId, cleanVideoId)
                     } catch (e: Exception) {
                         Log.e("PlaylistViewModel", "Failed to sync song removal to YouTube playlist", e)
@@ -1510,7 +1516,7 @@ class PlaylistViewModel @Inject constructor(
                 }
 
                 val playlist = playlistPreferencesRepository.userPlaylistsFlow.first().find { it.id == playlistId }
-                if (playlist != null && playlist.source == "YOUTUBE") {
+                if (playlist != null && (playlist.source == "YOUTUBE" || playlist.id.startsWith("yt_"))) {
                     val setVideoIds = currentPlaylistSetVideoIds.toMutableList()
                     if (fromIndex in setVideoIds.indices && toIndex in setVideoIds.indices) {
                         val setVideoId = setVideoIds.removeAt(fromIndex)
@@ -1518,8 +1524,9 @@ class PlaylistViewModel @Inject constructor(
                         val successorSetVideoId = if (toIndex + 1 < setVideoIds.size) setVideoIds[toIndex + 1] else null
                         val predecessorSetVideoId = if (toIndex > 0) setVideoIds[toIndex - 1] else null
                         currentPlaylistSetVideoIds = setVideoIds
+                        val cleanPlaylistId = playlist.id.removePrefix("yt_").removePrefix("youtube_").removePrefix("VL")
                         withContext(Dispatchers.IO) {
-                            editionHooks.moveYoutubePlaylistSong(playlistId, setVideoId, successorSetVideoId, predecessorSetVideoId)
+                            editionHooks.moveYoutubePlaylistSong(cleanPlaylistId, setVideoId, successorSetVideoId, predecessorSetVideoId)
                         }
                     }
                 }

@@ -66,9 +66,31 @@ object LastFM {
         }))
     }
 
+    private fun HttpRequestBuilder.lastfmQueryParams(
+        method: String,
+        apiKey: String,
+        secret: String,
+        extra: Map<String, String> = emptyMap(),
+        format: String = "json"
+    ) {
+        userAgent("PixelMusic (https://github.com/Saurav-02/PixelMusic)")
+        val paramsForSig = mutableMapOf(
+            "method" to method,
+            "api_key" to apiKey
+        ).apply {
+            putAll(extra)
+        }
+        val apiSig = paramsForSig.apiSig(secret)
+        url {
+            paramsForSig.forEach { (k, v) -> parameters.append(k, v) }
+            parameters.append("api_sig", apiSig)
+            parameters.append("format", format)
+        }
+    }
+
     suspend fun getToken() = runCatching {
-        val response = client.post {
-            lastfmParams(
+        val response = client.get {
+            lastfmQueryParams(
                 method = "auth.getToken",
                 apiKey = API_KEY,
                 secret = SECRET
@@ -83,8 +105,8 @@ object LastFM {
     }
 
     suspend fun getSession(token: String) = runCatching {
-        val response = client.post {
-            lastfmParams(
+        val response = client.get {
+            lastfmQueryParams(
                 method = "auth.getSession",
                 apiKey = API_KEY,
                 secret = SECRET,
@@ -103,30 +125,34 @@ object LastFM {
         return "https://www.last.fm/api/auth/?api_key=$API_KEY&token=$token"
     }
 
-
-    
-    class LastFmException(val code: Int, override val message: String) : Exception(message) {
-        override fun toString(): String = "LastFmException(code=$code, message=$message)"
+    class LastFmException(val code: Int, val rawMessage: String) : Exception("[Error $code] $rawMessage") {
+        override fun toString(): String = "LastFmException(code=$code, message=$rawMessage)"
     }
 
     suspend fun updateNowPlaying(
         artist: String, track: String,
         album: String? = null, trackNumber: Int? = null, duration: Int? = null
     ) = runCatching {
-        client.post {
+        val sk = sessionKey?.takeIf { it.isNotBlank() } ?: return@runCatching
+        val response = client.post {
             lastfmParams(
                 method = "track.updateNowPlaying",
                 apiKey = API_KEY,
                 secret = SECRET,
-                sessionKey = sessionKey ?: return@runCatching,
+                sessionKey = sk,
                 extra = buildMap {
                     put("artist", artist)
                     put("track", track)
-                    album?.let { put("album", it) }
-                    trackNumber?.let { put("trackNumber", it.toString()) }
-                    duration?.let { put("duration", it.toString()) }
+                    album?.takeIf { it.isNotBlank() }?.let { put("album", it) }
+                    trackNumber?.takeIf { it > 0 }?.let { put("trackNumber", it.toString()) }
+                    duration?.takeIf { it > 0 }?.let { put("duration", it.toString()) }
                 }
             )
+        }
+        val responseText = response.bodyAsText()
+        if (responseText.contains("\"error\"")) {
+            val error = json.decodeFromString<LastFmError>(responseText)
+            throw LastFmException(error.error, error.message)
         }
     }
 
@@ -134,21 +160,27 @@ object LastFM {
         artist: String, track: String, timestamp: Long,
         album: String? = null, trackNumber: Int? = null, duration: Int? = null
     ) = runCatching {
-        client.post {
+        val sk = sessionKey?.takeIf { it.isNotBlank() } ?: return@runCatching
+        val response = client.post {
             lastfmParams(
                 method = "track.scrobble",
                 apiKey = API_KEY,
                 secret = SECRET,
-                sessionKey = sessionKey ?: return@runCatching,
+                sessionKey = sk,
                 extra = buildMap {
                     put("artist[0]", artist)
                     put("track[0]", track)
                     put("timestamp[0]", timestamp.toString())
-                    album?.let { put("album[0]", it) }
-                    trackNumber?.let { put("trackNumber[0]", it.toString()) }
-                    duration?.let { put("duration[0]", it.toString()) }
+                    album?.takeIf { it.isNotBlank() }?.let { put("album[0]", it) }
+                    trackNumber?.takeIf { it > 0 }?.let { put("trackNumber[0]", it.toString()) }
+                    duration?.takeIf { it > 0 }?.let { put("duration[0]", it.toString()) }
                 }
             )
+        }
+        val responseText = response.bodyAsText()
+        if (responseText.contains("\"error\"")) {
+            val error = json.decodeFromString<LastFmError>(responseText)
+            throw LastFmException(error.error, error.message)
         }
     }
 

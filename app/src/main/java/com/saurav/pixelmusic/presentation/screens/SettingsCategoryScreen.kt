@@ -2068,12 +2068,13 @@ fun SettingsCategoryScreen(
                             SettingsCategory.LASTFM -> {
                                 var isStartingBrowserAuth by remember { mutableStateOf(false) }
                                 var pendingWebToken by remember { mutableStateOf<String?>(null) }
+                                var pendingAuthUrl by remember { mutableStateOf<String?>(null) }
                                 val loginCoroutineScope = rememberCoroutineScope()
 
                                 LaunchedEffect(pendingWebToken) {
                                     val token = pendingWebToken ?: return@LaunchedEffect
                                     while (pendingWebToken == token) {
-                                        delay(3000L)
+                                        delay(2500L)
                                         val sessionResult = playerViewModel.editionHooks.pollLastFmSession(
                                             com.saurav.pixelmusic.BuildConfig.LASTFM_API_KEY,
                                             com.saurav.pixelmusic.BuildConfig.LASTFM_SECRET,
@@ -2083,13 +2084,20 @@ fun SettingsCategoryScreen(
                                             onSuccess = { (sk, name) ->
                                                 settingsViewModel.setLastfmSession(sk)
                                                 settingsViewModel.setLastfmUsername(name)
+                                                settingsViewModel.setLastfmScrobblingEnabled(true)
                                                 pendingWebToken = null
+                                                pendingAuthUrl = null
                                                 Toast.makeText(context, context.getString(R.string.lastfm_login_success), Toast.LENGTH_SHORT).show()
                                             },
                                             onFailure = { throwable ->
-                                                val msg = throwable.localizedMessage
-                                                if (!msg.isNullOrBlank() && !msg.contains("14")) {
+                                                val msg = throwable.localizedMessage.orEmpty()
+                                                val isWaitingForApproval =
+                                                    msg.contains("[Error 14]") ||
+                                                        msg.contains("not been authorized", ignoreCase = true) ||
+                                                        msg.contains("14")
+                                                if (!isWaitingForApproval && msg.isNotBlank()) {
                                                     pendingWebToken = null
+                                                    pendingAuthUrl = null
                                                     Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                                                 }
                                             }
@@ -2135,10 +2143,17 @@ fun SettingsCategoryScreen(
                                         onClick = {
                                             if (isLoggedIn) {
                                                 pendingWebToken = null
+                                                pendingAuthUrl = null
                                                 settingsViewModel.setLastfmSession("")
                                                 settingsViewModel.setLastfmUsername("")
                                                 playerViewModel.editionHooks.clearLastFmSession()
                                                 Toast.makeText(context, "Logged out from Last.fm", Toast.LENGTH_SHORT).show()
+                                            } else if (pendingWebToken != null && !pendingAuthUrl.isNullOrBlank()) {
+                                                runCatching {
+                                                    context.startActivity(Intent(Intent.ACTION_VIEW, pendingAuthUrl!!.toUri()))
+                                                }.onFailure {
+                                                    Toast.makeText(context, "Could not open browser for Last.fm authorization", Toast.LENGTH_SHORT).show()
+                                                }
                                             } else if (!isStartingBrowserAuth) {
                                                 isStartingBrowserAuth = true
                                                 loginCoroutineScope.launch {
@@ -2154,10 +2169,12 @@ fun SettingsCategoryScreen(
                                                             val authUrl = parts.getOrNull(1)
                                                                 ?: "https://www.last.fm/api/auth/?api_key=${com.saurav.pixelmusic.BuildConfig.LASTFM_API_KEY}&token=$token"
                                                             pendingWebToken = token
+                                                            pendingAuthUrl = authUrl
                                                             runCatching {
                                                                 context.startActivity(Intent(Intent.ACTION_VIEW, authUrl.toUri()))
                                                             }.onFailure {
                                                                 pendingWebToken = null
+                                                                pendingAuthUrl = null
                                                                 Toast.makeText(context, "Could not open browser for Last.fm authorization", Toast.LENGTH_SHORT).show()
                                                             }
                                                         },

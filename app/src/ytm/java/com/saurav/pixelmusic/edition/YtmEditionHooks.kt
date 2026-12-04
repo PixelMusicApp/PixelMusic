@@ -112,6 +112,17 @@ class YtmEditionHooks @Inject constructor(
     }
 
     private val hooksScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private var scrobbleManager: com.saurav.pixelmusic.data.lastfm.ScrobbleManager? = null
+    private var lastfmPrefsJob: Job? = null
+    private var watchtimeJob: Job? = null
+    private var activeHistoryVideoId: String? = null
+    private var activeHistoryPlaylistId: String? = null
+    private var activeHistoryCpn: String? = null
+    private var activeHistoryWatchtimeUrl: String? = null
+    private var activeHistoryDurationSec: Float = 0f
+    private var activeHistorySegmentStartSec: Float = 0f
+    private var activeHistoryElapsedSec: Float = 0f
+    private var activeHistoryLastTickMs: Long = 0L
     private var playerBridge: PlayerPixelJamBridge? = null
     private var pixelJamSyncJob: Job? = null
     private var pixelJamRestartJob: Job? = null
@@ -223,6 +234,50 @@ class YtmEditionHooks @Inject constructor(
             coroutineScope = serviceScope,
             exoCacheInstance = exoCache
         )
+        scrobbleManager?.destroy()
+        val manager = com.saurav.pixelmusic.data.lastfm.ScrobbleManager(scope = serviceScope)
+        scrobbleManager = manager
+        lastfmPrefsJob?.cancel()
+        lastfmPrefsJob = serviceScope.launch(Dispatchers.IO) {
+            launch {
+                userPreferencesRepository.lastfmSessionFlow.collect { sk ->
+                    LastFM.sessionKey = sk.takeIf { it.isNotBlank() }
+                }
+            }
+            launch {
+                kotlinx.coroutines.flow.combine(
+                    userPreferencesRepository.lastfmApiKeyFlow,
+                    userPreferencesRepository.lastfmApiSecretFlow
+                ) { k, s -> k to s }.collect { (k, s) ->
+                    LastFM.initialize(k, s)
+                }
+            }
+            launch {
+                userPreferencesRepository.lastfmScrobblingEnabledFlow.collect { enabled ->
+                    manager.scrobblingEnabled = enabled
+                }
+            }
+            launch {
+                userPreferencesRepository.lastfmUseNowPlayingFlow.collect { enabled ->
+                    manager.useNowPlaying = enabled
+                }
+            }
+            launch {
+                userPreferencesRepository.scrobbleDelayPercentFlow.collect { pct ->
+                    manager.scrobbleDelayPercent = pct
+                }
+            }
+            launch {
+                userPreferencesRepository.scrobbleMinSongDurationFlow.collect { minSec ->
+                    manager.minSongDuration = minSec
+                }
+            }
+            launch {
+                userPreferencesRepository.scrobbleDelaySecondsFlow.collect { delaySec ->
+                    manager.scrobbleDelaySeconds = delaySec
+                }
+            }
+        }
     }
 
     override fun onServicePlayerStateChanged(
@@ -230,26 +285,181 @@ class YtmEditionHooks @Inject constructor(
         mediaItem: MediaItem?,
         durationMs: Long
     ) {
-        if (!isPlaying || mediaItem == null) return
-        if (pixelJamManager.isActive()) return
-        if (!mediaItem.mediaId.startsWith("youtube_")) return
-        val title = mediaItem.mediaMetadata.title?.toString().orEmpty()
-        val artist = mediaItem.mediaMetadata.artist?.toString().orEmpty()
-        if (title.isBlank() || artist.isBlank() || LastFM.sessionKey.isNullOrBlank()) return
-        val durationSec = (durationMs / 1000L).toInt().takeIf { it > 0 }
-        hooksScope.launch(Dispatchers.IO) {
-            runCatching {
-                LastFM.updateNowPlaying(
-                    artist = artist,
-                    track = title,
-                    album = mediaItem.mediaMetadata.albumTitle?.toString(),
-                    duration = durationSec
+        if (!pixelJamManager.isActive()) {
+            scrobbleManager?.onPlayerStateChanged(isPlaying, mediaItem, durationMs)
+            handleYoutubeWatchtimeStateChange(isPlaying, mediaItem, durationMs)
+        }
+    }
+
+    private fun handleYoutubeWatchtimeStateChange(
+        isPlaying: Boolean,
+        mediaItem: MediaItem?,
+        durationMs: Long
+    ) {
+        if (YouTube.cookie.isNullOrBlank()) return
+        val mediaId = mediaItem?.mediaId
+        val videoId = when {
+            mediaId == null -> null
+            mediaId.startsWith("youtube_") -> mediaId.removePrefix("youtube_")
+            mediaItem.localConfiguration?.uri?.scheme == "youtube" -> mediaItem.localConfiguration?.uri?.host
+                ?: mediaItem.localConfiguration?.uri?.toString()?.removePrefix("youtube://")
+            else -> null
+        }
+
+        if (videoId == null) {
+            flushActiveWatchtime(state = "ended", isFinal = true)
+            resetActiveHistorySession()
+            return
+        }
+
+        val isSameVideo = videoId == activeHistoryVideoId
+        if (!isSameVideo) {
+            // Flush final watchtime for the previous track before starting the new one
+            if (activeHistoryVideoId != null) {
+                flushActiveWatchtime(state = "ended", isFinal = true)
+                resetActiveHistorySession()
+            }
+            if (isPlaying) {
+                val playlistId = mediaItem.mediaMetadata.extras?.getString("playlistId")
+                startYoutubeHistorySession(
+                    videoId = videoId,
+                    playlistId = playlistId,
+                    durationSec = (durationMs.coerceAtLeast(0L) / 1000f)
                 )
+            }
+        } else {
+            if (durationMs > 0L && activeHistoryDurationSec <= 0f) {
+                activeHistoryDurationSec = durationMs / 1000f
+            }
+            if (isPlaying) {
+                if (activeHistoryLastTickMs == 0L) {
+                    activeHistoryLastTickMs = System.currentTimeMillis()
+                    activeHistorySegmentStartSec = activeHistoryElapsedSec
+                }
+                startPeriodicWatchtimeReporting()
+            } else {
+                flushActiveWatchtime(state = "paused", isFinal = false)
+                watchtimeJob?.cancel()
+                watchtimeJob = null
+                activeHistoryLastTickMs = 0L
             }
         }
     }
 
+    private fun startYoutubeHistorySession(
+        videoId: String,
+        playlistId: String?,
+        durationSec: Float
+    ) {
+        val cpn = YouTube.generateCpn()
+        activeHistoryVideoId = videoId
+        activeHistoryPlaylistId = playlistId
+        activeHistoryCpn = cpn
+        activeHistoryDurationSec = durationSec
+        activeHistoryElapsedSec = 0f
+        activeHistorySegmentStartSec = 0f
+        activeHistoryLastTickMs = System.currentTimeMillis()
+        activeHistoryWatchtimeUrl = YoutubeHelper.watchtimeTrackingCache[videoId]
+
+        hooksScope.launch(Dispatchers.IO) {
+            var playbackUrl = YoutubeHelper.playbackTrackingCache[videoId]
+            var watchtimeUrl = YoutubeHelper.watchtimeTrackingCache[videoId]
+            if (playbackUrl.isNullOrBlank() || watchtimeUrl.isNullOrBlank()) {
+                val resp = YouTube.player(
+                    videoId = videoId,
+                    playlistId = playlistId,
+                    client = YouTubeClient.WEB_REMIX
+                ).getOrNull()
+                if (playbackUrl.isNullOrBlank()) {
+                    playbackUrl = resp?.playbackTracking?.videostatsPlaybackUrl?.baseUrl
+                    if (!playbackUrl.isNullOrBlank()) {
+                        YoutubeHelper.playbackTrackingCache[videoId] = playbackUrl
+                    }
+                }
+                if (watchtimeUrl.isNullOrBlank()) {
+                    watchtimeUrl = resp?.playbackTracking?.videostatsWatchtimeUrl?.baseUrl
+                    if (!watchtimeUrl.isNullOrBlank()) {
+                        YoutubeHelper.watchtimeTrackingCache[videoId] = watchtimeUrl
+                    }
+                }
+            }
+            if (activeHistoryVideoId == videoId) {
+                activeHistoryWatchtimeUrl = watchtimeUrl
+            }
+            // If playbackUrl is absent (e.g. account history paused), do not send tracking pings
+            if (!playbackUrl.isNullOrBlank()) {
+                YouTube.registerPlayback(
+                    playlistId = playlistId,
+                    playbackTracking = playbackUrl,
+                    cpn = cpn
+                )
+            }
+        }
+        startPeriodicWatchtimeReporting()
+    }
+
+    private fun startPeriodicWatchtimeReporting() {
+        if (watchtimeJob?.isActive == true) return
+        watchtimeJob = hooksScope.launch(Dispatchers.IO) {
+            delay(10_000L)
+            while (isActive && activeHistoryVideoId != null) {
+                flushActiveWatchtime(state = "playing", isFinal = false)
+                delay(30_000L)
+            }
+        }
+    }
+
+    private fun flushActiveWatchtime(state: String, isFinal: Boolean) {
+        val videoId = activeHistoryVideoId ?: return
+        val cpn = activeHistoryCpn ?: return
+        val watchtimeUrl = activeHistoryWatchtimeUrl ?: YoutubeHelper.watchtimeTrackingCache[videoId] ?: return
+        val now = System.currentTimeMillis()
+        if (activeHistoryLastTickMs > 0L) {
+            val deltaSec = ((now - activeHistoryLastTickMs).coerceAtLeast(0L)) / 1000f
+            activeHistoryElapsedSec += deltaSec
+            activeHistoryLastTickMs = now
+        }
+        val st = activeHistorySegmentStartSec
+        val et = activeHistoryElapsedSec.coerceAtLeast(st)
+        if (!isFinal && (et - st) < 2f) return
+        activeHistorySegmentStartSec = et
+        val playlistId = activeHistoryPlaylistId
+        val durationSec = activeHistoryDurationSec
+        hooksScope.launch(Dispatchers.IO) {
+            YouTube.registerWatchtime(
+                playlistId = playlistId,
+                watchtimeTracking = watchtimeUrl,
+                cpn = cpn,
+                startTimeSec = st,
+                endTimeSec = et,
+                currentTimeSec = et,
+                durationSec = durationSec,
+                state = state,
+                isFinal = isFinal
+            )
+        }
+    }
+
+    private fun resetActiveHistorySession() {
+        watchtimeJob?.cancel()
+        watchtimeJob = null
+        activeHistoryVideoId = null
+        activeHistoryPlaylistId = null
+        activeHistoryCpn = null
+        activeHistoryWatchtimeUrl = null
+        activeHistoryDurationSec = 0f
+        activeHistorySegmentStartSec = 0f
+        activeHistoryElapsedSec = 0f
+        activeHistoryLastTickMs = 0L
+    }
+
     override fun onServiceDestroy(player: Player) {
+        flushActiveWatchtime(state = "ended", isFinal = true)
+        resetActiveHistorySession()
+        lastfmPrefsJob?.cancel()
+        lastfmPrefsJob = null
+        scrobbleManager?.destroy()
+        scrobbleManager = null
         AutoQueueManager.detach(player)
         QueuePreloadManager.detach(player)
     }
@@ -415,11 +625,24 @@ class YtmEditionHooks @Inject constructor(
         songIdsToAdd: List<String>,
         musicDao: MusicDao
     ): Boolean = withContext(Dispatchers.IO) {
+        val isYt = playlistId.startsWith("yt_") || playlistId.startsWith("youtube_") ||
+            playlistId.startsWith("PL") || playlistId.startsWith("VL")
+        if (!isYt) return@withContext false
         runCatching {
-            val cleanPlId = playlistId.removePrefix("yt_").removePrefix("youtube_")
+            val cleanPlId = playlistId.removePrefix("yt_").removePrefix("youtube_").removePrefix("VL")
+            val repo = AppDatabase.getInstance(context).playlistRepository()
             songIdsToAdd.forEach { rawId ->
                 val cleanVid = rawId.removePrefix("youtube_")
-                YouTube.addToPlaylist(cleanPlId, cleanVid)
+                if (cleanVid.isNotBlank()) {
+                    YouTube.addToPlaylist(cleanPlId, cleanVid)
+                    repo.insertCrossRef(
+                        com.saurav.pixelmusic.data.model.youtube.PlaylistSongCrossRef(
+                            playlistId = cleanPlId,
+                            songId = cleanVid,
+                            position = Int.MAX_VALUE
+                        )
+                    )
+                }
             }
             true
         }.getOrDefault(false)
@@ -430,7 +653,19 @@ class YtmEditionHooks @Inject constructor(
     }
 
     override suspend fun syncYoutubeLikedSongs() {
-        youtubeLibrarySyncManager.get().syncNow()
+        youtubeLibrarySyncManager.get().syncSongsAndLikes()
+    }
+
+    override suspend fun syncYoutubeSavedAlbums() {
+        youtubeLibrarySyncManager.get().syncSavedAlbums()
+    }
+
+    override suspend fun syncYoutubePlaylists() {
+        youtubeLibrarySyncManager.get().syncPlaylistsAndPodcasts()
+    }
+
+    override suspend fun syncYoutubeSubscribedArtists() {
+        youtubeLibrarySyncManager.get().syncSubscribedArtists()
     }
 
     override suspend fun syncYoutubeFullWorker(
@@ -1103,7 +1338,8 @@ class YtmEditionHooks @Inject constructor(
                     songIds = songIds,
                     coverImageUri = info.coverHref.takeIf { it.isNotBlank() },
                     createdAt = created,
-                    lastModified = modified
+                    lastModified = modified,
+                    source = "YOUTUBE"
                 )
             }
         }
@@ -1117,12 +1353,13 @@ class YtmEditionHooks @Inject constructor(
     ) {
         withContext(Dispatchers.IO) {
             runCatching {
-                val cleanPl = playlistId.removePrefix("yt_").removePrefix("youtube_")
+                val cleanPl = playlistId.removePrefix("yt_").removePrefix("youtube_").removePrefix("VL")
                 val cleanVid = songIdToRemove.removePrefix("youtube_")
                 val setIds = YouTube.playlistEntrySetVideoIds(cleanPl, cleanVid).getOrNull().orEmpty()
                 setIds.firstOrNull()?.let { setVid ->
                     YouTube.removeFromPlaylist(cleanPl, cleanVid, setVid)
                 }
+                AppDatabase.getInstance(context).playlistRepository().deleteCrossRef(cleanPl, cleanVid)
             }
         }
     }
@@ -1237,10 +1474,20 @@ class YtmEditionHooks @Inject constructor(
         }
 
     override suspend fun subscribeYoutubeChannel(browseId: String, subscribe: Boolean) {
-        withContext(Dispatchers.IO) {
-            runCatching { YouTube.subscribeChannel(browseId, subscribe) }
-        }
+        subscribeYoutubeChannelResult(browseId, subscribe)
     }
+
+    override suspend fun subscribeYoutubeChannelResult(browseId: String, subscribe: Boolean): Boolean =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val channelId = if (browseId.startsWith("UC")) {
+                    browseId
+                } else {
+                    YouTube.getChannelId(browseId).takeIf { it.isNotBlank() } ?: browseId
+                }
+                YouTube.subscribeChannel(channelId, subscribe).isSuccess
+            }.getOrDefault(false)
+        }
 
     override suspend fun searchYoutubeArtistBrowseId(artistName: String): String? = withContext(Dispatchers.IO) {
         runCatching {
@@ -1445,25 +1692,72 @@ class YtmEditionHooks @Inject constructor(
     }
 
     override suspend fun createYoutubePlaylist(name: String, videoIds: List<String>?): Result<String> =
-        withContext(Dispatchers.IO) { YouTube.createPlaylist(name, videoIds) }
+        withContext(Dispatchers.IO) {
+            YouTube.createPlaylist(name, videoIds).onSuccess { newPlaylistId ->
+                runCatching {
+                    val cleanId = newPlaylistId.removePrefix("VL")
+                    val repo = AppDatabase.getInstance(appContext).playlistRepository()
+                    repo.insertPlaylist(
+                        com.saurav.pixelmusic.data.model.youtube.PlaylistInfo(
+                            id = cleanId,
+                            title = name,
+                            coverHref = ""
+                        )
+                    )
+                    videoIds?.forEachIndexed { idx, vid ->
+                        val cleanVid = vid.removePrefix("youtube_")
+                        if (cleanVid.isNotBlank()) {
+                            repo.insertCrossRef(
+                                com.saurav.pixelmusic.data.model.youtube.PlaylistSongCrossRef(
+                                    playlistId = cleanId,
+                                    songId = cleanVid,
+                                    position = idx
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+        }
 
     override suspend fun deleteYoutubePlaylist(playlistId: String) {
-        withContext(Dispatchers.IO) { runCatching { YouTube.deletePlaylist(playlistId) } }
+        withContext(Dispatchers.IO) {
+            val cleanId = playlistId.removePrefix("yt_").removePrefix("youtube_").removePrefix("VL")
+            runCatching { YouTube.deletePlaylist(cleanId) }
+            runCatching { AppDatabase.getInstance(appContext).playlistRepository().deleteFullPlaylist(cleanId) }
+        }
     }
 
     override suspend fun renameYoutubePlaylist(playlistId: String, newName: String) {
-        withContext(Dispatchers.IO) { runCatching { YouTube.renamePlaylist(playlistId, newName) } }
+        withContext(Dispatchers.IO) {
+            val cleanId = playlistId.removePrefix("yt_").removePrefix("youtube_").removePrefix("VL")
+            runCatching { YouTube.renamePlaylist(cleanId, newName) }
+            runCatching {
+                val repo = AppDatabase.getInstance(appContext).playlistRepository()
+                val existing = repo.getPlaylistById(cleanId)
+                if (existing != null) {
+                    repo.insertPlaylist(existing.info.copy(title = newName))
+                }
+            }
+        }
     }
 
     override suspend fun addToYoutubePlaylist(playlistId: String, videoId: String) {
-        withContext(Dispatchers.IO) { runCatching { YouTube.addToPlaylist(playlistId, videoId) } }
+        withContext(Dispatchers.IO) {
+            val cleanPl = playlistId.removePrefix("yt_").removePrefix("youtube_").removePrefix("VL")
+            val cleanVid = videoId.removePrefix("youtube_")
+            runCatching { YouTube.addToPlaylist(cleanPl, cleanVid) }
+        }
     }
 
     override suspend fun removeFromYoutubePlaylistByVideoId(playlistId: String, videoId: String) {
         withContext(Dispatchers.IO) {
+            val cleanPl = playlistId.removePrefix("yt_").removePrefix("youtube_").removePrefix("VL")
+            val cleanVid = videoId.removePrefix("youtube_")
             runCatching {
-                val setIds = YouTube.playlistEntrySetVideoIds(playlistId, videoId).getOrNull().orEmpty()
-                setIds.firstOrNull()?.let { YouTube.removeFromPlaylist(playlistId, videoId, it) }
+                val setIds = YouTube.playlistEntrySetVideoIds(cleanPl, cleanVid).getOrNull().orEmpty()
+                setIds.firstOrNull()?.let { YouTube.removeFromPlaylist(cleanPl, cleanVid, it) }
+                AppDatabase.getInstance(appContext).playlistRepository().deleteCrossRef(cleanPl, cleanVid)
             }
         }
     }
@@ -1475,8 +1769,9 @@ class YtmEditionHooks @Inject constructor(
         predecessorSetVideoId: String?
     ) {
         withContext(Dispatchers.IO) {
+            val cleanPl = playlistId.removePrefix("yt_").removePrefix("youtube_").removePrefix("VL")
             runCatching {
-                YouTube.moveSongPlaylist(playlistId, setVideoId, successorSetVideoId, predecessorSetVideoId)
+                YouTube.moveSongPlaylist(cleanPl, setVideoId, successorSetVideoId, predecessorSetVideoId)
             }
         }
     }
@@ -1486,18 +1781,54 @@ class YtmEditionHooks @Inject constructor(
         onPage: suspend (title: String, thumbnail: String?, songs: List<Song>, setVideoIds: List<String>) -> Unit
     ): Boolean = withContext(Dispatchers.IO) {
         runCatching {
-            val page = YouTube.playlist(playlistId).getOrNull() ?: return@withContext false
+            val cleanPl = playlistId.removePrefix("yt_").removePrefix("youtube_").removePrefix("VL")
+            val page = YouTube.playlist(cleanPl).getOrNull() ?: return@withContext false
+            val allYtSongs = mutableListOf<com.saurav.pixelmusic.data.model.youtube.Song>()
             val songs = page.songs.map { it.toNativeSong() }
+            allYtSongs += songs.map { s ->
+                com.saurav.pixelmusic.data.model.youtube.Song(
+                    youtubeId = s.youtubeId ?: s.id.removePrefix("youtube_"),
+                    title = s.title,
+                    artist = s.artist,
+                    thumbnailHref = s.albumArtUriString.orEmpty()
+                )
+            }
             val setIds = page.songs.map { it.setVideoId.orEmpty() }
             val resolvedTitle = page.playlist.title.ifBlank { "Playlist" }
-            onPage(resolvedTitle, page.playlist.thumbnail, songs, setIds)
-            var continuation = page.songsContinuation
+            val resolvedThumb = upgradeThumbnailUrlToHighQuality(page.playlist.thumbnail)
+            onPage(resolvedTitle, resolvedThumb, songs, setIds)
+            var continuation = page.songsContinuation ?: page.continuation
             while (continuation != null) {
                 val next = YouTube.playlistContinuation(continuation).getOrNull() ?: break
                 val nextSongs = next.songs.map { it.toNativeSong() }
+                allYtSongs += nextSongs.map { s ->
+                    com.saurav.pixelmusic.data.model.youtube.Song(
+                        youtubeId = s.youtubeId ?: s.id.removePrefix("youtube_"),
+                        title = s.title,
+                        artist = s.artist,
+                        thumbnailHref = s.albumArtUriString.orEmpty()
+                    )
+                }
                 val nextSetIds = next.songs.map { it.setVideoId.orEmpty() }
-                onPage(resolvedTitle, page.playlist.thumbnail, nextSongs, nextSetIds)
+                onPage(resolvedTitle, resolvedThumb, nextSongs, nextSetIds)
                 continuation = next.continuation
+            }
+            // Persist hydrated tracks into AppDatabase so Library Playlists shows real song counts
+            runCatching {
+                val db = AppDatabase.getInstance(appContext)
+                val existing = db.playlistRepository().getPlaylistById(cleanPl)
+                if (existing != null) {
+                    db.playlistRepository().insertPlaylistWithSongsPreserving(
+                        playlist = com.saurav.pixelmusic.data.model.youtube.Playlist(
+                            info = existing.info.copy(
+                                title = resolvedTitle,
+                                coverHref = resolvedThumb ?: existing.info.coverHref
+                            ),
+                            songs = allYtSongs
+                        ),
+                        songDataSource = db.songRepository()
+                    )
+                }
             }
             true
         }.getOrDefault(false)
@@ -1653,15 +1984,10 @@ class YtmEditionHooks @Inject constructor(
         YoutubeHelper.getBitrateForCachedUrl(videoId) to YoutubeHelper.getMimeTypeForCachedUrl(videoId)
 
     override suspend fun registerYoutubePlayback(videoId: String, playlistId: String?) {
-        withContext(Dispatchers.IO) {
-            runCatching {
-                val playerResp = YouTube.player(videoId = videoId, playlistId = playlistId, client = YouTubeClient.WEB_REMIX).getOrNull()
-                val playbackUrl = playerResp?.playbackTracking?.videostatsPlaybackUrl?.baseUrl
-                if (!playbackUrl.isNullOrBlank()) {
-                    YouTube.registerPlayback(playlistId = playlistId, playbackTracking = playbackUrl)
-                }
-            }
-        }
+        // Handled continuously with playback + watchtime pings via handleYoutubeWatchtimeStateChange
+        if (activeHistoryVideoId == videoId) return
+        if (YouTube.cookie.isNullOrBlank()) return
+        startYoutubeHistorySession(videoId = videoId, playlistId = playlistId, durationSec = 0f)
     }
 
     override suspend fun resolvePlayerErrorFallbackUrl(
@@ -1688,7 +2014,7 @@ class YtmEditionHooks @Inject constructor(
 
     override suspend fun syncYoutubeLikedSongsIfLoggedIn() {
         if (hasYoutubeLoginCookie()) {
-            youtubeLibrarySyncManager.get().syncNow()
+            youtubeLibrarySyncManager.get().syncSongsAndLikes()
         }
     }
 
@@ -1745,19 +2071,21 @@ class YtmEditionHooks @Inject constructor(
 
     override suspend fun deleteYoutubeLocalPlaylist(context: Context, playlistId: String) {
         withContext(Dispatchers.IO) {
+            val cleanId = playlistId.removePrefix("yt_").removePrefix("youtube_").removePrefix("VL")
             runCatching {
                 val ytPlaylistRepo = AppDatabase.getInstance(context).playlistRepository()
-                ytPlaylistRepo.deletePlaylistById(playlistId)
-                ytPlaylistRepo.deleteCrossRefsByPlaylistId(playlistId)
+                ytPlaylistRepo.deleteFullPlaylist(cleanId)
             }
         }
     }
 
     override suspend fun renameYoutubeLocalPlaylist(context: Context, playlistId: String, newName: String): Boolean =
         withContext(Dispatchers.IO) {
+            val cleanId = playlistId.removePrefix("yt_").removePrefix("youtube_").removePrefix("VL")
             runCatching {
                 val repo = AppDatabase.getInstance(context).playlistRepository()
-                val ytPlaylist = repo.getPlaylistById(playlistId) ?: return@withContext false
+                val ytPlaylist = repo.getPlaylistById(cleanId) ?: return@withContext false
+                runCatching { YouTube.renamePlaylist(cleanId, newName) }
                 repo.insertPlaylist(ytPlaylist.info.copy(title = newName))
                 true
             }.getOrDefault(false)

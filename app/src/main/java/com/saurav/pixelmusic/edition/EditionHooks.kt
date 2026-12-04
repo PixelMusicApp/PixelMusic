@@ -457,6 +457,14 @@ interface EditionHooks {
 
     suspend fun syncYoutubeLikedSongsIfLoggedIn()
 
+    suspend fun syncYoutubeSavedAlbums() {}
+
+    suspend fun syncYoutubePlaylists() {}
+
+    suspend fun syncYoutubeSubscribedArtists() {}
+
+    suspend fun subscribeYoutubeChannelResult(browseId: String, subscribe: Boolean): Boolean = false
+
     suspend fun startLastFmAuth(apiKey: String, apiSecret: String): Result<String>
 
     suspend fun pollLastFmSession(apiKey: String, apiSecret: String, token: String): Result<Pair<String, String>>

@@ -1606,18 +1606,16 @@ suspend fun artist(browseId: String): Result<ArtistPage> = runCatching {
         ).body<PlayerResponse>()
     }
 
+    fun generateCpn(): String = (1..16).map {
+        "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_"[Random.Default.nextInt(0, 64)]
+    }.joinToString("")
+
     suspend fun registerPlayback(
         playlistId: String? = null,
         playbackTracking: String,
+        cpn: String = generateCpn(),
         authState: PlaybackAuthState = currentPlaybackAuthState(),
     ) = runCatching {
-        val cpn = (1..16).map {
-            "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_"[Random.Default.nextInt(
-                0,
-                64
-            )]
-        }.joinToString("")
-
         val playbackUrl = playbackTracking.replace(
             "https://s.youtube.com",
             "https://music.youtube.com",
@@ -1627,6 +1625,38 @@ suspend fun artist(browseId: String): Result<ArtistPage> = runCatching {
             url = playbackUrl,
             playlistId = playlistId,
             cpn = cpn,
+            poToken = resolveGvsPoToken(authState),
+            authState = authState,
+        )
+    }
+
+    suspend fun registerWatchtime(
+        playlistId: String? = null,
+        watchtimeTracking: String,
+        cpn: String,
+        startTimeSec: Float,
+        endTimeSec: Float,
+        currentTimeSec: Float,
+        durationSec: Float,
+        state: String = "playing",
+        isFinal: Boolean = false,
+        authState: PlaybackAuthState = currentPlaybackAuthState(),
+    ) = runCatching {
+        val watchtimeUrl = watchtimeTracking.replace(
+            "https://s.youtube.com",
+            "https://music.youtube.com",
+        )
+
+        innerTube.registerWatchtime(
+            url = watchtimeUrl,
+            cpn = cpn,
+            playlistId = playlistId,
+            startTimeSec = startTimeSec,
+            endTimeSec = endTimeSec,
+            currentTimeSec = currentTimeSec,
+            durationSec = durationSec,
+            state = state,
+            isFinal = isFinal,
             poToken = resolveGvsPoToken(authState),
             authState = authState,
         )

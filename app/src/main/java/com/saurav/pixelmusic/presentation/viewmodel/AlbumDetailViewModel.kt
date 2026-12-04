@@ -179,12 +179,16 @@ class AlbumDetailViewModel @Inject constructor(
                     }
                     if (resolvedAlbum != null) {
                         val playlistId = SearchStateHolder.albumPlaylistIdMap[resolvedAlbum.id]
+                        val savedInDb = withContext(Dispatchers.IO) {
+                            musicDao.isAlbumInLibrary(resolvedAlbum.id) == true
+                        }
                         _uiState.value = AlbumDetailUiState(
                             album = resolvedAlbum,
                             songs = effectiveSongs,
                             isLoading = false,
                             error = null,
-                            onlinePlaylistId = playlistId
+                            onlinePlaylistId = playlistId,
+                            isSavedToYtmLibrary = savedInDb
                         )
                     } else {
                         _uiState.update { it.copy(error = "Failed to load online album", isLoading = false) }
@@ -216,12 +220,18 @@ class AlbumDetailViewModel @Inject constructor(
 
     fun toggleSaveToYtmLibrary() {
         val playlistId = _uiState.value.onlinePlaylistId ?: return
+        val albumId = _uiState.value.album?.id
         val nextSaved = !_uiState.value.isSavedToYtmLibrary
         _uiState.update { it.copy(isSavedToYtmLibrary = nextSaved) }
         viewModelScope.launch(Dispatchers.IO) {
             val ok = editionHooks.likeYoutubePlaylist(playlistId, nextSaved)
             if (!ok) {
                 _uiState.update { it.copy(isSavedToYtmLibrary = !nextSaved) }
+            } else {
+                if (albumId != null) {
+                    runCatching { musicDao.setAlbumInLibrary(albumId, nextSaved) }
+                }
+                runCatching { editionHooks.syncYoutubeSavedAlbums() }
             }
         }
     }

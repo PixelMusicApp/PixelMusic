@@ -4757,8 +4757,8 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
-    private suspend fun setFavoriteStatusEverywhere(song: Song, isFavorite: Boolean, awaitRemoteSync: Boolean = false) {
-        musicRepository.setFavoriteStatusWithMetadata(song, isFavorite, awaitRemoteSync)
+    private suspend fun setFavoriteStatusEverywhere(song: Song, isFavorite: Boolean, awaitRemoteSync: Boolean = false): Boolean {
+        return musicRepository.setFavoriteStatusWithMetadataResult(song, isFavorite)
     }
 
     fun toggleFavorite() {
@@ -4777,7 +4777,11 @@ class PlayerViewModel @Inject constructor(
     suspend fun toggleFavoriteSpecificSongSuspending(song: Song, removing: Boolean = false) {
         val currentlyFavorite = favoriteSongIds.value.contains(song.id)
         val targetFavoriteState = if (removing) false else !currentlyFavorite
-        setFavoriteStatusEverywhere(song, targetFavoriteState, awaitRemoteSync = true)
+        val ok = setFavoriteStatusEverywhere(song, targetFavoriteState, awaitRemoteSync = true)
+        if (!ok) {
+            _toastEvents.emit("Failed to update like on YouTube Music")
+            return
+        }
 
         val videoId = song.youtubeId ?: if (song.contentUriString.startsWith("youtube://")) {
             song.contentUriString.substringAfter("youtube://")
@@ -5012,9 +5016,10 @@ class PlayerViewModel @Inject constructor(
             var likedCount = 0
             songs.forEach { song ->
                 if (!favIds.contains(song.id)) {
-                    setFavoriteStatusEverywhere(song, true)
-                    favIds.add(song.id)
-                    likedCount++
+                    if (setFavoriteStatusEverywhere(song, true)) {
+                        favIds.add(song.id)
+                        likedCount++
+                    }
                 }
             }
             if (likedCount > 0) {
@@ -5038,9 +5043,10 @@ class PlayerViewModel @Inject constructor(
             var unlikedCount = 0
             songs.forEach { song ->
                 if (favIds.contains(song.id)) {
-                    setFavoriteStatusEverywhere(song, false)
-                    favIds.remove(song.id)
-                    unlikedCount++
+                    if (setFavoriteStatusEverywhere(song, false)) {
+                        favIds.remove(song.id)
+                        unlikedCount++
+                    }
                 }
             }
             if (unlikedCount > 0) {

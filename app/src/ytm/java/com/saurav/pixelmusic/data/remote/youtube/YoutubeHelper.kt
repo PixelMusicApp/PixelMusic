@@ -76,6 +76,7 @@ object YoutubeHelper {
     private val localFilePathCache = LruCache<String, String>(200)
     private val failedStreamClientsUntil = ConcurrentHashMap<String, Long>()
     val playbackTrackingCache = ConcurrentHashMap<String, String>()
+    val watchtimeTrackingCache = ConcurrentHashMap<String, String>()
     private const val FAILED_CLIENT_BACKOFF_MS = 10 * 60 * 1000L
     @Volatile private var lastSuccessfulClientKey: String? = null
 
@@ -731,6 +732,9 @@ private suspend fun getSongUrlFromYoutube(
 
         playbackData.playbackTracking?.videostatsPlaybackUrl?.baseUrl?.let {
             playbackTrackingCache[videoId] = it
+        }
+        playbackData.playbackTracking?.videostatsWatchtimeUrl?.baseUrl?.let {
+            watchtimeTrackingCache[videoId] = it
         }
 
         if (!requireM4a || isM4a) {

@@ -108,7 +108,13 @@ class PlaylistPreferencesRepository @Inject constructor(
     ) { localPlaylists, mappedYtPlaylists, pinnedIds ->
         val localWithPins = localPlaylists.map { it.copy(isPinned = pinnedIds.contains(it.id)) }
         val ytWithPins = mappedYtPlaylists.map { it.copy(isPinned = pinnedIds.contains(it.id)) }
-        (localWithPins + ytWithPins).distinctBy { it.id }
+        if (!com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION && editionHooks.hasYoutubeLoginCookie()) {
+            // YTM edition signed-in: YouTube account playlists are the single source of truth;
+            // never mix local-only playlists or duplicate copies into the Library Playlists tab.
+            ytWithPins.distinctBy { it.id }
+        } else {
+            (localWithPins + ytWithPins).distinctBy { it.id }
+        }
     }
 
     val playlistSongOrderModesFlow: Flow<Map<String, String>> =

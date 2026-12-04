@@ -119,13 +119,13 @@ class ArtistDetailViewModel @Inject constructor(
             val isCurrentlySubscribed = currentSubscribed.contains(artistIdStr)
             val subscribe = !isCurrentlySubscribed
 
-            if (browseId != null) {
-                try {
-                    withContext(Dispatchers.IO) {
-                        editionHooks.subscribeYoutubeChannel(browseId, subscribe)
-                    }
-                } catch (e: Exception) {
-                    Log.e("ArtistDetailViewModel", "Failed to toggle remote subscription", e)
+            if (browseId != null && !com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
+                val ok = withContext(Dispatchers.IO) {
+                    editionHooks.subscribeYoutubeChannelResult(browseId, subscribe)
+                }
+                if (!ok) {
+                    Log.e("ArtistDetailViewModel", "Failed to toggle remote subscription for $browseId")
+                    return@launch
                 }
             }
 
@@ -134,21 +134,26 @@ class ArtistDetailViewModel @Inject constructor(
                 userPreferencesRepository.subscribeArtist(browseId, subscribe)
             }
 
-            if (subscribe) {
-                val artist = uiState.value.artist
-                if (artist != null) {
-                    val finalArtistId = if (artist.id < 0) artist.id else -(17_000_000_000_000L + kotlin.math.abs(artist.name.lowercase().hashCode().toLong()))
-                    val artistEntity = com.saurav.pixelmusic.data.database.ArtistEntity(
-                        id = finalArtistId,
-                        name = artist.name,
-                        trackCount = artist.songCount,
-                        imageUrl = artist.imageUrl ?: uiState.value.effectiveImageUrl,
-                        customImageUri = artist.customImageUri,
-                        channelId = browseId ?: artist.channelId
-                    )
-                    withContext(Dispatchers.IO) {
+            val artist = uiState.value.artist
+            if (artist != null) {
+                val finalArtistId = if (artist.id < 0) artist.id else -(17_000_000_000_000L + kotlin.math.abs(artist.name.lowercase().hashCode().toLong()))
+                withContext(Dispatchers.IO) {
+                    if (subscribe) {
+                        val artistEntity = com.saurav.pixelmusic.data.database.ArtistEntity(
+                            id = finalArtistId,
+                            name = artist.name,
+                            trackCount = artist.songCount,
+                            imageUrl = artist.imageUrl ?: uiState.value.effectiveImageUrl,
+                            customImageUri = artist.customImageUri,
+                            channelId = browseId ?: artist.channelId,
+                            inLibrary = true
+                        )
                         musicDao.insertArtists(listOf(artistEntity))
+                        musicDao.setArtistInLibrary(finalArtistId, true)
+                    } else {
+                        musicDao.setArtistInLibrary(finalArtistId, false)
                     }
+                    runCatching { editionHooks.syncYoutubeSubscribedArtists() }
                 }
             }
         }
