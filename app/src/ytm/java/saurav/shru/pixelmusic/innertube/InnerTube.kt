@@ -228,12 +228,14 @@ class InnerTube {
             append("X-Goog-Api-Format-Version", "1")
             append("X-YouTube-Client-Name", client.clientId)
             append("X-YouTube-Client-Version", client.clientVersion)
+            append("Origin", requestOrigin)
             append("X-Origin", requestOrigin)
             append("Referer", requestReferer)
             if (!forceAnonymous) {
                 authState.visitorData?.let { append("X-Goog-Visitor-Id", it) }
             }
             if (setLogin && client.loginSupported) {
+                append("X-Goog-AuthUser", "0")
                 authState.cookie?.let { cookie ->
                     append("cookie", cookie)
                     if ("SAPISID" !in cookieMap) return@let
@@ -409,8 +411,8 @@ class InnerTube {
             message.contains("invalid argument", ignoreCase = true)
     }
 
-    private fun urlAlreadyHasCpn(url: String): Boolean =
-        url.contains("?cpn=") || url.contains("&cpn=")
+    private fun urlHasParam(url: String, name: String): Boolean =
+        url.contains("?$name=") || url.contains("&$name=")
 
     suspend fun registerPlayback(
         url: String,
@@ -422,17 +424,21 @@ class InnerTube {
     ) = withRetry {
         httpClient.get(url) {
             ytClient(client, true, authState = authState)
-            parameter("ver", "2")
-            parameter("c", client.clientName)
-            if (!cpn.isNullOrBlank() && !urlAlreadyHasCpn(url)) {
+            if (!urlHasParam(url, "ver")) {
+                parameter("ver", "2")
+            }
+            if (!urlHasParam(url, "c")) {
+                parameter("c", client.clientName)
+            }
+            if (!cpn.isNullOrBlank() && !urlHasParam(url, "cpn")) {
                 parameter("cpn", cpn)
             }
 
-            if (!poToken.isNullOrBlank()) {
+            if (!poToken.isNullOrBlank() && !urlHasParam(url, "pot")) {
                 parameter("pot", poToken)
             }
 
-            if (playlistId != null) {
+            if (playlistId != null && !urlHasParam(url, "list")) {
                 parameter("list", playlistId)
                 parameter("referrer", "https://music.youtube.com/playlist?list=$playlistId")
             }
@@ -455,9 +461,13 @@ class InnerTube {
     ) = withRetry {
         httpClient.get(url) {
             ytClient(client, true, authState = authState)
-            parameter("ver", "2")
-            parameter("c", client.clientName)
-            if (!cpn.isNullOrBlank() && !urlAlreadyHasCpn(url)) {
+            if (!urlHasParam(url, "ver")) {
+                parameter("ver", "2")
+            }
+            if (!urlHasParam(url, "c")) {
+                parameter("c", client.clientName)
+            }
+            if (!cpn.isNullOrBlank() && !urlHasParam(url, "cpn")) {
                 parameter("cpn", cpn)
             }
             parameter("st", String.format(java.util.Locale.US, "%.3f", startTimeSec))
@@ -470,7 +480,7 @@ class InnerTube {
             if (isFinal) {
                 parameter("final", "1")
             }
-            if (!poToken.isNullOrBlank()) {
+            if (!poToken.isNullOrBlank() && !urlHasParam(url, "pot")) {
                 parameter("pot", poToken)
             }
             if (!playlistId.isNullOrBlank()) {

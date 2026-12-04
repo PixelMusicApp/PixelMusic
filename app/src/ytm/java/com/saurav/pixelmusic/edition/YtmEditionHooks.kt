@@ -112,6 +112,7 @@ class YtmEditionHooks @Inject constructor(
     }
 
     private val hooksScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val historyMutex = kotlinx.coroutines.sync.Mutex()
     private val webRemixPlaybackTrackingCache = java.util.concurrent.ConcurrentHashMap<String, String>()
     private val webRemixWatchtimeTrackingCache = java.util.concurrent.ConcurrentHashMap<String, String>()
     private var scrobbleManager: com.saurav.pixelmusic.data.lastfm.ScrobbleManager? = null
@@ -345,17 +346,19 @@ class YtmEditionHooks @Inject constructor(
         if (YouTube.cookie.isNullOrBlank()) return
         hooksScope.launch(Dispatchers.IO) {
             val videoId = resolveYoutubeVideoId(mediaItem)
-            if (videoId == null) {
-                flushActiveWatchtime(state = "ended", isFinal = true)
-                resetActiveHistorySession()
-                return@launch
+            historyMutex.withLock {
+                if (videoId == null) {
+                    flushActiveWatchtime(state = "ended", isFinal = true)
+                    resetActiveHistorySession()
+                    return@withLock
+                }
+                applyYoutubeWatchtimeTransition(
+                    videoId = videoId,
+                    isPlaying = isPlaying,
+                    mediaItem = mediaItem,
+                    durationMs = durationMs
+                )
             }
-            applyYoutubeWatchtimeTransition(
-                videoId = videoId,
-                isPlaying = isPlaying,
-                mediaItem = mediaItem,
-                durationMs = durationMs
-            )
         }
     }
 
