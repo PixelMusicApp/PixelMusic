@@ -112,6 +112,8 @@ class YtmEditionHooks @Inject constructor(
     }
 
     private val hooksScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val webRemixPlaybackTrackingCache = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val webRemixWatchtimeTrackingCache = java.util.concurrent.ConcurrentHashMap<String, String>()
     private var scrobbleManager: com.saurav.pixelmusic.data.lastfm.ScrobbleManager? = null
     private var lastfmPrefsJob: Job? = null
     private var watchtimeJob: Job? = null
@@ -304,30 +306,69 @@ class YtmEditionHooks @Inject constructor(
         }
     }
 
+    private suspend fun resolveYoutubeVideoId(mediaItem: MediaItem?): String? {
+        if (mediaItem == null) return null
+        val extraYtId = mediaItem.mediaMetadata.extras
+            ?.getString(com.saurav.pixelmusic.utils.MediaItemBuilder.EXTERNAL_EXTRA_YOUTUBE_ID)
+            ?.takeIf { it.isNotBlank() }
+        if (extraYtId != null) return extraYtId
+
+        val mediaId = mediaItem.mediaId
+        if (mediaId.startsWith("youtube_")) {
+            return mediaId.removePrefix("youtube_")
+        }
+        val uri = mediaItem.localConfiguration?.uri
+        if (uri?.scheme == "youtube") {
+            return (uri.host ?: uri.toString().removePrefix("youtube://")).takeIf { it.isNotBlank() }
+        }
+        val cacheKey = mediaItem.localConfiguration?.customCacheKey
+        if (!cacheKey.isNullOrBlank() && cacheKey.toLongOrNull() == null && !cacheKey.startsWith("youtube_")) {
+            return cacheKey
+        }
+        val numericId = mediaId.toLongOrNull()
+        if (numericId != null && numericId < 0L) {
+            val contentUri = runCatching {
+                musicDao.getSongsByIdsListSimple(listOf(numericId)).firstOrNull()?.contentUriString
+            }.getOrNull()
+            if (contentUri != null && contentUri.startsWith("youtube://")) {
+                return contentUri.removePrefix("youtube://").takeIf { it.isNotBlank() }
+            }
+        }
+        return null
+    }
+
     private fun handleYoutubeWatchtimeStateChange(
         isPlaying: Boolean,
         mediaItem: MediaItem?,
         durationMs: Long
     ) {
         if (YouTube.cookie.isNullOrBlank()) return
-        val mediaId = mediaItem?.mediaId
-        val videoId = when {
-            mediaId == null -> null
-            mediaId.startsWith("youtube_") -> mediaId.removePrefix("youtube_")
-            mediaItem.localConfiguration?.uri?.scheme == "youtube" -> mediaItem.localConfiguration?.uri?.host
-                ?: mediaItem.localConfiguration?.uri?.toString()?.removePrefix("youtube://")
-            else -> null
+        hooksScope.launch(Dispatchers.IO) {
+            val videoId = resolveYoutubeVideoId(mediaItem)
+            if (videoId == null) {
+                flushActiveWatchtime(state = "ended", isFinal = true)
+                resetActiveHistorySession()
+                return@launch
+            }
+            applyYoutubeWatchtimeTransition(
+                videoId = videoId,
+                isPlaying = isPlaying,
+                mediaItem = mediaItem,
+                durationMs = durationMs
+            )
         }
+    }
 
-        if (videoId == null) {
-            flushActiveWatchtime(state = "ended", isFinal = true)
-            resetActiveHistorySession()
-            return
-        }
+    @Synchronized
+    private fun applyYoutubeWatchtimeTransition(
+        videoId: String,
+        isPlaying: Boolean,
+        mediaItem: MediaItem?,
+        durationMs: Long
+    ) {
 
         val isSameVideo = videoId == activeHistoryVideoId
         if (!isSameVideo) {
-            // Flush final watchtime for the previous track before starting the new one
             if (activeHistoryVideoId != null) {
                 flushActiveWatchtime(state = "ended", isFinal = true)
                 resetActiveHistorySession()
@@ -372,39 +413,52 @@ class YtmEditionHooks @Inject constructor(
         activeHistoryElapsedSec = 0f
         activeHistorySegmentStartSec = 0f
         activeHistoryLastTickMs = System.currentTimeMillis()
-        activeHistoryWatchtimeUrl = YoutubeHelper.watchtimeTrackingCache[videoId]
+        activeHistoryWatchtimeUrl = webRemixWatchtimeTrackingCache[videoId]
 
         hooksScope.launch(Dispatchers.IO) {
-            var playbackUrl = YoutubeHelper.playbackTrackingCache[videoId]
-            var watchtimeUrl = YoutubeHelper.watchtimeTrackingCache[videoId]
+            var playbackUrl = webRemixPlaybackTrackingCache[videoId]
+            var watchtimeUrl = webRemixWatchtimeTrackingCache[videoId]
             if (playbackUrl.isNullOrBlank() || watchtimeUrl.isNullOrBlank()) {
                 val resp = YouTube.player(
                     videoId = videoId,
                     playlistId = playlistId,
-                    client = YouTubeClient.WEB_REMIX
+                    client = YouTubeClient.WEB_REMIX,
+                    setLogin = true
                 ).getOrNull()
                 if (playbackUrl.isNullOrBlank()) {
                     playbackUrl = resp?.playbackTracking?.videostatsPlaybackUrl?.baseUrl
                     if (!playbackUrl.isNullOrBlank()) {
-                        YoutubeHelper.playbackTrackingCache[videoId] = playbackUrl
+                        webRemixPlaybackTrackingCache[videoId] = playbackUrl
                     }
                 }
                 if (watchtimeUrl.isNullOrBlank()) {
                     watchtimeUrl = resp?.playbackTracking?.videostatsWatchtimeUrl?.baseUrl
                     if (!watchtimeUrl.isNullOrBlank()) {
-                        YoutubeHelper.watchtimeTrackingCache[videoId] = watchtimeUrl
+                        webRemixWatchtimeTrackingCache[videoId] = watchtimeUrl
                     }
                 }
             }
             if (activeHistoryVideoId == videoId) {
                 activeHistoryWatchtimeUrl = watchtimeUrl
             }
-            // If playbackUrl is absent (e.g. account history paused), do not send tracking pings
             if (!playbackUrl.isNullOrBlank()) {
                 YouTube.registerPlayback(
                     playlistId = playlistId,
                     playbackTracking = playbackUrl,
                     cpn = cpn
+                )
+            }
+            if (!watchtimeUrl.isNullOrBlank()) {
+                YouTube.registerWatchtime(
+                    playlistId = playlistId,
+                    watchtimeTracking = watchtimeUrl,
+                    cpn = cpn,
+                    startTimeSec = 0f,
+                    endTimeSec = 0f,
+                    currentTimeSec = 0f,
+                    durationSec = durationSec,
+                    state = "playing",
+                    isFinal = false
                 )
             }
         }

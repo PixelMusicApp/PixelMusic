@@ -10,8 +10,14 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -286,6 +292,86 @@ fun MusicRecognitionOverlay(
                 contentDescription = "Close",
                 tint = textColor
             )
+        }
+
+        val orbZoomScale = remember { Animatable(1f) }
+        val orbZoomAlpha = remember { Animatable(1f) }
+        LaunchedEffect(status) {
+            if (status is RecognitionStatus.Success) {
+                launch {
+                    orbZoomScale.animateTo(
+                        targetValue = 3.8f,
+                        animationSpec = spring(dampingRatio = 0.78f, stiffness = 85f)
+                    )
+                }
+                launch {
+                    orbZoomAlpha.animateTo(
+                        targetValue = 0f,
+                        animationSpec = tween(durationMillis = 520, easing = FastOutSlowInEasing)
+                    )
+                }
+            } else {
+                orbZoomScale.snapTo(1f)
+                orbZoomAlpha.snapTo(1f)
+            }
+        }
+
+        if (status is RecognitionStatus.Listening || (status is RecognitionStatus.Success && orbZoomAlpha.value > 0.01f)) {
+            val pulseTransition = rememberInfiniteTransition(label = "orb_glow_pulse")
+            val glowPulse by pulseTransition.animateFloat(
+                initialValue = 0.88f,
+                targetValue = 1.12f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 1800, easing = FastOutSlowInEasing),
+                    repeatMode = RepeatMode.Reverse
+                ),
+                label = "glow_pulse"
+            )
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .padding(32.dp)
+                    .scale(orbZoomScale.value)
+                    .alpha(orbZoomAlpha.value)
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.size(230.dp)
+                ) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val baseRadius = (size.minDimension / 2f) * glowPulse
+                        drawCircle(
+                            brush = androidx.compose.ui.graphics.Brush.radialGradient(
+                                colors = listOf(
+                                    Color.White.copy(alpha = 0.28f),
+                                    Color(0xFFD8E6FF).copy(alpha = 0.14f),
+                                    Color.Transparent
+                                ),
+                                center = center,
+                                radius = baseRadius
+                            ),
+                            radius = baseRadius
+                        )
+                    }
+                    ThinkingOrb(
+                        state = ThinkingOrbState.COMPOSING,
+                        size = 188.dp,
+                        inkColor = Color.White,
+                        paperColor = Color(0xFF2B2D38)
+                    )
+                }
+                if (status is RecognitionStatus.Listening) {
+                    Spacer(modifier = Modifier.height(28.dp))
+                    Text(
+                        text = "Listening for music…",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontFamily = GoogleSansRounded,
+                        fontWeight = FontWeight.Bold,
+                        color = textColor,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
         }
 
         when (val currentStatus = status) {
@@ -578,27 +664,22 @@ fun MusicRecognitionOverlay(
                 }
             }
 
+            is RecognitionStatus.Listening -> {
+                // Rendered above with zoom-out transition into Success
+            }
+
             else -> {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier.padding(32.dp)
                 ) {
-                    if (currentStatus is RecognitionStatus.Listening) {
-                        ThinkingOrb(
-                            state = ThinkingOrbState.COMPOSING,
-                            size = 180.dp,
-                            inkColor = MaterialTheme.colorScheme.primary,
-                            paperColor = Color(0xFF141414)
-                        )
-                    } else {
-                        ScannerButton(
-                            isListening = false,
-                            onClick = onScannerClick
-                        )
-                    }
+                    ScannerButton(
+                        isListening = false,
+                        onClick = onScannerClick
+                    )
                     Spacer(modifier = Modifier.height(36.dp))
                     Text(
-                        text = if (currentStatus is RecognitionStatus.Listening) "Listening for music…" else "Tap to recognize",
+                        text = "Tap to recognize",
                         style = MaterialTheme.typography.headlineSmall,
                         fontFamily = GoogleSansRounded,
                         fontWeight = FontWeight.Bold,

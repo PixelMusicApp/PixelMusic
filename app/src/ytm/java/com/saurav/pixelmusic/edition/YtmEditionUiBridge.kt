@@ -279,11 +279,6 @@ class YtmEditionUiBridge @Inject constructor() : EditionUiBridge {
                 )
             }
         }
-        var showEditProfileDialog by remember { androidx.compose.runtime.mutableStateOf(false) }
-        var editName by remember(uiState.ytUsername) { androidx.compose.runtime.mutableStateOf(uiState.ytUsername) }
-        var editHandle by remember(uiState.ytHandle) { androidx.compose.runtime.mutableStateOf(uiState.ytHandle) }
-        val context = LocalContext.current
-
         ExpandableAccountCard(
             uiState = uiState,
             accounts = accounts,
@@ -294,59 +289,10 @@ class YtmEditionUiBridge @Inject constructor() : EditionUiBridge {
             onSwitchAccount = { slot -> settingsViewModel.switchYtAccount(slot) },
             onRemoveAccount = { slot -> settingsViewModel.removeYtAccount(slot) },
             onEditProfile = {
-                editName = uiState.ytUsername
-                editHandle = uiState.ytHandle
-                showEditProfileDialog = true
+                navController.navigateSafely(Screen.Profile.route)
             },
             onManageAccounts = { navController.navigateSafely(Screen.Accounts.route) }
         )
-
-        if (showEditProfileDialog) {
-            androidx.compose.material3.AlertDialog(
-                onDismissRequest = { showEditProfileDialog = false },
-                title = { androidx.compose.material3.Text("Edit profile") },
-                text = {
-                    androidx.compose.foundation.layout.Column(
-                        verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)
-                    ) {
-                        androidx.compose.material3.OutlinedTextField(
-                            value = editName,
-                            onValueChange = { editName = it },
-                            label = { androidx.compose.material3.Text("Display name") },
-                            singleLine = true
-                        )
-                        androidx.compose.material3.OutlinedTextField(
-                            value = editHandle,
-                            onValueChange = { editHandle = it },
-                            label = { androidx.compose.material3.Text("Handle") },
-                            singleLine = true
-                        )
-                    }
-                },
-                confirmButton = {
-                    androidx.compose.material3.TextButton(
-                        onClick = {
-                            if (editName.isNotBlank()) {
-                                settingsViewModel.updateYoutubeProfile(editName, editHandle)
-                                showEditProfileDialog = false
-                                com.saurav.pixelmusic.presentation.components.PixelToast.makeText(
-                                    context,
-                                    "Profile updated",
-                                    android.widget.Toast.LENGTH_SHORT
-                                ).show()
-                            }
-                        }
-                    ) {
-                        androidx.compose.material3.Text("Save")
-                    }
-                },
-                dismissButton = {
-                    androidx.compose.material3.TextButton(onClick = { showEditProfileDialog = false }) {
-                        androidx.compose.material3.Text("Cancel")
-                    }
-                }
-            )
-        }
     }
 
     @Composable

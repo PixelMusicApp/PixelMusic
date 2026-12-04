@@ -293,7 +293,36 @@ fun HomeScreen(
         )
     }
 
-    val recentlyPlayedSongs = latestRecentlyPlayedSongs
+    var ytmHomeHistorySongs by remember { mutableStateOf<List<com.saurav.pixelmusic.presentation.model.RecentlyPlayedSongUiModel>>(emptyList()) }
+    LaunchedEffect(Unit) {
+        if (!com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION && playerViewModel.editionHooks.hasYoutubeLoginCookie()) {
+            val ytHistory = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                playerViewModel.editionHooks.fetchYoutubeHistory()
+            }
+            if (ytHistory.isNotEmpty()) {
+                val now = System.currentTimeMillis()
+                ytmHomeHistorySongs = ytHistory.mapIndexed { idx, s ->
+                    com.saurav.pixelmusic.presentation.model.RecentlyPlayedSongUiModel(
+                        song = s,
+                        lastPlayedTimestamp = now - (idx * 60_000L),
+                        playCount = 1
+                    )
+                }
+            }
+        }
+    }
+
+    val recentlyPlayedSongs = remember(latestRecentlyPlayedSongs, ytmHomeHistorySongs) {
+        if (latestRecentlyPlayedSongs.isEmpty()) {
+            ytmHomeHistorySongs
+        } else if (ytmHomeHistorySongs.isEmpty()) {
+            latestRecentlyPlayedSongs
+        } else {
+            val seen = latestRecentlyPlayedSongs.map { it.song.youtubeId ?: it.song.id }.toHashSet()
+            val extra = ytmHomeHistorySongs.filter { (it.song.youtubeId ?: it.song.id) !in seen }
+            (latestRecentlyPlayedSongs + extra).take(24)
+        }
+    }
 
     val recentlyPlayedQueue = remember(recentlyPlayedSongs) {
         recentlyPlayedSongs.map { it.song }.toImmutableList()

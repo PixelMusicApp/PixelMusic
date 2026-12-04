@@ -69,6 +69,7 @@ class ProfileViewModel @Inject constructor(
             userPreferencesRepository.setProfileDisplayName(clean)
             if (clean.isNotBlank()) {
                 editionHooks.savePixelJamDisplayName(clean)
+                editionHooks.updateYoutubeProfile(clean, "")
             }
         }
     }
