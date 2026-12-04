@@ -46,6 +46,7 @@ class YouTubeLibrarySyncManager @Inject constructor(
         private const val TAG = "YTLibSync"
         private const val LIKED_SONGS_PLAYLIST = "LM"
         private const val BROWSE_SUBSCRIPTIONS = "FEmusic_library_corpus_artists"
+        private const val BROWSE_LIBRARY_ARTISTS = "FEmusic_library_corpus_track_artists"
         private const val BROWSE_LIBRARY_SONGS = "FEmusic_liked_videos"
         private const val BROWSE_LIBRARY_ALBUMS = "FEmusic_liked_albums"
         private const val BROWSE_LIBRARY_PLAYLISTS = "FEmusic_liked_playlists"
@@ -90,27 +91,34 @@ class YouTubeLibrarySyncManager @Inject constructor(
 
     suspend fun syncSubscribedArtists() = withContext(Dispatchers.IO) {
         if (YouTube.cookie.isNullOrBlank()) return@withContext
-        Timber.tag(TAG).d("Syncing subscribed artists from YouTube…")
+        Timber.tag(TAG).d("Syncing subscribed & library artists from YouTube…")
         val allArtistItems = mutableListOf<ArtistItem>()
+        var anySucceeded = false
 
-        val firstPage = YouTube.library(BROWSE_SUBSCRIPTIONS).getOrNull()
-        if (firstPage == null) {
-            Timber.tag(TAG).d("No subscriptions page returned (user may not be logged in)")
+        suspend fun fetchArtistCorpus(browseId: String) {
+            val firstPage = YouTube.library(browseId).getOrNull() ?: return
+            anySucceeded = true
+            allArtistItems += firstPage.items.filterIsInstance<ArtistItem>()
+            var continuation = firstPage.continuation
+            var guard = 0
+            while (continuation != null && guard < 40) {
+                guard++
+                val next = YouTube.libraryContinuation(continuation).getOrNull() ?: break
+                allArtistItems += next.items.filterIsInstance<ArtistItem>()
+                continuation = next.continuation
+            }
+        }
+
+        fetchArtistCorpus(BROWSE_SUBSCRIPTIONS)
+        fetchArtistCorpus(BROWSE_LIBRARY_ARTISTS)
+
+        if (!anySucceeded) {
+            Timber.tag(TAG).d("No artist library pages returned (user may not be logged in)")
             return@withContext
         }
 
-        allArtistItems += firstPage.items.filterIsInstance<ArtistItem>()
-
-        var continuation = firstPage.continuation
-        var guard = 0
-        while (continuation != null && guard < 40) {
-            guard++
-            val next = YouTube.libraryContinuation(continuation).getOrNull() ?: break
-            allArtistItems += next.items.filterIsInstance<ArtistItem>()
-            continuation = next.continuation
-        }
-
-        val entities = allArtistItems.map { item ->
+        val dedupedArtists = allArtistItems.distinctBy { it.title.trim().lowercase() }
+        val entities = dedupedArtists.map { item ->
             val id = ytArtistId(item.title)
             val highResThumb = upgradeThumbnailUrlToHighQuality(item.thumbnail)?.takeIf { it.isNotBlank() }
                 ?: item.thumbnail?.takeIf { it.isNotBlank() }
@@ -140,7 +148,7 @@ class YouTubeLibrarySyncManager @Inject constructor(
         }
 
         // Keep subscribedArtistIdsFlow aligned with the account
-        allArtistItems.forEach { item ->
+        dedupedArtists.forEach { item ->
             val numericId = ytArtistId(item.title).toString()
             userPreferencesRepository.subscribeArtist(numericId, true)
             if (item.id.isNotBlank()) {
@@ -369,7 +377,58 @@ class YouTubeLibrarySyncManager @Inject constructor(
             }
         }
 
-        Timber.tag(TAG).d("Reconciled ${activeCleanIds.size} library playlists & podcasts")
+        // Hydrate tracks for each synced playlist so song counts & contents appear immediately
+        val songDataSource = AppDatabase.getInstance(context).songRepository()
+        activeCleanIds.forEach { cleanId ->
+            runCatching {
+                val page = YouTube.playlist(cleanId).getOrNull() ?: return@runCatching
+                val allSongItems = mutableListOf<SongItem>()
+                allSongItems += page.songs
+                var cont = page.songsContinuation ?: page.continuation
+                var guard = 0
+                while (cont != null && guard < 20) {
+                    guard++
+                    val next = YouTube.playlistContinuation(cont).getOrNull() ?: break
+                    allSongItems += next.songs
+                    cont = next.continuation
+                }
+                val nativeSongs = allSongItems.map { it.toNativeSong() }
+                if (nativeSongs.isNotEmpty()) {
+                    musicRepository.insertYoutubeSongs(nativeSongs)
+                }
+                val ytSongs = nativeSongs.map { s ->
+                    com.saurav.pixelmusic.data.model.youtube.Song(
+                        youtubeId = s.youtubeId ?: s.id.removePrefix("youtube_"),
+                        title = s.title,
+                        artist = s.artist,
+                        thumbnailHref = s.albumArtUriString.orEmpty()
+                    )
+                }
+                val existing = repo.getPlaylistById(cleanId)
+                if (existing != null) {
+                    repo.insertPlaylistWithSongsPreserving(
+                        playlist = com.saurav.pixelmusic.data.model.youtube.Playlist(
+                            info = existing.info.copy(
+                                title = page.playlist.title.ifBlank { existing.info.title },
+                                coverHref = upgradeThumbnailUrlToHighQuality(page.playlist.thumbnail)
+                                    ?: existing.info.coverHref
+                            ),
+                            unsortedSongs = ytSongs,
+                            crossRefs = ytSongs.mapIndexed { idx, s ->
+                                com.saurav.pixelmusic.data.model.youtube.PlaylistSongCrossRef(
+                                    playlistId = cleanId,
+                                    songId = s.youtubeId,
+                                    position = idx
+                                )
+                            }
+                        ),
+                        songDataSource = songDataSource
+                    )
+                }
+            }
+        }
+
+        Timber.tag(TAG).d("Reconciled & hydrated ${activeCleanIds.size} library playlists & podcasts")
     }
 
     // ---------------------------------------------------------------------------

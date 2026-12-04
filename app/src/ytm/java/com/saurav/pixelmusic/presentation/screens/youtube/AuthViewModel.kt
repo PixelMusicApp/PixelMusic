@@ -8,6 +8,7 @@ import com.saurav.pixelmusic.data.remote.youtube.DatastoreRepository
 import com.saurav.pixelmusic.data.remote.youtube.MAX_YT_ACCOUNTS
 import com.saurav.pixelmusic.data.model.youtube.Cookies
 import com.saurav.pixelmusic.data.worker.SyncManager
+import com.saurav.pixelmusic.data.worker.YouTubeLibrarySyncManager
 import saurav.shru.pixelmusic.innertube.YouTube
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -24,12 +25,13 @@ import kotlinx.coroutines.flow.first
 @HiltViewModel
 class AuthViewModel @Inject constructor(
     private val datastoreRepository: DatastoreRepository,
-    private val syncManager: SyncManager
+    private val syncManager: SyncManager,
+    private val youtubeLibrarySyncManager: YouTubeLibrarySyncManager
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(SettingsState())
     //  val uiState = _uiState.asStateFlow()
 
-    private val _eventsChannel = MutableSharedFlow<ScreenEvent.Out>()
+    private val _eventsChannel = MutableSharedFlow<ScreenEvent.Out>(extraBufferCapacity = 4)
     val eventFlow = _eventsChannel.asSharedFlow()
 
     fun onPageFinished(url: String?) {
@@ -50,7 +52,10 @@ class AuthViewModel @Inject constructor(
                 YouTube.cookie = cookies
                 fetchAndStoreProfile(slot)
                 _eventsChannel.emit(ScreenEvent.Out.LoginCompleted)
-                // Trigger an immediate background synchronization of user playlists and library
+                // Immediately sync YouTube library (songs, likes, albums, artists, playlists)
+                kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO).launch {
+                    runCatching { youtubeLibrarySyncManager.syncNow() }
+                }
                 syncManager.fullSync()
             }
         }
@@ -67,20 +72,18 @@ class AuthViewModel @Inject constructor(
         viewModelScope.launch {
             var cookieStr = ""
             var dataSyncId = ""
+            var visitorData = ""
             var accountName = ""
             var accountHandle = ""
 
-            // 1. Check if it's the formatted ArchiveTune token string
+            // 1. Check if it's the formatted token string
             if (tokenString.contains("***INNERTUBE COOKIE***")) {
-                // Helper to extract the value between the = and the next ***
                 fun extractBlock(key: String): String {
                     val header = "***$key***"
                     val startIdx = tokenString.indexOf(header)
                     if (startIdx == -1) return ""
-                    
                     val equalsIdx = tokenString.indexOf("=", startIdx + header.length)
                     if (equalsIdx == -1) return ""
-                    
                     val nextHeaderIdx = tokenString.indexOf("***", equalsIdx)
                     return if (nextHeaderIdx != -1) {
                         tokenString.substring(equalsIdx + 1, nextHeaderIdx)
@@ -89,46 +92,63 @@ class AuthViewModel @Inject constructor(
                     }.trim()
                 }
 
-                // Extract all the pieces perfectly
                 cookieStr = extractBlock("INNERTUBE COOKIE")
                 dataSyncId = extractBlock("DATASYNC ID")
+                visitorData = extractBlock("VISITOR DATA")
                 accountName = extractBlock("ACCOUNT NAME")
                 accountHandle = extractBlock("ACCOUNT CHANNEL HANDLE")
             } else {
-                // Fallback: If they just pasted a raw raw cookie string without the extra metadata
                 cookieStr = tokenString.trim()
             }
 
-            // 2-4. Save the whole session (cookies, dataSyncId, profile) into
-            // slot 1 for the first login or slot 2 when adding another account,
-            // atomically making it the active account.
-            if (cookieStr.isNotEmpty()) {
-                val slot = if (datastoreRepository.ytAccountCount() >= 1) 2 else 1
-                if (slot == 2 && isDuplicateSession(cookieStr, excludeSlot = 2)) {
-                    _uiState.update { it.copy(isLoggedIn = true) }
-                    _eventsChannel.emit(ScreenEvent.Out.LoginDuplicate)
-                    return@launch
-                }
-                datastoreRepository.saveYtAccountSession(
-                    slot = slot,
-                    cookies = Cookies(cookieStr),
-                    dataSyncId = dataSyncId.ifEmpty { null },
-                    name = accountName,
-                    handle = accountHandle,
-                    avatarUrl = "",
-                )
-                YouTube.cookie = cookieStr
-                if (dataSyncId.isNotEmpty()) {
-                    YouTube.dataSyncId = dataSyncId
-                }
-                if (accountName.isBlank()) {
-                    fetchAndStoreProfile(slot)
-                }
+            if (cookieStr.isBlank()) {
+                _eventsChannel.emit(ScreenEvent.Out.LoginFailed("Invalid or empty cookie token"))
+                return@launch
             }
 
-            // 5. Complete the login and trigger the background sync
+            val activeSlot = datastoreRepository.activeYtAccountSlotOnce()
+            val normalizedNew = normalizeCookies(cookieStr)
+            val normalizedActive = normalizeCookies(datastoreRepository.ytRawCookies(activeSlot))
+            val targetSlot = when {
+                normalizedActive.isEmpty() -> activeSlot
+                normalizedActive == normalizedNew -> activeSlot // Updating/refreshing active account token
+                datastoreRepository.ytAccountCount() >= 1 -> {
+                    val otherSlot = if (activeSlot == 1) 2 else 1
+                    if (isDuplicateSession(cookieStr, excludeSlot = otherSlot)) {
+                        _eventsChannel.emit(ScreenEvent.Out.LoginDuplicate)
+                        return@launch
+                    }
+                    otherSlot
+                }
+                else -> 1
+            }
+
+            datastoreRepository.saveYtAccountSession(
+                slot = targetSlot,
+                cookies = Cookies(cookieStr),
+                dataSyncId = dataSyncId.ifEmpty { null },
+                name = accountName,
+                handle = accountHandle,
+                avatarUrl = "",
+            )
+            YouTube.cookie = cookieStr
+            if (dataSyncId.isNotEmpty()) {
+                YouTube.dataSyncId = dataSyncId
+            }
+            if (visitorData.isNotEmpty()) {
+                YouTube.visitorData = visitorData
+                datastoreRepository.saveVisitorData(visitorData)
+            }
+            if (accountName.isBlank()) {
+                fetchAndStoreProfile(targetSlot)
+            }
+
+            // Complete login and immediately sync YouTube library
             _uiState.update { it.copy(isLoggedIn = true) }
             _eventsChannel.emit(ScreenEvent.Out.LoginCompleted)
+            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO).launch {
+                runCatching { youtubeLibrarySyncManager.syncNow() }
+            }
             syncManager.fullSync()
         }
     }
@@ -208,6 +228,7 @@ class AuthViewModel @Inject constructor(
             object LoginCompleted : Out()
             /** Tried to add an account whose session is already stored. */
             object LoginDuplicate : Out()
+            data class LoginFailed(val message: String) : Out()
         }
     }
 }

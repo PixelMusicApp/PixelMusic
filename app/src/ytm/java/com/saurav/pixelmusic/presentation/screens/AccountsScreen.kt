@@ -311,6 +311,9 @@ fun AccountsScreen(
                             showTokenDialog = false
                             Toast.makeText(context, "Cookie saved! Syncing library...", Toast.LENGTH_SHORT).show()
                         }
+                        is AuthViewModel.ScreenEvent.Out.LoginFailed -> {
+                            Toast.makeText(context, event.message, Toast.LENGTH_SHORT).show()
+                        }
                     }
                 }
             }

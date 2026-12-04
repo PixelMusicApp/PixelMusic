@@ -465,6 +465,8 @@ interface EditionHooks {
 
     suspend fun subscribeYoutubeChannelResult(browseId: String, subscribe: Boolean): Boolean = false
 
+    suspend fun updateYoutubeProfile(name: String, handle: String) {}
+
     suspend fun startLastFmAuth(apiKey: String, apiSecret: String): Result<String>
 
     suspend fun pollLastFmSession(apiKey: String, apiSecret: String, token: String): Result<Pair<String, String>>

@@ -40,6 +40,9 @@ fun AuthScreen(
                     Toast.makeText(context, "This account is already signed in", Toast.LENGTH_SHORT).show()
                     onBack()
                 }
+                is AuthViewModel.ScreenEvent.Out.LoginFailed -> {
+                    Toast.makeText(context, event.message, Toast.LENGTH_SHORT).show()
+                }
             }
         }
     }

@@ -737,9 +737,28 @@ class YtmEditionHooks @Inject constructor(
 
     override suspend fun fetchYoutubeHistory(): List<Song> = withContext(Dispatchers.IO) {
         runCatching {
-            val page = YouTube.library("FEmusic_history").getOrNull() ?: return@withContext emptyList()
-            page.items.filterIsInstance<SongItem>().map { it.toNativeSong() }
+            val historySongs = YouTube.musicHistory().getOrNull()
+                ?.sections
+                ?.flatMap { it.songs }
+                .orEmpty()
+                .map { it.toNativeSong() }
+            if (historySongs.isNotEmpty()) {
+                historySongs
+            } else {
+                val page = YouTube.library("FEmusic_history").getOrNull() ?: return@withContext emptyList()
+                page.items.filterIsInstance<SongItem>().map { it.toNativeSong() }
+            }
         }.getOrDefault(emptyList())
+    }
+
+    override suspend fun updateYoutubeProfile(name: String, handle: String) {
+        withContext(Dispatchers.IO) {
+            datastoreRepository.updateYtAccountProfile(
+                name = name.trim(),
+                handle = handle.trim(),
+                avatarUrl = ""
+            )
+        }
     }
 
     override suspend fun fetchYoutubePlaylistSongs(playlistId: String): List<Song> = withContext(Dispatchers.IO) {

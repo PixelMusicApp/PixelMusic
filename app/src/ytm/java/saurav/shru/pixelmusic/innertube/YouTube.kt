@@ -757,12 +757,16 @@ suspend fun artist(browseId: String): Result<ArtistPage> = runCatching {
                 }?.menuNavigationItemRenderer?.navigationEndpoint?.watchPlaylistEndpoint,
                 isEditable = editable
             ),
-            songs = response.contents?.twoColumnBrowseResultsRenderer?.secondaryContents?.sectionListRenderer
-                ?.contents?.firstOrNull()?.musicPlaylistShelfRenderer?.contents?.getItems()?.mapNotNull {
+            songs = (
+                response.contents?.twoColumnBrowseResultsRenderer?.secondaryContents?.sectionListRenderer
+                    ?.contents?.firstNotNullOfOrNull { it.musicPlaylistShelfRenderer }?.contents?.getItems()
+                    ?: response.contents?.twoColumnBrowseResultsRenderer?.secondaryContents?.sectionListRenderer
+                        ?.contents?.firstNotNullOfOrNull { it.musicShelfRenderer }?.contents?.getItems()
+                )?.mapNotNull {
                     PlaylistPage.fromMusicResponsiveListItemRenderer(it)
                 } ?: emptyList(),
             songsContinuation = response.contents?.twoColumnBrowseResultsRenderer?.secondaryContents?.sectionListRenderer
-                ?.contents?.firstOrNull()?.musicPlaylistShelfRenderer?.let { shelf ->
+                ?.contents?.firstNotNullOfOrNull { it.musicPlaylistShelfRenderer }?.let { shelf ->
                     shelf.contents.getContinuation() ?: shelf.continuations?.getContinuation()
                 },
             continuation = response.contents?.twoColumnBrowseResultsRenderer?.secondaryContents?.sectionListRenderer

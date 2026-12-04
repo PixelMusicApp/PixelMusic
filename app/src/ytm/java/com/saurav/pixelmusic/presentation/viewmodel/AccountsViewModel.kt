@@ -43,6 +43,7 @@ class AccountsViewModel @Inject constructor(
     private val musicRepository: MusicRepository,
     private val datastoreRepository: com.saurav.pixelmusic.data.remote.youtube.DatastoreRepository,
     private val syncManager: com.saurav.pixelmusic.data.worker.SyncManager,
+    private val youtubeLibrarySyncManager: com.saurav.pixelmusic.data.worker.YouTubeLibrarySyncManager,
     private val userPreferencesRepository: UserPreferencesRepository,
     @ApplicationContext private val context: Context
 ) : ViewModel() {
@@ -51,6 +52,9 @@ class AccountsViewModel @Inject constructor(
 
     fun syncLibrary() {
         viewModelScope.launch {
+            launch(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching { youtubeLibrarySyncManager.syncNow() }
+            }
             syncManager.fullSync()
         }
     }

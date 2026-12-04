@@ -1100,6 +1100,7 @@ class SettingsViewModel @Inject constructor(
     fun switchYtAccount(slot: Int) {
         viewModelScope.launch {
             editionHooks.switchYtAccount(slot)
+            withContext(Dispatchers.IO) { editionHooks.syncYoutubeLibrary(force = true) }
             syncManager.fullSync()
         }
     }
@@ -1108,12 +1109,19 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             val remaining = editionHooks.removeYtAccount(slot)
             if (remaining) {
+                withContext(Dispatchers.IO) { editionHooks.syncYoutubeLibrary(force = true) }
                 syncManager.fullSync()
             } else {
                 withContext(Dispatchers.IO) {
                     editionHooks.clearYoutubeDownloads(context)
                 }
             }
+        }
+    }
+
+    fun updateYoutubeProfile(name: String, handle: String) {
+        viewModelScope.launch {
+            editionHooks.updateYoutubeProfile(name, handle)
         }
     }
 
@@ -1656,8 +1664,12 @@ class SettingsViewModel @Inject constructor(
      */
     fun fullSyncLibrary() {
         viewModelScope.launch {
-            if (isSyncing.value) return@launch
-            syncManager.fullSync()
+            launch(Dispatchers.IO) {
+                runCatching { editionHooks.syncYoutubeLibrary(force = true) }
+            }
+            if (!isSyncing.value) {
+                syncManager.fullSync()
+            }
         }
     }
 
