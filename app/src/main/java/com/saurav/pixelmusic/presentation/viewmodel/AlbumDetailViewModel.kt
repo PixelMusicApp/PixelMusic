@@ -28,7 +28,9 @@ data class AlbumDetailUiState(
     val album: Album? = null,
     val songs: List<Song> = emptyList(),
     val isLoading: Boolean = false,
-    val error: String? = null
+    val error: String? = null,
+    val onlinePlaylistId: String? = null,
+    val isSavedToYtmLibrary: Boolean = false
 )
 
 @HiltViewModel
@@ -176,11 +178,13 @@ class AlbumDetailViewModel @Inject constructor(
                         musicRepository.insertYoutubeSongs(songsModels)
                     }
                     if (resolvedAlbum != null) {
+                        val playlistId = SearchStateHolder.albumPlaylistIdMap[resolvedAlbum.id]
                         _uiState.value = AlbumDetailUiState(
                             album = resolvedAlbum,
                             songs = effectiveSongs,
                             isLoading = false,
-                            error = null
+                            error = null,
+                            onlinePlaylistId = playlistId
                         )
                     } else {
                         _uiState.update { it.copy(error = "Failed to load online album", isLoading = false) }
@@ -206,6 +210,18 @@ class AlbumDetailViewModel @Inject constructor(
                 } else {
                     _uiState.update { it.copy(error = e.localizedMessage, isLoading = false) }
                 }
+            }
+        }
+    }
+
+    fun toggleSaveToYtmLibrary() {
+        val playlistId = _uiState.value.onlinePlaylistId ?: return
+        val nextSaved = !_uiState.value.isSavedToYtmLibrary
+        _uiState.update { it.copy(isSavedToYtmLibrary = nextSaved) }
+        viewModelScope.launch(Dispatchers.IO) {
+            val ok = editionHooks.likeYoutubePlaylist(playlistId, nextSaved)
+            if (!ok) {
+                _uiState.update { it.copy(isSavedToYtmLibrary = !nextSaved) }
             }
         }
     }

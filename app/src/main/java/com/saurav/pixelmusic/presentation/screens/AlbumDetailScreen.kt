@@ -416,6 +416,23 @@ fun AlbumDetailScreen(
                             }
                         )
                     }
+                    if (!com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION && uiState.onlinePlaylistId != null) {
+                        FilledTonalIconButton(
+                            onClick = { albumDetailViewModel.toggleSaveToYtmLibrary() },
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .statusBarsPadding()
+                                .padding(top = 8.dp, end = 16.dp)
+                        ) {
+                            Icon(
+                                painter = painterResource(
+                                    if (uiState.isSavedToYtmLibrary) R.drawable.round_favorite_24
+                                    else R.drawable.rounded_favorite_border_24
+                                ),
+                                contentDescription = if (uiState.isSavedToYtmLibrary) "Remove album from YouTube Music library" else "Save album to YouTube Music library"
+                            )
+                        }
+                    }
                 }
             }
         }

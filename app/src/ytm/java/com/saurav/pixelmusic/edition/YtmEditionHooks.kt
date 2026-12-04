@@ -497,6 +497,10 @@ class YtmEditionHooks @Inject constructor(
                 songCount = songs.size,
                 dateAdded = System.currentTimeMillis()
             )
+            com.saurav.pixelmusic.presentation.viewmodel.SearchStateHolder.albumIdMap[albumId] = browseId
+            albumItem.playlistId?.takeIf { it.isNotBlank() }?.let { plId ->
+                com.saurav.pixelmusic.presentation.viewmodel.SearchStateHolder.albumPlaylistIdMap[albumId] = plId
+            }
             album to songs
         }.getOrNull()
     }
