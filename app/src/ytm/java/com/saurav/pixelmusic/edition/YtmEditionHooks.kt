@@ -589,6 +589,7 @@ class YtmEditionHooks @Inject constructor(
                 SearchFilterType.ALBUMS -> YouTube.SearchFilter.FILTER_ALBUM
                 SearchFilterType.ARTISTS -> YouTube.SearchFilter.FILTER_ARTIST
                 SearchFilterType.PLAYLISTS -> YouTube.SearchFilter.FILTER_COMMUNITY_PLAYLIST
+                SearchFilterType.FEATURED_PLAYLISTS -> YouTube.SearchFilter.FILTER_FEATURED_PLAYLIST
                 SearchFilterType.ALL -> YouTube.SearchFilter.FILTER_SONG
             }
             val result = YouTube.search(query, ytFilter).getOrNull() ?: return@withContext emptyList()

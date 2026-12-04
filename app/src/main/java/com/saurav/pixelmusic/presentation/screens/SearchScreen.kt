@@ -208,11 +208,10 @@ fun SearchScreen(
     }.collectAsStateWithLifecycle(initialValue = false)
     val favoriteSongIds by playerViewModel.favoriteSongIds.collectAsStateWithLifecycle()
     val selectedSongForInfo by playerViewModel.selectedSongForInfo.collectAsStateWithLifecycle()
-    val rawSearchSource by playerViewModel.searchSource.collectAsStateWithLifecycle()
     val searchSource = if (com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
         SearchSource.LOCAL
     } else {
-        rawSearchSource
+        SearchSource.YOUTUBE
     }
     val allDeviceSongs by playerViewModel.allSongsFlow.collectAsStateWithLifecycle()
     val deviceQuickSearches = remember(allDeviceSongs) {
@@ -416,52 +415,7 @@ fun SearchScreen(
                             }
                         }
 
-                        if (!com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
-                            // Source Pill Toggle (YouTube Music vs Local Library)
-                            Surface(
-                                onClick = { playerViewModel.toggleSearchSource() },
-                                shape = CircleShape,
-                                color = if (searchSource == SearchSource.LOCAL) {
-                                    colorScheme.secondaryContainer
-                                } else {
-                                    colorScheme.primaryContainer.copy(alpha = 0.75f)
-                                },
-                                modifier = Modifier.height(38.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 11.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                ) {
-                                    if (searchSource == SearchSource.LOCAL) {
-                                        Icon(
-                                            painter = painterResource(id = R.drawable.rounded_library_music_24),
-                                            contentDescription = "Local Library Search",
-                                            tint = colorScheme.onSecondaryContainer,
-                                            modifier = Modifier.size(17.dp)
-                                        )
-                                        Text(
-                                            text = "Local",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = colorScheme.onSecondaryContainer
-                                        )
-                                    } else {
-                                        Image(
-                                            painter = painterResource(id = R.drawable.ic_youtube),
-                                            contentDescription = "YouTube Music Search",
-                                            modifier = Modifier.size(17.dp)
-                                        )
-                                        Text(
-                                            text = "Online",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = colorScheme.onPrimaryContainer
-                                        )
-                                    }
-                                }
-                            }
-                        }
+                        // Main Search in YTM edition is strictly YouTube Music; device tracks live in the On Device Library tab.
                     }
                 }
 
@@ -577,7 +531,8 @@ fun SearchScreen(
                                     SearchFilterType.VIDEOS,
                                     SearchFilterType.ALBUMS,
                                     SearchFilterType.ARTISTS,
-                                    SearchFilterType.PLAYLISTS
+                                    SearchFilterType.PLAYLISTS,
+                                    SearchFilterType.FEATURED_PLAYLISTS
                                 )
                             }
                         }
@@ -1302,6 +1257,7 @@ fun SearchResultsList(
             SearchFilterType.ALBUMS -> listOf(SearchFilterType.ALBUMS)
             SearchFilterType.ARTISTS -> listOf(SearchFilterType.ARTISTS)
             SearchFilterType.PLAYLISTS -> listOf(SearchFilterType.PLAYLISTS)
+            SearchFilterType.FEATURED_PLAYLISTS -> listOf(SearchFilterType.FEATURED_PLAYLISTS)
         }
     }
 
@@ -1397,6 +1353,7 @@ fun SearchResultsList(
                             SearchFilterType.ALBUMS -> "Albums"
                             SearchFilterType.ARTISTS -> "Artists"
                             SearchFilterType.PLAYLISTS -> "Playlists"
+                            SearchFilterType.FEATURED_PLAYLISTS -> "Featured"
                             else -> "Results"
                         },
                         count = itemsForSection.size
@@ -1951,7 +1908,10 @@ fun SearchFilterChip(
         onClick = { playerViewModel.updateSearchFilter(filterType) },
         label = {
             Text(
-                text = filterType.name.lowercase().replaceFirstChar { it.titlecase() },
+                text = when (filterType) {
+                    SearchFilterType.FEATURED_PLAYLISTS -> "Featured"
+                    else -> filterType.name.lowercase().replaceFirstChar { it.titlecase() }
+                },
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
             )
         },

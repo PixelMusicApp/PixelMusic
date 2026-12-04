@@ -373,6 +373,10 @@ object AutoQueueManager {
 
             val (remaining, currentId, _) = playerState
             if (currentId == null) return@launch
+            val isYoutubeTrack = currentId.startsWith("youtube_") ||
+                currentId.startsWith("youtube://") ||
+                (currentId.length == 11 && currentId.all { it.isLetterOrDigit() || it == '-' || it == '_' })
+            if (!forceRefresh && !isYoutubeTrack) return@launch
 
             if (forceRefresh) {
                 fetchJob?.cancel()

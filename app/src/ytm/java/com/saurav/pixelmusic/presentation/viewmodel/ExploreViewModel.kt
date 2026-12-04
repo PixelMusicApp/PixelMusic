@@ -416,10 +416,10 @@ class ExploreViewModel @Inject constructor(
                         }
 
                         val podcastsDeferred = async {
-                            YouTube.search(
-                                query = "music podcast",
-                                filter = YouTube.SearchFilter.FILTER_FEATURED_PLAYLIST
-                            ).getOrNull()?.items?.filterIsInstance<PlaylistItem>().orEmpty()
+                            YouTube.browse("FEmusic_podcasts").getOrNull()
+                                ?.items?.flatMap { it.items }
+                                ?.filterIsInstance<PlaylistItem>()
+                                .orEmpty()
                         }
 
                         val deepCutsDeferred = async {

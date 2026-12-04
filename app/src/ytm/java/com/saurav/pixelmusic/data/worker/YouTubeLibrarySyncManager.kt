@@ -47,6 +47,7 @@ class YouTubeLibrarySyncManager @Inject constructor(
         private const val BROWSE_LIBRARY_SONGS = "FEmusic_liked_videos"
         private const val BROWSE_LIBRARY_ALBUMS = "FEmusic_liked_albums"
         private const val BROWSE_LIBRARY_PLAYLISTS = "FEmusic_liked_playlists"
+        private const val BROWSE_SAVED_PODCASTS = "FEmusic_library_non_music_audio_list"
     }
 
     /**
@@ -78,6 +79,11 @@ class YouTubeLibrarySyncManager @Inject constructor(
             syncLibraryPlaylists()
         } catch (e: Exception) {
             Timber.tag(TAG).w(e, "Failed to sync library playlists")
+        }
+        try {
+            syncSavedPodcasts()
+        } catch (e: Exception) {
+            Timber.tag(TAG).w(e, "Failed to sync saved podcasts")
         }
     }
 
@@ -269,6 +275,38 @@ class YouTubeLibrarySyncManager @Inject constructor(
             }
         }
         Timber.tag(TAG).d("Synced ${items.size} library playlists")
+    }
+
+    private suspend fun syncSavedPodcasts() {
+        val firstPage = YouTube.library(BROWSE_SAVED_PODCASTS).getOrNull() ?: return
+        val items = mutableListOf<PlaylistItem>()
+        items += firstPage.items.filterIsInstance<PlaylistItem>()
+        var continuation = firstPage.continuation
+        var pages = 0
+        while (continuation != null && pages < 3) {
+            pages++
+            val next = YouTube.libraryContinuation(continuation).getOrNull() ?: break
+            items += next.items.filterIsInstance<PlaylistItem>()
+            continuation = next.continuation
+        }
+        if (items.isEmpty()) return
+        val repo = AppDatabase.getInstance(context).playlistRepository()
+        items.forEach { item ->
+            val cleanId = item.id.removePrefix("VL")
+            if (cleanId.isNotBlank()) {
+                val existing = repo.getPlaylistById(cleanId)
+                if (existing == null) {
+                    repo.insertPlaylist(
+                        PlaylistInfo(
+                            id = cleanId,
+                            title = item.title,
+                            coverHref = upgradeThumbnailUrlToHighQuality(item.thumbnail).orEmpty()
+                        )
+                    )
+                }
+            }
+        }
+        Timber.tag(TAG).d("Synced ${items.size} saved podcasts")
     }
 
     private fun ytAlbumId(title: String): Long =
