@@ -37,6 +37,7 @@ data class AlbumDetailUiState(
 class AlbumDetailViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val musicRepository: MusicRepository,
+    private val musicDao: com.saurav.pixelmusic.data.database.MusicDao,
     private val userPreferencesRepository: UserPreferencesRepository,
     private val editionHooks: EditionHooks,
     savedStateHandle: SavedStateHandle

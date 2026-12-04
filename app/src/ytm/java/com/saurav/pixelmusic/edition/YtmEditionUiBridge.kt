@@ -415,56 +415,22 @@ class YtmEditionUiBridge @Inject constructor() : EditionUiBridge {
     ) {
         val quickPicksViewModel: QuickPicksViewModel = hiltViewModel()
         val quickPicks by quickPicksViewModel.quickPicks.collectAsStateWithLifecycle()
-        val categories by quickPicksViewModel.categories.collectAsStateWithLifecycle()
-        val selectedCategory by quickPicksViewModel.selectedCategory.collectAsStateWithLifecycle()
         val filtered = remember(quickPicks, notInterestedSongIds) {
             if (notInterestedSongIds.isEmpty()) quickPicks else quickPicks.filterNot { it.id in notInterestedSongIds }
         }
         val currentSongId by remember(playerViewModel.stablePlayerState) {
             playerViewModel.stablePlayerState.map { it.currentSong?.id }.distinctUntilChanged()
         }.collectAsStateWithLifecycle(initialValue = null)
-        Column(modifier = Modifier.fillMaxWidth()) {
-            if (categories.size > 1) {
-                LazyRow(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 8.dp),
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    items(categories, key = { it }) { category ->
-                        val selected = category == selectedCategory
-                        FilterChip(
-                            selected = selected,
-                            onClick = { quickPicksViewModel.setCategory(category) },
-                            label = {
-                                Text(
-                                    text = category,
-                                    style = MaterialTheme.typography.labelLarge
-                                )
-                            },
-                            shape = CircleShape,
-                            colors = FilterChipDefaults.filterChipColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
-                            ),
-                            border = null
-                        )
-                    }
-                }
-            }
-            QuickPicksSection(
-                songs = filtered,
-                onSongClick = { song ->
-                    playerViewModel.showAndPlaySong(song, filtered, "Quick Picks")
-                },
-                onSeeAllClick = { navController.navigateSafely(Screen.QuickPicksAll.route) },
-                currentSongId = currentSongId,
-                displayMode = displayMode,
-                sectionStyle = sectionStyle,
-                onMoreOptionsClick = onOpenSongInfo
-            )
-        }
+        QuickPicksSection(
+            songs = filtered,
+            onSongClick = { song ->
+                playerViewModel.showAndPlaySong(song, filtered, "Quick Picks")
+            },
+            onSeeAllClick = { navController.navigateSafely(Screen.QuickPicksAll.route) },
+            currentSongId = currentSongId,
+            displayMode = displayMode,
+            sectionStyle = sectionStyle,
+            onMoreOptionsClick = onOpenSongInfo
+        )
     }
 }

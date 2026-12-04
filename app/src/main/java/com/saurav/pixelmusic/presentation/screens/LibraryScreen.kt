@@ -4114,7 +4114,14 @@ fun ArtistListItem(
                         .background(MaterialTheme.colorScheme.primaryContainer),
                     contentAlignment = Alignment.Center
                 ) {
-                    if (!artist.effectiveImageUrl.isNullOrEmpty()) {
+                    var imageLoadFailed by remember(artist.effectiveImageUrl) { mutableStateOf(false) }
+                    Icon(
+                        painter = painterResource(R.drawable.rounded_artist_24),
+                        contentDescription = stringResource(R.string.presentation_batch_d_cd_artist),
+                        modifier = Modifier.padding(8.dp),
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                    if (!artist.effectiveImageUrl.isNullOrEmpty() && !imageLoadFailed) {
                         AsyncImage(
                             model = ImageRequest.Builder(LocalContext.current)
                                 .data(artist.effectiveImageUrl)
@@ -4122,14 +4129,8 @@ fun ArtistListItem(
                                 .build(),
                             contentDescription = artist.name,
                             contentScale = ContentScale.Crop,
+                            onError = { imageLoadFailed = true },
                             modifier = Modifier.fillMaxSize()
-                        )
-                    } else {
-                        Icon(
-                            painter = painterResource(R.drawable.rounded_artist_24),
-                            contentDescription = stringResource(R.string.presentation_batch_d_cd_artist),
-                            modifier = Modifier.padding(8.dp),
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer
                         )
                     }
                 }

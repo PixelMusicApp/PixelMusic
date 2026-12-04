@@ -583,10 +583,19 @@ fun MusicRecognitionOverlay(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier.padding(32.dp)
                 ) {
-                    ScannerButton(
-                        isListening = currentStatus is RecognitionStatus.Listening,
-                        onClick = onScannerClick
-                    )
+                    if (currentStatus is RecognitionStatus.Listening) {
+                        ThinkingOrb(
+                            state = ThinkingOrbState.COMPOSING,
+                            size = 180.dp,
+                            inkColor = MaterialTheme.colorScheme.primary,
+                            paperColor = Color(0xFF141414)
+                        )
+                    } else {
+                        ScannerButton(
+                            isListening = false,
+                            onClick = onScannerClick
+                        )
+                    }
                     Spacer(modifier = Modifier.height(36.dp))
                     Text(
                         text = if (currentStatus is RecognitionStatus.Listening) "Listening for music…" else "Tap to recognize",
