@@ -54,8 +54,6 @@ import com.saurav.pixelmusic.R
 import com.saurav.pixelmusic.data.model.Song
 import com.saurav.pixelmusic.presentation.components.resolveNavBarOccupiedHeight
 import com.saurav.pixelmusic.presentation.components.subcomps.EnhancedSongListItem
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import com.saurav.pixelmusic.presentation.viewmodel.PlayerViewModel
 import com.saurav.pixelmusic.presentation.viewmodel.PlaylistViewModel
 import com.saurav.pixelmusic.utils.shapes.RoundedStarShape
@@ -350,10 +348,6 @@ private fun DailyMixSongList(
 ) {
     val dailyMixQueueName = stringResource(R.string.presentation_batch_g_daily_mix_queue_name)
     val stablePlayerState by playerViewModel.stablePlayerState.collectAsStateWithLifecycle()
-    val multiSelectionState = playerViewModel.multiSelectionStateHolder
-    val isSelectionMode by multiSelectionState.isSelectionMode.collectAsStateWithLifecycle()
-    val selectedSongIds by multiSelectionState.selectedSongIds.collectAsStateWithLifecycle()
-    val haptic = LocalHapticFeedback.current
     val itemContainerColor = MaterialTheme.colorScheme.surfaceContainerLow
 
     Column(
@@ -363,7 +357,6 @@ private fun DailyMixSongList(
         verticalArrangement = Arrangement.spacedBy(ExpressiveGroupedCardSpacing)
     ) {
         songs.forEachIndexed { index, song ->
-            val isSelected = selectedSongIds.contains(song.id)
             EnhancedSongListItem(
                 song = song,
                 isCurrentSong = stablePlayerState.currentSong?.id == song.id,
@@ -372,13 +365,6 @@ private fun DailyMixSongList(
                 onMoreOptionsClick = onMoreOptionsClick,
                 customShape = expressiveGroupedCardShape(index, songs.size),
                 showAlbumArt = true,
-                isSelected = isSelected,
-                selectionIndex = if (isSelected) multiSelectionState.getSelectionIndex(song.id) else null,
-                isSelectionMode = isSelectionMode,
-                onLongPress = {
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    multiSelectionState.toggleSelection(song)
-                },
                 onClick = {
                     playerViewModel.showAndPlaySong(
                         song = song,

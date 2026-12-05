@@ -143,10 +143,6 @@ import com.saurav.pixelmusic.presentation.components.StatsOverviewCard
 import com.saurav.pixelmusic.presentation.components.StreamingProviderSheet
 import com.saurav.pixelmusic.presentation.components.UpdateNotificationSheet
 import com.saurav.pixelmusic.presentation.components.resolveMainScreenBottomGradientHeight
-import com.saurav.pixelmusic.presentation.components.resolveNavBarOccupiedHeight
-import com.saurav.pixelmusic.presentation.components.subcomps.SongMultiSelectionOverlay
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import com.saurav.pixelmusic.presentation.components.subcomps.MaterialYouVectorDrawable
 import com.saurav.pixelmusic.presentation.components.subcomps.PlayingEqIcon
 import com.saurav.pixelmusic.presentation.components.subcomps.SineWaveLine
@@ -369,10 +365,6 @@ fun HomeScreen(
     val notInterestedSongIds by playerViewModel.notInterestedSongIds.collectAsStateWithLifecycle()
     val selectedSongForInfo by playerViewModel.selectedSongForInfo.collectAsStateWithLifecycle()
     val playlistUiState by playlistViewModel.uiState.collectAsStateWithLifecycle()
-    val multiSelectionState = playerViewModel.multiSelectionStateHolder
-    val isSelectionMode by multiSelectionState.isSelectionMode.collectAsStateWithLifecycle()
-    val selectedSongIds by multiSelectionState.selectedSongIds.collectAsStateWithLifecycle()
-    val haptic = LocalHapticFeedback.current
     var showSongInfoBottomSheet by remember { mutableStateOf(false) }
     var showPlaylistBottomSheet by remember { mutableStateOf(false) }
     var playlistSheetSongs by remember { mutableStateOf<List<Song>>(emptyList()) }
@@ -690,13 +682,6 @@ fun HomeScreen(
                                 com.saurav.pixelmusic.presentation.components.LocalExpressiveCarouselSection(
                                     songs = filteredYourMixSongs,
                                     currentSongId = currentSong?.id,
-                                    isSelectionMode = isSelectionMode,
-                                    selectedSongIds = selectedSongIds,
-                                    getSelectionIndex = multiSelectionState::getSelectionIndex,
-                                    onSongLongPress = { song ->
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        multiSelectionState.toggleSelection(song)
-                                    },
                                     onSongClick = { song ->
                                         if (usesFallbackHomeMix) {
                                             playerViewModel.showAndPlaySongFromLibrary(song, queueName = "Picked for You")
@@ -889,13 +874,6 @@ fun HomeScreen(
                                 onMoreOptionsClick = { song ->
                                     playerViewModel.selectSongForInfo(song)
                                     showSongInfoBottomSheet = true
-                                },
-                                isSelectionMode = isSelectionMode,
-                                selectedSongIds = selectedSongIds,
-                                getSelectionIndex = multiSelectionState::getSelectionIndex,
-                                onSongLongPress = { song ->
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    multiSelectionState.toggleSelection(song)
                                 },
                                 themeStateHolder = playerViewModel.themeStateHolder,
                                 currentSongId = currentSong?.id,
@@ -1157,16 +1135,6 @@ fun HomeScreen(
             }
         }
 
-        val homeSystemNavBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-        val homeNavBarHeightDp = resolveNavBarOccupiedHeight(homeSystemNavBarInset, navBarCompactMode)
-        SongMultiSelectionOverlay(
-            playerViewModel = playerViewModel,
-            playlistViewModel = playlistViewModel,
-            allSelectableSongs = {
-                (filteredYourMixSongs + filteredDailyMixSongs + recentlyPlayedQueue).distinctBy { it.id }
-            },
-            bottomPadding = homeNavBarHeightDp + (if (currentSong != null) MiniPlayerHeight else 0.dp)
-        )
     }
 
     if (showOptionsBottomSheet) {

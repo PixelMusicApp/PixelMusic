@@ -41,10 +41,6 @@ import androidx.compose.ui.unit.dp
 import coil.size.Size
 import com.saurav.pixelmusic.R
 import com.saurav.pixelmusic.data.model.Song
-import com.saurav.pixelmusic.presentation.components.subcomps.ExpressiveSelectionOverlayBadge
-import com.saurav.pixelmusic.presentation.components.subcomps.rememberCardSelectionAnimState
-import com.saurav.pixelmusic.presentation.components.subcomps.selectionBorder
-import androidx.compose.ui.draw.scale
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -53,10 +49,6 @@ fun LocalExpressiveCarouselSection(
     onSongClick: (Song) -> Unit,
     onMoreOptionsClick: ((Song) -> Unit)? = null,
     currentSongId: String? = null,
-    isSelectionMode: Boolean = false,
-    selectedSongIds: Set<String> = emptySet(),
-    getSelectionIndex: (String) -> Int? = { null },
-    onSongLongPress: ((Song) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     if (songs.isEmpty()) return
@@ -85,27 +77,15 @@ fun LocalExpressiveCarouselSection(
         ) { index ->
             val song = carouselSongs[index]
             val isPlaying = song.id == currentSongId
-            val isSelected = selectedSongIds.contains(song.id)
-            val selectionAnim = rememberCardSelectionAnimState(isSelected = isSelected, targetScale = 0.97f)
 
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .scale(selectionAnim.scale)
                     .maskClip(MaterialTheme.shapes.extraLarge)
-                    .selectionBorder(selectionAnim, MaterialTheme.shapes.extraLarge)
                     .background(MaterialTheme.colorScheme.surfaceContainerLow)
                     .combinedClickable(
-                        onClick = {
-                            if (isSelectionMode && onSongLongPress != null) {
-                                onSongLongPress(song)
-                            } else {
-                                onSongClick(song)
-                            }
-                        },
-                        onLongClick = {
-                            if (onSongLongPress != null) onSongLongPress(song) else onMoreOptionsClick?.invoke(song)
-                        }
+                        onClick = { onSongClick(song) },
+                        onLongClick = { onMoreOptionsClick?.invoke(song) }
                     )
             ) {
                 SmartImage(
@@ -119,15 +99,6 @@ fun LocalExpressiveCarouselSection(
                     modifier = Modifier.fillMaxSize()
                 )
 
-                ExpressiveSelectionOverlayBadge(
-                    isSelected = isSelected,
-                    selectionIndex = if (isSelected) getSelectionIndex(song.id) else null,
-                    shape = RectangleShape,
-                    iconSize = 36.dp,
-                    modifier = Modifier.fillMaxSize()
-                )
-
-                if (!isSelectionMode) {
                 FilledTonalIconButton(
                     onClick = { onMoreOptionsClick?.invoke(song) },
                     modifier = Modifier
@@ -145,7 +116,6 @@ fun LocalExpressiveCarouselSection(
                         tint = MaterialTheme.colorScheme.onTertiaryContainer,
                         modifier = Modifier.size(20.dp)
                     )
-                }
                 }
 
                 Box(

@@ -61,11 +61,6 @@ import com.saurav.pixelmusic.R
 import com.saurav.pixelmusic.data.model.Song
 import com.saurav.pixelmusic.data.preferences.QuickPicksDisplayMode
 import com.saurav.pixelmusic.data.preferences.QuickPicksSectionStyle
-import com.saurav.pixelmusic.presentation.components.subcomps.ExpressiveSelectionOverlayBadge
-import com.saurav.pixelmusic.presentation.components.subcomps.rememberCardSelectionAnimState
-import com.saurav.pixelmusic.presentation.components.subcomps.selectionBorder
-import androidx.compose.ui.draw.scale
-import androidx.compose.ui.graphics.lerp as lerpColor
 import androidx.compose.ui.graphics.luminance
 
 private val QuickPicksPillHeight = 56.dp
@@ -88,10 +83,6 @@ fun QuickPicksSection(
     displayMode: QuickPicksDisplayMode = QuickPicksDisplayMode.LIST,
     sectionStyle: QuickPicksSectionStyle = QuickPicksSectionStyle.CURRENT,
     onMoreOptionsClick: ((Song) -> Unit)? = null,
-    isSelectionMode: Boolean = false,
-    selectedSongIds: Set<String> = emptySet(),
-    getSelectionIndex: (String) -> Int? = { null },
-    onSongLongPress: ((Song) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     if (songs.isEmpty()) return
@@ -143,11 +134,7 @@ fun QuickPicksSection(
                 songs = songs,
                 onSongClick = onSongClick,
                 onMoreOptionsClick = onMoreOptionsClick,
-                currentSongId = currentSongId,
-                isSelectionMode = isSelectionMode,
-                selectedSongIds = selectedSongIds,
-                getSelectionIndex = getSelectionIndex,
-                onSongLongPress = onSongLongPress
+                currentSongId = currentSongId
             )
         } else if (displayMode == QuickPicksDisplayMode.CARD) {
             val topScrollState = rememberScrollState()
@@ -165,15 +152,10 @@ fun QuickPicksSection(
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     songs.take(10).forEach { song ->
-                        val isSelected = selectedSongIds.contains(song.id)
                         QuickPickCard(
                             song = song,
                             isPlaying = song.id == currentSongId,
-                            isSelected = isSelected,
-                            selectionIndex = if (isSelected) getSelectionIndex(song.id) else null,
-                            isSelectionMode = isSelectionMode,
                             onClick = { onSongClick(song) },
-                            onLongPress = onSongLongPress?.let { { it(song) } },
                             onMoreOptionsClick = onMoreOptionsClick
                         )
                     }
@@ -189,15 +171,10 @@ fun QuickPicksSection(
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         bottomRowSongs.forEach { song ->
-                            val isSelected = selectedSongIds.contains(song.id)
                             QuickPickCard(
                                 song = song,
                                 isPlaying = song.id == currentSongId,
-                                isSelected = isSelected,
-                                selectionIndex = if (isSelected) getSelectionIndex(song.id) else null,
-                                isSelectionMode = isSelectionMode,
                                 onClick = { onSongClick(song) },
-                                onLongPress = onSongLongPress?.let { { it(song) } },
                                 onMoreOptionsClick = onMoreOptionsClick
                             )
                         }
@@ -218,16 +195,11 @@ fun QuickPicksSection(
                         modifier = Modifier.padding(start = 8.dp)
                     ) {
                         row.pills.forEach { cell ->
-                            val isSelected = selectedSongIds.contains(cell.song.id)
                             QuickPickPill(
                                 song = cell.song,
                                 width = cell.width,
                                 isPlaying = cell.song.id == currentSongId,
-                                isSelected = isSelected,
-                                selectionIndex = if (isSelected) getSelectionIndex(cell.song.id) else null,
-                                isSelectionMode = isSelectionMode,
                                 onClick = { onSongClick(cell.song) },
-                                onLongPress = onSongLongPress?.let { { it(cell.song) } },
                                 onMoreOptionsClick = onMoreOptionsClick
                             )
                         }
@@ -245,10 +217,6 @@ fun MaterialExpressiveQuickPicksCarousel(
     onSongClick: (Song) -> Unit,
     onMoreOptionsClick: ((Song) -> Unit)? = null,
     currentSongId: String? = null,
-    isSelectionMode: Boolean = false,
-    selectedSongIds: Set<String> = emptySet(),
-    getSelectionIndex: (String) -> Int? = { null },
-    onSongLongPress: ((Song) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     if (songs.isEmpty()) return
@@ -266,27 +234,15 @@ fun MaterialExpressiveQuickPicksCarousel(
     ) { index ->
         val song = carouselSongs[index]
         val isPlaying = song.id == currentSongId
-        val isSelected = selectedSongIds.contains(song.id)
-        val selectionAnim = rememberCardSelectionAnimState(isSelected = isSelected, targetScale = 0.97f)
 
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .scale(selectionAnim.scale)
                 .maskClip(MaterialTheme.shapes.extraLarge)
-                .selectionBorder(selectionAnim, MaterialTheme.shapes.extraLarge)
                 .background(MaterialTheme.colorScheme.surfaceContainerLow)
                 .combinedClickable(
-                    onClick = {
-                        if (isSelectionMode && onSongLongPress != null) {
-                            onSongLongPress(song)
-                        } else {
-                            onSongClick(song)
-                        }
-                    },
-                    onLongClick = {
-                        if (onSongLongPress != null) onSongLongPress(song) else onMoreOptionsClick?.invoke(song)
-                    }
+                    onClick = { onSongClick(song) },
+                    onLongClick = { onMoreOptionsClick?.invoke(song) }
                 )
         ) {
             SmartImage(
@@ -300,33 +256,23 @@ fun MaterialExpressiveQuickPicksCarousel(
                 modifier = Modifier.fillMaxSize()
             )
 
-            ExpressiveSelectionOverlayBadge(
-                isSelected = isSelected,
-                selectionIndex = if (isSelected) getSelectionIndex(song.id) else null,
-                shape = RectangleShape,
-                iconSize = 36.dp,
-                modifier = Modifier.fillMaxSize()
-            )
-
-            if (!isSelectionMode) {
-                FilledTonalIconButton(
-                    onClick = { onMoreOptionsClick?.invoke(song) },
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(12.dp)
-                        .size(38.dp),
-                    colors = IconButtonDefaults.filledTonalIconButtonColors(
-                        containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.90f),
-                        contentColor = MaterialTheme.colorScheme.onTertiaryContainer
-                    )
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.MoreVert,
-                        contentDescription = stringResource(R.string.presentation_batch_g_list_cd_more_for_title, song.title),
-                        tint = MaterialTheme.colorScheme.onTertiaryContainer,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
+            FilledTonalIconButton(
+                onClick = { onMoreOptionsClick?.invoke(song) },
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(12.dp)
+                    .size(38.dp),
+                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                    containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.90f),
+                    contentColor = MaterialTheme.colorScheme.onTertiaryContainer
+                )
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.MoreVert,
+                    contentDescription = stringResource(R.string.presentation_batch_g_list_cd_more_for_title, song.title),
+                    tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                    modifier = Modifier.size(20.dp)
+                )
             }
 
             Box(
@@ -391,16 +337,10 @@ private fun QuickPickCard(
     song: Song,
     isPlaying: Boolean,
     onClick: () -> Unit,
-    onMoreOptionsClick: ((Song) -> Unit)? = null,
-    isSelected: Boolean = false,
-    selectionIndex: Int? = null,
-    isSelectionMode: Boolean = false,
-    onLongPress: (() -> Unit)? = null
+    onMoreOptionsClick: ((Song) -> Unit)? = null
 ) {
-    val selectionAnim = rememberCardSelectionAnimState(isSelected = isSelected, targetScale = 0.96f)
-    val baseBg = if (isPlaying) MaterialTheme.colorScheme.primaryContainer
+    val targetBg = if (isPlaying) MaterialTheme.colorScheme.primaryContainer
     else MaterialTheme.colorScheme.surfaceContainerLow
-    val targetBg = lerpColor(baseBg, MaterialTheme.colorScheme.secondaryContainer, selectionAnim.visualProgress)
     val bgColor by animateColorAsState(
         targetValue = targetBg,
         animationSpec = tween(durationMillis = 220),
@@ -414,16 +354,10 @@ private fun QuickPickCard(
         modifier = Modifier
             .width(140.dp)
             .padding(bottom = 8.dp)
-            .scale(selectionAnim.scale)
-            .selectionBorder(selectionAnim, cardShape)
             .clip(cardShape)
             .combinedClickable(
-                onClick = {
-                    if (isSelectionMode && onLongPress != null) onLongPress() else onClick()
-                },
-                onLongClick = {
-                    if (onLongPress != null) onLongPress() else onMoreOptionsClick?.invoke(song)
-                }
+                onClick = onClick,
+                onLongClick = { onMoreOptionsClick?.invoke(song) }
             ),
         shape = cardShape,
         colors = CardDefaults.cardColors(containerColor = bgColor),
@@ -436,29 +370,17 @@ private fun QuickPickCard(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             val artUri = song.albumArtUriString
-            Box(
+            SmartImage(
+                model = artUri,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                shape = imageShape,
+                targetSize = SmartImageListTargetSize,
+                isThumbnail = true,
                 modifier = Modifier
                     .size(124.dp)
                     .align(Alignment.CenterHorizontally)
-                    .clip(imageShape)
-            ) {
-                SmartImage(
-                    model = artUri,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    shape = imageShape,
-                    targetSize = SmartImageListTargetSize,
-                    isThumbnail = true,
-                    modifier = Modifier.fillMaxSize()
-                )
-                ExpressiveSelectionOverlayBadge(
-                    isSelected = isSelected,
-                    selectionIndex = selectionIndex,
-                    shape = imageShape,
-                    iconSize = 28.dp,
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
+            )
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -489,16 +411,10 @@ private fun QuickPickPill(
     width: Dp,
     isPlaying: Boolean,
     onClick: () -> Unit,
-    onMoreOptionsClick: ((Song) -> Unit)? = null,
-    isSelected: Boolean = false,
-    selectionIndex: Int? = null,
-    isSelectionMode: Boolean = false,
-    onLongPress: (() -> Unit)? = null
+    onMoreOptionsClick: ((Song) -> Unit)? = null
 ) {
-    val selectionAnim = rememberCardSelectionAnimState(isSelected = isSelected, targetScale = 0.96f)
-    val baseBg = if (isPlaying) MaterialTheme.colorScheme.primaryContainer
+    val targetBg = if (isPlaying) MaterialTheme.colorScheme.primaryContainer
     else MaterialTheme.colorScheme.surfaceContainerHigh
-    val targetBg = lerpColor(baseBg, MaterialTheme.colorScheme.secondaryContainer, selectionAnim.visualProgress)
     val bgColor by animateColorAsState(
         targetValue = targetBg,
         animationSpec = tween(durationMillis = 220),
@@ -511,16 +427,10 @@ private fun QuickPickPill(
         modifier = Modifier
             .width(width)
             .height(QuickPicksPillHeight)
-            .scale(selectionAnim.scale)
-            .selectionBorder(selectionAnim, pillShape)
             .clip(pillShape)
             .combinedClickable(
-                onClick = {
-                    if (isSelectionMode && onLongPress != null) onLongPress() else onClick()
-                },
-                onLongClick = {
-                    if (onLongPress != null) onLongPress() else onMoreOptionsClick?.invoke(song)
-                }
+                onClick = onClick,
+                onLongClick = { onMoreOptionsClick?.invoke(song) }
             ),
         shape = pillShape,
         colors = CardDefaults.cardColors(containerColor = bgColor),
@@ -535,28 +445,15 @@ private fun QuickPickPill(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             val artUri = song.albumArtUriString
-            Box(
-                modifier = Modifier
-                    .size(QuickPicksPillArtSize)
-                    .clip(CircleShape)
-            ) {
-                SmartImage(
-                    model = artUri,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    shape = CircleShape,
-                    targetSize = SmartImageCompactListTargetSize,
-                    isThumbnail = true,
-                    modifier = Modifier.fillMaxSize()
-                )
-                ExpressiveSelectionOverlayBadge(
-                    isSelected = isSelected,
-                    selectionIndex = selectionIndex,
-                    shape = CircleShape,
-                    iconSize = 18.dp,
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
+            SmartImage(
+                model = artUri,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                shape = CircleShape,
+                targetSize = SmartImageCompactListTargetSize,
+                isThumbnail = true,
+                modifier = Modifier.size(QuickPicksPillArtSize)
+            )
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = song.title,

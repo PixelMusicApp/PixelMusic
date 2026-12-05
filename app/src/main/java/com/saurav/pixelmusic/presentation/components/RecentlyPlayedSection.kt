@@ -54,12 +54,6 @@ import com.saurav.pixelmusic.presentation.model.RecentlyPlayedSongUiModel
 import com.saurav.pixelmusic.presentation.viewmodel.ThemeStateHolder
 import com.saurav.pixelmusic.ui.theme.LocalIsBlackAndWhiteTheme
 import com.saurav.pixelmusic.ui.theme.LocalPixelMusicDarkTheme
-import com.saurav.pixelmusic.presentation.components.subcomps.ExpressiveSelectionOverlayBadge
-import com.saurav.pixelmusic.presentation.components.subcomps.rememberCardSelectionAnimState
-import com.saurav.pixelmusic.presentation.components.subcomps.selectionBorder
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.ui.draw.scale
-import androidx.compose.ui.graphics.lerp as lerpColor
 
 private val HomeRecentlyPlayedPillHeight = 58.dp
 private val HomeRecentlyPlayedPillSpacing = 8.dp
@@ -91,10 +85,6 @@ fun RecentlyPlayedSection(
     currentSongId: String? = null,
     contentPadding: PaddingValues = HomeRecentlyPlayedDefaultContentPadding,
     onMoreOptionsClick: ((Song) -> Unit)? = null,
-    isSelectionMode: Boolean = false,
-    selectedSongIds: Set<String> = emptySet(),
-    getSelectionIndex: (String) -> Int? = { null },
-    onSongLongPress: ((Song) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val visibleSongs = remember(songs) { songs.take(HomeRecentlyPlayedPillsLimit) }
@@ -190,17 +180,12 @@ fun RecentlyPlayedSection(
                             }
                              row.pills.forEach { cell ->
                                  key(cell.item.song.id) {
-                                     val isSelected = selectedSongIds.contains(cell.item.song.id)
                                      RecentlyPlayedPill(
                                          item = cell.item,
                                          isCurrentSong = currentSongId == cell.item.song.id,
                                          themeStateHolder = themeStateHolder,
                                          modifier = Modifier.width(cell.width),
                                          onClick = { onSongClick(cell.item.song) },
-                                         isSelected = isSelected,
-                                         selectionIndex = if (isSelected) getSelectionIndex(cell.item.song.id) else null,
-                                         isSelectionMode = isSelectionMode,
-                                         onLongPress = onSongLongPress?.let { { it(cell.item.song) } },
                                          onMoreOptionsClick = onMoreOptionsClick
                                      )
                                  }
@@ -273,13 +258,8 @@ private fun RecentlyPlayedPill(
     themeStateHolder: ThemeStateHolder,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
-    onMoreOptionsClick: ((Song) -> Unit)? = null,
-    isSelected: Boolean = false,
-    selectionIndex: Int? = null,
-    isSelectionMode: Boolean = false,
-    onLongPress: (() -> Unit)? = null
+    onMoreOptionsClick: ((Song) -> Unit)? = null
 ) {
-    val selectionAnim = rememberCardSelectionAnimState(isSelected = isSelected, targetScale = 0.96f)
     val isDark = LocalPixelMusicDarkTheme.current
     val isBwTheme = LocalIsBlackAndWhiteTheme.current
     val albumColorSchemeState by remember(item.song.albumArtUriString, themeStateHolder) {
@@ -317,13 +297,8 @@ private fun RecentlyPlayedPill(
         animationSpec = tween(durationMillis = 280),
         label = "pillCorner"
     )
-    val effectiveContainerColor = lerpColor(
-        targetContainerColor,
-        MaterialTheme.colorScheme.secondaryContainer,
-        selectionAnim.visualProgress
-    )
     val animatedContainer by animateColorAsState(
-        targetValue = effectiveContainerColor,
+        targetValue = targetContainerColor,
         animationSpec = tween(durationMillis = 280),
         label = "pillContainer"
     )
@@ -344,22 +319,13 @@ private fun RecentlyPlayedPill(
         shape = shape,
         colors = CardDefaults.cardColors(containerColor = animatedContainer),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-        border = when {
-            isSelected -> BorderStroke(selectionAnim.borderWidth, selectionAnim.borderColor)
-            isCurrentSong && isBwTheme -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-            else -> null
-        },
+        border = if (isCurrentSong && isBwTheme) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) else null,
         modifier = modifier
             .height(HomeRecentlyPlayedPillHeight)
-            .scale(selectionAnim.scale)
             .clip(shape)
             .combinedClickable(
-                onClick = {
-                    if (isSelectionMode && onLongPress != null) onLongPress() else onClick()
-                },
-                onLongClick = {
-                    if (onLongPress != null) onLongPress() else onMoreOptionsClick?.invoke(item.song)
-                }
+                onClick = onClick,
+                onLongClick = { onMoreOptionsClick?.invoke(item.song) }
             )
     ) {
         Row(
@@ -370,27 +336,14 @@ private fun RecentlyPlayedPill(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .size(HomeRecentlyPlayedPillArtSize)
-                    .clip(CircleShape)
-            ) {
-                SmartImage(
-                    model = item.song.albumArtUriString,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    shape = CircleShape,
-                    targetSize = SmartImageCompactListTargetSize,
-                    modifier = Modifier.fillMaxSize()
-                )
-                ExpressiveSelectionOverlayBadge(
-                    isSelected = isSelected,
-                    selectionIndex = selectionIndex,
-                    shape = CircleShape,
-                    iconSize = 18.dp,
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
+            SmartImage(
+                model = item.song.albumArtUriString,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                shape = CircleShape,
+                targetSize = SmartImageCompactListTargetSize,
+                modifier = Modifier.size(HomeRecentlyPlayedPillArtSize)
+            )
             Column(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.Center
