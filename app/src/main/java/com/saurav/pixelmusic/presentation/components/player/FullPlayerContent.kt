@@ -4389,6 +4389,7 @@ private fun BottomToggleRow(
                 active = isFavorite,
                 activeColor = activeColor3,
                 activeCornerRadius = rowCorners,
+                inactiveCornerRadius = rowCorners,
                 activeContentColor = activeContent3,
                 inactiveColor = inactiveBg,
                 inactiveContentColor = inactiveContentColor,

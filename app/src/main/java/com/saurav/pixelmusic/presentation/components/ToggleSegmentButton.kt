@@ -54,6 +54,7 @@ fun ToggleSegmentButton(
     activeContentColor: Color = LocalMaterialTheme.current.onPrimary,
     inactiveContentColor: Color = LocalMaterialTheme.current.onSurfaceVariant,
     activeCornerRadius: Dp = 8.dp,
+    inactiveCornerRadius: Dp = 8.dp,
     onClick: () -> Unit,
     iconId: Int,
     contentDesc: String
@@ -65,6 +66,7 @@ fun ToggleSegmentButton(
         activeColor = activeColor,
         inactiveColor = inactiveColor,
         activeCornerRadius = activeCornerRadius,
+        inactiveCornerRadius = inactiveCornerRadius,
         onClick = onClick
     ) {
         Icon(
@@ -238,6 +240,7 @@ private fun ToggleSegmentButtonContainer(
     activeColor: Color,
     inactiveColor: Color,
     activeCornerRadius: Dp,
+    inactiveCornerRadius: Dp = 8.dp,
     onClick: () -> Unit,
     content: @Composable () -> Unit
 ) {
@@ -248,7 +251,7 @@ private fun ToggleSegmentButtonContainer(
         label = ""
     )
     val cornerRadius by animateDpAsState(
-        targetValue = if (active) activeCornerRadius else 8.dp,
+        targetValue = if (active) activeCornerRadius else inactiveCornerRadius,
         animationSpec = spring(stiffness = Spring.StiffnessLow),
         label = ""
     )

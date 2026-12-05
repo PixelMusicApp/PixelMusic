@@ -769,47 +769,6 @@ fun LibraryScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 modifier = Modifier.padding(end = 12.dp)
                             ) {
-                                if (!com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
-                                    Surface(
-                                        onClick = {
-                                            navController.navigateSafely(Screen.RecentlyPlayed.route)
-                                        },
-                                        shape = CircleShape,
-                                        color = MaterialTheme.colorScheme.primaryContainer,
-                                        tonalElevation = 0.dp,
-                                        shadowElevation = 0.dp,
-                                        modifier = Modifier.size(44.dp)
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Icon(
-                                                painter = painterResource(R.drawable.rounded_history_24),
-                                                contentDescription = "History",
-                                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                                modifier = Modifier.size(22.dp)
-                                            )
-                                        }
-                                    }
-                                    Surface(
-                                        onClick = {
-                                            navController.navigateSafely(Screen.SmartMix.route)
-                                        },
-                                        shape = CircleShape,
-                                        color = MaterialTheme.colorScheme.primaryContainer,
-                                        tonalElevation = 0.dp,
-                                        shadowElevation = 0.dp,
-                                        modifier = Modifier.size(44.dp)
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Icon(
-                                                painter = painterResource(R.drawable.rounded_auto_awesome_24),
-                                                contentDescription = "Smart Mix",
-                                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                                modifier = Modifier.size(22.dp)
-                                            )
-                                        }
-                                    }
-                                }
-                                val libraryAvatarName = userProfile.effectiveDisplayName(ytUsername, "Guest")
                                 val isDarkLibraryHeader = com.saurav.pixelmusic.ui.theme.LocalPixelMusicDarkTheme.current
                                 val libraryHeaderPillColor = if (isDarkLibraryHeader) {
                                     androidx.compose.ui.graphics.lerp(
@@ -824,12 +783,53 @@ fun LibraryScreen(
                                         0.22f
                                     ).copy(alpha = 0.90f)
                                 }
+                                if (!com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
+                                    Surface(
+                                        onClick = {
+                                            navController.navigateSafely(Screen.RecentlyPlayed.route)
+                                        },
+                                        shape = CircleShape,
+                                        color = libraryHeaderPillColor,
+                                        tonalElevation = 0.dp,
+                                        shadowElevation = 0.dp,
+                                        modifier = Modifier.size(44.dp)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                painter = painterResource(R.drawable.rounded_history_24),
+                                                contentDescription = "History",
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(22.dp)
+                                            )
+                                        }
+                                    }
+                                    Surface(
+                                        onClick = {
+                                            navController.navigateSafely(Screen.SmartMix.route)
+                                        },
+                                        shape = CircleShape,
+                                        color = libraryHeaderPillColor,
+                                        tonalElevation = 0.dp,
+                                        shadowElevation = 0.dp,
+                                        modifier = Modifier.size(44.dp)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                painter = painterResource(R.drawable.rounded_auto_awesome_24),
+                                                contentDescription = "Smart Mix",
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(22.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                                val libraryAvatarName = userProfile.effectiveDisplayName(ytUsername, "Guest")
                                 Surface(
                                     onClick = {
                                         navController.navigateSafely(Screen.Settings.route)
                                     },
                                     shape = CircleShape,
-                                    color = if (com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) libraryHeaderPillColor else MaterialTheme.colorScheme.primaryContainer,
+                                    color = libraryHeaderPillColor,
                                     tonalElevation = 0.dp,
                                     shadowElevation = 0.dp,
                                     modifier = Modifier.size(44.dp)

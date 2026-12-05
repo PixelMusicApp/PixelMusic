@@ -264,6 +264,9 @@ fun EnhancedSongListItem(
     } else {
         // Actual Song Item Layout
         var applyTextMarquee by remember { mutableStateOf(false) }
+        val latestIsSelectionMode by rememberUpdatedState(isSelectionMode)
+        val latestOnClick by rememberUpdatedState(onClick)
+        val latestOnLongPress by rememberUpdatedState(onLongPress)
 
         Surface(
             modifier = modifier
@@ -285,21 +288,20 @@ fun EnhancedSongListItem(
                         Modifier
                     }
                 )
-                .pointerInput(isSelectionMode) {
+                .pointerInput(Unit) {
                     detectTapGestures(
-                        onTap = { 
-                            if (isSelectionMode) {
-                                // In selection mode, tap toggles selection
-                                onLongPress()
+                        onTap = {
+                            if (latestIsSelectionMode) {
+                                latestOnLongPress()
                             } else {
-                                onClick() 
+                                latestOnClick()
                             }
                         },
                         onLongPress = {
-                            onLongPress()
+                            latestOnLongPress()
                         },
                         onPress = {
-                            if (!isSelectionMode) {
+                            if (!latestIsSelectionMode) {
                                 try {
                                     awaitRelease()
                                 } finally {
