@@ -736,24 +736,8 @@ private suspend fun getSongUrlFromYoutube(
             mimeType.contains("m4a", ignoreCase = true) ||
             mimeType.contains("aac", ignoreCase = true)
 
-        playbackData.clientPlaybackNonce?.takeIf { it.isNotBlank() }?.let {
-            streamingCpnCache[videoId] = it
-        }
-        var trackingPopulated = false
-        playbackData.playbackTracking?.videostatsPlaybackUrl?.baseUrl?.let {
-            playbackTrackingCache[videoId] = it
-            trackingPopulated = true
-        }
-        playbackData.playbackTracking?.videostatsWatchtimeUrl?.baseUrl?.let {
-            watchtimeTrackingCache[videoId] = it
-            trackingPopulated = true
-        }
-        playbackData.playbackTracking?.atrUrl?.baseUrl?.let {
-            atrTrackingCache[videoId] = it
-        }
-        if (trackingPopulated) {
-            trackingCacheUpdated.tryEmit(videoId)
-        }
+        // History tracking URLs are minted from logged-in WEB_REMIX player() in YouTubePlayReporter,
+        // not from InnerTubeXPlayer extractor responses.
 
         if (!requireM4a || isM4a) {
             return@withContext Triple(streamUrl, mimeType, bitrate)

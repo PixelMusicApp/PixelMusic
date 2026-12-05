@@ -1657,16 +1657,56 @@ suspend fun artist(browseId: String): Result<ArtistPage> = runCatching {
         "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_"[Random.Default.nextInt(0, 64)]
     }.joinToString("")
 
+    fun newPlaybackNonce(): String = generateCpn()
+
+    suspend fun playbackTrackingFor(
+        videoId: String,
+        playlistId: String? = null,
+        authState: PlaybackAuthState = accountAuthSnapshot.takeIf { !it.cookie.isNullOrBlank() } ?: currentPlaybackAuthState(),
+    ): PlayerResponse.PlaybackTracking? = runCatching {
+        if (authState.cookie.isNullOrBlank()) return@runCatching null
+        player(
+            videoId = videoId,
+            playlistId = playlistId,
+            client = WEB_REMIX,
+            setLogin = true,
+            authState = authState,
+        ).getOrNull()?.playbackTracking
+    }.getOrNull()
+
     suspend fun registerPlayback(
         playlistId: String? = null,
         playbackTracking: String,
         cpn: String? = generateCpn(),
         authState: PlaybackAuthState = currentPlaybackAuthState(),
     ) = runCatching {
+        val playbackUrl = playbackTracking.replace(
+            "https://s.youtube.com",
+            "https://music.youtube.com",
+        )
         innerTube.registerPlayback(
-            url = playbackTracking,
+            url = playbackUrl,
             playlistId = playlistId,
             cpn = cpn,
+            poToken = null,
+            authState = authState,
+        )
+    }
+
+    suspend fun reportWatchtime(
+        watchtimeTracking: String,
+        cpn: String? = null,
+        customParams: Map<String, String>,
+        authState: PlaybackAuthState = currentPlaybackAuthState(),
+    ) = runCatching {
+        val watchtimeUrl = watchtimeTracking.replace(
+            "https://s.youtube.com",
+            "https://music.youtube.com",
+        )
+        innerTube.reportWatchtime(
+            url = watchtimeUrl,
+            cpn = cpn,
+            customParams = customParams,
             poToken = null,
             authState = authState,
         )
@@ -1684,8 +1724,12 @@ suspend fun artist(browseId: String): Result<ArtistPage> = runCatching {
         isFinal: Boolean = false,
         authState: PlaybackAuthState = currentPlaybackAuthState(),
     ) = runCatching {
+        val watchtimeUrl = watchtimeTracking.replace(
+            "https://s.youtube.com",
+            "https://music.youtube.com",
+        )
         innerTube.registerWatchtime(
-            url = watchtimeTracking,
+            url = watchtimeUrl,
             cpn = cpn,
             playlistId = playlistId,
             st = st,

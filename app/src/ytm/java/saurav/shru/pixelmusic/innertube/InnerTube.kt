@@ -503,6 +503,41 @@ class InnerTube {
         }
     }
 
+    suspend fun reportWatchtime(
+        url: String,
+        cpn: String? = null,
+        customParams: Map<String, String>,
+        poToken: String? = null,
+        client: YouTubeClient = YouTubeClient.WEB_REMIX,
+        authState: PlaybackAuthState = currentAuthState(),
+    ) = withRetry {
+        httpClient.get(url) {
+            ytClient(client, true, authState = authState, includePrettyPrint = false)
+            val nowMs = System.currentTimeMillis().toString()
+            headers {
+                append("X-Goog-Event-Time", nowMs)
+                append("X-Goog-Request-Time", nowMs)
+            }
+            if (!urlHasParam(url, "ver")) {
+                parameter("ver", "2")
+            }
+            if (!urlHasParam(url, "c")) {
+                parameter("c", client.clientName)
+            }
+            if (!cpn.isNullOrBlank() && !urlHasParam(url, "cpn")) {
+                parameter("cpn", cpn)
+            }
+            customParams.forEach { (key, value) ->
+                if (!urlHasParam(url, key)) {
+                    parameter(key, value)
+                }
+            }
+            if (!poToken.isNullOrBlank() && !urlHasParam(url, "pot")) {
+                parameter("pot", poToken)
+            }
+        }
+    }
+
     suspend fun atr(
         url: String,
         cpn: String? = null,

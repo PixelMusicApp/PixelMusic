@@ -115,22 +115,21 @@ class YtmEditionHooks @Inject constructor(
     }
 
     private val hooksScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private val historyMutex = kotlinx.coroutines.sync.Mutex()
     private var scrobbleManager: com.saurav.pixelmusic.data.lastfm.ScrobbleManager? = null
     private var lastfmPrefsJob: Job? = null
-    private var watchtimeJob: Job? = null
-    private var initHistoryJob: Job? = null
-    private var activeHistoryVideoId: String? = null
-    private var activeHistoryPlaylistId: String? = null
-    private var activeHistoryCpn: String? = null
-    private var activeHistoryWatchtimeUrl: String? = null
-    private var activeHistoryAuthState: PlaybackAuthState? = null
-    @Volatile private var activeHistorySource: String? = null
-    private var activeHistoryDurationSec: Float = 0f
-    private var activeHistorySegmentStartSec: Float = 0f
-    private var activeHistoryPrevSegmentStartSec: Float = 0f
-    private var activeHistoryElapsedSec: Float = 0f
-    private var activeHistoryLastTickMs: Long = 0L
+    private var servicePlayer: Player? = null
+    private var serviceCoroutineScope: CoroutineScope = hooksScope
+    private var playReporterListener: Player.Listener? = null
+    private val playReporter: YouTubePlayReporter by lazy {
+        YouTubePlayReporter(
+            scope = { serviceCoroutineScope },
+            positionMs = { servicePlayer?.currentPosition?.coerceAtLeast(0L) ?: 0L },
+            authStateProvider = { resolveAccountHistoryAuthState() },
+            onReportStatus = { step, outcome, videoId, heardMs, usedAuthState ->
+                recordHistoryStatus(step, "webremix", videoId, outcome, heardMs, usedAuthState)
+            }
+        )
+    }
     private var playerBridge: PlayerPixelJamBridge? = null
     private var pixelJamSyncJob: Job? = null
     private var pixelJamRestartJob: Job? = null
@@ -241,24 +240,6 @@ class YtmEditionHooks @Inject constructor(
             }
             runCatching { InnerTubeXPlayer.prewarm() }
         }
-        hooksScope.launch(Dispatchers.IO) {
-            YoutubeHelper.trackingCacheUpdated.collect { updatedVideoId ->
-                historyMutex.withLock {
-                    if (updatedVideoId == activeHistoryVideoId && activeHistorySource != "streaming") {
-                        val cachedPlayback = YoutubeHelper.playbackTrackingCache[updatedVideoId]
-                        val cachedWatchtime = YoutubeHelper.watchtimeTrackingCache[updatedVideoId]
-                        if (!cachedPlayback.isNullOrBlank() || !cachedWatchtime.isNullOrBlank()) {
-                            android.util.Log.d("YtHistory", "Streaming tracking cache filled mid-song for $updatedVideoId; switching to streaming")
-                            startYoutubeHistorySession(
-                                videoId = updatedVideoId,
-                                playlistId = activeHistoryPlaylistId,
-                                durationSec = activeHistoryDurationSec
-                            )
-                        }
-                    }
-                }
-            }
-        }
     }
 
     override fun onServiceCreate(
@@ -266,6 +247,28 @@ class YtmEditionHooks @Inject constructor(
         context: Context,
         serviceScope: CoroutineScope
     ) {
+        playReporterListener?.let { servicePlayer?.removeListener(it) }
+        servicePlayer = player
+        serviceCoroutineScope = serviceScope
+        val listener = object : Player.Listener {
+            override fun onPositionDiscontinuity(
+                oldPosition: Player.PositionInfo,
+                newPosition: Player.PositionInfo,
+                reason: Int
+            ) {
+                if (reason == Player.DISCONTINUITY_REASON_SEEK ||
+                    reason == Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT
+                ) {
+                    playReporter.onJump(
+                        fromMs = oldPosition.positionMs.coerceAtLeast(0L),
+                        toMs = newPosition.positionMs.coerceAtLeast(0L),
+                        sameSong = oldPosition.mediaItemIndex == newPosition.mediaItemIndex
+                    )
+                }
+            }
+        }
+        playReporterListener = listener
+        player.addListener(listener)
         AutoQueueManager.attach(
             player = player,
             context = context,
@@ -370,84 +373,68 @@ class YtmEditionHooks @Inject constructor(
         return null
     }
 
+    private fun resolveYoutubeVideoIdFast(mediaItem: MediaItem?): String? {
+        if (mediaItem == null) return null
+        val extraYtId = mediaItem.mediaMetadata.extras
+            ?.getString(com.saurav.pixelmusic.utils.MediaItemBuilder.EXTERNAL_EXTRA_YOUTUBE_ID)
+            ?.takeIf { it.isNotBlank() }
+        if (extraYtId != null) return extraYtId
+
+        val mediaId = mediaItem.mediaId
+        if (mediaId.startsWith("youtube_")) {
+            return mediaId.removePrefix("youtube_")
+        }
+        val uri = mediaItem.localConfiguration?.uri
+        if (uri?.scheme == "youtube") {
+            return (uri.host ?: uri.toString().removePrefix("youtube://")).takeIf { it.isNotBlank() }
+        }
+        val cacheKey = mediaItem.localConfiguration?.customCacheKey
+        if (!cacheKey.isNullOrBlank() && cacheKey.toLongOrNull() == null && !cacheKey.startsWith("youtube_")) {
+            return cacheKey
+        }
+        return null
+    }
+
     private fun handleYoutubeWatchtimeStateChange(
         isPlaying: Boolean,
         mediaItem: MediaItem?,
         durationMs: Long
     ) {
-        if (YouTube.cookie.isNullOrBlank()) return
-        hooksScope.launch(Dispatchers.IO) {
-            val videoId = resolveYoutubeVideoId(mediaItem)
-            historyMutex.withLock {
-                if (videoId == null) {
-                    flushActiveWatchtime(state = "ended", isFinal = true)
-                    resetActiveHistorySession()
-                    return@withLock
-                }
-                applyYoutubeWatchtimeTransition(
-                    videoId = videoId,
-                    isPlaying = isPlaying,
-                    mediaItem = mediaItem,
-                    durationMs = durationMs
-                )
-            }
+        val loggedIn = !YouTube.cookie.isNullOrBlank()
+        playReporter.isEnabled = loggedIn
+        if (!loggedIn) return
+        val fastId = resolveYoutubeVideoIdFast(mediaItem)
+        if (fastId != null || mediaItem == null) {
+            playReporter.onPlayingChanged(
+                isPlaying = isPlaying,
+                videoId = fastId,
+                durationMs = durationMs,
+                isLocal = mediaItem == null
+            )
+            return
         }
-    }
-
-    @Synchronized
-    private fun applyYoutubeWatchtimeTransition(
-        videoId: String,
-        isPlaying: Boolean,
-        mediaItem: MediaItem?,
-        durationMs: Long
-    ) {
-
-        val isSameVideo = videoId == activeHistoryVideoId
-        if (!isSameVideo) {
-            if (activeHistoryVideoId != null) {
-                flushActiveWatchtime(state = "ended", isFinal = true)
-                resetActiveHistorySession()
-            }
-            if (isPlaying) {
-                val playlistId = mediaItem?.mediaMetadata?.extras?.getString("playlistId")
-                startYoutubeHistorySession(
-                    videoId = videoId,
-                    playlistId = playlistId,
-                    durationSec = (durationMs.coerceAtLeast(0L) / 1000f)
-                )
+        val numericId = mediaItem.mediaId.toLongOrNull()
+        if (numericId != null && numericId < 0L) {
+            hooksScope.launch(Dispatchers.IO) {
+                val resolvedId = resolveYoutubeVideoId(mediaItem)
+                withContext(Dispatchers.Main) {
+                    playReporter.onPlayingChanged(
+                        isPlaying = isPlaying,
+                        videoId = resolvedId,
+                        durationMs = durationMs,
+                        isLocal = resolvedId == null
+                    )
+                }
             }
         } else {
-            if (durationMs > 0L && activeHistoryDurationSec <= 0f) {
-                activeHistoryDurationSec = durationMs / 1000f
-            }
-            if (isPlaying) {
-                if (activeHistoryLastTickMs == 0L) {
-                    activeHistoryLastTickMs = System.currentTimeMillis()
-                    activeHistorySegmentStartSec = activeHistoryElapsedSec
-                }
-                startPeriodicWatchtimeReporting()
-            } else {
-                flushActiveWatchtime(state = "paused", isFinal = false)
-                watchtimeJob?.cancel()
-                watchtimeJob = null
-                activeHistoryLastTickMs = 0L
-            }
+            playReporter.onPlayingChanged(
+                isPlaying = isPlaying,
+                videoId = null,
+                durationMs = durationMs,
+                isLocal = true
+            )
         }
     }
-
-    private fun appendFexpParam(url: String?, fexp: String?): String? {
-        if (url.isNullOrBlank() || fexp.isNullOrBlank()) return url
-        if (url.contains("?fexp=") || url.contains("&fexp=")) return url
-        val sep = if (url.contains("?")) "&" else "?"
-        return "$url${sep}fexp=${android.net.Uri.encode(fexp)}"
-    }
-
-    private fun formatSec(sec: Float): String =
-        String.format(java.util.Locale.US, "%.3f", sec)
-
-    private fun extractCpnFromUrl(url: String?): String? =
-        url?.let { runCatching { android.net.Uri.parse(it).getQueryParameter("cpn") }.getOrNull() }
-            ?.takeIf { it.isNotBlank() }
 
     private fun resolveAccountHistoryAuthState(): PlaybackAuthState {
         val snapshot = YouTube.accountAuthSnapshot
@@ -463,6 +450,7 @@ class YtmEditionHooks @Inject constructor(
         source: String,
         videoId: String,
         outcome: String,
+        heardMs: Long,
         usedAuthState: PlaybackAuthState
     ) {
         val snapshotVisitor = YouTube.accountAuthSnapshot.visitorData
@@ -472,293 +460,16 @@ class YtmEditionHooks @Inject constructor(
             usedAuthState.visitorData == snapshotVisitor && globalVisitor == snapshotVisitor -> "visitor match"
             else -> "visitor mismatch"
         }
+        val heardSec = String.format(java.util.Locale.US, "%.1fs", heardMs / 1000.0)
         val timeStr = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date())
-        YoutubeHelper.lastHistoryReportStatus.value = "$step $outcome ($source • $visitorStatus • $videoId @ $timeStr)"
-    }
-
-    private fun startYoutubeHistorySession(
-        videoId: String,
-        playlistId: String?,
-        durationSec: Float
-    ) {
-        initHistoryJob?.cancel()
-        val sessionAuthState = resolveAccountHistoryAuthState()
-        val cachedPlayback = YoutubeHelper.playbackTrackingCache[videoId]
-        val cachedWatchtime = YoutubeHelper.watchtimeTrackingCache[videoId]
-        val cachedAtr = YoutubeHelper.atrTrackingCache[videoId]
-        val hasStreamingCache = !cachedPlayback.isNullOrBlank() || !cachedWatchtime.isNullOrBlank()
-        val source = if (hasStreamingCache) "streaming" else "webremix"
-        val initialCpn = if (hasStreamingCache) {
-            extractCpnFromUrl(cachedPlayback)
-                ?: extractCpnFromUrl(cachedWatchtime)
-                ?: extractCpnFromUrl(cachedAtr)
-                ?: YoutubeHelper.streamingCpnCache[videoId]
-        } else {
-            YouTube.generateCpn()
-        }
-
-        activeHistoryVideoId = videoId
-        activeHistoryPlaylistId = playlistId
-        activeHistorySource = source
-        activeHistoryCpn = initialCpn
-        activeHistoryAuthState = sessionAuthState
-        activeHistoryDurationSec = durationSec
-        activeHistoryElapsedSec = 0f
-        activeHistorySegmentStartSec = 5.54f
-        activeHistoryPrevSegmentStartSec = 0f
-        activeHistoryLastTickMs = System.currentTimeMillis()
-        activeHistoryWatchtimeUrl = null
-
-        initHistoryJob = hooksScope.launch(Dispatchers.IO) {
-            var rawPlaybackUrl: String? = if (hasStreamingCache) cachedPlayback else null
-            var rawWatchtimeUrl: String? = if (hasStreamingCache) cachedWatchtime else null
-            var rawAtrUrl: String? = if (hasStreamingCache) cachedAtr else null
-            var playbackUrl: String? = rawPlaybackUrl
-            var watchtimeUrl: String? = rawWatchtimeUrl
-            var atrUrl: String? = rawAtrUrl
-            var cpn: String? = initialCpn
-
-            if (playbackUrl.isNullOrBlank() || watchtimeUrl.isNullOrBlank() || atrUrl.isNullOrBlank()) {
-                // Mint logged-in WEB_REMIX player() with session's existing CPN & account authState to fill any missing URLs
-                val mintCpn = cpn ?: YouTube.generateCpn()
-                val resp = YouTube.player(
-                    videoId = videoId,
-                    playlistId = playlistId,
-                    cpn = mintCpn,
-                    client = YouTubeClient.WEB_REMIX,
-                    setLogin = true,
-                    authState = sessionAuthState
-                ).getOrNull()
-
-                val fexp = resp?.streamingData?.serverAbrStreamingUrl
-                    ?.let { runCatching { android.net.Uri.parse(it).getQueryParameter("fexp") }.getOrNull() }
-                    ?.takeIf { it.isNotBlank() }
-
-                val mintedPlayback = resp?.playbackTracking?.videostatsPlaybackUrl?.baseUrl
-                val mintedWatchtime = resp?.playbackTracking?.videostatsWatchtimeUrl?.baseUrl
-                val mintedAtr = resp?.playbackTracking?.atrUrl?.baseUrl
-
-                if (playbackUrl.isNullOrBlank() && !mintedPlayback.isNullOrBlank()) {
-                    rawPlaybackUrl = mintedPlayback
-                    playbackUrl = appendFexpParam(mintedPlayback, fexp)
-                }
-                if (watchtimeUrl.isNullOrBlank() && !mintedWatchtime.isNullOrBlank()) {
-                    rawWatchtimeUrl = mintedWatchtime
-                    watchtimeUrl = appendFexpParam(mintedWatchtime, fexp)
-                }
-                if (atrUrl.isNullOrBlank() && !mintedAtr.isNullOrBlank()) {
-                    rawAtrUrl = mintedAtr
-                    atrUrl = appendFexpParam(mintedAtr, fexp)
-                }
-                if (cpn.isNullOrBlank()) {
-                    cpn = mintCpn
-                }
-            }
-
-            if (activeHistoryVideoId != videoId || activeHistorySource != source) return@launch
-            activeHistoryWatchtimeUrl = watchtimeUrl
-            activeHistoryCpn = cpn
-
-            UmihiHelper.printd("YtHistory: session videoId=$videoId source=$source cpn=${cpn ?: "<none>"}")
-            UmihiHelper.printd("YtHistory: raw playbackUrl=${rawPlaybackUrl ?: "<null>"}")
-            UmihiHelper.printd("YtHistory: raw watchtimeUrl=${rawWatchtimeUrl ?: "<null>"}")
-            UmihiHelper.printd("YtHistory: raw atrUrl=${rawAtrUrl ?: "<null>"}")
-
-            // (a) GET videostatsPlaybackUrl
-            if (!playbackUrl.isNullOrBlank()) {
-                YouTube.registerPlayback(
-                    playlistId = playlistId,
-                    playbackTracking = playbackUrl,
-                    cpn = cpn,
-                    authState = sessionAuthState
-                ).onFailure {
-                    UmihiHelper.printe("YtHistory: playback ($source) failed for $videoId: ${it.message}")
-                    recordHistoryStatus("playback", source, videoId, "err: ${it.message}", sessionAuthState)
-                }.onSuccess { resp ->
-                    val finalUrl = resp.call.request.url.toString()
-                    UmihiHelper.printd("YtHistory: playback ($source) HTTP ${resp.status.value} finalUrl=$finalUrl")
-                    recordHistoryStatus("playback", source, videoId, "HTTP ${resp.status.value}", sessionAuthState)
-                }
-            }
-
-            // (b) GET watchtime URL with st=0, et=5.54
-            if (!watchtimeUrl.isNullOrBlank()) {
-                YouTube.registerWatchtime(
-                    playlistId = playlistId,
-                    watchtimeTracking = watchtimeUrl,
-                    cpn = cpn,
-                    st = "0",
-                    et = "5.54",
-                    cmt = "5.54",
-                    durationSec = durationSec,
-                    state = "playing",
-                    isFinal = false,
-                    authState = sessionAuthState
-                ).onFailure {
-                    UmihiHelper.printe("YtHistory: initial watchtime ($source) failed for $videoId: ${it.message}")
-                }.onSuccess { resp ->
-                    val finalUrl = resp.call.request.url.toString()
-                    UmihiHelper.printd("YtHistory: initial watchtime ($source) HTTP ${resp.status.value} finalUrl=$finalUrl")
-                }
-            }
-
-            // (c) After ~5 seconds, POST atrUrl
-            delay(5_000L)
-            if (activeHistoryVideoId != videoId || activeHistorySource != source) return@launch
-            if (!atrUrl.isNullOrBlank()) {
-                YouTube.atr(
-                    atrTracking = atrUrl,
-                    cpn = cpn,
-                    playlistId = playlistId,
-                    authState = sessionAuthState
-                ).onFailure {
-                    UmihiHelper.printe("YtHistory: atr ($source) failed for $videoId: ${it.message}")
-                    recordHistoryStatus("atr", source, videoId, "err: ${it.message}", sessionAuthState)
-                }.onSuccess { resp ->
-                    val finalUrl = resp.call.request.url.toString()
-                    UmihiHelper.printd("YtHistory: atr ($source) HTTP ${resp.status.value} finalUrl=$finalUrl")
-                    recordHistoryStatus("atr", source, videoId, "HTTP ${resp.status.value}", sessionAuthState)
-                }
-            }
-
-            // (d) GET watchtime URL with comma-separated segment lists st="0,5.54", et="5.54,<elapsed>"
-            val now = System.currentTimeMillis()
-            if (activeHistoryLastTickMs > 0L) {
-                activeHistoryElapsedSec += ((now - activeHistoryLastTickMs).coerceAtLeast(0L)) / 1000f
-                activeHistoryLastTickMs = now
-            }
-            val elapsed = activeHistoryElapsedSec.coerceAtLeast(5.54f)
-            val elapsedStr = formatSec(elapsed)
-            if (!watchtimeUrl.isNullOrBlank()) {
-                YouTube.registerWatchtime(
-                    playlistId = playlistId,
-                    watchtimeTracking = watchtimeUrl,
-                    cpn = cpn,
-                    st = "0,5.54",
-                    et = "5.54,$elapsedStr",
-                    cmt = elapsedStr,
-                    durationSec = durationSec,
-                    state = "playing",
-                    isFinal = false,
-                    authState = sessionAuthState
-                ).onFailure {
-                    UmihiHelper.printe("YtHistory: watchtime init2 ($source) failed for $videoId: ${it.message}")
-                }.onSuccess { resp ->
-                    val finalUrl = resp.call.request.url.toString()
-                    UmihiHelper.printd("YtHistory: watchtime init2 ($source) HTTP ${resp.status.value} finalUrl=$finalUrl")
-                    recordHistoryStatus("watchtime", source, videoId, "HTTP ${resp.status.value}", sessionAuthState)
-                }
-                activeHistoryPrevSegmentStartSec = 5.54f
-                activeHistorySegmentStartSec = elapsed
-            }
-        }
-        startPeriodicWatchtimeReporting()
-    }
-
-    private fun startPeriodicWatchtimeReporting() {
-        if (watchtimeJob?.isActive == true) return
-        watchtimeJob = hooksScope.launch(Dispatchers.IO) {
-            delay(30_000L)
-            while (isActive && activeHistoryVideoId != null) {
-                flushActiveWatchtime(state = "playing", isFinal = false)
-                delay(30_000L)
-            }
-        }
-    }
-
-    private fun flushActiveWatchtime(state: String, isFinal: Boolean) {
-        val videoId = activeHistoryVideoId ?: return
-        val cpn = activeHistoryCpn
-        val source = activeHistorySource ?: "streaming"
-        val sessionAuthState = activeHistoryAuthState ?: resolveAccountHistoryAuthState()
-        val watchtimeUrl = activeHistoryWatchtimeUrl ?: return
-        val now = System.currentTimeMillis()
-        if (activeHistoryLastTickMs > 0L) {
-            val deltaSec = ((now - activeHistoryLastTickMs).coerceAtLeast(0L)) / 1000f
-            activeHistoryElapsedSec += deltaSec
-            activeHistoryLastTickMs = now
-        }
-        val playlistId = activeHistoryPlaylistId
-        val durationSec = activeHistoryDurationSec
-
-        if (isFinal) {
-            val fullSec = if (durationSec > 0f) durationSec else activeHistoryElapsedSec
-            val fullStr = formatSec(fullSec)
-            hooksScope.launch(Dispatchers.IO) {
-                YouTube.registerWatchtime(
-                    playlistId = playlistId,
-                    watchtimeTracking = watchtimeUrl,
-                    cpn = cpn,
-                    st = fullStr,
-                    et = fullStr,
-                    cmt = fullStr,
-                    durationSec = durationSec,
-                    state = state,
-                    isFinal = true,
-                    authState = sessionAuthState
-                ).onFailure {
-                    UmihiHelper.printe("YtHistory: watchtime(final, $source) failed for $videoId: ${it.message}")
-                }.onSuccess { resp ->
-                    val finalUrl = resp.call.request.url.toString()
-                    UmihiHelper.printd("YtHistory: watchtime(final, $source) HTTP ${resp.status.value} finalUrl=$finalUrl")
-                    recordHistoryStatus("watchtime(final)", source, videoId, "HTTP ${resp.status.value}", sessionAuthState)
-                }
-            }
-            return
-        }
-
-        val segStart = activeHistorySegmentStartSec
-        val segEnd = activeHistoryElapsedSec.coerceAtLeast(segStart)
-        if ((segEnd - segStart) < 2f) return
-        val prevStartStr = formatSec(activeHistoryPrevSegmentStartSec)
-        val segStartStr = formatSec(segStart)
-        val segEndStr = formatSec(segEnd)
-        activeHistoryPrevSegmentStartSec = segStart
-        activeHistorySegmentStartSec = segEnd
-
-        hooksScope.launch(Dispatchers.IO) {
-            YouTube.registerWatchtime(
-                playlistId = playlistId,
-                watchtimeTracking = watchtimeUrl,
-                cpn = cpn,
-                st = "$prevStartStr,$segStartStr",
-                et = "$segStartStr,$segEndStr",
-                cmt = segEndStr,
-                durationSec = durationSec,
-                state = state,
-                isFinal = false,
-                authState = sessionAuthState
-            ).onFailure {
-                UmihiHelper.printe("YtHistory: watchtime(flush, $source) failed for $videoId: ${it.message}")
-            }.onSuccess { resp ->
-                val finalUrl = resp.call.request.url.toString()
-                UmihiHelper.printd("YtHistory: watchtime(flush, $source) HTTP ${resp.status.value} finalUrl=$finalUrl")
-                recordHistoryStatus("watchtime", source, videoId, "HTTP ${resp.status.value}", sessionAuthState)
-            }
-        }
-    }
-
-    private fun resetActiveHistorySession() {
-        initHistoryJob?.cancel()
-        initHistoryJob = null
-        watchtimeJob?.cancel()
-        watchtimeJob = null
-        activeHistoryVideoId = null
-        activeHistoryPlaylistId = null
-        activeHistoryCpn = null
-        activeHistoryWatchtimeUrl = null
-        activeHistoryAuthState = null
-        activeHistorySource = null
-        activeHistoryDurationSec = 0f
-        activeHistorySegmentStartSec = 0f
-        activeHistoryPrevSegmentStartSec = 0f
-        activeHistoryElapsedSec = 0f
-        activeHistoryLastTickMs = 0L
+        YoutubeHelper.lastHistoryReportStatus.value = "$step $outcome ($source • heard $heardSec • $visitorStatus • $videoId @ $timeStr)"
     }
 
     override fun onServiceDestroy(player: Player) {
-        flushActiveWatchtime(state = "ended", isFinal = true)
-        resetActiveHistorySession()
+        playReporter.onSongStop()
+        playReporterListener?.let { servicePlayer?.removeListener(it) }
+        playReporterListener = null
+        servicePlayer = null
         lastfmPrefsJob?.cancel()
         lastfmPrefsJob = null
         scrobbleManager?.destroy()
@@ -2364,10 +2075,7 @@ class YtmEditionHooks @Inject constructor(
         YoutubeHelper.getBitrateForCachedUrl(videoId) to YoutubeHelper.getMimeTypeForCachedUrl(videoId)
 
     override suspend fun registerYoutubePlayback(videoId: String, playlistId: String?) {
-        // Handled continuously with playback + watchtime pings via handleYoutubeWatchtimeStateChange
-        if (activeHistoryVideoId == videoId) return
-        if (YouTube.cookie.isNullOrBlank()) return
-        startYoutubeHistorySession(videoId = videoId, playlistId = playlistId, durationSec = 0f)
+        // Handled by YouTubePlayReporter after 30s of accumulated playing time via onServicePlayerStateChanged
     }
 
     override suspend fun resolvePlayerErrorFallbackUrl(
