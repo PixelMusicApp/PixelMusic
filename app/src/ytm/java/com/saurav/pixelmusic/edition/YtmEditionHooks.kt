@@ -30,6 +30,7 @@ import com.saurav.pixelmusic.data.remote.youtube.AutoQueueManager
 import com.saurav.pixelmusic.data.remote.youtube.DatastoreRepository
 import com.saurav.pixelmusic.data.remote.youtube.ExoCache
 import com.saurav.pixelmusic.data.remote.youtube.QueuePreloadManager
+import com.saurav.pixelmusic.data.remote.youtube.UmihiHelper
 import com.saurav.pixelmusic.data.remote.youtube.YoutubeHelper
 import com.saurav.pixelmusic.data.remote.youtube.toNativeSong
 import com.saurav.pixelmusic.data.remote.youtube.upgradeThumbnailUrlToHighQuality
@@ -509,12 +510,18 @@ class YtmEditionHooks @Inject constructor(
         activeHistoryWatchtimeUrl = null
 
         initHistoryJob = hooksScope.launch(Dispatchers.IO) {
+            val rawPlaybackUrl: String?
+            val rawWatchtimeUrl: String?
+            val rawAtrUrl: String?
             val playbackUrl: String?
             val watchtimeUrl: String?
             val atrUrl: String?
             val cpn: String?
 
             if (hasStreamingCache) {
+                rawPlaybackUrl = cachedPlayback
+                rawWatchtimeUrl = cachedWatchtime
+                rawAtrUrl = cachedAtr
                 playbackUrl = cachedPlayback
                 watchtimeUrl = cachedWatchtime
                 atrUrl = cachedAtr
@@ -535,15 +542,23 @@ class YtmEditionHooks @Inject constructor(
                     ?.let { runCatching { android.net.Uri.parse(it).getQueryParameter("fexp") }.getOrNull() }
                     ?.takeIf { it.isNotBlank() }
 
-                playbackUrl = appendFexpParam(resp?.playbackTracking?.videostatsPlaybackUrl?.baseUrl, fexp)
-                watchtimeUrl = appendFexpParam(resp?.playbackTracking?.videostatsWatchtimeUrl?.baseUrl, fexp)
-                atrUrl = appendFexpParam(resp?.playbackTracking?.atrUrl?.baseUrl, fexp)
+                rawPlaybackUrl = resp?.playbackTracking?.videostatsPlaybackUrl?.baseUrl
+                rawWatchtimeUrl = resp?.playbackTracking?.videostatsWatchtimeUrl?.baseUrl
+                rawAtrUrl = resp?.playbackTracking?.atrUrl?.baseUrl
+                playbackUrl = appendFexpParam(rawPlaybackUrl, fexp)
+                watchtimeUrl = appendFexpParam(rawWatchtimeUrl, fexp)
+                atrUrl = appendFexpParam(rawAtrUrl, fexp)
                 cpn = fallbackCpn
             }
 
             if (activeHistoryVideoId != videoId || activeHistorySource != source) return@launch
             activeHistoryWatchtimeUrl = watchtimeUrl
             activeHistoryCpn = cpn
+
+            UmihiHelper.printd("YtHistory: session videoId=$videoId source=$source cpn=${cpn ?: "<none>"}")
+            UmihiHelper.printd("YtHistory: raw playbackUrl=${rawPlaybackUrl ?: "<null>"}")
+            UmihiHelper.printd("YtHistory: raw watchtimeUrl=${rawWatchtimeUrl ?: "<null>"}")
+            UmihiHelper.printd("YtHistory: raw atrUrl=${rawAtrUrl ?: "<null>"}")
 
             // (a) GET videostatsPlaybackUrl
             if (!playbackUrl.isNullOrBlank()) {
@@ -553,10 +568,11 @@ class YtmEditionHooks @Inject constructor(
                     cpn = cpn,
                     authState = sessionAuthState
                 ).onFailure {
-                    android.util.Log.w("YtHistory", "registerPlayback ($source) failed for $videoId: ${it.message}")
+                    UmihiHelper.printe("YtHistory: playback ($source) failed for $videoId: ${it.message}")
                     recordHistoryStatus("playback", source, videoId, "err: ${it.message}", sessionAuthState)
                 }.onSuccess { resp ->
-                    android.util.Log.d("YtHistory", "registerPlayback ($source) HTTP ${resp.status.value} for $videoId")
+                    val finalUrl = resp.call.request.url.toString()
+                    UmihiHelper.printd("YtHistory: playback ($source) HTTP ${resp.status.value} finalUrl=$finalUrl")
                     recordHistoryStatus("playback", source, videoId, "HTTP ${resp.status.value}", sessionAuthState)
                 }
             }
@@ -575,9 +591,10 @@ class YtmEditionHooks @Inject constructor(
                     isFinal = false,
                     authState = sessionAuthState
                 ).onFailure {
-                    android.util.Log.w("YtHistory", "initial watchtime ($source) failed for $videoId: ${it.message}")
+                    UmihiHelper.printe("YtHistory: initial watchtime ($source) failed for $videoId: ${it.message}")
                 }.onSuccess { resp ->
-                    android.util.Log.d("YtHistory", "initial watchtime ($source) HTTP ${resp.status.value} for $videoId")
+                    val finalUrl = resp.call.request.url.toString()
+                    UmihiHelper.printd("YtHistory: initial watchtime ($source) HTTP ${resp.status.value} finalUrl=$finalUrl")
                 }
             }
 
@@ -591,10 +608,11 @@ class YtmEditionHooks @Inject constructor(
                     playlistId = playlistId,
                     authState = sessionAuthState
                 ).onFailure {
-                    android.util.Log.w("YtHistory", "atr ($source) failed for $videoId: ${it.message}")
+                    UmihiHelper.printe("YtHistory: atr ($source) failed for $videoId: ${it.message}")
                     recordHistoryStatus("atr", source, videoId, "err: ${it.message}", sessionAuthState)
                 }.onSuccess { resp ->
-                    android.util.Log.d("YtHistory", "atr ($source) HTTP ${resp.status.value} for $videoId")
+                    val finalUrl = resp.call.request.url.toString()
+                    UmihiHelper.printd("YtHistory: atr ($source) HTTP ${resp.status.value} finalUrl=$finalUrl")
                     recordHistoryStatus("atr", source, videoId, "HTTP ${resp.status.value}", sessionAuthState)
                 }
             }
@@ -620,9 +638,10 @@ class YtmEditionHooks @Inject constructor(
                     isFinal = false,
                     authState = sessionAuthState
                 ).onFailure {
-                    android.util.Log.w("YtHistory", "watchtime init2 ($source) failed for $videoId: ${it.message}")
+                    UmihiHelper.printe("YtHistory: watchtime init2 ($source) failed for $videoId: ${it.message}")
                 }.onSuccess { resp ->
-                    android.util.Log.d("YtHistory", "watchtime init2 ($source) HTTP ${resp.status.value} for $videoId")
+                    val finalUrl = resp.call.request.url.toString()
+                    UmihiHelper.printd("YtHistory: watchtime init2 ($source) HTTP ${resp.status.value} finalUrl=$finalUrl")
                     recordHistoryStatus("watchtime", source, videoId, "HTTP ${resp.status.value}", sessionAuthState)
                 }
                 activeHistoryPrevSegmentStartSec = 5.54f
@@ -674,8 +693,10 @@ class YtmEditionHooks @Inject constructor(
                     isFinal = true,
                     authState = sessionAuthState
                 ).onFailure {
-                    android.util.Log.w("YtHistory", "registerWatchtime(final, $source) failed for $videoId: ${it.message}")
+                    UmihiHelper.printe("YtHistory: watchtime(final, $source) failed for $videoId: ${it.message}")
                 }.onSuccess { resp ->
+                    val finalUrl = resp.call.request.url.toString()
+                    UmihiHelper.printd("YtHistory: watchtime(final, $source) HTTP ${resp.status.value} finalUrl=$finalUrl")
                     recordHistoryStatus("watchtime(final)", source, videoId, "HTTP ${resp.status.value}", sessionAuthState)
                 }
             }
@@ -704,8 +725,10 @@ class YtmEditionHooks @Inject constructor(
                 isFinal = false,
                 authState = sessionAuthState
             ).onFailure {
-                android.util.Log.w("YtHistory", "registerWatchtime ($source) failed for $videoId: ${it.message}")
+                UmihiHelper.printe("YtHistory: watchtime(flush, $source) failed for $videoId: ${it.message}")
             }.onSuccess { resp ->
+                val finalUrl = resp.call.request.url.toString()
+                UmihiHelper.printd("YtHistory: watchtime(flush, $source) HTTP ${resp.status.value} finalUrl=$finalUrl")
                 recordHistoryStatus("watchtime", source, videoId, "HTTP ${resp.status.value}", sessionAuthState)
             }
         }
