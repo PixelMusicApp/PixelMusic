@@ -446,6 +446,8 @@ fun PillarsPlayerLayout(
                         .graphicsLayer {
                             val aodFade = (1f - params.aodTransitionProgressProvider() * 2.2f).coerceIn(0f, 1f)
                             alpha = morphTracker.evaluate(params.expansionFractionProvider()).nonArtAlpha * aodFade
+                            shape = androidx.compose.foundation.shape.CircleShape
+                            clip = true
                         }
                 )
             }

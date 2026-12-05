@@ -831,14 +831,16 @@ internal fun StyleFavoriteButton(
         label = "favScale"
     )
 
-    Surface(
+    Box(
         modifier = modifier
             .size(size)
             .graphicsLayer {
                 scaleX = popScale
                 scaleY = popScale
+                shape = CircleShape
+                clip = true
             }
-            .clip(CircleShape)
+            .background(bgColor, CircleShape)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -847,19 +849,16 @@ internal fun StyleFavoriteButton(
                     onClick()
                 }
             ),
-        shape = CircleShape,
-        color = bgColor
+        contentAlignment = Alignment.Center
     ) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(
-                painter = painterResource(
-                    if (isFavorite) R.drawable.round_favorite_24 else R.drawable.rounded_favorite_24
-                ),
-                contentDescription = "Favorite",
-                tint = tintColor,
-                modifier = Modifier.size(iconSize)
-            )
-        }
+        Icon(
+            painter = painterResource(
+                if (isFavorite) R.drawable.round_favorite_24 else R.drawable.rounded_favorite_24
+            ),
+            contentDescription = "Favorite",
+            tint = tintColor,
+            modifier = Modifier.size(iconSize)
+        )
     }
 }
 
