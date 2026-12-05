@@ -319,7 +319,12 @@ fun LibrarySongsTabPaginated(
     bottomBarHeight: Dp,
     onMoreOptionsClick: (Song) -> Unit,
     isRefreshing: Boolean,
-    onRefresh: () -> Unit
+    onRefresh: () -> Unit,
+    isSelectionMode: Boolean = false,
+    selectedSongIds: Set<String> = emptySet(),
+    onSongLongPress: (Song) -> Unit = {},
+    onSongSelectionToggle: (Song) -> Unit = {},
+    getSelectionIndex: (String) -> Int? = { null }
 ) {
     val listState = rememberLazyListState()
     val isMotionBlurEnabled by playerViewModel.userPreferencesRepository.uiMotionBlurEnabledFlow.collectAsStateWithLifecycle(initialValue = true)
@@ -469,6 +474,17 @@ fun LibrarySongsTabPaginated(
                                         { playerViewModel.showAndPlaySongFromLibrary(song) }
                                     }
 
+                                    val isSelected = selectedSongIds.contains(song.id)
+                                    val rememberedOnLongPress: () -> Unit = remember(song, isSelectionMode, onSongSelectionToggle, onSongLongPress) {
+                                        {
+                                            if (isSelectionMode) {
+                                                onSongSelectionToggle(song)
+                                            } else {
+                                                onSongLongPress(song)
+                                            }
+                                        }
+                                    }
+
                                     EnhancedSongListItem(
                                         modifier = itemModifier,
                                         song = song,
@@ -476,6 +492,10 @@ fun LibrarySongsTabPaginated(
                                         isCurrentSong = stablePlayerState.currentSong?.id == song.id,
                                         isLoading = false,
                                         customShape = itemShape,
+                                        isSelected = isSelected,
+                                        selectionIndex = if (isSelected) getSelectionIndex(song.id) else null,
+                                        isSelectionMode = isSelectionMode,
+                                        onLongPress = rememberedOnLongPress,
                                         onMoreOptionsClick = rememberedOnMoreOptionsClick,
                                         onClick = rememberedOnClick
                                     )

@@ -288,21 +288,23 @@ fun SongInfoBottomSheet(
                                     text = song.title
                                 )
                             }
-                            FilledTonalIconButton(
-                                modifier = Modifier
-                                    .fillMaxHeight()
-                                    .padding(vertical = 6.dp),
-                                colors = IconButtonDefaults.filledTonalIconButtonColors(
-                                    containerColor = MaterialTheme.colorScheme.surfaceBright,
-                                    contentColor = MaterialTheme.colorScheme.onSurface
-                                ),
-                                onClick = { showEditSheet = true },
-                            ) {
-                                Icon(
-                                    modifier = Modifier.padding(horizontal = 8.dp),
-                                    imageVector = Icons.Rounded.Edit,
-                                    contentDescription = stringResource(R.string.cd_edit_song_metadata)
-                                )
+                            if (com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
+                                FilledTonalIconButton(
+                                    modifier = Modifier
+                                        .fillMaxHeight()
+                                        .padding(vertical = 6.dp),
+                                    colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                        containerColor = MaterialTheme.colorScheme.surfaceBright,
+                                        contentColor = MaterialTheme.colorScheme.onSurface
+                                    ),
+                                    onClick = { showEditSheet = true },
+                                ) {
+                                    Icon(
+                                        modifier = Modifier.padding(horizontal = 8.dp),
+                                        imageVector = Icons.Rounded.Edit,
+                                        contentDescription = stringResource(R.string.cd_edit_song_metadata)
+                                    )
+                                }
                             }
                         }
                     }
@@ -535,40 +537,92 @@ fun SongInfoBottomSheet(
                                                     Text(stringResource(R.string.shortcut_playlist_short))
                                                 }
 
-                                                FilledTonalButton(
-                                                    modifier = Modifier
-                                                        .weight(0.5f)
-                                                        .heightIn(min = 66.dp),
-                                                    colors = ButtonDefaults.filledTonalButtonColors(
-                                                        containerColor = MaterialTheme.colorScheme.errorContainer,
-                                                        contentColor = MaterialTheme.colorScheme.onErrorContainer
-                                                    ),
-                                                    shape = CircleShape,
-                                                    onClick = {
-                                                        if (isFromPlaylist) {
-                                                            smoothDismiss { removeFromListTrigger() }
-                                                        } else {
-                                                            (context as? Activity)?.let { activity ->
-                                                                onDeleteFromDevice(activity, song) { result ->
-                                                                    if (result) {
-                                                                        smoothDismiss(null)
+                                                if (isFromPlaylist || com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
+                                                    FilledTonalButton(
+                                                        modifier = Modifier
+                                                            .weight(0.5f)
+                                                            .heightIn(min = 66.dp),
+                                                        colors = ButtonDefaults.filledTonalButtonColors(
+                                                            containerColor = MaterialTheme.colorScheme.errorContainer,
+                                                            contentColor = MaterialTheme.colorScheme.onErrorContainer
+                                                        ),
+                                                        shape = CircleShape,
+                                                        onClick = {
+                                                            if (isFromPlaylist) {
+                                                                smoothDismiss { removeFromListTrigger() }
+                                                            } else {
+                                                                (context as? Activity)?.let { activity ->
+                                                                    onDeleteFromDevice(activity, song) { result ->
+                                                                        if (result) {
+                                                                            smoothDismiss(null)
+                                                                        }
                                                                     }
                                                                 }
                                                             }
                                                         }
+                                                    ) {
+                                                        Icon(
+                                                            painter = painterResource(R.drawable.rounded_delete_forever_24),
+                                                            contentDescription = stringResource(if (isFromPlaylist) R.string.presentation_batch_e_cd_remove_from_playlist else R.string.delete_action)
+                                                        )
+                                                        Spacer(Modifier.width(8.dp))
+                                                        Text(
+                                                            stringResource(if (isFromPlaylist) R.string.presentation_batch_e_cd_remove_from_playlist else R.string.delete_action),
+                                                            maxLines = 1,
+                                                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                                        )
                                                     }
-                                                ) {
-                                                    Icon(
-                                                        painter = painterResource(R.drawable.rounded_delete_forever_24),
-                                                        contentDescription = stringResource(if (isFromPlaylist) R.string.presentation_batch_e_cd_remove_from_playlist else R.string.delete_action)
-                                                    )
-                                                    Spacer(Modifier.width(8.dp))
-                                                    Text(
-                                                        stringResource(if (isFromPlaylist) R.string.presentation_batch_e_cd_remove_from_playlist else R.string.delete_action),
-                                                        maxLines = 1,
-                                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                                                    )
+                                                } else {
+                                                    FilledTonalButton(
+                                                        modifier = Modifier
+                                                            .weight(0.5f)
+                                                            .heightIn(min = 66.dp),
+                                                        colors = ButtonDefaults.filledTonalButtonColors(
+                                                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                                        ),
+                                                        shape = CircleShape,
+                                                        onClick = {
+                                                            playerViewModel.downloadSelectedSongs(listOf(song))
+                                                            smoothDismiss(null)
+                                                        }
+                                                    ) {
+                                                        Icon(
+                                                            painter = painterResource(R.drawable.rounded_download_24),
+                                                            contentDescription = "Download"
+                                                        )
+                                                        Spacer(Modifier.width(8.dp))
+                                                        Text(
+                                                            "Download",
+                                                            maxLines = 1,
+                                                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                                        )
+                                                    }
                                                 }
+                                            }
+                                        }
+
+                                        if (isFromPlaylist && !com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
+                                            FilledTonalButton(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .heightIn(min = 60.dp),
+                                                colors = ButtonDefaults.filledTonalButtonColors(
+                                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                                ),
+                                                shape = CircleShape,
+                                                onClick = {
+                                                    playerViewModel.downloadSelectedSongs(listOf(song))
+                                                    smoothDismiss(null)
+                                                }
+                                            ) {
+                                                Icon(
+                                                    painter = painterResource(R.drawable.rounded_download_24),
+                                                    contentDescription = "Download"
+                                                )
+                                                Spacer(Modifier.width(8.dp))
+                                                Text("Download")
                                             }
                                         }
 
@@ -821,28 +875,30 @@ fun SongInfoBottomSheet(
         }
     }
 
-    EditSongSheet(
-        visible = showEditSheet,
-        song = song,
-        onDismiss = { showEditSheet = false },
-        onSave = { title, artist, album, albumArtist, composer, genre, lyrics, trackNumber, discNumber, replayGainTrackGainDb, replayGainAlbumGainDb, coverArt ->
-            onEditSong(
-                title,
-                artist,
-                album,
-                albumArtist,
-                composer,
-                genre,
-                lyrics,
-                trackNumber,
-                discNumber,
-                replayGainTrackGainDb,
-                replayGainAlbumGainDb,
-                coverArt
-            )
-            showEditSheet = false
-        },
-    )
+    if (com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
+        EditSongSheet(
+            visible = showEditSheet,
+            song = song,
+            onDismiss = { showEditSheet = false },
+            onSave = { title, artist, album, albumArtist, composer, genre, lyrics, trackNumber, discNumber, replayGainTrackGainDb, replayGainAlbumGainDb, coverArt ->
+                onEditSong(
+                    title,
+                    artist,
+                    album,
+                    albumArtist,
+                    composer,
+                    genre,
+                    lyrics,
+                    trackNumber,
+                    discNumber,
+                    replayGainTrackGainDb,
+                    replayGainAlbumGainDb,
+                    coverArt
+                )
+                showEditSheet = false
+            },
+        )
+    }
 
     val artistPickerSheetState = androidx.compose.material3.rememberBottomSheetState(
         initialValue = androidx.compose.material3.SheetValue.Hidden,

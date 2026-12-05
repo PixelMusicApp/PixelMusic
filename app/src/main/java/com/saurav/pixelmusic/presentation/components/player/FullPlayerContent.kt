@@ -2174,42 +2174,44 @@ fun FullPlayerContent(
                                     )
                                 }
 
-                                // Card 1b: Song info & metadata editing
-                                Surface(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    shape = middleCardShape,
-                                    color = cardColor,
-                                    tonalElevation = 0.dp,
-                                    shadowElevation = 0.dp
-                                ) {
-                                    SongActionRow(
-                                        painter = rememberVectorPainter(Icons.Rounded.Edit),
-                                        title = stringResource(R.string.player_option_edit_song_info),
-                                        subtitle = stringResource(R.string.player_option_edit_song_info_desc),
-                                        iconBgColor = defaultIconBg,
-                                        iconTint = defaultIconTint,
-                                        trailingContent = {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(30.dp)
-                                                    .clip(CircleShape)
-                                                    .background(LocalMaterialTheme.current.surfaceContainerHigh),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                                                    contentDescription = null,
-                                                    tint = LocalMaterialTheme.current.onSurfaceVariant,
-                                                    modifier = Modifier.size(18.dp)
-                                                )
+                                // Card 1b: Song info & metadata editing (local/offline edition only)
+                                if (com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
+                                    Surface(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        shape = middleCardShape,
+                                        color = cardColor,
+                                        tonalElevation = 0.dp,
+                                        shadowElevation = 0.dp
+                                    ) {
+                                        SongActionRow(
+                                            painter = rememberVectorPainter(Icons.Rounded.Edit),
+                                            title = stringResource(R.string.player_option_edit_song_info),
+                                            subtitle = stringResource(R.string.player_option_edit_song_info_desc),
+                                            iconBgColor = defaultIconBg,
+                                            iconTint = defaultIconTint,
+                                            trailingContent = {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(30.dp)
+                                                        .clip(CircleShape)
+                                                        .background(LocalMaterialTheme.current.surfaceContainerHigh),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                                        contentDescription = null,
+                                                        tint = LocalMaterialTheme.current.onSurfaceVariant,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                }
+                                            },
+                                            onClick = {
+                                                smoothDismiss {
+                                                    showEditSongSheet = true
+                                                }
                                             }
-                                        },
-                                        onClick = {
-                                            smoothDismiss {
-                                                showEditSongSheet = true
-                                            }
-                                        }
-                                    )
+                                        )
+                                    }
                                 }
 
                                 // Card 2: Download (online edition only)
@@ -2405,29 +2407,31 @@ fun FullPlayerContent(
         }
     }
 
-    EditSongSheet(
-        visible = showEditSongSheet,
-        song = song,
-        onDismiss = { showEditSongSheet = false },
-        onSave = { title, artist, album, albumArtist, composer, genre, lyrics, trackNumber, discNumber, replayGainTrackGainDb, replayGainAlbumGainDb, coverArt ->
-            playerViewModel.editSongMetadata(
-                song = song,
-                newTitle = title,
-                newArtist = artist,
-                newAlbum = album,
-                newAlbumArtist = albumArtist,
-                newComposer = composer,
-                newGenre = genre,
-                newLyrics = lyrics,
-                newTrackNumber = trackNumber,
-                newDiscNumber = discNumber,
-                newReplayGainTrackGainDb = replayGainTrackGainDb,
-                newReplayGainAlbumGainDb = replayGainAlbumGainDb,
-                coverArtUpdate = coverArt
-            )
-            showEditSongSheet = false
-        }
-    )
+    if (com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
+        EditSongSheet(
+            visible = showEditSongSheet,
+            song = song,
+            onDismiss = { showEditSongSheet = false },
+            onSave = { title, artist, album, albumArtist, composer, genre, lyrics, trackNumber, discNumber, replayGainTrackGainDb, replayGainAlbumGainDb, coverArt ->
+                playerViewModel.editSongMetadata(
+                    song = song,
+                    newTitle = title,
+                    newArtist = artist,
+                    newAlbum = album,
+                    newAlbumArtist = albumArtist,
+                    newComposer = composer,
+                    newGenre = genre,
+                    newLyrics = lyrics,
+                    newTrackNumber = trackNumber,
+                    newDiscNumber = discNumber,
+                    newReplayGainTrackGainDb = replayGainTrackGainDb,
+                    newReplayGainAlbumGainDb = replayGainAlbumGainDb,
+                    coverArtUpdate = coverArt
+                )
+                showEditSongSheet = false
+            }
+        )
+    }
 }
 
 @SuppressLint("UnusedBoxWithConstraintsScope")

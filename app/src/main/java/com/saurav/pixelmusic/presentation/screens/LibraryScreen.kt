@@ -561,32 +561,7 @@ fun LibraryScreen(
         }
     }
 
-    var inlineSyncVisible by remember { mutableStateOf(false) }
-    var inlineSyncShownAt by remember { mutableStateOf<Long?>(null) }
-    LaunchedEffect(isSyncing, isRefreshing) {
-        if (isSyncing && !isRefreshing) {
-            if (!inlineSyncVisible) {
-                inlineSyncShownAt = System.currentTimeMillis()
-                inlineSyncVisible = true
-            }
-        } else if (isRefreshing) {
-            inlineSyncVisible = false
-            inlineSyncShownAt = null
-        } else if (inlineSyncVisible) {
-            val shownAt = inlineSyncShownAt
-            val elapsed = if (shownAt != null) {
-                System.currentTimeMillis() - shownAt
-            } else {
-                INLINE_SYNC_MIN_VISIBLE_MS
-            }
-            val remaining = INLINE_SYNC_MIN_VISIBLE_MS - elapsed
-            if (remaining > 0) {
-                kotlinx.coroutines.delay(remaining)
-            }
-            inlineSyncVisible = false
-            inlineSyncShownAt = null
-        }
-    }
+
 
     val hasSelectionInCurrentTab by remember {
         derivedStateOf {
@@ -1164,6 +1139,9 @@ fun LibraryScreen(
                                                         multiSelectionState.selectAll(songsToSelect)
                                                     }
                                                 }
+                                                LibraryTabId.ON_DEVICE -> {
+                                                    multiSelectionState.selectAll(onDeviceSongsLazyPagingItems.itemSnapshotList.items)
+                                                }
                                                 else -> Unit
                                             }
                                         },
@@ -1208,10 +1186,7 @@ fun LibraryScreen(
                             }
                         }
 
-                        LibraryInlineSyncIndicator(
-                            visible = inlineSyncVisible && !isLibraryContentEmpty,
-                            syncManager = syncManager
-                        )
+
 
                         if (isSortSheetVisible && sanitizedSortOptions.isNotEmpty()) {
                             val currentSelectionKey = currentSelectedSortOption?.storageKey
@@ -1611,15 +1586,6 @@ onViewToggleChange = { isChecked ->
                             }
                         }
                     }
-                } else if (
-                    isLibraryContentEmpty &&
-                    (
-                            playerUiState.isSyncingLibrary ||
-                                    playerUiState.isLoadingInitialSongs ||
-                                    playerUiState.isLoadingLibraryCategories
-                            )
-                ) {
-                    LibrarySyncOverlay(syncManager = syncManager)
                 }
             }
             if (androidx.compose.ui.platform.LocalConfiguration.current.orientation != android.content.res.Configuration.ORIENTATION_LANDSCAPE) {
@@ -2025,6 +1991,10 @@ onViewToggleChange = { isChecked ->
             },
             onShareAll = {
                 playerViewModel.shareSelectedAsZip(selectedSongs)
+                showMultiSelectionSheet = false
+            },
+            onDownloadAll = {
+                playerViewModel.downloadSelectedSongs(selectedSongs)
                 showMultiSelectionSheet = false
             },
             onDeleteAll = { _, onComplete ->
@@ -2812,97 +2782,7 @@ private fun CompactLibraryPagerIndicator(
     }
 }
 
-@Composable
-private fun LibraryInlineSyncIndicator(
-    visible: Boolean,
-    syncManager: com.saurav.pixelmusic.data.worker.SyncManager
-) {
-    AnimatedVisibility(
-        visible = visible,
-        enter = androidx.compose.animation.expandVertically(
-            expandFrom = Alignment.Top,
-            animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)
-        ) + androidx.compose.animation.fadeIn(animationSpec = tween(180)),
-        exit = androidx.compose.animation.shrinkVertically(
-            shrinkTowards = Alignment.Top,
-            animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing)
-        ) + androidx.compose.animation.fadeOut(animationSpec = tween(160))
-    ) {
-        val syncProgress by syncManager.syncProgress
-            .collectAsStateWithLifecycle(initialValue = SyncProgress())
 
-        val phaseLabel = when (syncProgress.phase) {
-            SyncProgress.SyncPhase.FETCHING_MEDIASTORE ->
-                stringResource(R.string.sync_scanning)
-            SyncProgress.SyncPhase.PROCESSING_FILES,
-            SyncProgress.SyncPhase.SAVING_TO_DATABASE ->
-                stringResource(R.string.sync_processing)
-            SyncProgress.SyncPhase.SCANNING_LRC ->
-                stringResource(R.string.library_background_sync_lyrics)
-            SyncProgress.SyncPhase.CLEANING_CACHE ->
-                stringResource(R.string.library_background_sync_cache)
-            SyncProgress.SyncPhase.SYNCING_CLOUD ->
-                stringResource(R.string.library_background_sync_cloud)
-            else ->
-                stringResource(R.string.sync_in_progress)
-        }
-
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 6.dp)
-        ) {
-            Text(
-                text = phaseLabel,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            LinearWavyProgressIndicator(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(4.dp),
-                color = MaterialTheme.colorScheme.primary,
-                trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
-            )
-        }
-    }
-}
-
-@Composable
-private fun LibrarySyncOverlay(syncManager: com.saurav.pixelmusic.data.worker.SyncManager) {
-    val syncProgress by syncManager.syncProgress
-        .collectAsStateWithLifecycle(initialValue = SyncProgress())
-
-    Surface(
-        modifier = Modifier.fillMaxSize(),
-        color = MaterialTheme.colorScheme.scrim.copy(alpha = 0.5f)
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.padding(32.dp)
-            ) {
-                if (syncProgress.hasProgress && syncProgress.isRunning) {
-                    SyncProgressBar(
-                        syncProgress = syncProgress,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                } else {
-                    LoadingIndicator(modifier = Modifier.size(64.dp))
-                    Spacer(modifier = Modifier.height(16.dp))
-                    Text(
-                        text = stringResource(R.string.syncing_library),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                }
-            }
-        }
-    }
-}
 
 @OptIn(ExperimentalAnimationApi::class)
 @Composable

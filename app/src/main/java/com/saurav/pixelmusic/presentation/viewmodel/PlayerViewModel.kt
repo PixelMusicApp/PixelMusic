@@ -5069,6 +5069,40 @@ class PlayerViewModel @Inject constructor(
      * Clears selection after initiating share.
      */
     fun shareSelectedAsZip(songs: List<Song>) {
+        if (songs.isEmpty()) return
+
+        if (!com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
+            val hasOnlineTracks = songs.any { song ->
+                !song.youtubeId.isNullOrBlank() ||
+                    song.contentUriString.startsWith("youtube://", ignoreCase = true) ||
+                    song.id.startsWith("youtube_") ||
+                    song.path.isBlank()
+            }
+            if (hasOnlineTracks) {
+                viewModelScope.launch {
+                    val shareText = songs.joinToString("\n\n") { song ->
+                        val ytId = song.youtubeId
+                            ?: song.contentUriString.takeIf { it.startsWith("youtube://") }?.substringAfter("youtube://")
+                            ?: song.id.takeIf { it.startsWith("youtube_") }?.removePrefix("youtube_")
+                        if (!ytId.isNullOrBlank()) {
+                            "${song.title} — ${song.displayArtist}\nhttps://music.youtube.com/watch?v=$ytId"
+                        } else {
+                            "${song.title} — ${song.displayArtist}"
+                        }
+                    }
+                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_TEXT, shareText)
+                    }
+                    val chooser = Intent.createChooser(shareIntent, context.getString(R.string.song_info_share_chooser_title))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    context.startActivity(chooser)
+                    multiSelectionStateHolder.clearSelection()
+                }
+                return
+            }
+        }
+
         viewModelScope.launch {
             _toastEvents.emit(context.getString(R.string.player_creating_zip))
 
@@ -5083,6 +5117,66 @@ class PlayerViewModel @Inject constructor(
                 println(
                     "Failed to share: ${error.localizedMessage}"
                 )
+            }
+        }
+    }
+
+    /**
+     * Downloads all selected online songs into public Music/PixelMusic directory in YT Music edition.
+     */
+    fun downloadSelectedSongs(songs: List<Song>) {
+        if (com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION || songs.isEmpty()) return
+
+        multiSelectionStateHolder.clearSelection()
+        viewModelScope.launch(Dispatchers.IO) {
+            val musicDir = android.os.Environment.getExternalStoragePublicDirectory(
+                android.os.Environment.DIRECTORY_MUSIC
+            )
+            val pixelMusicDir = java.io.File(musicDir, "PixelMusic")
+
+            val pendingSongs = songs.filter { song ->
+                val isLocalFile = !song.contentUriString.startsWith("youtube://", ignoreCase = true) &&
+                    !song.contentUriString.startsWith("http://", ignoreCase = true) &&
+                    !song.contentUriString.startsWith("https://", ignoreCase = true) &&
+                    song.path.isNotBlank() &&
+                    java.io.File(song.path).exists()
+                if (isLocalFile) {
+                    false
+                } else {
+                    val cleanTitle = song.title.replace(Regex("[\\\\/:*?\"<>|]"), "_")
+                    val cleanArtist = song.displayArtist.replace(Regex("[\\\\/:*?\"<>|]"), "_")
+                    val targetFile = java.io.File(pixelMusicDir, "$cleanTitle - $cleanArtist.m4a")
+                    !targetFile.exists()
+                }
+            }
+
+            if (pendingSongs.isEmpty()) {
+                _toastEvents.emit("Selected songs are already downloaded")
+                return@launch
+            }
+
+            com.saurav.pixelmusic.utils.SongDownloader.isCancelled = false
+            com.saurav.pixelmusic.utils.SongDownloader.isPaused = false
+            _toastEvents.emit("Downloading ${pendingSongs.size} song${if (pendingSongs.size > 1) "s" else ""}…")
+
+            var downloadedCount = 0
+            val total = pendingSongs.size
+            for ((index, song) in pendingSongs.withIndex()) {
+                if (com.saurav.pixelmusic.utils.SongDownloader.isCancelled) break
+                val progressLabel = "Song ${index + 1}/$total"
+                val success = com.saurav.pixelmusic.utils.SongDownloader.downloadAndTagSong(
+                    context = context,
+                    song = song,
+                    lyricsText = null,
+                    playlistProgress = progressLabel
+                )
+                if (success) downloadedCount++
+            }
+
+            if (com.saurav.pixelmusic.utils.SongDownloader.isCancelled) {
+                _toastEvents.emit("Download cancelled ($downloadedCount/$total completed)")
+            } else {
+                _toastEvents.emit("Downloaded $downloadedCount song${if (downloadedCount != 1) "s" else ""}")
             }
         }
     }

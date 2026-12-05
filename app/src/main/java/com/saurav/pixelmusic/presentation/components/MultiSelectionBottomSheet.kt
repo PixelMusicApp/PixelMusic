@@ -102,6 +102,7 @@ fun MultiSelectionBottomSheet(
     onAddToPlaylist: () -> Unit,
     onToggleLikeAll: (shouldLike: Boolean) -> Unit,
     onShareAll: () -> Unit,
+    onDownloadAll: () -> Unit = {},
     onDeleteAll: (activity: Activity, onResult: (Boolean) -> Unit) -> Unit
 ) {
     val context = LocalContext.current
@@ -388,31 +389,56 @@ fun MultiSelectionBottomSheet(
                             Text(stringResource(R.string.shortcut_playlist_short))
                         }
                         
-                        FilledTonalButton(
-                            modifier = Modifier
-                                .weight(0.5f)
-                                .heightIn(min = 66.dp),
-                            elevation = ButtonDefaults.filledTonalButtonElevation(),
-                            colors = ButtonDefaults.filledTonalButtonColors(
-                                containerColor = MaterialTheme.colorScheme.errorContainer,
-                                contentColor = MaterialTheme.colorScheme.onErrorContainer
-                            ),
-                            shape = CircleShape,
-                            onClick = {
-                                val activity = (context as? Activity)
-                                if (activity != null) {
-                                    onDeleteAll(activity) { success ->
-                                        if (success) onDismiss()
+                        if (com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
+                            FilledTonalButton(
+                                modifier = Modifier
+                                    .weight(0.5f)
+                                    .heightIn(min = 66.dp),
+                                elevation = ButtonDefaults.filledTonalButtonElevation(),
+                                colors = ButtonDefaults.filledTonalButtonColors(
+                                    containerColor = MaterialTheme.colorScheme.errorContainer,
+                                    contentColor = MaterialTheme.colorScheme.onErrorContainer
+                                ),
+                                shape = CircleShape,
+                                onClick = {
+                                    val activity = (context as? Activity)
+                                    if (activity != null) {
+                                        onDeleteAll(activity) { success ->
+                                            if (success) onDismiss()
+                                        }
                                     }
                                 }
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Delete,
+                                    contentDescription = stringResource(R.string.cd_delete_all_songs)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(stringResource(R.string.action_delete_all))
                             }
-                        ) {
-                            Icon(
-                                Icons.Rounded.Delete,
-                                contentDescription = stringResource(R.string.cd_delete_all_songs)
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(stringResource(R.string.action_delete_all))
+                        } else {
+                            FilledTonalButton(
+                                modifier = Modifier
+                                    .weight(0.5f)
+                                    .heightIn(min = 66.dp),
+                                elevation = ButtonDefaults.filledTonalButtonElevation(),
+                                colors = ButtonDefaults.filledTonalButtonColors(
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                ),
+                                shape = CircleShape,
+                                onClick = {
+                                    onDownloadAll()
+                                    onDismiss()
+                                }
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.rounded_download_24),
+                                    contentDescription = "Download selected songs"
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text("Download")
+                            }
                         }
                     }
                 }

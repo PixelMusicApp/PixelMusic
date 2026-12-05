@@ -295,14 +295,8 @@ fun EnhancedSongListItem(
                                 onClick() 
                             }
                         },
-                        onLongPress = { 
-                            if (isSelectionMode) {
-                                // Long press in selection mode toggles selection
-                                onLongPress()
-                            } else {
-                                // Long press anywhere opens 3-dot song options
-                                onMoreOptionsClick(song)
-                            }
+                        onLongPress = {
+                            onLongPress()
                         },
                         onPress = {
                             if (!isSelectionMode) {
@@ -368,6 +362,33 @@ fun EnhancedSongListItem(
                         }
                     }
                     Spacer(modifier = Modifier.width(14.dp))
+                } else if (showSelectionDecoration) {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .background(
+                                color = selectionOverlayColor,
+                                shape = CircleShape
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (selectionIndex != null && selectionIndex >= 0) {
+                            Text(
+                                text = selectionIndex.toString(),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = selectionOverlayContentColor
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Rounded.CheckCircle,
+                                contentDescription = stringResource(R.string.presentation_batch_g_list_cd_selected),
+                                tint = selectionOverlayContentColor,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
                 } else {
                     Spacer(modifier = Modifier.width(4.dp))
                 }
