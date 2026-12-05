@@ -7,6 +7,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -356,6 +358,10 @@ class YtmEditionUiBridge @Inject constructor() : EditionUiBridge {
     ) {
         val viewModel: FavoriteArtistReleasesViewModel = hiltViewModel()
         val releases by viewModel.releases.collectAsStateWithLifecycle()
+        val multiSelectionState = playerViewModel.multiSelectionStateHolder
+        val isSelectionMode by multiSelectionState.isSelectionMode.collectAsStateWithLifecycle()
+        val selectedSongIds by multiSelectionState.selectedSongIds.collectAsStateWithLifecycle()
+        val haptic = LocalHapticFeedback.current
         FavoriteArtistReleasesSection(
             releases = releases,
             onSongClick = { songItem ->
@@ -364,6 +370,13 @@ class YtmEditionUiBridge @Inject constructor() : EditionUiBridge {
             },
             onAlbumClick = { albumItem ->
                 navController.navigateSafely(Screen.AlbumDetail.createRoute(albumItem.browseId))
+            },
+            isSelectionMode = isSelectionMode,
+            selectedSongIds = selectedSongIds,
+            getSelectionIndex = multiSelectionState::getSelectionIndex,
+            onSongLongPress = { songItem ->
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                multiSelectionState.toggleSelection(songItem.toNativeSong())
             }
         )
     }
@@ -441,6 +454,10 @@ class YtmEditionUiBridge @Inject constructor() : EditionUiBridge {
         val currentSongId by remember(playerViewModel.stablePlayerState) {
             playerViewModel.stablePlayerState.map { it.currentSong?.id }.distinctUntilChanged()
         }.collectAsStateWithLifecycle(initialValue = null)
+        val multiSelectionState = playerViewModel.multiSelectionStateHolder
+        val isSelectionMode by multiSelectionState.isSelectionMode.collectAsStateWithLifecycle()
+        val selectedSongIds by multiSelectionState.selectedSongIds.collectAsStateWithLifecycle()
+        val haptic = LocalHapticFeedback.current
         QuickPicksSection(
             songs = filtered,
             onSongClick = { song ->
@@ -450,7 +467,14 @@ class YtmEditionUiBridge @Inject constructor() : EditionUiBridge {
             currentSongId = currentSongId,
             displayMode = displayMode,
             sectionStyle = sectionStyle,
-            onMoreOptionsClick = onOpenSongInfo
+            onMoreOptionsClick = onOpenSongInfo,
+            isSelectionMode = isSelectionMode,
+            selectedSongIds = selectedSongIds,
+            getSelectionIndex = multiSelectionState::getSelectionIndex,
+            onSongLongPress = { song ->
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                multiSelectionState.toggleSelection(song)
+            }
         )
     }
 }

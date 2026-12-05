@@ -1,6 +1,12 @@
 package com.saurav.pixelmusic.presentation.components
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.draw.scale
+import com.saurav.pixelmusic.data.remote.youtube.toNativeSong
+import com.saurav.pixelmusic.presentation.components.subcomps.ExpressiveSelectionOverlayBadge
+import com.saurav.pixelmusic.presentation.components.subcomps.rememberCardSelectionAnimState
+import com.saurav.pixelmusic.presentation.components.subcomps.selectionBorder
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,11 +34,17 @@ import saurav.shru.pixelmusic.innertube.models.SongItem
 import saurav.shru.pixelmusic.innertube.models.AlbumItem
 
 @Composable
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
 fun FavoriteArtistReleasesSection(
     releases: List<YTItem>,
     onSongClick: (SongItem) -> Unit,
     onAlbumClick: (AlbumItem) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isSelectionMode: Boolean = false,
+    selectedSongIds: Set<String> = emptySet(),
+    getSelectionIndex: (String) -> Int? = { null },
+    onSongLongPress: ((SongItem) -> Unit)? = null
 ) {
     if (releases.isEmpty()) return
 
@@ -57,11 +69,22 @@ fun FavoriteArtistReleasesSection(
             items(releases) { item ->
                 when (item) {
                     is SongItem -> {
+                        val nativeId = remember(item.id) { item.toNativeSong().id }
+                        val isSelected = selectedSongIds.contains(nativeId)
                         ArtistReleaseCard(
                             title = item.title,
                             subtitle = "Song • ${item.artists.joinToString { it.name }}",
                             imageUrl = item.thumbnail,
-                            onClick = { onSongClick(item) }
+                            isSelected = isSelected,
+                            selectionIndex = if (isSelected) getSelectionIndex(nativeId) else null,
+                            onClick = {
+                                if (isSelectionMode && onSongLongPress != null) {
+                                    onSongLongPress(item)
+                                } else {
+                                    onSongClick(item)
+                                }
+                            },
+                            onLongClick = onSongLongPress?.let { { it(item) } }
                         )
                     }
                     is AlbumItem -> {
@@ -79,28 +102,47 @@ fun FavoriteArtistReleasesSection(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ArtistReleaseCard(
     title: String,
     subtitle: String,
     imageUrl: String?,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    isSelected: Boolean = false,
+    selectionIndex: Int? = null,
+    onLongClick: (() -> Unit)? = null
 ) {
+    val selectionAnim = rememberCardSelectionAnimState(isSelected = isSelected, targetScale = 0.96f)
+    val artShape = remember { RoundedCornerShape(16.dp) }
     Column(
         modifier = Modifier
             .width(120.dp)
-            .clickable(onClick = onClick),
+            .scale(selectionAnim.scale)
+            .clip(artShape)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick
+            ),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Box(
             modifier = Modifier
                 .size(120.dp)
-                .clip(RoundedCornerShape(16.dp))
+                .selectionBorder(selectionAnim, artShape)
+                .clip(artShape)
         ) {
             SmartImage(
                 model = imageUrl,
                 contentDescription = title,
                 contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+            ExpressiveSelectionOverlayBadge(
+                isSelected = isSelected,
+                selectionIndex = selectionIndex,
+                shape = artShape,
+                iconSize = 26.dp,
                 modifier = Modifier.fillMaxSize()
             )
         }

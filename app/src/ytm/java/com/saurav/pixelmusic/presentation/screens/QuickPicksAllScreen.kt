@@ -82,6 +82,9 @@ import com.saurav.pixelmusic.presentation.components.ExpressiveGroupedCardSpacin
 import com.saurav.pixelmusic.presentation.components.expressiveGroupedCardShape
 import com.saurav.pixelmusic.presentation.components.expressiveListItemScrollAnimation
 import com.saurav.pixelmusic.presentation.components.subcomps.EnhancedSongListItem
+import com.saurav.pixelmusic.presentation.components.subcomps.SongMultiSelectionOverlay
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import com.saurav.pixelmusic.presentation.viewmodel.PlayerViewModel
 import com.saurav.pixelmusic.presentation.viewmodel.QuickPicksViewModel
 import com.saurav.pixelmusic.presentation.viewmodel.PlaylistViewModel
@@ -124,6 +127,10 @@ fun QuickPicksAllScreen(
     var showSongInfoBottomSheet by remember { mutableStateOf(false) }
     var showPlaylistBottomSheet by remember { mutableStateOf(false) }
     var playlistSheetSongs by remember { mutableStateOf<List<Song>>(emptyList()) }
+    val multiSelectionState = playerViewModel.multiSelectionStateHolder
+    val isSelectionMode by multiSelectionState.isSelectionMode.collectAsStateWithLifecycle()
+    val selectedSongIds by multiSelectionState.selectedSongIds.collectAsStateWithLifecycle()
+    val haptic = LocalHapticFeedback.current
     val bottomBarHeightDp = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
     val bgColors = listOf(
@@ -302,6 +309,7 @@ fun QuickPicksAllScreen(
             if (!isLoading) {
                 items(count = songs.size, key = { songs[it].id }) { index ->
                     val song = songs[index]
+                    val isSongSelected = selectedSongIds.contains(song.id)
                     EnhancedSongListItem(
                         modifier = Modifier
                             .animateItem()
@@ -311,6 +319,13 @@ fun QuickPicksAllScreen(
                         isCurrentSong = currentSongId == song.id,
                         isPlaying = currentSongId == song.id && isPlaying,
                         customShape = com.saurav.pixelmusic.presentation.components.expressiveGroupedCardShape(index, songs.size),
+                        isSelected = isSongSelected,
+                        selectionIndex = if (isSongSelected) multiSelectionState.getSelectionIndex(song.id) else null,
+                        isSelectionMode = isSelectionMode,
+                        onLongPress = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            multiSelectionState.toggleSelection(song)
+                        },
                         onClick = {
                             playerViewModel.showAndPlaySong(song, songs, "Quick Picks")
                         },
@@ -348,6 +363,13 @@ fun QuickPicksAllScreen(
                 contentDescription = "Back"
             )
         }
+
+        SongMultiSelectionOverlay(
+            playerViewModel = playerViewModel,
+            playlistViewModel = playlistViewModel,
+            allSelectableSongs = { songs },
+            bottomPadding = navBarPadding + (if (currentSongId != null) MiniPlayerHeight else 0.dp)
+        )
 
         if (showSongInfoBottomSheet && selectedSongForInfo != null) {
             val song = selectedSongForInfo!!

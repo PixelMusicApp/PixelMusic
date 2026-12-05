@@ -59,6 +59,15 @@ import com.saurav.pixelmusic.presentation.components.ExpressiveGroupedCardSpacin
 import com.saurav.pixelmusic.presentation.components.MiniPlayerHeight
 import com.saurav.pixelmusic.presentation.components.SmartImage
 import com.saurav.pixelmusic.presentation.components.expressiveGroupedCardShape
+import com.saurav.pixelmusic.presentation.components.subcomps.ExpressiveSelectionOverlayBadge
+import com.saurav.pixelmusic.presentation.components.subcomps.SongMultiSelectionOverlay
+import com.saurav.pixelmusic.presentation.components.subcomps.rememberCardSelectionAnimState
+import com.saurav.pixelmusic.presentation.components.subcomps.selectionBorder
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import com.saurav.pixelmusic.presentation.navigation.Screen
 import com.saurav.pixelmusic.presentation.navigation.navigateSafely
 import com.saurav.pixelmusic.presentation.viewmodel.PlayerViewModel
@@ -107,6 +116,10 @@ fun ChartsScreen(
     val stablePlayerState by playerViewModel.stablePlayerState.collectAsStateWithLifecycle(initialValue = null)
     val isPlaying = stablePlayerState?.isPlaying == true
     val currentSongId = stablePlayerState?.currentSong?.id
+    val multiSelectionState = playerViewModel.multiSelectionStateHolder
+    val isSelectionMode by multiSelectionState.isSelectionMode.collectAsStateWithLifecycle()
+    val selectedSongIds by multiSelectionState.selectedSongIds.collectAsStateWithLifecycle()
+    val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     val pullRefreshState = rememberPullToRefreshState()
@@ -142,11 +155,12 @@ fun ChartsScreen(
         modifier = Modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background
     ) { innerPadding ->
+        Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
         PullToRefreshBox(
             isRefreshing = isRefreshing,
             onRefresh = { loadCharts(selectedCountryCode, refresh = true) },
             state = pullRefreshState,
-            modifier = Modifier.fillMaxSize().padding(innerPadding),
+            modifier = Modifier.fillMaxSize(),
             indicator = {
                 PullToRefreshDefaults.LoadingIndicator(
                     state = pullRefreshState,
@@ -397,20 +411,33 @@ fun ChartsScreen(
                                             is SongItem -> {
                                                 val nativeSong = item.toNativeSong()
                                                 val isPlayingThis = currentSongId == nativeSong.id && isPlaying
+                                                val isSelected = selectedSongIds.contains(nativeSong.id)
                                                 ChartCardItem(
                                                     title = item.title,
                                                     subtitle = item.artists.firstOrNull()?.name ?: "Song",
                                                     thumbnail = upgradeThumbnailUrlToHighQuality(item.thumbnail) ?: item.thumbnail,
                                                     isPlayingThis = isPlayingThis,
+                                                    isSelected = isSelected,
+                                                    selectionIndex = if (isSelected) multiSelectionState.getSelectionIndex(nativeSong.id) else null,
                                                     onClick = {
-                                                        playerViewModel.showAndPlaySong(
-                                                            song = nativeSong,
-                                                            contextSongs = section.items.filterIsInstance<SongItem>().map { it.toNativeSong() },
-                                                            queueName = section.title
-                                                        )
+                                                        if (isSelectionMode) {
+                                                            multiSelectionState.toggleSelection(nativeSong)
+                                                        } else {
+                                                            playerViewModel.showAndPlaySong(
+                                                                song = nativeSong,
+                                                                contextSongs = section.items.filterIsInstance<SongItem>().map { it.toNativeSong() },
+                                                                queueName = section.title
+                                                            )
+                                                        }
+                                                    },
+                                                    onLongClick = {
+                                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                        multiSelectionState.toggleSelection(nativeSong)
                                                     },
                                                     onPlayPauseClick = {
-                                                        if (isPlayingThis) {
+                                                        if (isSelectionMode) {
+                                                            multiSelectionState.toggleSelection(nativeSong)
+                                                        } else if (isPlayingThis) {
                                                             playerViewModel.playPause()
                                                         } else {
                                                             playerViewModel.showAndPlaySong(
@@ -459,35 +486,68 @@ fun ChartsScreen(
                 }
             }
         }
+
+        SongMultiSelectionOverlay(
+            playerViewModel = playerViewModel,
+            allSelectableSongs = {
+                chartsPage?.sections
+                    ?.flatMap { it.items.filterIsInstance<SongItem>() }
+                    ?.map { it.toNativeSong() }
+                    ?.distinctBy { it.id }
+                    .orEmpty()
+            },
+            bottomPadding = navBarBottom + (if (currentSongId != null) MiniPlayerHeight else 0.dp)
+        )
+        }
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ChartCardItem(
     title: String,
     subtitle: String,
     thumbnail: String,
     isPlayingThis: Boolean = false,
+    isSelected: Boolean = false,
+    selectionIndex: Int? = null,
     onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
     onPlayPauseClick: () -> Unit = onClick
 ) {
     val colorScheme = MaterialTheme.colorScheme
+    val selectionAnim = rememberCardSelectionAnimState(isSelected = isSelected, targetScale = 0.96f)
+    val artShape = remember { RoundedCornerShape(16.dp) }
 
     Column(
         modifier = Modifier
             .width(156.dp)
-            .clickable(onClick = onClick)
+            .scale(selectionAnim.scale)
+            .clip(artShape)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
     ) {
         Card(
-            shape = RoundedCornerShape(16.dp),
+            shape = artShape,
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-            modifier = Modifier.size(156.dp)
+            modifier = Modifier
+                .size(156.dp)
+                .selectionBorder(selectionAnim, artShape)
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
                 SmartImage(crossfadeDurationMillis = 0, 
                     model = thumbnail,
                     contentDescription = title,
                     contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+                ExpressiveSelectionOverlayBadge(
+                    isSelected = isSelected,
+                    selectionIndex = selectionIndex,
+                    shape = artShape,
+                    iconSize = 30.dp,
                     modifier = Modifier.fillMaxSize()
                 )
                 Surface(

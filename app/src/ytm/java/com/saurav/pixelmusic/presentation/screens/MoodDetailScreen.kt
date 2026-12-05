@@ -36,6 +36,18 @@ import com.saurav.pixelmusic.presentation.components.SmartImage
 import com.saurav.pixelmusic.presentation.navigation.Screen
 import com.saurav.pixelmusic.presentation.navigation.navigateSafely
 import com.saurav.pixelmusic.presentation.viewmodel.PlayerViewModel
+import com.saurav.pixelmusic.presentation.components.subcomps.ExpressiveSelectionOverlayBadge
+import com.saurav.pixelmusic.presentation.components.subcomps.SongMultiSelectionOverlay
+import com.saurav.pixelmusic.presentation.components.subcomps.rememberCardSelectionAnimState
+import com.saurav.pixelmusic.presentation.components.subcomps.selectionBorder
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import com.saurav.pixelmusic.ui.modifiers.scrollMotionBlur
 import com.saurav.pixelmusic.ui.theme.GoogleSansRounded
 import kotlinx.coroutines.Dispatchers
@@ -119,16 +131,24 @@ fun MoodDetailScreen(
     }
 
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val currentSongId by remember(playerViewModel.stablePlayerState) {
+        playerViewModel.stablePlayerState.map { it.currentSong?.id }.distinctUntilChanged()
+    }.collectAsState(initial = null)
+    val multiSelectionState = playerViewModel.multiSelectionStateHolder
+    val isSelectionMode by multiSelectionState.isSelectionMode.collectAsState()
+    val selectedSongIds by multiSelectionState.selectedSongIds.collectAsState()
+    val haptic = LocalHapticFeedback.current
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background
     ) { innerPadding ->
+        Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
         PullToRefreshBox(
             isRefreshing = isRefreshing,
             onRefresh = { loadMoodData(refresh = true) },
             state = pullRefreshState,
-            modifier = Modifier.fillMaxSize().padding(innerPadding),
+            modifier = Modifier.fillMaxSize(),
             indicator = {
                 PullToRefreshDefaults.LoadingIndicator(
                     state = pullRefreshState,
@@ -303,24 +323,53 @@ fun MoodDetailScreen(
                                         }
                                         is SongItem -> {
                                             val songNative = item.toNativeSong()
+                                            val isSelected = selectedSongIds.contains(songNative.id)
+                                            val selectionAnim = rememberCardSelectionAnimState(isSelected = isSelected, targetScale = 0.96f)
+                                            val artShape = remember { RoundedCornerShape(14.dp) }
                                             Column(
                                                 modifier = Modifier
                                                     .width(148.dp)
-                                                    .clickable {
-                                                        playerViewModel.showAndPlaySong(
-                                                            song = songNative,
-                                                            contextSongs = section.items.filterIsInstance<SongItem>().map { it.toNativeSong() },
-                                                            queueName = section.title
-                                                        )
-                                                    }
+                                                    .scale(selectionAnim.scale)
+                                                    .clip(artShape)
+                                                    .combinedClickable(
+                                                        onClick = {
+                                                            if (isSelectionMode) {
+                                                                multiSelectionState.toggleSelection(songNative)
+                                                            } else {
+                                                                playerViewModel.showAndPlaySong(
+                                                                    song = songNative,
+                                                                    contextSongs = section.items.filterIsInstance<SongItem>().map { it.toNativeSong() },
+                                                                    queueName = section.title
+                                                                )
+                                                            }
+                                                        },
+                                                        onLongClick = {
+                                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                            multiSelectionState.toggleSelection(songNative)
+                                                        }
+                                                    )
                                             ) {
-                                                SmartImage(
-                                                    model = item.thumbnail,
-                                                    contentDescription = item.title,
-                                                    contentScale = ContentScale.Crop,
-                                                    shape = RoundedCornerShape(14.dp),
-                                                    modifier = Modifier.size(148.dp)
-                                                )
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(148.dp)
+                                                        .selectionBorder(selectionAnim, artShape)
+                                                        .clip(artShape)
+                                                ) {
+                                                    SmartImage(
+                                                        model = item.thumbnail,
+                                                        contentDescription = item.title,
+                                                        contentScale = ContentScale.Crop,
+                                                        shape = artShape,
+                                                        modifier = Modifier.fillMaxSize()
+                                                    )
+                                                    ExpressiveSelectionOverlayBadge(
+                                                        isSelected = isSelected,
+                                                        selectionIndex = if (isSelected) multiSelectionState.getSelectionIndex(songNative.id) else null,
+                                                        shape = artShape,
+                                                        iconSize = 28.dp,
+                                                        modifier = Modifier.fillMaxSize()
+                                                    )
+                                                }
                                                 Spacer(modifier = Modifier.height(6.dp))
                                                 Text(
                                                     text = item.title,
@@ -347,6 +396,18 @@ fun MoodDetailScreen(
                     }
                 }
             }
+        }
+
+        SongMultiSelectionOverlay(
+            playerViewModel = playerViewModel,
+            allSelectableSongs = {
+                sections
+                    .flatMap { it.items.filterIsInstance<SongItem>() }
+                    .map { it.toNativeSong() }
+                    .distinctBy { it.id }
+            },
+            bottomPadding = navBarBottom + (if (currentSongId != null) MiniPlayerHeight else 0.dp)
+        )
         }
     }
 }
