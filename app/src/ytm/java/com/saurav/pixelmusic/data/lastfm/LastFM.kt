@@ -184,18 +184,60 @@ object LastFM {
         }
     }
 
-    suspend fun get(method: String, params: Map<String, String>) = runCatching {
-        client.get {
-            userAgent("PixelMusic (https://github.com/Saurav-02/PixelMusic)")
-            url {
-                parameters.append("method", method)
-                parameters.append("api_key", API_KEY)
-                parameters.append("format", "json")
-                params.forEach { (k, v) ->
-                    parameters.append(k, v)
+    suspend fun get(method: String, params: Map<String, String>): Result<String> = runCatching {
+        val errorRegex = Regex("\"error\"\\s*:\\s*\\d+")
+        val sk = sessionKey?.takeIf { it.isNotBlank() }
+        val useSignedUserQuery = sk != null && method.startsWith("user.", ignoreCase = true)
+
+        suspend fun execute(withSession: Boolean): String {
+            val responseText = client.get {
+                if (withSession && sk != null) {
+                    userAgent("PixelMusic (https://github.com/Saurav-02/PixelMusic)")
+                    val paramsForSig = mutableMapOf(
+                        "method" to method,
+                        "api_key" to API_KEY,
+                        "sk" to sk
+                    ).apply { putAll(params) }
+                    val apiSig = paramsForSig.apiSig(SECRET)
+                    url {
+                        paramsForSig.forEach { (k, v) -> parameters.append(k, v) }
+                        parameters.append("api_sig", apiSig)
+                        parameters.append("format", "json")
+                    }
+                } else {
+                    userAgent("PixelMusic (https://github.com/Saurav-02/PixelMusic)")
+                    url {
+                        parameters.append("method", method)
+                        parameters.append("api_key", API_KEY)
+                        parameters.append("format", "json")
+                        params.forEach { (k, v) ->
+                            parameters.append(k, v)
+                        }
+                    }
+                }
+            }.bodyAsText()
+
+            if (errorRegex.containsMatchIn(responseText)) {
+                val error = json.decodeFromString<LastFmError>(responseText)
+                throw LastFmException(error.error, error.message)
+            }
+            return responseText
+        }
+
+        if (useSignedUserQuery) {
+            try {
+                execute(withSession = true)
+            } catch (e: LastFmException) {
+                // Retry unsigned for public endpoints if session/signature fails
+                if (e.code in listOf(4, 9, 10, 13)) {
+                    execute(withSession = false)
+                } else {
+                    throw e
                 }
             }
-        }.bodyAsText()
+        } else {
+            execute(withSession = false)
+        }
     }
 
     const val DEFAULT_API_KEY = "ffb648875fdb97a786630e887320dcd7"

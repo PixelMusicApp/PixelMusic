@@ -89,13 +89,30 @@ class SmartMixViewModel @Inject constructor(
     init {
         viewModelScope.launch {
             userPreferencesRepository.lastfmSessionFlow.collect { session ->
+                if (session.isNotBlank() && LastFM.sessionKey.isNullOrBlank()) {
+                    LastFM.sessionKey = session
+                }
                 _uiState.update { it.copy(isLastfmLoggedIn = session.isNotEmpty()) }
             }
         }
         viewModelScope.launch {
             userPreferencesRepository.lastfmUsernameFlow.collect { username ->
-                _uiState.update { it.copy(username = username) }
+                _uiState.update { it.copy(username = username.trim()) }
             }
+        }
+    }
+
+    private suspend fun ensureLastFmInitialized() {
+        val storedKey = userPreferencesRepository.lastfmApiKeyFlow.first().trim()
+        val storedSecret = userPreferencesRepository.lastfmApiSecretFlow.first().trim()
+        val key = storedKey.ifBlank { com.saurav.pixelmusic.BuildConfig.LASTFM_API_KEY }
+        val secret = storedSecret.ifBlank { com.saurav.pixelmusic.BuildConfig.LASTFM_SECRET }
+        if (key.isNotBlank() && secret.isNotBlank()) {
+            LastFM.initialize(key, secret)
+        }
+        if (LastFM.sessionKey.isNullOrBlank()) {
+            val sk = userPreferencesRepository.lastfmSessionFlow.first().trim()
+            if (sk.isNotBlank()) LastFM.sessionKey = sk
         }
     }
 
@@ -225,7 +242,7 @@ class SmartMixViewModel @Inject constructor(
         viewModelScope.launch {
             val user = state.username.ifBlank {
                 userPreferencesRepository.lastfmUsernameFlow.first()
-            }
+            }.trim()
             if (user.isEmpty()) {
                 _uiState.update { it.copy(toastMessage = "Link your Last.fm account first") }
                 return@launch
@@ -233,6 +250,7 @@ class SmartMixViewModel @Inject constructor(
             val generationStartedAtMs = android.os.SystemClock.elapsedRealtime()
             _uiState.update { it.copy(isGenerating = true, isGenerationSuccess = false, generationProgress = "Connecting to Last.fm...") }
             try {
+                ensureLastFmInitialized()
                 // Step 1: Query Last.fm for tracks metadata
                 val lastFmTracks = withContext(Dispatchers.IO) {
                     when (mode) {
@@ -593,16 +611,24 @@ class SmartMixViewModel @Inject constructor(
         val recentArtists = mutableSetOf<String>()
         val topTags = mutableListOf<String>()
 
+        var firstError: Throwable? = null
         coroutineScope {
-            val d1 = async { runCatching { LastFM.get("user.gettoptracks", mapOf("user" to user, "limit" to "50", "period" to "overall")).getOrNull() } }
-            val d2 = async { runCatching { LastFM.get("user.getrecenttracks", mapOf("user" to user, "limit" to "50")).getOrNull() } }
-            val d3 = async { runCatching { LastFM.get("user.gettopartists", mapOf("user" to user, "limit" to "30", "period" to "overall")).getOrNull() } }
-            val d4 = async { runCatching { LastFM.get("user.gettoptags", mapOf("user" to user, "limit" to "15")).getOrNull() } }
+            val d1 = async { LastFM.get("user.gettoptracks", mapOf("user" to user, "limit" to "50", "period" to "overall")) }
+            val d2 = async { LastFM.get("user.getrecenttracks", mapOf("user" to user, "limit" to "50")) }
+            val d3 = async { LastFM.get("user.gettopartists", mapOf("user" to user, "limit" to "30", "period" to "overall")) }
+            val d4 = async { LastFM.get("user.gettoptags", mapOf("user" to user, "limit" to "15")) }
 
-            val r1 = d1.await().getOrNull()
-            val r2 = d2.await().getOrNull()
-            val r3 = d3.await().getOrNull()
-            val r4 = d4.await().getOrNull()
+            val res1 = d1.await()
+            val res2 = d2.await()
+            val res3 = d3.await()
+            val res4 = d4.await()
+
+            firstError = listOf(res1, res2, res3, res4).firstNotNullOfOrNull { it.exceptionOrNull() }
+
+            val r1 = res1.getOrNull()
+            val r2 = res2.getOrNull()
+            val r3 = res3.getOrNull()
+            val r4 = res4.getOrNull()
 
             if (r1 != null) {
                 parseLastFmTracks(json.parseToJsonElement(r1)).forEach { t ->
@@ -699,9 +725,15 @@ class SmartMixViewModel @Inject constructor(
             }
         }
 
+        // If all 4 profile calls failed with an error, surface it instead of showing a generic empty error
+        if (topTrackSeeds.isEmpty() && recentTrackSeeds.isEmpty() && topArtistNames.isEmpty() && topTags.isEmpty() && firstError != null) {
+            throw firstError!!
+        }
+
         // Fallback if similarity/tag queries returned empty (e.g. regional/Bollywood tracks)
         if (weighted.isEmpty()) {
-            topArtistNames.shuffled().take(6).forEach { art ->
+            val fallbackArtists = (topArtistNames + recentArtists).distinct().shuffled().take(8)
+            fallbackArtists.forEach { art ->
                 runCatching {
                     val topTracksRes = LastFM.get("artist.gettoptracks", mapOf("artist" to art, "limit" to "8")).getOrNull()
                     if (topTracksRes != null) {
@@ -941,7 +973,7 @@ class SmartMixViewModel @Inject constructor(
         viewModelScope.launch {
             val user = _uiState.value.username.ifBlank {
                 userPreferencesRepository.lastfmUsernameFlow.first()
-            }
+            }.trim()
             if (user.isEmpty()) {
                 _dailyMixGenError.value = "Link your Last.fm account first in settings."
                 return@launch
@@ -953,6 +985,7 @@ class SmartMixViewModel @Inject constructor(
             _dailyMixGenProgress.value = "Connecting to Last.fm..."
 
             try {
+                ensureLastFmInitialized()
                 // Step 1: Query Last.fm for tracks metadata
                 val lastFmTracks = withContext(Dispatchers.IO) {
                     when (mode) {
