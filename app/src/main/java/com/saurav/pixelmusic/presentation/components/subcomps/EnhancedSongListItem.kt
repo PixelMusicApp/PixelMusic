@@ -39,6 +39,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -345,21 +346,12 @@ fun EnhancedSongListItem(
                                     ),
                                 contentAlignment = Alignment.Center
                             ) {
-                                if (selectionIndex != null && selectionIndex >= 0) {
-                                    Text(
-                                        text = selectionIndex.toString(),
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = selectionOverlayContentColor
-                                    )
-                                } else {
-                                    Icon(
-                                        imageVector = Icons.Rounded.CheckCircle,
-                                        contentDescription = stringResource(R.string.presentation_batch_g_list_cd_selected),
-                                        tint = selectionOverlayContentColor,
-                                        modifier = Modifier.size(28.dp)
-                                    )
-                                }
+                                Icon(
+                                    imageVector = Icons.Rounded.CheckCircle,
+                                    contentDescription = stringResource(R.string.presentation_batch_g_list_cd_selected),
+                                    tint = selectionOverlayContentColor,
+                                    modifier = Modifier.size(28.dp)
+                                )
                             }
                         }
                     }
@@ -374,21 +366,12 @@ fun EnhancedSongListItem(
                             ),
                         contentAlignment = Alignment.Center
                     ) {
-                        if (selectionIndex != null && selectionIndex >= 0) {
-                            Text(
-                                text = selectionIndex.toString(),
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = selectionOverlayContentColor
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Rounded.CheckCircle,
-                                contentDescription = stringResource(R.string.presentation_batch_g_list_cd_selected),
-                                tint = selectionOverlayContentColor,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
+                        Icon(
+                            imageVector = Icons.Rounded.CheckCircle,
+                            contentDescription = stringResource(R.string.presentation_batch_g_list_cd_selected),
+                            tint = selectionOverlayContentColor,
+                            modifier = Modifier.size(20.dp)
+                        )
                     }
                     Spacer(modifier = Modifier.width(10.dp))
                 } else {

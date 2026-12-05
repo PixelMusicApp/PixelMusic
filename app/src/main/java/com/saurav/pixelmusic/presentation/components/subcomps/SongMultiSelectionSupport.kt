@@ -141,21 +141,12 @@ fun ExpressiveSelectionOverlayBadge(
                 ),
             contentAlignment = Alignment.Center
         ) {
-            if (selectionIndex != null && selectionIndex >= 0) {
-                Text(
-                    text = selectionIndex.toString(),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onPrimary.copy(alpha = alpha)
-                )
-            } else {
-                Icon(
-                    imageVector = Icons.Rounded.CheckCircle,
-                    contentDescription = stringResource(R.string.presentation_batch_g_list_cd_selected),
-                    tint = MaterialTheme.colorScheme.onPrimary.copy(alpha = alpha),
-                    modifier = Modifier.size(iconSize)
-                )
-            }
+            Icon(
+                imageVector = Icons.Rounded.CheckCircle,
+                contentDescription = stringResource(R.string.presentation_batch_g_list_cd_selected),
+                tint = MaterialTheme.colorScheme.onPrimary.copy(alpha = alpha),
+                modifier = Modifier.size(iconSize)
+            )
         }
     }
 }
