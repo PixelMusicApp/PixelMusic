@@ -74,6 +74,24 @@ object InnerTubeXPlayer {
         innerTubeX.fetchFreshVisitorData()
     }.getOrNull()
 
+    /**
+     * Mints a genuine WebView BotGuard player PoToken for authenticated WEB_REMIX /player calls
+     * (such as watch-history tracking URL resolution). Returns null if uninitialized or unavailable.
+     */
+    suspend fun getWebPlayerPoToken(
+        videoId: String,
+        sessionId: String?,
+    ): String? {
+        if (applicationContext == null) return null
+        val effectiveSession = sessionId?.takeIf { it.isNotBlank() }
+            ?: YouTube.accountAuthSnapshot.visitorData?.takeIf { it.isNotBlank() }
+            ?: YouTube.visitorData?.takeIf { it.isNotBlank() }
+            ?: return null
+        return runCatching {
+            poTokenGenerator.getWebClientPoToken(videoId, effectiveSession)?.playerRequestPoToken
+        }.getOrNull()
+    }
+
     private fun createHttpClient() =
         HttpClient(OkHttp) {
             expectSuccess = false

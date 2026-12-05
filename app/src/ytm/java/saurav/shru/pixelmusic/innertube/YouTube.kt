@@ -1660,6 +1660,28 @@ suspend fun artist(browseId: String): Result<ArtistPage> = runCatching {
 
     fun newPlaybackNonce(): String = generateCpn()
 
+    @Volatile
+    private var cachedSignatureTimestamp: Int? = null
+    @Volatile
+    private var cachedSignatureTimestampAtMs: Long = 0L
+    private const val SIGNATURE_TIMESTAMP_TTL_MS = 6L * 60L * 60L * 1000L
+    private val STS_REGEX = Regex(""""(?:STS|sts)"\s*:\s*(\d+)""")
+
+    private suspend fun getSignatureTimestamp(videoId: String): Int? {
+        val now = System.currentTimeMillis()
+        val cached = cachedSignatureTimestamp
+        if (cached != null && now - cachedSignatureTimestampAtMs < SIGNATURE_TIMESTAMP_TTL_MS) {
+            return cached
+        }
+        return runCatching {
+            val html = innerTube.getEmbedPageHtml(videoId).bodyAsText()
+            STS_REGEX.find(html)?.groupValues?.getOrNull(1)?.toIntOrNull()?.also { sts ->
+                cachedSignatureTimestamp = sts
+                cachedSignatureTimestampAtMs = now
+            }
+        }.getOrNull()
+    }
+
     suspend fun playbackTrackingFor(
         videoId: String,
         playlistId: String? = null,
@@ -1670,44 +1692,72 @@ suspend fun artist(browseId: String): Result<ArtistPage> = runCatching {
             return null
         }
         val cleanAuthState = authState.normalized().copy(webClientPoTokenEnabled = false)
-        return runCatching {
-            val response = innerTube.player(
-                client = WEB_REMIX,
-                videoId = videoId,
-                playlistId = playlistId,
-                signatureTimestamp = null,
-                poToken = null,
-                cpn = null,
-                setLogin = true,
-                authState = cleanAuthState,
-            ).body<PlaybackTrackingPlayerResponse>()
+        val realPoToken = com.saurav.pixelmusic.utils.InnerTubeXPlayer.getWebPlayerPoToken(
+            videoId = videoId,
+            sessionId = cleanAuthState.visitorData,
+        )
+        val sts = getSignatureTimestamp(videoId)
 
-            val ytLi = response.responseContext?.serviceTrackingParams
-                ?.flatMap { it.params }
-                ?.firstOrNull { it.key == "yt_li" }
-                ?.value
-            val status = response.playabilityStatus?.status
-            val tracking = response.playbackTracking
-            com.saurav.pixelmusic.data.remote.youtube.UmihiHelper.printd(
-                "YtHistory: player($videoId) status=$status yt_li=${ytLi ?: "?"} pageId=${cleanAuthState.delegatedPageId ?: "none"} " +
-                    "hasPlay=${tracking?.videostatsPlaybackUrl?.baseUrl != null} hasWatch=${tracking?.videostatsWatchtimeUrl?.baseUrl != null}"
-            )
-            if (ytLi == "0") {
-                com.saurav.pixelmusic.data.remote.youtube.UmihiHelper.printe(
-                    "YtHistory: player($videoId) returned yt_li=0 (unauthenticated session — check cookies/SAPISID/X-Goog-PageId)"
+        val candidates: List<Triple<YouTubeClient, String?, Int?>> = listOf(
+            Triple(WEB_REMIX, realPoToken, sts),
+            Triple(YouTubeClient.ANDROID_MUSIC, null, null),
+            Triple(YouTubeClient.WEB_CREATOR, realPoToken, sts),
+        )
+
+        for ((client, candidatePoToken, candidateSts) in candidates) {
+            val tracking = runCatching {
+                val response = innerTube.player(
+                    client = client,
+                    videoId = videoId,
+                    playlistId = playlistId,
+                    signatureTimestamp = candidateSts,
+                    poToken = candidatePoToken,
+                    cpn = null,
+                    setLogin = true,
+                    authState = cleanAuthState,
+                ).body<PlaybackTrackingPlayerResponse>()
+
+                val ytLi = response.responseContext?.serviceTrackingParams
+                    ?.flatMap { it.params }
+                    ?.firstOrNull { it.key == "yt_li" }
+                    ?.value
+                val status = response.playabilityStatus?.status
+                val reason = response.playabilityStatus?.reason
+                val candidateTracking = response.playbackTracking
+                val hasPlay = candidateTracking?.videostatsPlaybackUrl?.baseUrl != null
+                val hasWatch = candidateTracking?.videostatsWatchtimeUrl?.baseUrl != null
+                com.saurav.pixelmusic.data.remote.youtube.UmihiHelper.printd(
+                    "YtHistory: player($videoId, client=${client.clientName}, pot=${candidatePoToken != null}, sts=$candidateSts) " +
+                        "status=$status yt_li=${ytLi ?: "?"} pageId=${cleanAuthState.delegatedPageId ?: "none"} " +
+                        "hasPlay=$hasPlay hasWatch=$hasWatch"
                 )
-            }
-            if (tracking?.videostatsPlaybackUrl?.baseUrl == null && tracking?.videostatsWatchtimeUrl?.baseUrl == null) {
+                if (ytLi == "0") {
+                    com.saurav.pixelmusic.data.remote.youtube.UmihiHelper.printe(
+                        "YtHistory: player($videoId, client=${client.clientName}) returned yt_li=0 (unauthenticated session)"
+                    )
+                    return@runCatching null
+                }
+                if (!hasPlay && !hasWatch) {
+                    com.saurav.pixelmusic.data.remote.youtube.UmihiHelper.printe(
+                        "YtHistory: player($videoId, client=${client.clientName}) returned null tracking URLs (status=$status, reason=$reason)"
+                    )
+                    if (reason?.contains("reloaded", ignoreCase = true) == true) {
+                        cachedSignatureTimestamp = null
+                    }
+                    return@runCatching null
+                }
+                candidateTracking
+            }.onFailure { err ->
                 com.saurav.pixelmusic.data.remote.youtube.UmihiHelper.printe(
-                    "YtHistory: player($videoId) returned null tracking URLs (status=$status, reason=${response.playabilityStatus?.reason})"
+                    "YtHistory: player($videoId, client=${client.clientName}) failed (${err::class.simpleName}): ${err.message}"
                 )
+            }.getOrNull()
+
+            if (tracking != null) {
+                return tracking
             }
-            tracking
-        }.onFailure { err ->
-            com.saurav.pixelmusic.data.remote.youtube.UmihiHelper.printe(
-                "YtHistory: player($videoId) failed (${err::class.simpleName}): ${err.message}"
-            )
-        }.getOrNull()
+        }
+        return null
     }
 
     /**

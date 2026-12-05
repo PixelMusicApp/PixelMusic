@@ -702,6 +702,12 @@ class InnerTube {
 
     suspend fun getSwJsData() = withRetry { httpClient.get("https://music.youtube.com/sw.js_data") }
 
+    suspend fun getEmbedPageHtml(videoId: String) = withRetry {
+        httpClient.get("https://www.youtube.com/embed/$videoId") {
+            userAgent(YouTubeClient.USER_AGENT_WEB)
+        }
+    }
+
 
     suspend fun accountMenu(client: YouTubeClient) = withRetry {
         httpClient.post("account/account_menu") {
