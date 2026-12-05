@@ -66,16 +66,33 @@ fun AuthScreen(
                 webViewClient = object : WebViewClient() {
                     override fun onPageFinished(view: WebView?, url: String?) {
                         super.onPageFinished(view, url)
-                        loadUrl("javascript:Android.onRetrieveDataSyncId(window.yt.config_.DATASYNC_ID)")
-                        authViewModel.onPageFinished(url)
+                        view?.evaluateJavascript(
+                            "(function(){try{var c=(window.yt&&window.yt.config_)||(window.ytcfg&&window.ytcfg.data_)||{};return JSON.stringify({d:c.DATASYNC_ID||'',v:c.VISITOR_DATA||''});}catch(e){return '';}})()"
+                        ) { raw ->
+                            val clean = raw?.trim()?.removeSurrounding("\"")?.replace("\\\"", "\"")?.replace("\\\\", "\\")
+                            var extractedDataSyncId: String? = null
+                            var extractedVisitorData: String? = null
+                            if (!clean.isNullOrBlank()) {
+                                runCatching {
+                                    val obj = org.json.JSONObject(clean)
+                                    extractedDataSyncId = obj.optString("d").takeIf { it.isNotBlank() && it != "null" }
+                                    extractedVisitorData = obj.optString("v").takeIf { it.isNotBlank() && it != "null" }
+                                }
+                            }
+                            authViewModel.onPageFinished(
+                                url = url,
+                                extractedDataSyncId = extractedDataSyncId,
+                                extractedVisitorData = extractedVisitorData,
+                            )
+                        } ?: authViewModel.onPageFinished(url)
                     }
                 }
                 addJavascriptInterface(object {
                     @JavascriptInterface
                     fun onRetrieveDataSyncId(newDataSyncId: String?) {
-                        if (newDataSyncId != null) {
-                            val dataSyncId = newDataSyncId.substringBefore("||")
-                            authViewModel.onDataSyncIdFound(dataSyncId)
+                        val trimmed = newDataSyncId?.trim()?.takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
+                        if (trimmed != null) {
+                            authViewModel.onDataSyncIdFound(trimmed)
                         }
                     }
                 }, "Android")

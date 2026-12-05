@@ -66,6 +66,7 @@ open class DatastoreRepository(private val context: Context) {
         val ACTIVE_YT_ACCOUNT = intPreferencesKey("active_yt_account")
         val YT2_COOKIES = stringPreferencesKey("yt_account2_cookies")
         val YT2_DATA_SYNC_ID = stringPreferencesKey("yt_account2_data_sync_id")
+        val YT2_VISITOR_DATA = stringPreferencesKey("yt_account2_visitor_data")
         val YT2_USERNAME = stringPreferencesKey("yt_account2_username")
         val YT2_HANDLE = stringPreferencesKey("yt_account2_handle")
         val YT2_AVATAR_URL = stringPreferencesKey("yt_account2_avatar_url")
@@ -185,20 +186,31 @@ open class DatastoreRepository(private val context: Context) {
         }
     }
 
-    val visitorDataFlow = context.youtubeDataStore.data.map { prefs ->
-        prefs[PreferenceKeys.VISITOR_DATA] ?: ""
+    val visitorDataFlow: Flow<String> = combine(activeYtAccountSlot, context.youtubeDataStore.data) { active, prefs ->
+        if (active == 2) prefs[PreferenceKeys.YT2_VISITOR_DATA] ?: "" else prefs[PreferenceKeys.VISITOR_DATA] ?: ""
     }
 
-    suspend fun saveVisitorData(visitorData: String) {
+    suspend fun saveVisitorData(visitorData: String, slot: Int? = null) {
         if (visitorData.isBlank()) return
         context.youtubeDataStore.edit { prefs ->
-            prefs[PreferenceKeys.VISITOR_DATA] = visitorData
+            val targetSlot = slot ?: (prefs[PreferenceKeys.ACTIVE_YT_ACCOUNT] ?: 1)
+            val key = if (targetSlot == 2) PreferenceKeys.YT2_VISITOR_DATA else PreferenceKeys.VISITOR_DATA
+            prefs[key] = visitorData
         }
     }
 
-    suspend fun saveDataSyncId(newId: String) {
+    suspend fun clearVisitorData(slot: Int? = null) {
         context.youtubeDataStore.edit { prefs ->
-            val key = if ((prefs[PreferenceKeys.ACTIVE_YT_ACCOUNT] ?: 1) == 2) PreferenceKeys.YT2_DATA_SYNC_ID else PreferenceKeys.DATA_SYNC_ID
+            val targetSlot = slot ?: (prefs[PreferenceKeys.ACTIVE_YT_ACCOUNT] ?: 1)
+            val key = if (targetSlot == 2) PreferenceKeys.YT2_VISITOR_DATA else PreferenceKeys.VISITOR_DATA
+            prefs.remove(key)
+        }
+    }
+
+    suspend fun saveDataSyncId(newId: String, slot: Int? = null) {
+        context.youtubeDataStore.edit { prefs ->
+            val targetSlot = slot ?: (prefs[PreferenceKeys.ACTIVE_YT_ACCOUNT] ?: 1)
+            val key = if (targetSlot == 2) PreferenceKeys.YT2_DATA_SYNC_ID else PreferenceKeys.DATA_SYNC_ID
             prefs[key] = newId
         }
     }
@@ -241,6 +253,18 @@ open class DatastoreRepository(private val context: Context) {
         return if (slot == 2) prefs[PreferenceKeys.YT2_COOKIES] ?: "" else prefs[PreferenceKeys.COOKIES] ?: ""
     }
 
+    suspend fun ytDataSyncId(slot: Int): String {
+        require(slot == 1 || slot == 2) { "slot must be 1 or 2" }
+        val prefs = context.youtubeDataStore.data.first()
+        return if (slot == 2) prefs[PreferenceKeys.YT2_DATA_SYNC_ID] ?: "" else prefs[PreferenceKeys.DATA_SYNC_ID] ?: ""
+    }
+
+    suspend fun ytVisitorData(slot: Int): String {
+        require(slot == 1 || slot == 2) { "slot must be 1 or 2" }
+        val prefs = context.youtubeDataStore.data.first()
+        return if (slot == 2) prefs[PreferenceKeys.YT2_VISITOR_DATA] ?: "" else prefs[PreferenceKeys.VISITOR_DATA] ?: ""
+    }
+
     /**
      * Switches the active account. This is a single atomic write; every
      * account-backed flow ([cookies], [ytUsername], ...) re-emits and the
@@ -269,13 +293,15 @@ open class DatastoreRepository(private val context: Context) {
         context.youtubeDataStore.edit { prefs ->
             if (slot == 2) {
                 prefs[PreferenceKeys.YT2_COOKIES] = cookies.toRawCookie()
-                if (dataSyncId != null) prefs[PreferenceKeys.YT2_DATA_SYNC_ID] = dataSyncId
+                if (dataSyncId != null) prefs[PreferenceKeys.YT2_DATA_SYNC_ID] = dataSyncId else prefs.remove(PreferenceKeys.YT2_DATA_SYNC_ID)
+                prefs.remove(PreferenceKeys.YT2_VISITOR_DATA)
                 prefs[PreferenceKeys.YT2_USERNAME] = name
                 prefs[PreferenceKeys.YT2_HANDLE] = handle
                 prefs[PreferenceKeys.YT2_AVATAR_URL] = avatarUrl
             } else {
                 prefs[PreferenceKeys.COOKIES] = cookies.toRawCookie()
-                if (dataSyncId != null) prefs[PreferenceKeys.DATA_SYNC_ID] = dataSyncId
+                if (dataSyncId != null) prefs[PreferenceKeys.DATA_SYNC_ID] = dataSyncId else prefs.remove(PreferenceKeys.DATA_SYNC_ID)
+                prefs.remove(PreferenceKeys.VISITOR_DATA)
                 prefs[PreferenceKeys.YT_USERNAME] = name
                 prefs[PreferenceKeys.YT_HANDLE] = handle
                 prefs[PreferenceKeys.YT_AVATAR_URL] = avatarUrl
@@ -323,6 +349,7 @@ open class DatastoreRepository(private val context: Context) {
                 slot == 2 -> {
                     prefs.remove(PreferenceKeys.YT2_COOKIES)
                     prefs.remove(PreferenceKeys.YT2_DATA_SYNC_ID)
+                    prefs.remove(PreferenceKeys.YT2_VISITOR_DATA)
                     prefs.remove(PreferenceKeys.YT2_USERNAME)
                     prefs.remove(PreferenceKeys.YT2_HANDLE)
                     prefs.remove(PreferenceKeys.YT2_AVATAR_URL)
@@ -332,11 +359,13 @@ open class DatastoreRepository(private val context: Context) {
                 cookies2.isNotEmpty() -> {
                     prefs[PreferenceKeys.COOKIES] = cookies2
                     prefs[PreferenceKeys.DATA_SYNC_ID] = prefs[PreferenceKeys.YT2_DATA_SYNC_ID] ?: ""
+                    prefs[PreferenceKeys.VISITOR_DATA] = prefs[PreferenceKeys.YT2_VISITOR_DATA] ?: ""
                     prefs[PreferenceKeys.YT_USERNAME] = prefs[PreferenceKeys.YT2_USERNAME] ?: ""
                     prefs[PreferenceKeys.YT_HANDLE] = prefs[PreferenceKeys.YT2_HANDLE] ?: ""
                     prefs[PreferenceKeys.YT_AVATAR_URL] = prefs[PreferenceKeys.YT2_AVATAR_URL] ?: ""
                     prefs.remove(PreferenceKeys.YT2_COOKIES)
                     prefs.remove(PreferenceKeys.YT2_DATA_SYNC_ID)
+                    prefs.remove(PreferenceKeys.YT2_VISITOR_DATA)
                     prefs.remove(PreferenceKeys.YT2_USERNAME)
                     prefs.remove(PreferenceKeys.YT2_HANDLE)
                     prefs.remove(PreferenceKeys.YT2_AVATAR_URL)
@@ -346,6 +375,7 @@ open class DatastoreRepository(private val context: Context) {
                 else -> {
                     prefs[PreferenceKeys.COOKIES] = ""
                     prefs[PreferenceKeys.DATA_SYNC_ID] = ""
+                    prefs.remove(PreferenceKeys.VISITOR_DATA)
                     prefs[PreferenceKeys.YT_USERNAME] = ""
                     prefs[PreferenceKeys.YT_HANDLE] = ""
                     prefs[PreferenceKeys.YT_AVATAR_URL] = ""

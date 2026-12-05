@@ -145,9 +145,31 @@ class AccountsViewModel @Inject constructor(
                             // account remains it is promoted and becomes active.
                             val active = datastoreRepository.activeYtAccount.first()
                             val remaining = datastoreRepository.removeYtAccount(active)
-                            if (!remaining) {
+                            if (remaining) {
+                                val nextSlot = datastoreRepository.activeYtAccount.first()
+                                val nextCookie = datastoreRepository.ytRawCookies(nextSlot)
+                                val nextDataSync = datastoreRepository.ytDataSyncId(nextSlot)
+                                val nextVisitor = datastoreRepository.ytVisitorData(nextSlot)
+                                saurav.shru.pixelmusic.innertube.YouTube.cookie = nextCookie.ifBlank { null }
+                                saurav.shru.pixelmusic.innertube.YouTube.dataSyncId = nextDataSync.ifBlank { null }
+                                saurav.shru.pixelmusic.innertube.YouTube.visitorData = nextVisitor.ifBlank { null }
+                                if (nextCookie.isNotBlank()) {
+                                    saurav.shru.pixelmusic.innertube.YouTube.snapshotAccountAuth(
+                                        cookie = nextCookie,
+                                        visitorData = nextVisitor.ifBlank { null },
+                                        dataSyncId = nextDataSync.ifBlank { null },
+                                    )
+                                } else {
+                                    saurav.shru.pixelmusic.innertube.YouTube.clearAccountAuthSnapshot()
+                                }
+                            } else {
+                                saurav.shru.pixelmusic.innertube.YouTube.cookie = null
+                                saurav.shru.pixelmusic.innertube.YouTube.dataSyncId = null
+                                saurav.shru.pixelmusic.innertube.YouTube.visitorData = null
+                                saurav.shru.pixelmusic.innertube.YouTube.clearAccountAuthSnapshot()
                                 com.saurav.pixelmusic.data.database.youtube.AppDatabase.clearDownloads(context)
                             }
+                            com.saurav.pixelmusic.utils.InnerTubeXPlayer.onAccountSessionChanged()
                         }
                         ExternalServiceAccount.LASTFM -> {
                             userPreferencesRepository.setLastfmSession("")

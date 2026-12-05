@@ -34,7 +34,20 @@ class AuthViewModel @Inject constructor(
     private val _eventsChannel = MutableSharedFlow<ScreenEvent.Out>(extraBufferCapacity = 4)
     val eventFlow = _eventsChannel.asSharedFlow()
 
-    fun onPageFinished(url: String?) {
+    @Volatile
+    private var pendingWebViewDataSyncId: String? = null
+
+    @Volatile
+    private var pendingWebViewVisitorData: String? = null
+
+    fun onPageFinished(
+        url: String?,
+        extractedDataSyncId: String? = null,
+        extractedVisitorData: String? = null,
+    ) {
+        extractedDataSyncId?.takeIf { it.isNotBlank() }?.let { pendingWebViewDataSyncId = it }
+        extractedVisitorData?.takeIf { it.isNotBlank() }?.let { pendingWebViewVisitorData = it }
+
         viewModelScope.launch {
             if (url?.contains(Constants.Auth.END_URL) == true && !_uiState.value.isLoggedIn) {
                 val cookies = CookieManager.getInstance().getCookie(url).orEmpty()
@@ -48,9 +61,25 @@ class AuthViewModel @Inject constructor(
                     _eventsChannel.emit(ScreenEvent.Out.LoginDuplicate)
                     return@launch
                 }
-                datastoreRepository.saveYtAccountSession(slot, Cookies(cookies), null, "", "", "")
+                val capturedDataSyncId = (extractedDataSyncId ?: pendingWebViewDataSyncId)?.takeIf { it.isNotBlank() }
+                val capturedVisitorData = (extractedVisitorData ?: pendingWebViewVisitorData)?.takeIf { it.isNotBlank() }
+                pendingWebViewDataSyncId = null
+                pendingWebViewVisitorData = null
+
+                datastoreRepository.saveYtAccountSession(slot, Cookies(cookies), capturedDataSyncId, "", "", "")
+                if (capturedVisitorData != null) {
+                    datastoreRepository.saveVisitorData(capturedVisitorData, slot = slot)
+                }
                 YouTube.cookie = cookies
-                fetchAndStoreProfile(slot)
+                YouTube.dataSyncId = capturedDataSyncId
+                YouTube.visitorData = capturedVisitorData
+                YouTube.snapshotAccountAuth(
+                    cookie = cookies,
+                    visitorData = capturedVisitorData,
+                    dataSyncId = capturedDataSyncId,
+                )
+                com.saurav.pixelmusic.utils.InnerTubeXPlayer.onAccountSessionChanged()
+                fetchAndStoreProfile(slot, capturedDataSyncId == null || capturedVisitorData == null)
                 _eventsChannel.emit(ScreenEvent.Out.LoginCompleted)
                 // Immediately sync YouTube library (songs, likes, albums, artists, playlists)
                 kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO).launch {
@@ -62,9 +91,14 @@ class AuthViewModel @Inject constructor(
     }
 
     fun onDataSyncIdFound(dataSyncId: String) {
+        val clean = dataSyncId.trim().takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) } ?: return
+        pendingWebViewDataSyncId = clean
         viewModelScope.launch {
-            datastoreRepository.saveDataSyncId(dataSyncId)
-            YouTube.dataSyncId = dataSyncId
+            datastoreRepository.saveDataSyncId(clean)
+            YouTube.dataSyncId = clean
+            if (!YouTube.cookie.isNullOrBlank()) {
+                YouTube.snapshotAccountAuth()
+            }
         }
     }
 
@@ -123,25 +157,30 @@ class AuthViewModel @Inject constructor(
                 else -> 1
             }
 
+            val cleanDataSyncId = dataSyncId.ifEmpty { null }
+            val cleanVisitorData = visitorData.ifEmpty { null }
             datastoreRepository.saveYtAccountSession(
                 slot = targetSlot,
                 cookies = Cookies(cookieStr),
-                dataSyncId = dataSyncId.ifEmpty { null },
+                dataSyncId = cleanDataSyncId,
                 name = accountName,
                 handle = accountHandle,
                 avatarUrl = "",
             )
+            if (cleanVisitorData != null) {
+                datastoreRepository.saveVisitorData(cleanVisitorData, slot = targetSlot)
+            }
             YouTube.cookie = cookieStr
-            if (dataSyncId.isNotEmpty()) {
-                YouTube.dataSyncId = dataSyncId
-            }
-            if (visitorData.isNotEmpty()) {
-                YouTube.visitorData = visitorData
-                datastoreRepository.saveVisitorData(visitorData)
-            }
-            YouTube.snapshotAccountAuth()
-            if (accountName.isBlank()) {
-                fetchAndStoreProfile(targetSlot)
+            YouTube.dataSyncId = cleanDataSyncId
+            YouTube.visitorData = cleanVisitorData
+            YouTube.snapshotAccountAuth(
+                cookie = cookieStr,
+                visitorData = cleanVisitorData,
+                dataSyncId = cleanDataSyncId,
+            )
+            com.saurav.pixelmusic.utils.InnerTubeXPlayer.onAccountSessionChanged()
+            if (accountName.isBlank() || cleanDataSyncId == null || cleanVisitorData == null) {
+                fetchAndStoreProfile(targetSlot, cleanDataSyncId == null || cleanVisitorData == null)
             }
 
             // Complete login and immediately sync YouTube library
@@ -158,9 +197,23 @@ class AuthViewModel @Inject constructor(
      * Best-effort fetch of YouTube account profile (name, handle, avatar) via InnerTube.
      * Never fails login if the network call errors — startup backfill will retry on next launch.
      */
-    private suspend fun fetchAndStoreProfile(slot: Int) {
+    private suspend fun fetchAndStoreProfile(slot: Int, backfillSessionMeta: Boolean = true) {
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             runCatching {
+                if (backfillSessionMeta) {
+                    val (visitor, datasync) = YouTube.fetchAuthenticatedSessionMetadata()
+                    if (!datasync.isNullOrBlank() && YouTube.dataSyncId.isNullOrBlank()) {
+                        datastoreRepository.saveDataSyncId(datasync, slot = slot)
+                        YouTube.dataSyncId = datasync
+                    }
+                    if (!visitor.isNullOrBlank() && YouTube.visitorData.isNullOrBlank()) {
+                        datastoreRepository.saveVisitorData(visitor, slot = slot)
+                        YouTube.visitorData = visitor
+                    }
+                    if (!YouTube.cookie.isNullOrBlank()) {
+                        YouTube.snapshotAccountAuth()
+                    }
+                }
                 val info = YouTube.accountInfo().getOrNull() ?: return@runCatching
                 if (info.name.isNotBlank()) {
                     datastoreRepository.updateYtAccountProfile(

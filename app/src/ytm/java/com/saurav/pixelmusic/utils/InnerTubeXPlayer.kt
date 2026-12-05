@@ -199,6 +199,13 @@ object InnerTubeXPlayer {
         streamClientFailures.clear()
     }
 
+    fun onAccountSessionChanged() {
+        scopedVisitorData = null
+        streamClientFailures.clear()
+        lastSessionRefreshElapsedMs.set(0L)
+        transportGeneration += 1L
+    }
+
     suspend fun refreshAfterStreamRejection(): Boolean = bundle().cipherService.refreshAfterStreamRejection()
 
     /**
@@ -276,11 +283,13 @@ object InnerTubeXPlayer {
             val cookie = snapshot.cookie ?: YouTube.cookie
             val visitorData = scopedVisitorData ?: snapshot.visitorData ?: YouTube.visitorData
             val dataSyncId = snapshot.dataSyncId ?: YouTube.dataSyncId
+            val delegatedSessionId = snapshot.delegatedPageId ?: YouTube.currentPlaybackAuthState().delegatedPageId
             innerTubeX.replaceSession(
                 cookie = cookie,
                 visitorData = visitorData,
                 dataSyncId = dataSyncId,
-                authUser = "",
+                delegatedSessionId = delegatedSessionId,
+                authUser = if (!cookie.isNullOrBlank()) "0" else "",
                 useLoginForBrowse = true,
             )
 

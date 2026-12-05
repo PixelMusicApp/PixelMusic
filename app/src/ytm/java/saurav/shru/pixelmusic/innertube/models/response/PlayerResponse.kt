@@ -119,3 +119,22 @@ data class PlayerResponse(
         )
     }
 }
+
+/**
+ * Minimal deserialization DTO for `WEB_REMIX` `/youtubei/v1/player` responses when minting
+ * playback/watchtime tracking URLs. Tolerates missing `streamingData`, `playerConfig`, or
+ * `videoDetails` fields so `MissingFieldException` never drops tracking URLs silently.
+ */
+@Serializable
+data class PlaybackTrackingPlayerResponse(
+    val responseContext: ResponseContext? = null,
+    val playabilityStatus: MinimalPlayabilityStatus? = null,
+    @SerialName("playbackTracking")
+    val playbackTracking: PlayerResponse.PlaybackTracking? = null,
+) {
+    @Serializable
+    data class MinimalPlayabilityStatus(
+        val status: String? = null,
+        val reason: String? = null,
+    )
+}

@@ -26,8 +26,27 @@ data class PlaybackAuthState(
     val hasLoginCookie: Boolean
         get() {
             val currentCookie = cookie ?: return false
-            return "SAPISID" in parseCookieString(currentCookie)
+            val parsed = parseCookieString(currentCookie)
+            return "SAPISID" in parsed || "__Secure-1PAPISID" in parsed || "__Secure-3PAPISID" in parsed
         }
+
+    /**
+     * Brand Account channel page ID extracted from raw `DATASYNC_ID` when formatted as
+     * `<PAGE_ID>||<USER_ID>`. Personal channels (`<USER_ID>||` or bare `<USER_ID>`) do not
+     * send `X-Goog-PageId`.
+     */
+    val delegatedPageId: String?
+        get() {
+            val raw = dataSyncId.normalizeAuthValue() ?: return null
+            if (!raw.contains("||") || raw.endsWith("||")) return null
+            return raw.substringBefore("||").normalizeAuthValue()
+        }
+
+    /**
+     * Value passed to `context.user.onBehalfOfUser` for Brand Account delegation.
+     */
+    val onBehalfOfUserId: String?
+        get() = delegatedPageId
 
     val hasPlaybackLoginContext: Boolean
         get() = hasLoginCookie && !dataSyncId.isNullOrBlank()
@@ -66,23 +85,13 @@ data class PlaybackAuthState(
         if (explicit != null) return explicit
         if (!webClientPoTokenEnabled) return null
         if (!needsServiceIntegrity(client)) return null
-        val token = poTokenPlayer ?: poToken
-        if (token.isNullOrBlank()) {
-            val id = sessionId ?: java.util.UUID.randomUUID().toString()
-            return saurav.shru.pixelmusic.innertube.utils.PoTokenGenerator.generateSessionToken(id)
-        }
-        return token
+        return (poTokenPlayer ?: poToken).normalizeAuthValue()
     }
 
     fun resolveGvsPoToken(client: YouTubeClient? = null): String? {
         if (client != null && !needsServiceIntegrity(client)) return null
         if (!webClientPoTokenEnabled) return null
-        val token = poTokenGvs ?: poToken
-        if (token.isNullOrBlank()) {
-            val id = sessionId ?: java.util.UUID.randomUUID().toString()
-            return saurav.shru.pixelmusic.innertube.utils.PoTokenGenerator.generateSessionToken(id)
-        }
-        return token
+        return (poTokenGvs ?: poToken).normalizeAuthValue()
     }
 
     companion object {
@@ -108,8 +117,5 @@ private fun String?.normalizeAuthValue(): String? {
 }
 
 private fun String?.normalizeDataSyncId(): String? {
-    val normalized = this.normalizeAuthValue() ?: return null
-    return normalized.takeIf { !it.contains("||") }
-        ?: normalized.takeIf { it.endsWith("||") }?.substringBefore("||")
-        ?: normalized.substringAfter("||")
+    return this.normalizeAuthValue()
 }

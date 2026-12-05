@@ -19,7 +19,8 @@ import kotlinx.serialization.Serializable
 
 @Serializable
 data class AccountMenuResponse(
-    val actions: List<Action>,
+    val responseContext: saurav.shru.pixelmusic.innertube.models.ResponseContext? = null,
+    val actions: List<Action> = emptyList(),
 ) {
     @Serializable
     data class Action(

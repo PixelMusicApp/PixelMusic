@@ -48,6 +48,7 @@ import saurav.shru.pixelmusic.innertube.models.response.GetQueueResponse
 import saurav.shru.pixelmusic.innertube.models.response.GetSearchSuggestionsResponse
 import saurav.shru.pixelmusic.innertube.models.response.GetTranscriptResponse
 import saurav.shru.pixelmusic.innertube.models.response.NextResponse
+import saurav.shru.pixelmusic.innertube.models.response.PlaybackTrackingPlayerResponse
 import saurav.shru.pixelmusic.innertube.models.response.PlayerResponse
 import saurav.shru.pixelmusic.innertube.models.response.SearchResponse
 import saurav.shru.pixelmusic.innertube.pages.AlbumPage
@@ -1663,16 +1664,81 @@ suspend fun artist(browseId: String): Result<ArtistPage> = runCatching {
         videoId: String,
         playlistId: String? = null,
         authState: PlaybackAuthState = accountAuthSnapshot.takeIf { !it.cookie.isNullOrBlank() } ?: currentPlaybackAuthState(),
-    ): PlayerResponse.PlaybackTracking? = runCatching {
-        if (authState.cookie.isNullOrBlank()) return@runCatching null
-        player(
-            videoId = videoId,
-            playlistId = playlistId,
-            client = WEB_REMIX,
-            setLogin = true,
-            authState = authState,
-        ).getOrNull()?.playbackTracking
-    }.getOrNull()
+    ): PlayerResponse.PlaybackTracking? {
+        if (authState.cookie.isNullOrBlank()) {
+            com.saurav.pixelmusic.data.remote.youtube.UmihiHelper.printe("YtHistory: trackingFor($videoId) skipped — empty login cookie")
+            return null
+        }
+        val cleanAuthState = authState.normalized().copy(webClientPoTokenEnabled = false)
+        return runCatching {
+            val response = innerTube.player(
+                client = WEB_REMIX,
+                videoId = videoId,
+                playlistId = playlistId,
+                signatureTimestamp = null,
+                poToken = null,
+                cpn = null,
+                setLogin = true,
+                authState = cleanAuthState,
+            ).body<PlaybackTrackingPlayerResponse>()
+
+            val ytLi = response.responseContext?.serviceTrackingParams
+                ?.flatMap { it.params }
+                ?.firstOrNull { it.key == "yt_li" }
+                ?.value
+            val status = response.playabilityStatus?.status
+            val tracking = response.playbackTracking
+            com.saurav.pixelmusic.data.remote.youtube.UmihiHelper.printd(
+                "YtHistory: player($videoId) status=$status yt_li=${ytLi ?: "?"} pageId=${cleanAuthState.delegatedPageId ?: "none"} " +
+                    "hasPlay=${tracking?.videostatsPlaybackUrl?.baseUrl != null} hasWatch=${tracking?.videostatsWatchtimeUrl?.baseUrl != null}"
+            )
+            if (ytLi == "0") {
+                com.saurav.pixelmusic.data.remote.youtube.UmihiHelper.printe(
+                    "YtHistory: player($videoId) returned yt_li=0 (unauthenticated session — check cookies/SAPISID/X-Goog-PageId)"
+                )
+            }
+            if (tracking?.videostatsPlaybackUrl?.baseUrl == null && tracking?.videostatsWatchtimeUrl?.baseUrl == null) {
+                com.saurav.pixelmusic.data.remote.youtube.UmihiHelper.printe(
+                    "YtHistory: player($videoId) returned null tracking URLs (status=$status, reason=${response.playabilityStatus?.reason})"
+                )
+            }
+            tracking
+        }.onFailure { err ->
+            com.saurav.pixelmusic.data.remote.youtube.UmihiHelper.printe(
+                "YtHistory: player($videoId) failed (${err::class.simpleName}): ${err.message}"
+            )
+        }.getOrNull()
+    }
+
+    /**
+     * Fetches the authenticated `responseContext.visitorData` and `datasyncId` (if exposed)
+     * from `account/account_menu` so existing signed-in installs recover valid session metadata
+     * without requiring a fresh WebView login.
+     */
+    suspend fun fetchAuthenticatedSessionMetadata(
+        authState: PlaybackAuthState = currentPlaybackAuthState(),
+    ): Pair<String?, String?> = runCatching {
+        if (authState.cookie.isNullOrBlank()) return@runCatching null to null
+        val prev = currentPlaybackAuthState()
+        val switched = prev != authState
+        if (switched) {
+            this.authState = authState
+        }
+        try {
+            val raw = innerTube.accountMenu(WEB_REMIX).bodyAsText()
+            val response = Json {
+                ignoreUnknownKeys = true
+                explicitNulls = false
+            }.decodeFromString<AccountMenuResponse>(raw)
+            val visitor = response.responseContext?.visitorData?.takeIf { it.isNotBlank() }
+            val datasyncMatch = Regex("\"datasyncId\"\\s*:\\s*\"([^\"]+)\"").find(raw)?.groupValues?.getOrNull(1)
+            visitor to datasyncMatch?.takeIf { it.isNotBlank() }
+        } finally {
+            if (switched) {
+                this.authState = prev
+            }
+        }
+    }.getOrDefault(null to null)
 
     suspend fun registerPlayback(
         playlistId: String? = null,

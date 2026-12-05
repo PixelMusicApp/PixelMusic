@@ -117,9 +117,15 @@ class YtmEditionHooks @Inject constructor(
     private val hooksScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var scrobbleManager: com.saurav.pixelmusic.data.lastfm.ScrobbleManager? = null
     private var lastfmPrefsJob: Job? = null
+    private var youtubeAuthObserverJob: Job? = null
+    private var negativeIdLookupJob: Job? = null
     private var servicePlayer: Player? = null
     private var serviceCoroutineScope: CoroutineScope = hooksScope
     private var playReporterListener: Player.Listener? = null
+    @Volatile
+    private var lastTrackedMediaId: String? = null
+    @Volatile
+    private var lastTrackedPositionMs: Long = 0L
     private val playReporter: YouTubePlayReporter by lazy {
         YouTubePlayReporter(
             scope = { serviceCoroutineScope },
@@ -213,21 +219,34 @@ class YtmEditionHooks @Inject constructor(
                 if (savedVisitor.isNotBlank()) {
                     YouTube.visitorData = savedVisitor
                 }
-                if (YouTube.visitorData.isNullOrBlank()) {
-                    YouTube.visitorData().getOrNull()?.let { fresh ->
-                        if (fresh.isNotBlank()) {
-                            YouTube.visitorData = fresh
-                            datastoreRepository.saveVisitorData(fresh)
+                if (rawCookie.isNotBlank()) {
+                    // Recover authenticated visitorData / datasyncId from account_menu on existing installs
+                    // instead of poisoning the logged-in session with an anonymous sw.js_data visitor token.
+                    if (YouTube.visitorData.isNullOrBlank() || settings.dataSyncId.isBlank()) {
+                        val (authVisitor, authDatasync) = YouTube.fetchAuthenticatedSessionMetadata()
+                        if (!authDatasync.isNullOrBlank() && settings.dataSyncId.isBlank()) {
+                            YouTube.dataSyncId = authDatasync
+                            datastoreRepository.saveDataSyncId(authDatasync)
+                        }
+                        if (!authVisitor.isNullOrBlank() && YouTube.visitorData.isNullOrBlank()) {
+                            YouTube.visitorData = authVisitor
+                            datastoreRepository.saveVisitorData(authVisitor)
                         }
                     }
-                }
-                if (rawCookie.isNotBlank()) {
                     YouTube.snapshotAccountAuth(
                         cookie = rawCookie,
                         visitorData = YouTube.visitorData,
-                        dataSyncId = settings.dataSyncId.ifBlank { null }
+                        dataSyncId = YouTube.dataSyncId
                     )
                 } else {
+                    if (YouTube.visitorData.isNullOrBlank()) {
+                        YouTube.visitorData().getOrNull()?.let { fresh ->
+                            if (fresh.isNotBlank()) {
+                                YouTube.visitorData = fresh
+                                datastoreRepository.saveVisitorData(fresh)
+                            }
+                        }
+                    }
                     YouTube.clearAccountAuthSnapshot()
                 }
             }
@@ -242,6 +261,44 @@ class YtmEditionHooks @Inject constructor(
         }
     }
 
+    private fun buildPlayReporterListener(): Player.Listener = object : Player.Listener {
+        override fun onPositionDiscontinuity(
+            oldPosition: Player.PositionInfo,
+            newPosition: Player.PositionInfo,
+            reason: Int
+        ) {
+            val fromMs = oldPosition.positionMs.coerceAtLeast(0L)
+            val toMs = newPosition.positionMs.coerceAtLeast(0L)
+            when (reason) {
+                Player.DISCONTINUITY_REASON_SEEK,
+                Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT -> {
+                    lastTrackedPositionMs = toMs
+                    playReporter.onJump(
+                        fromMs = fromMs,
+                        toMs = toMs,
+                        sameSong = oldPosition.mediaItemIndex == newPosition.mediaItemIndex
+                    )
+                }
+                Player.DISCONTINUITY_REASON_AUTO_TRANSITION,
+                Player.DISCONTINUITY_REASON_REMOVE,
+                Player.DISCONTINUITY_REASON_SKIP -> {
+                    if (fromMs > 0L) {
+                        lastTrackedPositionMs = fromMs
+                    }
+                }
+            }
+        }
+
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            if (playbackState == Player.STATE_ENDED) {
+                val endPos = servicePlayer?.currentPosition?.takeIf { it > 0L } ?: lastTrackedPositionMs
+                playReporter.onSongStop(endPos)
+                lastTrackedMediaId = null
+                lastTrackedPositionMs = 0L
+            }
+        }
+    }
+
     override fun onServiceCreate(
         player: Player,
         context: Context,
@@ -250,25 +307,24 @@ class YtmEditionHooks @Inject constructor(
         playReporterListener?.let { servicePlayer?.removeListener(it) }
         servicePlayer = player
         serviceCoroutineScope = serviceScope
-        val listener = object : Player.Listener {
-            override fun onPositionDiscontinuity(
-                oldPosition: Player.PositionInfo,
-                newPosition: Player.PositionInfo,
-                reason: Int
-            ) {
-                if (reason == Player.DISCONTINUITY_REASON_SEEK ||
-                    reason == Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT
-                ) {
-                    playReporter.onJump(
-                        fromMs = oldPosition.positionMs.coerceAtLeast(0L),
-                        toMs = newPosition.positionMs.coerceAtLeast(0L),
-                        sameSong = oldPosition.mediaItemIndex == newPosition.mediaItemIndex
-                    )
+        val listener = buildPlayReporterListener()
+        playReporterListener = listener
+        player.addListener(listener)
+        youtubeAuthObserverJob?.cancel()
+        youtubeAuthObserverJob = serviceScope.launch(Dispatchers.Main) {
+            YouTube.authStateFlow.collect { state ->
+                val loggedIn = !state.cookie.isNullOrBlank()
+                playReporter.isEnabled = loggedIn
+                val activePlayer = servicePlayer ?: return@collect
+                if (loggedIn && activePlayer.isPlaying) {
+                    val item = activePlayer.currentMediaItem
+                    val durationMs = activePlayer.duration.takeIf { it != androidx.media3.common.C.TIME_UNSET && it > 0L }
+                        ?: item?.mediaMetadata?.extras?.getLong(com.saurav.pixelmusic.utils.MediaItemBuilder.EXTERNAL_EXTRA_DURATION, 0L)
+                        ?: 0L
+                    handleYoutubeWatchtimeStateChange(true, item, durationMs)
                 }
             }
         }
-        playReporterListener = listener
-        player.addListener(listener)
         AutoQueueManager.attach(
             player = player,
             context = context,
@@ -400,38 +456,59 @@ class YtmEditionHooks @Inject constructor(
         mediaItem: MediaItem?,
         durationMs: Long
     ) {
+        val currentMediaId = mediaItem?.mediaId
+        val playerPos = servicePlayer?.currentPosition?.coerceAtLeast(0L) ?: 0L
+        val outgoingPos = if (lastTrackedMediaId != null && lastTrackedMediaId != currentMediaId) {
+            lastTrackedPositionMs.takeIf { it > 0L }
+        } else {
+            null
+        }
+        if (currentMediaId != null) {
+            lastTrackedMediaId = currentMediaId
+            if (playerPos > 0L) {
+                lastTrackedPositionMs = playerPos
+            }
+        }
+
         val loggedIn = !YouTube.cookie.isNullOrBlank()
         playReporter.isEnabled = loggedIn
         if (!loggedIn) return
         val fastId = resolveYoutubeVideoIdFast(mediaItem)
         if (fastId != null || mediaItem == null) {
+            negativeIdLookupJob?.cancel()
             playReporter.onPlayingChanged(
                 isPlaying = isPlaying,
                 videoId = fastId,
                 durationMs = durationMs,
-                isLocal = mediaItem == null
+                isLocal = mediaItem == null,
+                outgoingPositionMs = outgoingPos,
             )
             return
         }
         val numericId = mediaItem.mediaId.toLongOrNull()
         if (numericId != null && numericId < 0L) {
-            hooksScope.launch(Dispatchers.IO) {
+            negativeIdLookupJob?.cancel()
+            negativeIdLookupJob = hooksScope.launch(Dispatchers.IO) {
                 val resolvedId = resolveYoutubeVideoId(mediaItem)
                 withContext(Dispatchers.Main) {
+                    if (servicePlayer?.currentMediaItem?.mediaId != currentMediaId) return@withContext
                     playReporter.onPlayingChanged(
                         isPlaying = isPlaying,
                         videoId = resolvedId,
                         durationMs = durationMs,
-                        isLocal = resolvedId == null
+                        isLocal = resolvedId == null,
+                        outgoingPositionMs = outgoingPos,
                     )
                 }
             }
         } else {
+            negativeIdLookupJob?.cancel()
             playReporter.onPlayingChanged(
                 isPlaying = isPlaying,
                 videoId = null,
                 durationMs = durationMs,
-                isLocal = true
+                isLocal = true,
+                outgoingPositionMs = outgoingPos,
             )
         }
     }
@@ -467,9 +544,15 @@ class YtmEditionHooks @Inject constructor(
 
     override fun onServiceDestroy(player: Player) {
         playReporter.onSongStop()
+        youtubeAuthObserverJob?.cancel()
+        youtubeAuthObserverJob = null
+        negativeIdLookupJob?.cancel()
+        negativeIdLookupJob = null
         playReporterListener?.let { servicePlayer?.removeListener(it) }
         playReporterListener = null
         servicePlayer = null
+        lastTrackedMediaId = null
+        lastTrackedPositionMs = 0L
         lastfmPrefsJob?.cancel()
         lastfmPrefsJob = null
         scrobbleManager?.destroy()
@@ -714,15 +797,23 @@ class YtmEditionHooks @Inject constructor(
     }
 
     override suspend fun saveInnerTubeTokens(cookieString: String, dataSyncId: String) {
-        YouTube.cookie = cookieString
-        YouTube.dataSyncId = dataSyncId
+        val cleanDataSync = dataSyncId.trim().ifBlank { null }
+        YouTube.cookie = cookieString.ifBlank { null }
+        YouTube.dataSyncId = cleanDataSync
+        YouTube.visitorData = null
+        datastoreRepository.clearVisitorData()
         if (cookieString.isNotBlank()) {
-            YouTube.snapshotAccountAuth()
+            YouTube.snapshotAccountAuth(
+                cookie = cookieString,
+                visitorData = null,
+                dataSyncId = cleanDataSync,
+            )
         } else {
             YouTube.clearAccountAuthSnapshot()
         }
+        com.saurav.pixelmusic.utils.InnerTubeXPlayer.onAccountSessionChanged()
         datastoreRepository.saveCookies(Cookies(cookieString))
-        datastoreRepository.saveDataSyncId(dataSyncId)
+        datastoreRepository.saveDataSyncId(cleanDataSync.orEmpty())
         if (cookieString.isNotBlank()) {
             withContext(Dispatchers.IO) {
                 runCatching {
@@ -1720,12 +1811,21 @@ class YtmEditionHooks @Inject constructor(
     override suspend fun switchYtAccount(slot: Int) {
         datastoreRepository.setActiveYtAccount(slot)
         val raw = datastoreRepository.ytRawCookies(slot)
-        YouTube.cookie = raw
+        val slotDataSync = datastoreRepository.ytDataSyncId(slot).ifBlank { null }
+        val slotVisitor = datastoreRepository.ytVisitorData(slot).ifBlank { null }
+        YouTube.cookie = raw.ifBlank { null }
+        YouTube.dataSyncId = slotDataSync
+        YouTube.visitorData = slotVisitor
         if (raw.isNotBlank()) {
-            YouTube.snapshotAccountAuth()
+            YouTube.snapshotAccountAuth(
+                cookie = raw,
+                visitorData = slotVisitor,
+                dataSyncId = slotDataSync,
+            )
         } else {
             YouTube.clearAccountAuthSnapshot()
         }
+        com.saurav.pixelmusic.utils.InnerTubeXPlayer.onAccountSessionChanged()
         if (raw.isNotBlank() && datastoreRepository.ytUsername.first().isBlank()) {
             hooksScope.launch(Dispatchers.IO) {
                 runCatching {
@@ -1747,12 +1847,21 @@ class YtmEditionHooks @Inject constructor(
         val removed = datastoreRepository.removeYtAccount(slot)
         val activeSlot = getActiveYtAccountSlot()
         val raw = datastoreRepository.ytRawCookies(activeSlot)
-        YouTube.cookie = raw
+        val slotDataSync = datastoreRepository.ytDataSyncId(activeSlot).ifBlank { null }
+        val slotVisitor = datastoreRepository.ytVisitorData(activeSlot).ifBlank { null }
+        YouTube.cookie = raw.ifBlank { null }
+        YouTube.dataSyncId = slotDataSync
+        YouTube.visitorData = slotVisitor
         if (raw.isNotBlank()) {
-            YouTube.snapshotAccountAuth()
+            YouTube.snapshotAccountAuth(
+                cookie = raw,
+                visitorData = slotVisitor,
+                dataSyncId = slotDataSync,
+            )
         } else {
             YouTube.clearAccountAuthSnapshot()
         }
+        com.saurav.pixelmusic.utils.InnerTubeXPlayer.onAccountSessionChanged()
         return removed
     }
 
@@ -2180,6 +2289,40 @@ class YtmEditionHooks @Inject constructor(
         }
 
     override fun onServicePlayerChanged(player: Player) {
+        val previousPlayer = servicePlayer
+        if (previousPlayer !== player) {
+            val outgoingPos = previousPlayer?.currentPosition?.coerceAtLeast(0L)
+                ?: lastTrackedPositionMs.takeIf { it > 0L }
+            playReporterListener?.let { previousPlayer?.removeListener(it) }
+            servicePlayer = player
+            val listener = playReporterListener ?: buildPlayReporterListener().also { playReporterListener = it }
+            player.addListener(listener)
+
+            val item = player.currentMediaItem
+            val durationMs = item?.mediaMetadata?.extras
+                ?.getLong(com.saurav.pixelmusic.utils.MediaItemBuilder.EXTERNAL_EXTRA_DURATION, 0L)
+                ?.takeIf { it > 0L }
+                ?: player.duration.takeIf { it != androidx.media3.common.C.TIME_UNSET && it > 0L }
+                ?: 0L
+            val loggedIn = !YouTube.cookie.isNullOrBlank()
+            playReporter.isEnabled = loggedIn
+            if (loggedIn) {
+                val fastId = resolveYoutubeVideoIdFast(item)
+                if (fastId != null) {
+                    lastTrackedMediaId = item?.mediaId
+                    lastTrackedPositionMs = player.currentPosition.coerceAtLeast(0L)
+                    playReporter.onPlayingChanged(
+                        isPlaying = player.isPlaying,
+                        videoId = fastId,
+                        durationMs = durationMs,
+                        isLocal = false,
+                        outgoingPositionMs = outgoingPos,
+                    )
+                } else {
+                    handleYoutubeWatchtimeStateChange(player.isPlaying, item, durationMs)
+                }
+            }
+        }
         AutoQueueManager.updatePlayer(player)
         QueuePreloadManager.updatePlayer(player)
     }

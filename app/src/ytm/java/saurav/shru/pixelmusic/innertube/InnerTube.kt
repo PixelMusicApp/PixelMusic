@@ -214,19 +214,43 @@ class InnerTube {
         }
     }
 
+    private fun buildSapisidAuthorizationHeader(
+        cookieMap: Map<String, String>,
+        origin: String,
+    ): String? {
+        val currentTime = System.currentTimeMillis() / 1000
+        val parts = buildList {
+            cookieMap["SAPISID"]?.takeIf { it.isNotBlank() }?.let { sid ->
+                add("SAPISIDHASH ${currentTime}_${sha1("$currentTime $sid $origin")}")
+            }
+            cookieMap["__Secure-1PAPISID"]?.takeIf { it.isNotBlank() }?.let { sid1p ->
+                add("SAPISID1PHASH ${currentTime}_${sha1("$currentTime $sid1p $origin")}")
+            }
+            cookieMap["__Secure-3PAPISID"]?.takeIf { it.isNotBlank() }?.let { sid3p ->
+                add("SAPISID3PHASH ${currentTime}_${sha1("$currentTime $sid3p $origin")}")
+            }
+        }
+        return parts.takeIf { it.isNotEmpty() }?.joinToString(" ")
+    }
+
     private fun HttpRequestBuilder.ytClient(
         client: YouTubeClient,
         setLogin: Boolean = false,
         authState: PlaybackAuthState = currentAuthState(),
         forceAnonymous: Boolean = false,
         includePrettyPrint: Boolean = true,
+        isJsonApiRequest: Boolean = true,
     ) {
         val requestOrigin = client.requestOrigin()
         val requestReferer = client.requestReferer()
         val cookieMap = authState.cookie?.let(::parseCookieString).orEmpty()
-        contentType(ContentType.Application.Json)
+        if (isJsonApiRequest) {
+            contentType(ContentType.Application.Json)
+        }
         headers {
-            append("X-Goog-Api-Format-Version", "1")
+            if (isJsonApiRequest) {
+                append("X-Goog-Api-Format-Version", "1")
+            }
             append("X-YouTube-Client-Name", client.clientId)
             append("X-YouTube-Client-Version", client.clientVersion)
             append("Origin", requestOrigin)
@@ -237,12 +261,14 @@ class InnerTube {
             }
             if (setLogin && client.loginSupported) {
                 append("X-Goog-AuthUser", "0")
+                authState.delegatedPageId?.let { pageId ->
+                    append("X-Goog-PageId", pageId)
+                }
                 authState.cookie?.let { cookie ->
-                    append("cookie", cookie)
-                    val sapisidCookie = cookieMap["SAPISID"] ?: cookieMap["__Secure-3PAPISID"] ?: return@let
-                    val currentTime = System.currentTimeMillis() / 1000
-                    val sapisidHash = sha1("$currentTime $sapisidCookie $requestOrigin")
-                    append("Authorization", "SAPISIDHASH ${currentTime}_${sapisidHash}")
+                    append("Cookie", cookie)
+                    buildSapisidAuthorizationHeader(cookieMap, requestOrigin)?.let { authHeader ->
+                        append("Authorization", authHeader)
+                    }
                 }
             }
         }
@@ -333,7 +359,7 @@ class InnerTube {
         setLogin: Boolean = true,
         authState: PlaybackAuthState = currentAuthState(),
     ) = withRetry {
-        val includeDataSyncId = setLogin && client.loginSupported && !authState.dataSyncId.isNullOrBlank()
+        val onBehalfOfUserId = if (setLogin && client.loginSupported) authState.onBehalfOfUserId else null
         try {
             executePlayerRequest(
                 client = client,
@@ -344,10 +370,10 @@ class InnerTube {
                 cpn = cpn,
                 setLogin = setLogin,
                 authState = authState,
-                includeDataSyncId = includeDataSyncId,
+                onBehalfOfUserId = onBehalfOfUserId,
             )
         } catch (failure: Throwable) {
-            if (!shouldRetryPlayerRequestWithoutDataSyncId(failure, includeDataSyncId)) throw failure
+            if (!shouldRetryPlayerRequestWithoutDataSyncId(failure, !onBehalfOfUserId.isNullOrBlank())) throw failure
             executePlayerRequest(
                 client = client,
                 videoId = videoId,
@@ -357,7 +383,7 @@ class InnerTube {
                 cpn = cpn,
                 setLogin = setLogin,
                 authState = authState,
-                includeDataSyncId = false,
+                onBehalfOfUserId = null,
             )
         }
     }
@@ -371,7 +397,7 @@ class InnerTube {
         cpn: String? = null,
         setLogin: Boolean,
         authState: PlaybackAuthState,
-        includeDataSyncId: Boolean,
+        onBehalfOfUserId: String?,
     ) = httpClient.post("player") {
         ytClient(client, setLogin = setLogin, authState = authState)
         if (!cpn.isNullOrBlank()) {
@@ -382,7 +408,7 @@ class InnerTube {
                 context = client.toContext(
                     locale = locale,
                     visitorData = authState.visitorData,
-                    dataSyncId = if (includeDataSyncId) authState.dataSyncId else null,
+                    dataSyncId = onBehalfOfUserId,
                 ).let {
                     if (client.isEmbedded) {
                         it.copy(
@@ -434,12 +460,13 @@ class InnerTube {
         authState: PlaybackAuthState = currentAuthState(),
     ) = withRetry {
         httpClient.get(url) {
-            ytClient(client, true, authState = authState, includePrettyPrint = false)
-            val nowMs = System.currentTimeMillis().toString()
-            headers {
-                append("X-Goog-Event-Time", nowMs)
-                append("X-Goog-Request-Time", nowMs)
-            }
+            ytClient(
+                client = client,
+                setLogin = true,
+                authState = authState,
+                includePrettyPrint = false,
+                isJsonApiRequest = false,
+            )
             if (!urlHasParam(url, "ver")) {
                 parameter("ver", "2")
             }
@@ -476,12 +503,13 @@ class InnerTube {
         authState: PlaybackAuthState = currentAuthState(),
     ) = withRetry {
         httpClient.get(url) {
-            ytClient(client, true, authState = authState, includePrettyPrint = false)
-            val nowMs = System.currentTimeMillis().toString()
-            headers {
-                append("X-Goog-Event-Time", nowMs)
-                append("X-Goog-Request-Time", nowMs)
-            }
+            ytClient(
+                client = client,
+                setLogin = true,
+                authState = authState,
+                includePrettyPrint = false,
+                isJsonApiRequest = false,
+            )
             if (!urlHasParam(url, "ver")) {
                 parameter("ver", "2")
             }
@@ -512,12 +540,13 @@ class InnerTube {
         authState: PlaybackAuthState = currentAuthState(),
     ) = withRetry {
         httpClient.get(url) {
-            ytClient(client, true, authState = authState, includePrettyPrint = false)
-            val nowMs = System.currentTimeMillis().toString()
-            headers {
-                append("X-Goog-Event-Time", nowMs)
-                append("X-Goog-Request-Time", nowMs)
-            }
+            ytClient(
+                client = client,
+                setLogin = true,
+                authState = authState,
+                includePrettyPrint = false,
+                isJsonApiRequest = false,
+            )
             if (!urlHasParam(url, "ver")) {
                 parameter("ver", "2")
             }
@@ -583,7 +612,7 @@ class InnerTube {
                     context = client.toContext(
                         locale,
                         if (forceAnonymous) null else visitorData,
-                        if (finalSetLogin) dataSyncId else null
+                        if (finalSetLogin) authState.onBehalfOfUserId else null
                     ),
                     browseId = browseId,
                     params = params,

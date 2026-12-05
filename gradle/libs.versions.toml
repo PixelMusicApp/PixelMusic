@@ -70,7 +70,7 @@ jdom2 = "2.0.6.1"
 jose4j = "0.9.6"
 httpclient = "4.5.14"
 newpipeextractor = "v0.26.3"
-innertubex = "v0.8.4"
+innertubex = "v0.13.2"
 fuel = "2.3.1"
 firebaseBom = "34.19.0"
 

@@ -42,17 +42,23 @@ class YouTubePlayReporter(
         offeredTracking[videoId] = OfferedTracking(tracking, now)
     }
 
-    fun onSongStart(videoId: String?, durationMs: Long, isLocal: Boolean = false) {
+    fun onSongStart(videoId: String?, durationMs: Long, isLocal: Boolean = false, atMs: Long = positionMs()) {
         onSongStop()
         if (!isEnabled || videoId.isNullOrBlank() || isLocal) return
         val lengthMs = durationMs.coerceAtLeast(0L)
         listen = Listen(videoId, lengthMs, trackingFor(videoId, authStateProvider()))
-        resume()
+        resume(atMs)
     }
 
-    fun onPlayingChanged(isPlaying: Boolean, videoId: String?, durationMs: Long, isLocal: Boolean = false) {
-        if (listen != null && videoId != null && videoId != listen?.videoId) {
-            onSongStop()
+    fun onPlayingChanged(
+        isPlaying: Boolean,
+        videoId: String?,
+        durationMs: Long,
+        isLocal: Boolean = false,
+        outgoingPositionMs: Long? = null,
+    ) {
+        if (listen != null && (isLocal || videoId.isNullOrBlank() || videoId != listen?.videoId)) {
+            onSongStop(outgoingPositionMs ?: positionMs())
         }
         when {
             !isPlaying -> pause()
@@ -74,11 +80,11 @@ class YouTubePlayReporter(
         if (sameSong) startStretch(listen, toMs)
     }
 
-    fun onSongStop() {
+    fun onSongStop(endPositionMs: Long = positionMs()) {
         val listen = listen ?: return
         this.listen = null
         listen.timer?.cancel()
-        endStretch(listen, positionMs())
+        endStretch(listen, endPositionMs)
         if (listen.counted) report(listen, final = true) else listen.tracking.cancel()
     }
 
@@ -89,9 +95,9 @@ class YouTubePlayReporter(
         listen.tracking.cancel()
     }
 
-    private fun resume() {
+    private fun resume(atMs: Long = positionMs()) {
         val listen = listen ?: return
-        if (listen.runningSince == 0L) startStretch(listen, positionMs())
+        if (listen.runningSince == 0L) startStretch(listen, atMs)
     }
 
     private fun pause() {
@@ -132,7 +138,12 @@ class YouTubePlayReporter(
         val sessionAuthState = authStateProvider()
         listen.sending = network.launch {
             previous?.join()
-            val tracking = listen.tracking.await() ?: return@launch
+            val tracking = listen.tracking.await()
+            if (tracking == null) {
+                UmihiHelper.printe("YtHistory: aborting report — playbackTracking resolved to null for ${listen.videoId}")
+                onReportStatus("tracking", "null (player failed)", listen.videoId, heardMsSnapshot, sessionAuthState)
+                return@launch
+            }
             val playUrl = tracking.videostatsPlaybackUrl?.baseUrl
             val watchtimeUrl = tracking.videostatsWatchtimeUrl?.baseUrl
             if (sendsPlay) {
