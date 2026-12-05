@@ -219,6 +219,7 @@ class InnerTube {
         setLogin: Boolean = false,
         authState: PlaybackAuthState = currentAuthState(),
         forceAnonymous: Boolean = false,
+        includePrettyPrint: Boolean = true,
     ) {
         val requestOrigin = client.requestOrigin()
         val requestReferer = client.requestReferer()
@@ -246,7 +247,9 @@ class InnerTube {
             }
         }
         userAgent(client.userAgent)
-        parameter("prettyPrint", false)
+        if (includePrettyPrint) {
+            parameter("prettyPrint", false)
+        }
     }
 
     /**
@@ -431,7 +434,7 @@ class InnerTube {
         authState: PlaybackAuthState = currentAuthState(),
     ) = withRetry {
         httpClient.get(url) {
-            ytClient(client, true, authState = authState)
+            ytClient(client, true, authState = authState, includePrettyPrint = false)
             val nowMs = System.currentTimeMillis().toString()
             headers {
                 append("X-Goog-Event-Time", nowMs)
@@ -464,8 +467,8 @@ class InnerTube {
         playlistId: String?,
         st: String,
         et: String,
-        cmt: String,
-        durationSec: Float,
+        cmt: String = "",
+        durationSec: Float = 0f,
         state: String = "playing",
         isFinal: Boolean = false,
         poToken: String? = null,
@@ -473,7 +476,7 @@ class InnerTube {
         authState: PlaybackAuthState = currentAuthState(),
     ) = withRetry {
         httpClient.get(url) {
-            ytClient(client, true, authState = authState)
+            ytClient(client, true, authState = authState, includePrettyPrint = false)
             val nowMs = System.currentTimeMillis().toString()
             headers {
                 append("X-Goog-Event-Time", nowMs)
@@ -490,14 +493,6 @@ class InnerTube {
             }
             parameter("st", st)
             parameter("et", et)
-            parameter("cmt", cmt)
-            if (durationSec > 0f && !urlHasParam(url, "len")) {
-                parameter("len", String.format(java.util.Locale.US, "%.3f", durationSec))
-            }
-            parameter("state", state)
-            if (isFinal) {
-                parameter("final", "1")
-            }
             if (!poToken.isNullOrBlank() && !urlHasParam(url, "pot")) {
                 parameter("pot", poToken)
             }
@@ -517,7 +512,7 @@ class InnerTube {
         authState: PlaybackAuthState = currentAuthState(),
     ) = withRetry {
         httpClient.post(url) {
-            ytClient(client, true, authState = authState)
+            ytClient(client, true, authState = authState, includePrettyPrint = false)
             val nowMs = System.currentTimeMillis().toString()
             headers {
                 append("X-Goog-Event-Time", nowMs)

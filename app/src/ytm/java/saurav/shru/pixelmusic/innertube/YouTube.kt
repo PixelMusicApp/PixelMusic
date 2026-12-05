@@ -1663,13 +1663,8 @@ suspend fun artist(browseId: String): Result<ArtistPage> = runCatching {
         cpn: String? = generateCpn(),
         authState: PlaybackAuthState = currentPlaybackAuthState(),
     ) = runCatching {
-        val playbackUrl = playbackTracking.replace(
-            "https://s.youtube.com",
-            "https://music.youtube.com",
-        )
-
         innerTube.registerPlayback(
-            url = playbackUrl,
+            url = playbackTracking,
             playlistId = playlistId,
             cpn = cpn,
             poToken = null,
@@ -1689,13 +1684,8 @@ suspend fun artist(browseId: String): Result<ArtistPage> = runCatching {
         isFinal: Boolean = false,
         authState: PlaybackAuthState = currentPlaybackAuthState(),
     ) = runCatching {
-        val watchtimeUrl = watchtimeTracking.replace(
-            "https://s.youtube.com",
-            "https://music.youtube.com",
-        )
-
         innerTube.registerWatchtime(
-            url = watchtimeUrl,
+            url = watchtimeTracking,
             cpn = cpn,
             playlistId = playlistId,
             st = st,
@@ -1715,13 +1705,8 @@ suspend fun artist(browseId: String): Result<ArtistPage> = runCatching {
         playlistId: String? = null,
         authState: PlaybackAuthState = currentPlaybackAuthState(),
     ) = runCatching {
-        val atrUrl = atrTracking.replace(
-            "https://s.youtube.com",
-            "https://music.youtube.com",
-        )
-
         innerTube.atr(
-            url = atrUrl,
+            url = atrTracking,
             cpn = cpn,
             playlistId = playlistId,
             poToken = null,

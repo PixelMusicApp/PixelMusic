@@ -510,29 +510,21 @@ class YtmEditionHooks @Inject constructor(
         activeHistoryWatchtimeUrl = null
 
         initHistoryJob = hooksScope.launch(Dispatchers.IO) {
-            val rawPlaybackUrl: String?
-            val rawWatchtimeUrl: String?
-            val rawAtrUrl: String?
-            val playbackUrl: String?
-            val watchtimeUrl: String?
-            val atrUrl: String?
-            val cpn: String?
+            var rawPlaybackUrl: String? = if (hasStreamingCache) cachedPlayback else null
+            var rawWatchtimeUrl: String? = if (hasStreamingCache) cachedWatchtime else null
+            var rawAtrUrl: String? = if (hasStreamingCache) cachedAtr else null
+            var playbackUrl: String? = rawPlaybackUrl
+            var watchtimeUrl: String? = rawWatchtimeUrl
+            var atrUrl: String? = rawAtrUrl
+            var cpn: String? = initialCpn
 
-            if (hasStreamingCache) {
-                rawPlaybackUrl = cachedPlayback
-                rawWatchtimeUrl = cachedWatchtime
-                rawAtrUrl = cachedAtr
-                playbackUrl = cachedPlayback
-                watchtimeUrl = cachedWatchtime
-                atrUrl = cachedAtr
-                cpn = initialCpn
-            } else {
-                // Fallback only when streaming caches are empty: mint via logged-in WEB_REMIX player request
-                val fallbackCpn = initialCpn ?: YouTube.generateCpn()
+            if (playbackUrl.isNullOrBlank() || watchtimeUrl.isNullOrBlank() || atrUrl.isNullOrBlank()) {
+                // Mint logged-in WEB_REMIX player() with session's existing CPN & account authState to fill any missing URLs
+                val mintCpn = cpn ?: YouTube.generateCpn()
                 val resp = YouTube.player(
                     videoId = videoId,
                     playlistId = playlistId,
-                    cpn = fallbackCpn,
+                    cpn = mintCpn,
                     client = YouTubeClient.WEB_REMIX,
                     setLogin = true,
                     authState = sessionAuthState
@@ -542,13 +534,25 @@ class YtmEditionHooks @Inject constructor(
                     ?.let { runCatching { android.net.Uri.parse(it).getQueryParameter("fexp") }.getOrNull() }
                     ?.takeIf { it.isNotBlank() }
 
-                rawPlaybackUrl = resp?.playbackTracking?.videostatsPlaybackUrl?.baseUrl
-                rawWatchtimeUrl = resp?.playbackTracking?.videostatsWatchtimeUrl?.baseUrl
-                rawAtrUrl = resp?.playbackTracking?.atrUrl?.baseUrl
-                playbackUrl = appendFexpParam(rawPlaybackUrl, fexp)
-                watchtimeUrl = appendFexpParam(rawWatchtimeUrl, fexp)
-                atrUrl = appendFexpParam(rawAtrUrl, fexp)
-                cpn = fallbackCpn
+                val mintedPlayback = resp?.playbackTracking?.videostatsPlaybackUrl?.baseUrl
+                val mintedWatchtime = resp?.playbackTracking?.videostatsWatchtimeUrl?.baseUrl
+                val mintedAtr = resp?.playbackTracking?.atrUrl?.baseUrl
+
+                if (playbackUrl.isNullOrBlank() && !mintedPlayback.isNullOrBlank()) {
+                    rawPlaybackUrl = mintedPlayback
+                    playbackUrl = appendFexpParam(mintedPlayback, fexp)
+                }
+                if (watchtimeUrl.isNullOrBlank() && !mintedWatchtime.isNullOrBlank()) {
+                    rawWatchtimeUrl = mintedWatchtime
+                    watchtimeUrl = appendFexpParam(mintedWatchtime, fexp)
+                }
+                if (atrUrl.isNullOrBlank() && !mintedAtr.isNullOrBlank()) {
+                    rawAtrUrl = mintedAtr
+                    atrUrl = appendFexpParam(mintedAtr, fexp)
+                }
+                if (cpn.isNullOrBlank()) {
+                    cpn = mintCpn
+                }
             }
 
             if (activeHistoryVideoId != videoId || activeHistorySource != source) return@launch
