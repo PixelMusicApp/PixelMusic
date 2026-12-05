@@ -708,6 +708,16 @@ class InnerTube {
         }
     }
 
+    suspend fun getPlayerConfigsJson() = withRetry {
+        httpClient.get("https://raw.githubusercontent.com/ZemerTeam/zemer-cipher/master/library/src/main/assets/player_configs.json")
+    }
+
+    suspend fun getPlainText(url: String) = withRetry {
+        httpClient.get(url) {
+            userAgent(YouTubeClient.USER_AGENT_WEB)
+        }
+    }
+
 
     suspend fun accountMenu(client: YouTubeClient) = withRetry {
         httpClient.post("account/account_menu") {

@@ -1665,7 +1665,20 @@ suspend fun artist(browseId: String): Result<ArtistPage> = runCatching {
     @Volatile
     private var cachedSignatureTimestampAtMs: Long = 0L
     private const val SIGNATURE_TIMESTAMP_TTL_MS = 6L * 60L * 60L * 1000L
-    private val STS_REGEX = Regex(""""(?:STS|sts)"\s*:\s*(\d+)""")
+    private const val OFFERED_TRACKING_TTL_MS = 15L * 60L * 1000L
+    private val STS_JSON_REGEX = Regex(""""(?:STS|sts)"\s*:\s*(\d+)""")
+    private val JS_URL_REGEX = Regex(""""jsUrl"\s*:\s*"([^"]+)"""")
+    private val BASE_JS_STS_REGEX = Regex("""signatureTimestamp\s*:\s*(\d+)""")
+    private val offeredPlaybackTracking =
+        java.util.concurrent.ConcurrentHashMap<String, Pair<PlayerResponse.PlaybackTracking, Long>>()
+
+    fun offerPlaybackTracking(videoId: String, tracking: PlayerResponse.PlaybackTracking?) {
+        if (videoId.isBlank() || tracking == null) return
+        if (tracking.videostatsPlaybackUrl?.baseUrl == null && tracking.videostatsWatchtimeUrl?.baseUrl == null) return
+        val now = System.currentTimeMillis()
+        offeredPlaybackTracking.entries.removeIf { now - it.value.second > OFFERED_TRACKING_TTL_MS }
+        offeredPlaybackTracking[videoId] = tracking to now
+    }
 
     private suspend fun getSignatureTimestamp(videoId: String): Int? {
         val now = System.currentTimeMillis()
@@ -1673,9 +1686,38 @@ suspend fun artist(browseId: String): Result<ArtistPage> = runCatching {
         if (cached != null && now - cachedSignatureTimestampAtMs < SIGNATURE_TIMESTAMP_TTL_MS) {
             return cached
         }
+        // 1. Fast path: read latest sts from InnerTubeXPlayer's local player_configs.json cache
+        com.saurav.pixelmusic.utils.InnerTubeXPlayer.getCachedSignatureTimestamp()?.let { sts ->
+            cachedSignatureTimestamp = sts
+            cachedSignatureTimestampAtMs = now
+            return sts
+        }
+        // 2. Remote player_configs.json (maintained by Zemer/InnerTubeX)
+        runCatching {
+            val json = innerTube.getPlayerConfigsJson().bodyAsText()
+            STS_JSON_REGEX.findAll(json)
+                .mapNotNull { it.groupValues.getOrNull(1)?.toIntOrNull() }
+                .maxOrNull()
+        }.getOrNull()?.let { sts ->
+            cachedSignatureTimestamp = sts
+            cachedSignatureTimestampAtMs = now
+            return sts
+        }
+        // 3. Fallback: follow jsUrl from embed page to base.js and parse signatureTimestamp
         return runCatching {
             val html = innerTube.getEmbedPageHtml(videoId).bodyAsText()
-            STS_REGEX.find(html)?.groupValues?.getOrNull(1)?.toIntOrNull()?.also { sts ->
+            val direct = STS_JSON_REGEX.find(html)?.groupValues?.getOrNull(1)?.toIntOrNull()
+            if (direct != null) {
+                cachedSignatureTimestamp = direct
+                cachedSignatureTimestampAtMs = now
+                return@runCatching direct
+            }
+            val jsPath = JS_URL_REGEX.find(html)?.groupValues?.getOrNull(1)
+                ?.replace("\\/", "/")
+                ?: return@runCatching null
+            val jsUrl = if (jsPath.startsWith("http")) jsPath else "https://www.youtube.com$jsPath"
+            val js = innerTube.getPlainText(jsUrl).bodyAsText()
+            BASE_JS_STS_REGEX.find(js)?.groupValues?.getOrNull(1)?.toIntOrNull()?.also { sts ->
                 cachedSignatureTimestamp = sts
                 cachedSignatureTimestampAtMs = now
             }
@@ -1691,6 +1733,13 @@ suspend fun artist(browseId: String): Result<ArtistPage> = runCatching {
             com.saurav.pixelmusic.data.remote.youtube.UmihiHelper.printe("YtHistory: trackingFor($videoId) skipped — empty login cookie")
             return null
         }
+        val offered = offeredPlaybackTracking.remove(videoId)
+        if (offered != null && System.currentTimeMillis() - offered.second <= OFFERED_TRACKING_TTL_MS) {
+            com.saurav.pixelmusic.data.remote.youtube.UmihiHelper.printd(
+                "YtHistory: using offered authenticated playbackTracking for $videoId"
+            )
+            return offered.first
+        }
         val cleanAuthState = authState.normalized().copy(webClientPoTokenEnabled = false)
         val realPoToken = com.saurav.pixelmusic.utils.InnerTubeXPlayer.getWebPlayerPoToken(
             videoId = videoId,
@@ -1700,8 +1749,8 @@ suspend fun artist(browseId: String): Result<ArtistPage> = runCatching {
 
         val candidates: List<Triple<YouTubeClient, String?, Int?>> = listOf(
             Triple(WEB_REMIX, realPoToken, sts),
-            Triple(YouTubeClient.ANDROID_MUSIC, null, null),
             Triple(YouTubeClient.WEB_CREATOR, realPoToken, sts),
+            Triple(YouTubeClient.TVHTML5, realPoToken, sts),
         )
 
         for ((client, candidatePoToken, candidateSts) in candidates) {

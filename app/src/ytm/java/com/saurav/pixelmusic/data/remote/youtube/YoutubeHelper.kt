@@ -736,8 +736,17 @@ private suspend fun getSongUrlFromYoutube(
             mimeType.contains("m4a", ignoreCase = true) ||
             mimeType.contains("aac", ignoreCase = true)
 
-        // History tracking URLs are minted from logged-in WEB_REMIX player() in YouTubePlayReporter,
-        // not from InnerTubeXPlayer extractor responses.
+        val authStreamClient = playbackData.streamClient.uppercase(java.util.Locale.US) in setOf(
+            "WEB_REMIX", "WEB_CREATOR", "WEB", "MWEB", "TVHTML5", "TVHTML5_SIMPLY"
+        )
+        if (authStreamClient &&
+            !saurav.shru.pixelmusic.innertube.YouTube.cookie.isNullOrBlank() &&
+            InnerTubeXPlayer.isUsingAccountVisitorData() &&
+            playbackData.playbackTracking?.videostatsPlaybackUrl?.baseUrl != null &&
+            playbackData.playbackTracking.videostatsWatchtimeUrl?.baseUrl != null
+        ) {
+            saurav.shru.pixelmusic.innertube.YouTube.offerPlaybackTracking(videoId, playbackData.playbackTracking)
+        }
 
         if (!requireM4a || isM4a) {
             return@withContext Triple(streamUrl, mimeType, bitrate)

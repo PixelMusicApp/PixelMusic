@@ -74,6 +74,30 @@ object InnerTubeXPlayer {
         innerTubeX.fetchFreshVisitorData()
     }.getOrNull()
 
+    private val playerConfigStsRegex = Regex(""""sts"\s*:\s*(\d+)""")
+
+    /**
+     * Returns true when InnerTubeXPlayer is using the active account's visitorData rather than
+     * an isolated anonymous visitor token, so its authenticated tracking URLs match the account.
+     */
+    fun isUsingAccountVisitorData(): Boolean {
+        val scoped = scopedVisitorData
+        val accountVisitor = YouTube.accountAuthSnapshot.visitorData ?: YouTube.visitorData
+        return scoped.isNullOrBlank() || scoped == accountVisitor
+    }
+
+    /**
+     * Reads the latest signatureTimestamp (`sts`) from InnerTubeX's cached player_configs.json.
+     */
+    fun getCachedSignatureTimestamp(): Int? {
+        if (applicationContext == null) return null
+        val json = runCatching { configRepository.cachedJson }.getOrNull().orEmpty()
+        if (json.isBlank()) return null
+        return playerConfigStsRegex.findAll(json)
+            .mapNotNull { it.groupValues.getOrNull(1)?.toIntOrNull() }
+            .maxOrNull()
+    }
+
     /**
      * Mints a genuine WebView BotGuard player PoToken for authenticated WEB_REMIX /player calls
      * (such as watch-history tracking URL resolution). Returns null if uninitialized or unavailable.
