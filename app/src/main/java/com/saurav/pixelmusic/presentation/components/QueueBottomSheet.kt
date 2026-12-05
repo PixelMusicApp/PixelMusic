@@ -140,7 +140,13 @@ import com.saurav.pixelmusic.data.model.Song
 import com.saurav.pixelmusic.presentation.components.AutoScrollingText
 import com.saurav.pixelmusic.ui.modifiers.scrollMotionBlur
 import com.saurav.pixelmusic.presentation.components.SmartImage
+import com.saurav.pixelmusic.presentation.components.subcomps.ExpressiveSelectionOverlayBadge
 import com.saurav.pixelmusic.presentation.components.subcomps.PlayingEqIcon
+import com.saurav.pixelmusic.presentation.components.subcomps.SongMultiSelectionOverlay
+import com.saurav.pixelmusic.presentation.components.subcomps.rememberCardSelectionAnimState
+import com.saurav.pixelmusic.presentation.components.subcomps.selectionBorder
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.lerp as lerpColor
 import com.saurav.pixelmusic.presentation.components.player.AnimatedPlaybackControls
 import com.saurav.pixelmusic.presentation.viewmodel.PlayerUiState
 import com.saurav.pixelmusic.presentation.viewmodel.PlayerViewModel
@@ -249,6 +255,10 @@ fun QueueBottomSheet(
 
     var showClearQueueDialog by remember { mutableStateOf(false) }
     var isFabExpanded by rememberSaveable { mutableStateOf(false) }
+    val multiSelectionState = viewModel.multiSelectionStateHolder
+    val isSelectionMode by multiSelectionState.isSelectionMode.collectAsStateWithLifecycle()
+    val selectedSongIds by multiSelectionState.selectedSongIds.collectAsStateWithLifecycle()
+    val haptic = LocalHapticFeedback.current
 
     BackHandler(enabled = isFabExpanded) {
         isFabExpanded = false
@@ -810,6 +820,7 @@ fun QueueBottomSheet(
                                         label = "scaleAnimation"
                                     )
 
+                                    val isSongSelected = selectedSongIds.contains(song.id)
                                     QueuePlaylistSongItem(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -827,11 +838,20 @@ fun QueueBottomSheet(
                                         isReorderModeEnabled = false,
                                         isDragHandleVisible = canReorder,
                                         isRemoveButtonVisible = false,
-                                        enableSwipeToDismiss = canReorder,
+                                        enableSwipeToDismiss = canReorder && !isSelectionMode,
                                         swipeStateIdentity = itemStableKey,
                                         onDismissSong = { onRemoveSong(song.id) },
                                         customShape = expressiveGroupedCardShape(index, displaySongCount),
                                         isFromPlaylist = true,
+                                        isSelected = isSongSelected,
+                                        selectionIndex = if (isSongSelected) multiSelectionState.getSelectionIndex(song.id) else null,
+                                        isSelectionMode = isSelectionMode,
+                                        onLongPress = {
+                                            if (!isReordering && !reorderHandleInUse) {
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                multiSelectionState.toggleSelection(song)
+                                            }
+                                        },
                                         onMoreOptionsClick = { onSongInfoClick(song) },
                                         dragHandle = {
                                             IconButton(
@@ -879,6 +899,13 @@ fun QueueBottomSheet(
                                     end = 14.dp,
                                     bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 14.dp
                                 )
+                        )
+
+                        SongMultiSelectionOverlay(
+                            playerViewModel = viewModel,
+                            playlistViewModel = playlistViewModel,
+                            allSelectableSongs = { displaySongs },
+                            bottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 88.dp
                         )
                     }
                 }
@@ -1951,7 +1978,11 @@ fun QueuePlaylistSongItem(
     swipeStateIdentity: Long = 0L,
     onDismissSong: () -> Unit = {},
     customShape: androidx.compose.ui.graphics.Shape? = null,
-    isFromPlaylist: Boolean
+    isFromPlaylist: Boolean,
+    isSelected: Boolean = false,
+    selectionIndex: Int? = null,
+    isSelectionMode: Boolean = false,
+    onLongPress: (() -> Unit)? = null
 ) {
     val colors = MaterialTheme.colorScheme
 
@@ -1980,7 +2011,13 @@ fun QueuePlaylistSongItem(
         label = "elevationAnimation"
     )
 
-    val backgroundColor = colors.surfaceContainerLowest
+    val selectionAnim = rememberCardSelectionAnimState(isSelected = isSelected, targetScale = 0.98f)
+    val baseBackgroundColor = if (isCurrentSong) {
+        lerpColor(colors.surfaceContainerLowest, colors.primaryContainer.copy(alpha = 0.35f), highlightProgress)
+    } else {
+        colors.surfaceContainerLowest
+    }
+    val backgroundColor = lerpColor(baseBackgroundColor, colors.secondaryContainer, selectionAnim.visualProgress)
     val mvContainerColor = if (isCurrentSong) colors.tertiaryContainer else colors.surfaceContainerHigh
     val mvContentColor = if (isCurrentSong) colors.onTertiaryContainer else colors.onSurface
     val hapticView = LocalView.current
@@ -2075,7 +2112,9 @@ fun QueuePlaylistSongItem(
                     if (h != surfaceHeightPx) surfaceHeightPx = h
                 }
                 .padding(horizontal = 12.dp)
+                .scale(selectionAnim.scale)
                 .clip(itemShape)
+                .selectionBorder(selectionAnim, itemShape)
                 .expressiveTapColorWave(
                     waveColor = colors.primary.copy(alpha = 0.22f),
                     shape = itemShape,
@@ -2083,10 +2122,22 @@ fun QueuePlaylistSongItem(
                 )
                 .combinedClickable(
                     onClick = {
-                        if (dismissOffsetAnimatable.value == 0f) onClick()
+                        if (dismissOffsetAnimatable.value == 0f) {
+                            if (isSelectionMode && onLongPress != null) {
+                                onLongPress()
+                            } else {
+                                onClick()
+                            }
+                        }
                     },
                     onLongClick = {
-                        if (dismissOffsetAnimatable.value == 0f) onMoreOptionsClick(song)
+                        if (dismissOffsetAnimatable.value == 0f) {
+                            if (onLongPress != null) {
+                                onLongPress()
+                            } else {
+                                onMoreOptionsClick(song)
+                            }
+                        }
                     }
                 ),
             shape = itemShape,
@@ -2128,16 +2179,27 @@ fun QueuePlaylistSongItem(
                     )
                     Spacer(Modifier.width(albumArtPadding))
 
-                    SmartImage(
-                        model = song.albumArtUriString,
-                        shape = albumShape,
-                        contentDescription = stringResource(R.string.cd_album_art_for_title, song.title),
+                    Box(
                         modifier = Modifier
                             .size(42.dp)
-                            .clip(albumShape),
-                        contentScale = ContentScale.Crop,
-                        targetSize = SmartImageCompactListTargetSize
-                    )
+                            .clip(albumShape)
+                    ) {
+                        SmartImage(
+                            model = song.albumArtUriString,
+                            shape = albumShape,
+                            contentDescription = stringResource(R.string.cd_album_art_for_title, song.title),
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop,
+                            targetSize = SmartImageCompactListTargetSize
+                        )
+                        ExpressiveSelectionOverlayBadge(
+                            isSelected = isSelected,
+                            selectionIndex = selectionIndex,
+                            shape = albumShape,
+                            iconSize = 22.dp,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
 
                     Spacer(Modifier.width(16.dp))
 
@@ -2173,7 +2235,7 @@ fun QueuePlaylistSongItem(
                         Spacer(Modifier.width(8.dp))
                     }
 
-                    if (isFromPlaylist) {
+                    if (isFromPlaylist && !isSelectionMode) {
                         FilledIconButton(
                             onClick = { onMoreOptionsClick(song) },
                             colors = IconButtonDefaults.filledIconButtonColors(

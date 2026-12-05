@@ -105,6 +105,9 @@ import com.saurav.pixelmusic.presentation.components.ExpressiveGroupedCardSpacin
 import com.saurav.pixelmusic.presentation.components.expressiveGroupedCardShape
 import com.saurav.pixelmusic.presentation.components.expressiveListItemScrollAnimation
 import com.saurav.pixelmusic.presentation.components.subcomps.EnhancedSongListItem
+import com.saurav.pixelmusic.presentation.components.subcomps.SongMultiSelectionOverlay
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import com.saurav.pixelmusic.presentation.navigation.Screen
 import com.saurav.pixelmusic.presentation.viewmodel.AlbumDetailViewModel
 import com.saurav.pixelmusic.presentation.viewmodel.PlayerViewModel
@@ -140,6 +143,10 @@ fun AlbumDetailScreen(
 
     var showSongInfoBottomSheet by remember { mutableStateOf(false) }
     val selectedSongForInfo by playerViewModel.selectedSongForInfo.collectAsStateWithLifecycle()
+    val multiSelectionState = playerViewModel.multiSelectionStateHolder
+    val isSelectionMode by multiSelectionState.isSelectionMode.collectAsStateWithLifecycle()
+    val selectedSongIds by multiSelectionState.selectedSongIds.collectAsStateWithLifecycle()
+    val haptic = LocalHapticFeedback.current
     val systemNavBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val bottomBarHeightDp = resolveNavBarOccupiedHeight(systemNavBarInset, navBarCompactMode)
     var showPlaylistBottomSheet by remember { mutableStateOf(false) }
@@ -348,6 +355,7 @@ fun AlbumDetailScreen(
                                 contentType = { "album_song" }
                             ) { index ->
                                 val song = discSongs[index]
+                                val isSongSelected = selectedSongIds.contains(song.id)
                                 EnhancedSongListItem(
                                     modifier = Modifier
                                         .animateItem()
@@ -357,6 +365,13 @@ fun AlbumDetailScreen(
                                     isPlaying = albumIsPlaying,
                                     showAlbumArt = false,
                                     customShape = com.saurav.pixelmusic.presentation.components.expressiveGroupedCardShape(index, discSongs.size),
+                                    isSelected = isSongSelected,
+                                    selectionIndex = if (isSongSelected) multiSelectionState.getSelectionIndex(song.id) else null,
+                                    isSelectionMode = isSelectionMode,
+                                    onLongPress = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        multiSelectionState.toggleSelection(song)
+                                    },
                                     onMoreOptionsClick = {
                                         playerViewModel.selectSongForInfo(song)
                                         showSongInfoBottomSheet = true
@@ -439,6 +454,13 @@ fun AlbumDetailScreen(
                             )
                         }
                     }
+
+                    SongMultiSelectionOverlay(
+                        playerViewModel = playerViewModel,
+                        playlistViewModel = playlistViewModel,
+                        allSelectableSongs = { songs },
+                        bottomPadding = systemNavBarInset + (if (albumCurrentSongId != null) MiniPlayerHeight else 0.dp)
+                    )
                 }
             }
         }

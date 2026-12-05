@@ -106,6 +106,9 @@ import com.saurav.pixelmusic.presentation.components.ExpressiveGroupedCardSpacin
 import com.saurav.pixelmusic.presentation.components.expressiveGroupedCardShape
 import com.saurav.pixelmusic.presentation.components.expressiveListItemScrollAnimation
 import com.saurav.pixelmusic.presentation.components.subcomps.EnhancedSongListItem
+import com.saurav.pixelmusic.presentation.components.subcomps.SongMultiSelectionOverlay
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 
@@ -133,6 +136,10 @@ fun DailyMixScreen(
     var playlistSheetSongs by remember { mutableStateOf<List<Song>>(emptyList()) }
     val favoriteSongIds by playerViewModel.favoriteSongIds.collectAsStateWithLifecycle()
     val selectedSongForInfo by playerViewModel.selectedSongForInfo.collectAsStateWithLifecycle()
+    val multiSelectionState = playerViewModel.multiSelectionStateHolder
+    val isSelectionMode by multiSelectionState.isSelectionMode.collectAsStateWithLifecycle()
+    val selectedSongIds by multiSelectionState.selectedSongIds.collectAsStateWithLifecycle()
+    val haptic = LocalHapticFeedback.current
 
     val showAiSheet by playerViewModel.showAiPlaylistSheet.collectAsStateWithLifecycle()
     val isGeneratingAiMetadata by playerViewModel.isGeneratingAiMetadata.collectAsStateWithLifecycle()
@@ -474,6 +481,7 @@ fun DailyMixScreen(
                     }
 
                 itemsIndexed(dailyMixSongs, key = { index, song -> "${song.id}_$index" }) { index, song ->
+                    val isSongSelected = selectedSongIds.contains(song.id)
                     EnhancedSongListItem(
                         modifier = Modifier
                             .animateItem()
@@ -483,6 +491,13 @@ fun DailyMixScreen(
                         isCurrentSong = currentSongId == song.id,
                         isPlaying = currentSongId == song.id && isPlaying,
                         customShape = com.saurav.pixelmusic.presentation.components.expressiveGroupedCardShape(index, dailyMixSongs.size),
+                        isSelected = isSongSelected,
+                        selectionIndex = if (isSongSelected) multiSelectionState.getSelectionIndex(song.id) else null,
+                        isSelectionMode = isSelectionMode,
+                        onLongPress = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            multiSelectionState.toggleSelection(song)
+                        },
                         onClick = { playerViewModel.showAndPlaySong(song, dailyMixSongs, dailyMixTitle, isVoluntaryPlay = false) },
                         onMoreOptionsClick = {
                             playerViewModel.selectSongForInfo(song)
@@ -531,6 +546,13 @@ fun DailyMixScreen(
 
             }
         }
+
+        SongMultiSelectionOverlay(
+            playerViewModel = playerViewModel,
+            playlistViewModel = playlistViewModel,
+            allSelectableSongs = { dailyMixSongs },
+            bottomPadding = systemNavBarInset + (if (currentSongId != null) MiniPlayerHeight else 0.dp)
+        )
 
         ProgressiveStatusBarHeaderBackdrop(
             extraHeight = 60.dp,

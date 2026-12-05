@@ -142,6 +142,9 @@ import com.saurav.pixelmusic.presentation.components.SmartImageListTargetSize
 import com.saurav.pixelmusic.presentation.components.SongInfoBottomSheet
 import com.saurav.pixelmusic.presentation.components.resolveNavBarOccupiedHeight
 import com.saurav.pixelmusic.presentation.components.subcomps.EnhancedSongListItem
+import com.saurav.pixelmusic.presentation.components.subcomps.SongMultiSelectionOverlay
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import com.saurav.pixelmusic.presentation.navigation.Screen
 import com.saurav.pixelmusic.presentation.navigation.navigateSafely
 import com.saurav.pixelmusic.presentation.navigation.navigateSafelyReplacing
@@ -257,6 +260,9 @@ fun SearchScreen(
     }
 
     val searchResults = searchUiState.searchResults
+    val allSearchSongs = remember(searchResults) {
+        searchResults.filterIsInstance<SearchResultItem.SongItem>().map { it.song }
+    }
     val handleSongMoreOptionsClick: (Song) -> Unit = { song ->
         playerViewModel.selectSongForInfo(song)
         showSongInfoBottomSheet = true
@@ -662,6 +668,13 @@ fun SearchScreen(
                 }
             }
         }
+
+        SongMultiSelectionOverlay(
+            playerViewModel = playerViewModel,
+            playlistViewModel = playlistViewModel,
+            allSelectableSongs = { allSearchSongs },
+            bottomPadding = bottomBarHeightDp + (if (currentPlayingSongId != null) MiniPlayerHeight else 0.dp)
+        )
     }
 
     if (showSongInfoBottomSheet && selectedSongForInfo != null) {
@@ -1212,6 +1225,10 @@ fun SearchResultsList(
     val searchIsShuffleEnabled by remember {
         playerViewModel.stablePlayerState.map { it.isShuffleEnabled }.distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = false)
+    val multiSelectionState = playerViewModel.multiSelectionStateHolder
+    val isSelectionMode by multiSelectionState.isSelectionMode.collectAsStateWithLifecycle()
+    val selectedSongIds by multiSelectionState.selectedSongIds.collectAsStateWithLifecycle()
+    val haptic = LocalHapticFeedback.current
 
     if (results.isEmpty()) {
         EmptySearchResults(
@@ -1402,11 +1419,19 @@ fun SearchResultsList(
                                         playerViewModel.sendToast("Added to Queue")
                                     }
                                 ) {
+                                    val isSongSelected = selectedSongIds.contains(item.song.id)
                                     EnhancedSongListItem(
                                         song = item.song,
                                         isPlaying = isPlaying,
                                         isCurrentSong = currentPlayingSongId == item.song.id,
                                         customShape = itemShape,
+                                        isSelected = isSongSelected,
+                                        selectionIndex = if (isSongSelected) multiSelectionState.getSelectionIndex(item.song.id) else null,
+                                        isSelectionMode = isSelectionMode,
+                                        onLongPress = {
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            multiSelectionState.toggleSelection(item.song)
+                                        },
                                         onMoreOptionsClick = onSongMoreOptionsClick,
                                         onClick = { onSongResultClick(item.song) }
                                     )

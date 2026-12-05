@@ -130,6 +130,9 @@ import com.saurav.pixelmusic.presentation.components.SongPickerBottomSheet
 import com.saurav.pixelmusic.presentation.components.ExpressiveScrollBar
 import com.saurav.pixelmusic.presentation.components.SmartImage
 import com.saurav.pixelmusic.presentation.components.SongInfoBottomSheet
+import com.saurav.pixelmusic.presentation.components.subcomps.SongMultiSelectionOverlay
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import com.saurav.pixelmusic.presentation.components.resolveNavBarOccupiedHeight
 import com.saurav.pixelmusic.presentation.navigation.Screen
 import com.saurav.pixelmusic.presentation.viewmodel.PlayerViewModel
@@ -257,7 +260,11 @@ fun PlaylistDetailScreen(
     var showExportSheet by remember { mutableStateOf(false) }
 
     val selectedSongForInfo by playerViewModel.selectedSongForInfo.collectAsStateWithLifecycle()
-    val favoriteIds by playerViewModel.favoriteSongIds.collectAsStateWithLifecycle() 
+    val favoriteIds by playerViewModel.favoriteSongIds.collectAsStateWithLifecycle()
+    val multiSelectionState = playerViewModel.multiSelectionStateHolder
+    val isSelectionMode by multiSelectionState.isSelectionMode.collectAsStateWithLifecycle()
+    val selectedSongIds by multiSelectionState.selectedSongIds.collectAsStateWithLifecycle()
+    val haptic = LocalHapticFeedback.current 
     val stableOnMoreOptionsClick: (Song) -> Unit = remember {
         { song ->
             playerViewModel.selectSongForInfo(song)
@@ -555,6 +562,7 @@ fun PlaylistDetailScreen(
                                         items = localReorderableSongs,
                                         key = { index, song -> "${song.id}_$index" }
                                     ) { index, song ->
+                                        val isSongSelected = selectedSongIds.contains(song.id)
                                         QueuePlaylistSongItem(
                                             modifier = Modifier
                                                 .fillMaxWidth()
@@ -581,6 +589,15 @@ fun PlaylistDetailScreen(
                                             isReorderModeEnabled = false,
                                             isDragHandleVisible = false,
                                             isRemoveButtonVisible = isRemoveModeEnabled,
+                                            isSelected = isSongSelected,
+                                            selectionIndex = if (isSongSelected) multiSelectionState.getSelectionIndex(song.id) else null,
+                                            isSelectionMode = isSelectionMode,
+                                            onLongPress = {
+                                                if (!isRemoveModeEnabled) {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                    multiSelectionState.toggleSelection(song)
+                                                }
+                                            },
                                             onMoreOptionsClick = stableOnMoreOptionsClick,
                                             dragHandle = {}
                                         )
@@ -657,6 +674,7 @@ fun PlaylistDetailScreen(
                                         label = "scale"
                                     )
 
+                                    val isSongSelected = selectedSongIds.contains(song.id)
                                     QueuePlaylistSongItem(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -688,6 +706,15 @@ fun PlaylistDetailScreen(
                                         isReorderModeEnabled = isReorderModeEnabled,
                                         isDragHandleVisible = isReorderModeEnabled,
                                         isRemoveButtonVisible = isRemoveModeEnabled,
+                                        isSelected = isSongSelected,
+                                        selectionIndex = if (isSongSelected) multiSelectionState.getSelectionIndex(song.id) else null,
+                                        isSelectionMode = isSelectionMode,
+                                        onLongPress = {
+                                            if (!isReorderModeEnabled && !isRemoveModeEnabled) {
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                multiSelectionState.toggleSelection(song)
+                                            }
+                                        },
                                         onMoreOptionsClick = stableOnMoreOptionsClick,
                                         dragHandle = {
                                             IconButton(
@@ -738,6 +765,13 @@ fun PlaylistDetailScreen(
             }
             }
         }
+
+        SongMultiSelectionOverlay(
+            playerViewModel = playerViewModel,
+            playlistViewModel = playlistViewModel,
+            allSelectableSongs = { localReorderableSongs },
+            bottomPadding = systemNavBarInset + (if (playlistCurrentSongId != null) MiniPlayerHeight else 0.dp)
+        )
 
         ProgressiveStatusBarHeaderBackdrop(
             extraHeight = 64.dp,

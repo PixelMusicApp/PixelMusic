@@ -97,6 +97,9 @@ import com.saurav.pixelmusic.presentation.components.ExpressiveGroupedCardSpacin
 import com.saurav.pixelmusic.presentation.components.expressiveGroupedCardShape
 import com.saurav.pixelmusic.presentation.components.expressiveListItemScrollAnimation
 import com.saurav.pixelmusic.presentation.components.subcomps.EnhancedSongListItem
+import com.saurav.pixelmusic.presentation.components.subcomps.SongMultiSelectionOverlay
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import com.saurav.pixelmusic.presentation.navigation.Screen
 import com.saurav.pixelmusic.presentation.model.RecentlyPlayedSongUiModel
 import com.saurav.pixelmusic.presentation.model.collectRecentlyPlayedSongIds
@@ -147,6 +150,10 @@ fun RecentlyPlayedScreen(
     var showSongInfoBottomSheet by remember { mutableStateOf(false) }
     var showPlaylistBottomSheet by remember { mutableStateOf(false) }
     var playlistSheetSongs by remember { mutableStateOf<List<Song>>(emptyList()) }
+    val multiSelectionState = playerViewModel.multiSelectionStateHolder
+    val isSelectionMode by multiSelectionState.isSelectionMode.collectAsStateWithLifecycle()
+    val selectedSongIds by multiSelectionState.selectedSongIds.collectAsStateWithLifecycle()
+    val haptic = LocalHapticFeedback.current
     val bottomBarHeightDp = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
     var ytHistorySongs by remember { mutableStateOf<List<RecentlyPlayedSongUiModel>?>(null) }
@@ -342,6 +349,7 @@ fun RecentlyPlayedScreen(
                         }
                         group.songs.forEachIndexed { songIndex, item ->
                             item(key = "rp_${groupIndex}_${songIndex}_${item.song.id}", contentType = "recently_played_song") {
+                                val isSongSelected = selectedSongIds.contains(item.song.id)
                                 EnhancedSongListItem(
                                     modifier = Modifier
                                         .animateItem()
@@ -351,6 +359,13 @@ fun RecentlyPlayedScreen(
                                     isCurrentSong = currentSongId == item.song.id,
                                     isPlaying = currentSongId == item.song.id && isPlaying,
                                     customShape = com.saurav.pixelmusic.presentation.components.expressiveGroupedCardShape(songIndex, group.songs.size),
+                                    isSelected = isSongSelected,
+                                    selectionIndex = if (isSongSelected) multiSelectionState.getSelectionIndex(item.song.id) else null,
+                                    isSelectionMode = isSelectionMode,
+                                    onLongPress = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        multiSelectionState.toggleSelection(item.song)
+                                    },
                                     onClick = {
                                         playerViewModel.playSongs(
                                             songsToPlay = queueSongs,
@@ -370,6 +385,13 @@ fun RecentlyPlayedScreen(
             }
             }
         }
+
+        SongMultiSelectionOverlay(
+            playerViewModel = playerViewModel,
+            playlistViewModel = playlistViewModel,
+            allSelectableSongs = { queueSongs },
+            bottomPadding = bottomBarHeightDp + (if (currentSongId != null) MiniPlayerHeight else 0.dp)
+        )
 
         if (showSongInfoBottomSheet && selectedSongForInfo != null) {
             val song = selectedSongForInfo!!

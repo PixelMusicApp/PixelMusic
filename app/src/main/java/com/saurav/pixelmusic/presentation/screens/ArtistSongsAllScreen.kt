@@ -32,6 +32,9 @@ import com.saurav.pixelmusic.presentation.components.ExpressiveGroupedCardSpacin
 import com.saurav.pixelmusic.presentation.components.expressiveGroupedCardShape
 import com.saurav.pixelmusic.presentation.components.expressiveListItemScrollAnimation
 import com.saurav.pixelmusic.presentation.components.subcomps.EnhancedSongListItem
+import com.saurav.pixelmusic.presentation.components.subcomps.SongMultiSelectionOverlay
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import com.saurav.pixelmusic.presentation.navigation.Screen
 import com.saurav.pixelmusic.presentation.navigation.navigateSafelyReplacing
 import com.saurav.pixelmusic.presentation.viewmodel.ArtistDetailViewModel
@@ -70,6 +73,10 @@ fun ArtistSongsAllScreen(
     val selectedSongForInfo by playerViewModel.selectedSongForInfo.collectAsStateWithLifecycle()
     var showPlaylistBottomSheet by remember { mutableStateOf(false) }
     var playlistSheetSongs by remember { mutableStateOf<List<Song>>(emptyList()) }
+    val multiSelectionState = playerViewModel.multiSelectionStateHolder
+    val isSelectionMode by multiSelectionState.isSelectionMode.collectAsStateWithLifecycle()
+    val selectedSongIds by multiSelectionState.selectedSongIds.collectAsStateWithLifecycle()
+    val haptic = LocalHapticFeedback.current
     val systemNavBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val bottomBarHeightDp = resolveNavBarOccupiedHeight(systemNavBarInset, navBarCompactMode)
 
@@ -126,6 +133,7 @@ fun ArtistSongsAllScreen(
             }
         }
     ) { innerPadding ->
+        Box(modifier = Modifier.fillMaxSize()) {
         when {
             uiState.isPopularSongsAllLoading && uiState.popularSongsAll.isEmpty() -> {
                 Box(
@@ -215,6 +223,7 @@ fun ArtistSongsAllScreen(
                         items = uiState.popularSongsAll,
                         key = { idx, song -> "${song.id}_$idx" }
                     ) { index, song ->
+                        val isSongSelected = selectedSongIds.contains(song.id)
                         EnhancedSongListItem(
                             modifier = Modifier
                                 .animateItem()
@@ -223,6 +232,13 @@ fun ArtistSongsAllScreen(
                             isPlaying = allSongsIsPlaying,
                             isCurrentSong = allSongsCurrentSongId == song.id,
                             customShape = com.saurav.pixelmusic.presentation.components.expressiveGroupedCardShape(index, uiState.popularSongsAll.size),
+                            isSelected = isSongSelected,
+                            selectionIndex = if (isSongSelected) multiSelectionState.getSelectionIndex(song.id) else null,
+                            isSelectionMode = isSelectionMode,
+                            onLongPress = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                multiSelectionState.toggleSelection(song)
+                            },
                             onMoreOptionsClick = {
                                 playerViewModel.selectSongForInfo(song)
                                 showSongInfoBottomSheet = true
@@ -247,6 +263,13 @@ fun ArtistSongsAllScreen(
                     }
                 }
             }
+        }
+        SongMultiSelectionOverlay(
+            playerViewModel = playerViewModel,
+            playlistViewModel = playlistViewModel,
+            allSelectableSongs = { uiState.popularSongsAll },
+            bottomPadding = systemNavBarInset + (if (allSongsCurrentSongId != null) MiniPlayerHeight else 0.dp)
+        )
         }
     }
 

@@ -88,6 +88,15 @@ import com.saurav.pixelmusic.utils.formatSongCount
 import com.saurav.pixelmusic.utils.shapes.RoundedStarShape
 import kotlinx.coroutines.launch
 import com.saurav.pixelmusic.presentation.components.subcomps.EnhancedSongListItem
+import com.saurav.pixelmusic.presentation.components.subcomps.ExpressiveSelectionOverlayBadge
+import com.saurav.pixelmusic.presentation.components.subcomps.SongMultiSelectionOverlay
+import com.saurav.pixelmusic.presentation.components.subcomps.rememberCardSelectionAnimState
+import com.saurav.pixelmusic.presentation.components.subcomps.selectionBorder
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.lerp as lerpColor
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import kotlin.math.roundToInt
 import androidx.compose.ui.unit.IntOffset
 import kotlinx.coroutines.delay
@@ -144,6 +153,10 @@ fun ArtistDetailScreen(
     val navBarCompactMode by playerViewModel.navBarCompactMode.collectAsStateWithLifecycle()
     var showSongInfoBottomSheet by remember { mutableStateOf(false) }
     val selectedSongForInfo by playerViewModel.selectedSongForInfo.collectAsStateWithLifecycle()
+    val multiSelectionState = playerViewModel.multiSelectionStateHolder
+    val isSelectionMode by multiSelectionState.isSelectionMode.collectAsStateWithLifecycle()
+    val selectedSongIds by multiSelectionState.selectedSongIds.collectAsStateWithLifecycle()
+    val haptic = LocalHapticFeedback.current
     val systemNavBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val bottomBarHeightDp = resolveNavBarOccupiedHeight(systemNavBarInset, navBarCompactMode)
     var showPlaylistBottomSheet by remember { mutableStateOf(false) }
@@ -372,6 +385,7 @@ fun ArtistDetailScreen(
                                 key = { idx, song -> "popular_${song.id}_$idx" },
                                 contentType = { _, _ -> "popular_song_item" }
                             ) { idx, song ->
+                                val isSongSelected = selectedSongIds.contains(song.id)
                                 ArtistPopularSongItem(
                                     song = song,
                                     rank = idx + 1,
@@ -379,6 +393,13 @@ fun ArtistDetailScreen(
                                     isPlaying = artistIsPlaying,
                                     isLast = idx == displayedPopularSongs.lastIndex,
                                     customShape = expressiveGroupedCardShape(idx, displayedPopularSongs.size),
+                                    isSelected = isSongSelected,
+                                    selectionIndex = if (isSongSelected) multiSelectionState.getSelectionIndex(song.id) else null,
+                                    isSelectionMode = isSelectionMode,
+                                    onLongPress = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        multiSelectionState.toggleSelection(song)
+                                    },
                                     onSongClick = {
                                         playerViewModel.showAndPlaySong(song, popularSongs)
                                     },
@@ -531,6 +552,7 @@ fun ArtistDetailScreen(
                                         key = { songIndex, song -> "${sectionKey}_song_${song.id}_$songIndex" },
                                         contentType = { _, _ -> "artist_section_song" }
                                     ) { songIndex, song ->
+                                        val isSongSelected = selectedSongIds.contains(song.id)
                                         ArtistAlbumSectionSongItem(
                                             modifier = Modifier.animateItem(
                                                 fadeInSpec = tween(durationMillis = 180),
@@ -542,6 +564,13 @@ fun ArtistDetailScreen(
                                             songCount = section.songs.size,
                                             isCurrentSong = artistCurrentSongId == song.id,
                                             isPlaying = artistIsPlaying,
+                                            isSelected = isSongSelected,
+                                            selectionIndex = if (isSongSelected) multiSelectionState.getSelectionIndex(song.id) else null,
+                                            isSelectionMode = isSelectionMode,
+                                            onLongPress = {
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                multiSelectionState.toggleSelection(song)
+                                            },
                                             onSongClick = {
                                                 playerViewModel.showAndPlaySong(song, section.songs)
                                             },
@@ -633,6 +662,17 @@ fun ArtistDetailScreen(
                         )
                     }
                 }
+            }
+
+            uiState.artist?.let { _ ->
+                SongMultiSelectionOverlay(
+                    playerViewModel = playerViewModel,
+                    playlistViewModel = playlistViewModel,
+                    allSelectableSongs = {
+                        if (uiState.isOnlineArtist) uiState.popularSongs else uiState.songs
+                    },
+                    bottomPadding = systemNavBarInset + (if (artistCurrentSongId != null) MiniPlayerHeight else 0.dp)
+                )
             }
         }
     } // End Surface
@@ -814,6 +854,7 @@ private fun ArtistSectionHeaderWithSeeAll(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ArtistPopularSongItem(
     song: Song,
@@ -824,13 +865,18 @@ private fun ArtistPopularSongItem(
     onSongClick: () -> Unit,
     onMoreOptionsClick: () -> Unit,
     modifier: Modifier = Modifier,
-    customShape: androidx.compose.ui.graphics.Shape = ExpressiveSingleCardShape
+    customShape: androidx.compose.ui.graphics.Shape = ExpressiveSingleCardShape,
+    isSelected: Boolean = false,
+    selectionIndex: Int? = null,
+    isSelectionMode: Boolean = false,
+    onLongPress: () -> Unit = {}
 ) {
     val highlightProgress by animateFloatAsState(
         targetValue = if (isCurrentSong) 1f else 0f,
         animationSpec = tween(durationMillis = 520, easing = ExpressiveWaveEasing),
         label = "artistPopularHighlight"
     )
+    val selectionAnim = rememberCardSelectionAnimState(isSelected = isSelected, targetScale = 0.98f)
     val baseShape = remember(customShape) {
         (customShape as? RoundedCornerShape) ?: ExpressiveSingleCardShape
     }
@@ -839,23 +885,29 @@ private fun ArtistPopularSongItem(
     }
     val artCornerRadius = androidx.compose.ui.unit.lerp(10.dp, 22.dp, highlightProgress)
     val artShape = remember(artCornerRadius) { RoundedCornerShape(artCornerRadius) }
-    val bgColor = androidx.compose.ui.graphics.lerp(
+    val baseBgColor = lerpColor(
         MaterialTheme.colorScheme.surfaceContainerLow,
-        MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f),
+        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
         highlightProgress
     )
+    val bgColor = lerpColor(baseBgColor, MaterialTheme.colorScheme.secondaryContainer, selectionAnim.visualProgress)
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .padding(bottom = if (isLast) 0.dp else ExpressiveGroupedCardSpacing)
+            .scale(selectionAnim.scale)
             .background(color = bgColor, shape = containerShape)
+            .selectionBorder(selectionAnim, containerShape)
             .clip(containerShape)
             .expressiveTapColorWave(
                 waveColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
                 shape = containerShape
             )
-            .clickable(onClick = onSongClick)
+            .combinedClickable(
+                onClick = { if (isSelectionMode) onLongPress() else onSongClick() },
+                onLongClick = onLongPress
+            )
             .padding(horizontal = 12.dp, vertical = 10.dp)
     ) {
         Row(
@@ -886,15 +938,26 @@ private fun ArtistPopularSongItem(
                     )
                 }
             }
-            // Thumbnail
-            SmartImage(
-                model = song.albumArtUriString,
-                contentDescription = song.title,
-                targetSize = SmartImageCompactListTargetSize,
+            // Thumbnail + selection badge
+            Box(
                 modifier = Modifier
                     .size(44.dp)
                     .clip(artShape)
-            )
+            ) {
+                SmartImage(
+                    model = song.albumArtUriString,
+                    contentDescription = song.title,
+                    targetSize = SmartImageCompactListTargetSize,
+                    modifier = Modifier.fillMaxSize()
+                )
+                ExpressiveSelectionOverlayBadge(
+                    isSelected = isSelected,
+                    selectionIndex = selectionIndex,
+                    shape = artShape,
+                    iconSize = 22.dp,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
             // Title + Artist
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -917,18 +980,20 @@ private fun ArtistPopularSongItem(
                 )
             }
             // More options
-            FilledTonalIconButton(
-                onClick = onMoreOptionsClick,
-                modifier = Modifier.size(32.dp),
-                colors = IconButtonDefaults.filledTonalIconButtonColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-                )
-            ) {
-                Icon(
-                    painterResource(R.drawable.rounded_expand_more_24),
-                    contentDescription = "More options",
-                    modifier = Modifier.size(16.dp)
-                )
+            if (!isSelectionMode) {
+                FilledTonalIconButton(
+                    onClick = onMoreOptionsClick,
+                    modifier = Modifier.size(32.dp),
+                    colors = IconButtonDefaults.filledTonalIconButtonColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                    )
+                ) {
+                    Icon(
+                        painterResource(R.drawable.rounded_expand_more_24),
+                        contentDescription = "More options",
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
             }
         }
     }
@@ -1090,6 +1155,10 @@ private fun ArtistAlbumSectionSongItem(
     songCount: Int,
     isCurrentSong: Boolean,
     isPlaying: Boolean,
+    isSelected: Boolean = false,
+    selectionIndex: Int? = null,
+    isSelectionMode: Boolean = false,
+    onLongPress: () -> Unit = {},
     onSongClick: () -> Unit,
     onMoreOptionsClick: () -> Unit
 ) {
@@ -1126,6 +1195,10 @@ private fun ArtistAlbumSectionSongItem(
                 isPlaying = isPlaying,
                 showAlbumArt = false,
                 customShape = songItemShape,
+                isSelected = isSelected,
+                selectionIndex = selectionIndex,
+                isSelectionMode = isSelectionMode,
+                onLongPress = onLongPress,
                 onMoreOptionsClick = { onMoreOptionsClick() },
                 onClick = onSongClick
             )
