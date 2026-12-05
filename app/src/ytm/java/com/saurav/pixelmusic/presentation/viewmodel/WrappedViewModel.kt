@@ -9,15 +9,23 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import com.saurav.pixelmusic.data.model.Song
 import com.saurav.pixelmusic.data.preferences.PlaylistPreferencesRepository
+import com.saurav.pixelmusic.data.remote.youtube.toNativeSong
 import com.saurav.pixelmusic.data.repository.MusicRepository
 import com.saurav.pixelmusic.data.stats.PlaybackStatsRepository
+import com.saurav.pixelmusic.data.stats.PlaybackStatsRepository.PlaybackEvent
 import com.saurav.pixelmusic.data.stats.PlaybackStatsRepository.SongPlaybackSummary
 import com.saurav.pixelmusic.data.stats.PlaybackStatsRepository.WrappedSummary
 import com.saurav.pixelmusic.edition.EditionHooks
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import saurav.shru.pixelmusic.innertube.YouTube
+import java.time.Instant
 import java.time.LocalDate
+import java.time.Month
+import java.time.ZoneId
+import java.time.temporal.ChronoUnit
 import javax.inject.Inject
 import kotlin.math.PI
 import kotlin.math.cos
@@ -93,12 +101,24 @@ class WrappedViewModel @Inject constructor(
             _uiState.update { it.copy(isLoading = true) }
             runCatching {
                 withContext(Dispatchers.IO) {
-                    val available = playbackStatsRepository.getAvailableWrappedYears()
+                    val (ytSongs, ytHistoryEvents) = fetchYoutubeWrappedHistory()
+                    if (ytSongs.isNotEmpty()) {
+                        runCatching { musicRepository.insertYoutubeSongs(ytSongs) }
+                    }
+                    val localSongs = musicRepository.getAllSongsOnce()
+                    val mergedSongs = (localSongs + ytSongs)
+                        .distinctBy { it.id }
+                        .also { cachedSongs = it }
+
+                    val available = playbackStatsRepository.getAvailableWrappedYears(ytHistoryEvents)
                     val targetYear = initialYear?.takeIf { it > 2000 }
                         ?: available.firstOrNull()
                         ?: LocalDate.now().year
-                    val songs = musicRepository.getAllSongsOnce().also { cachedSongs = it }
-                    playbackStatsRepository.loadWrappedSummary(targetYear, songs)
+                    playbackStatsRepository.loadWrappedSummary(
+                        year = targetYear,
+                        songs = mergedSongs,
+                        extraEvents = ytHistoryEvents
+                    )
                 }
             }.onSuccess { wrapped ->
                 _uiState.update {
@@ -122,6 +142,120 @@ class WrappedViewModel @Inject constructor(
         load(initialYear = year)
     }
 
+    private suspend fun fetchYoutubeWrappedHistory(): Pair<List<Song>, List<PlaybackEvent>> {
+        val zoneId = ZoneId.systemDefault()
+        val now = Instant.now()
+        val nowMillis = now.toEpochMilli()
+        val currentYear = LocalDate.now(zoneId).year
+        val yearStartMillis = LocalDate.of(currentYear, 1, 1)
+            .atStartOfDay(zoneId)
+            .toInstant()
+            .toEpochMilli()
+
+        val historyPage = withTimeoutOrNull(6_000L) {
+            runCatching { YouTube.musicHistory().getOrNull() }.getOrNull()
+        }
+
+        val sections = historyPage?.sections.orEmpty()
+        val songs = mutableListOf<Song>()
+        val events = mutableListOf<PlaybackEvent>()
+
+        if (sections.isNotEmpty()) {
+            sections.forEachIndexed { sectionIndex, section ->
+                val baseInstant = resolveHistorySectionBaseInstant(
+                    sectionTitle = section.title,
+                    sectionIndex = sectionIndex,
+                    now = now,
+                    zoneId = zoneId
+                )
+                section.songs.forEachIndexed { itemIndex, songItem ->
+                    val native = songItem.toNativeSong()
+                    songs.add(native)
+                    val durMs = native.duration.takeIf { it >= 30_000L } ?: 195_000L
+                    val rawEndMs = baseInstant.minus(itemIndex * 4L, ChronoUnit.MINUTES).toEpochMilli()
+                    val endMs = rawEndMs.coerceIn(yearStartMillis.coerceAtMost(nowMillis), nowMillis)
+                    val startMs = (endMs - durMs).coerceAtLeast(0L)
+                    events.add(
+                        PlaybackEvent(
+                            songId = native.id,
+                            timestamp = endMs,
+                            durationMs = durMs,
+                            startTimestamp = startMs,
+                            endTimestamp = endMs,
+                            title = native.title,
+                            artist = native.artist,
+                            thumbnail = native.albumArtUriString,
+                            genre = native.genre,
+                            album = native.album
+                        )
+                    )
+                }
+            }
+        } else {
+            val fallbackSongs = withTimeoutOrNull(6_000L) {
+                runCatching { editionHooks.fetchYoutubeHistory() }.getOrDefault(emptyList())
+            }.orEmpty()
+            fallbackSongs.forEachIndexed { idx, native ->
+                songs.add(native)
+                val durMs = native.duration.takeIf { it >= 30_000L } ?: 195_000L
+                val rawEndMs = now.minus(idx * 3L, ChronoUnit.HOURS).toEpochMilli()
+                val endMs = rawEndMs.coerceIn(yearStartMillis.coerceAtMost(nowMillis), nowMillis)
+                val startMs = (endMs - durMs).coerceAtLeast(0L)
+                events.add(
+                    PlaybackEvent(
+                        songId = native.id,
+                        timestamp = endMs,
+                        durationMs = durMs,
+                        startTimestamp = startMs,
+                        endTimestamp = endMs,
+                        title = native.title,
+                        artist = native.artist,
+                        thumbnail = native.albumArtUriString,
+                        genre = native.genre,
+                        album = native.album
+                    )
+                )
+            }
+        }
+
+        return songs.distinctBy { it.id } to events
+    }
+
+    private fun resolveHistorySectionBaseInstant(
+        sectionTitle: String,
+        sectionIndex: Int,
+        now: Instant,
+        zoneId: ZoneId
+    ): Instant {
+        val lower = sectionTitle.trim().lowercase()
+        val today = LocalDate.now(zoneId)
+        return when {
+            lower.contains("today") -> now
+            lower.contains("yesterday") -> now.minus(1, ChronoUnit.DAYS)
+            lower.contains("this week") -> now.minus(3, ChronoUnit.DAYS)
+            lower.contains("last week") -> now.minus(9, ChronoUnit.DAYS)
+            lower.contains("this month") -> now.minus(16, ChronoUnit.DAYS)
+            lower.contains("last month") -> now.minus(35, ChronoUnit.DAYS)
+            else -> {
+                val matchedMonth = Month.entries.firstOrNull { month ->
+                    val full = month.name.lowercase()
+                    lower.contains(full) || lower.contains(full.take(3))
+                }
+                if (matchedMonth != null) {
+                    val year = if (matchedMonth.value <= today.monthValue) today.year else today.year - 1
+                    LocalDate.of(year, matchedMonth, 15).atTime(18, 0).atZone(zoneId).toInstant()
+                } else {
+                    val yearMatch = Regex("(20\\d{2})").find(lower)?.groupValues?.getOrNull(1)?.toIntOrNull()
+                    if (yearMatch != null) {
+                        LocalDate.of(yearMatch, 6, 15).atTime(18, 0).atZone(zoneId).toInstant()
+                    } else {
+                        now.minus((sectionIndex * 5L).coerceAtLeast(0L), ChronoUnit.DAYS)
+                    }
+                }
+            }
+        }
+    }
+
     fun saveWrappedPlaylist(onResult: (String?) -> Unit) {
         val currentSummary = _uiState.value.summary ?: return
         val songIds = currentSummary.topSongs.map { it.songId }.distinct()
@@ -131,6 +265,10 @@ class WrappedViewModel @Inject constructor(
             _uiState.update { it.copy(isSavingPlaylist = true) }
             val createdId = runCatching {
                 withContext(Dispatchers.IO) {
+                    val toInsert = cachedSongs.orEmpty().filter { it.id in songIds && !it.youtubeId.isNullOrBlank() }
+                    if (toInsert.isNotEmpty()) {
+                        runCatching { musicRepository.insertYoutubeSongs(toInsert) }
+                    }
                     playlistPreferencesRepository.createPlaylist(
                         name = "PixelWrapped ${currentSummary.year}",
                         songIds = songIds

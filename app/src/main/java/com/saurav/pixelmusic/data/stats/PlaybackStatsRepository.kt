@@ -601,10 +601,36 @@ class PlaybackStatsRepository @Inject constructor(
         )
     }
 
-    suspend fun getAvailableWrappedYears(): List<Int> = withContext(Dispatchers.IO) {
+    private fun mergeExtraEventsWithLocal(
+        localEvents: List<PlaybackEvent>,
+        extraEvents: List<PlaybackEvent>
+    ): List<PlaybackEvent> {
+        if (extraEvents.isEmpty()) return localEvents
+        val remainingLocalSkips = HashMap<String, Int>()
+        localEvents.forEach { event ->
+            val cleanId = event.songId.removePrefix("youtube_").removePrefix("youtube://")
+            remainingLocalSkips[cleanId] = (remainingLocalSkips[cleanId] ?: 0) + 1
+        }
+        val filteredExtras = buildList {
+            extraEvents.forEach { extra ->
+                val cleanId = extra.songId.removePrefix("youtube_").removePrefix("youtube://")
+                val skips = remainingLocalSkips[cleanId] ?: 0
+                if (skips > 0) {
+                    remainingLocalSkips[cleanId] = skips - 1
+                } else {
+                    add(extra)
+                }
+            }
+        }
+        return if (filteredExtras.isEmpty()) localEvents else localEvents + filteredExtras
+    }
+
+    suspend fun getAvailableWrappedYears(
+        extraEvents: List<PlaybackEvent> = emptyList()
+    ): List<Int> = withContext(Dispatchers.IO) {
         val zoneId = ZoneId.systemDefault()
         val currentYear = LocalDate.now(zoneId).year
-        val yearsFromEvents = readEvents()
+        val yearsFromEvents = mergeExtraEventsWithLocal(readEvents(), extraEvents)
             .map { Instant.ofEpochMilli(it.endMillis()).atZone(zoneId).year }
             .distinct()
             .sortedDescending()
@@ -613,10 +639,11 @@ class PlaybackStatsRepository @Inject constructor(
 
     suspend fun loadWrappedSummary(
         year: Int,
-        songs: List<Song>
+        songs: List<Song>,
+        extraEvents: List<PlaybackEvent> = emptyList()
     ): WrappedSummary = withContext(Dispatchers.IO) {
         val zoneId = ZoneId.systemDefault()
-        val allEvents = readEvents()
+        val allEvents = mergeExtraEventsWithLocal(readEvents(), extraEvents)
         val availableYears = allEvents
             .map { Instant.ofEpochMilli(it.endMillis()).atZone(zoneId).year }
             .distinct()
