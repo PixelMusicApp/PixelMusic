@@ -135,16 +135,6 @@ import com.saurav.pixelmusic.presentation.viewmodel.PlaylistViewModel
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.ui.draw.scale
-import androidx.compose.ui.graphics.lerp as lerpColor
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
-import com.saurav.pixelmusic.presentation.components.MiniPlayerHeight
-import com.saurav.pixelmusic.presentation.components.resolveNavBarOccupiedHeight
-import com.saurav.pixelmusic.presentation.components.subcomps.ExpressiveSelectionOverlayBadge
-import com.saurav.pixelmusic.presentation.components.subcomps.SongMultiSelectionOverlay
-import com.saurav.pixelmusic.presentation.components.subcomps.rememberCardSelectionAnimState
-import com.saurav.pixelmusic.presentation.components.subcomps.selectionBorder
 import androidx.compose.material3.carousel.HorizontalMultiBrowseCarousel
 import androidx.compose.material3.carousel.rememberCarouselState
 import androidx.compose.animation.animateContentSize
@@ -289,11 +279,6 @@ fun ExploreScreen(
     val currentArtUri by remember(playerViewModel.stablePlayerState) {
         playerViewModel.stablePlayerState.map { it.currentSong?.albumArtUriString }.distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = null)
-    val navBarCompactMode by playerViewModel.navBarCompactMode.collectAsStateWithLifecycle()
-    val multiSelectionState = playerViewModel.multiSelectionStateHolder
-    val isSelectionMode by multiSelectionState.isSelectionMode.collectAsStateWithLifecycle()
-    val selectedSongIds by multiSelectionState.selectedSongIds.collectAsStateWithLifecycle()
-    val haptic = LocalHapticFeedback.current
     val backgroundStyle by playerViewModel.userPreferencesRepository.appBackgroundStyleFlow
         .collectAsStateWithLifecycle(initialValue = AppBackgroundStyle.DEFAULT)
     val isCustomBackground = backgroundStyle != AppBackgroundStyle.DEFAULT
@@ -658,14 +643,7 @@ fun ExploreScreen(
                                                 showSongInfoBottomSheet = true
                                             },
                                             currentSongId = currentSongId,
-                                            displayMode = quickPicksDisplayMode,
-                                            isSelectionMode = isSelectionMode,
-                                            selectedSongIds = selectedSongIds,
-                                            getSelectionIndex = multiSelectionState::getSelectionIndex,
-                                            onSongLongPress = { song ->
-                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                multiSelectionState.toggleSelection(song)
-                                            }
+                                            displayMode = quickPicksDisplayMode
                                         )
                                     }
                                 }
@@ -1007,30 +985,6 @@ fun ExploreScreen(
                 playerViewModel = playerViewModel
             )
         }
-
-        val exploreSystemNavBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-        val exploreNavBarHeightDp = resolveNavBarOccupiedHeight(exploreSystemNavBarInset, navBarCompactMode)
-        SongMultiSelectionOverlay(
-            playerViewModel = playerViewModel,
-            playlistViewModel = playlistViewModel,
-            allSelectableSongs = {
-                buildList {
-                    addAll(filteredQuickPicks)
-                    inlineChartSongs.forEach { add(it.toNativeSong()) }
-                    uiState.videoSpotlightItems.forEach { add(it.toNativeSong()) }
-                    shelvesToDisplay.forEach { shelf ->
-                        shelf.items.filterIsInstance<SongItem>().forEach { add(it.toNativeSong()) }
-                    }
-                    uiState.moodSections.forEach { shelf ->
-                        shelf.items.filterIsInstance<SongItem>().forEach { add(it.toNativeSong()) }
-                    }
-                    uiState.chartsPage?.sections?.forEach { section ->
-                        section.items.filterIsInstance<SongItem>().forEach { add(it.toNativeSong()) }
-                    }
-                }.distinctBy { it.id }
-            },
-            bottomPadding = exploreNavBarHeightDp + (if (currentSongId != null) MiniPlayerHeight else 0.dp)
-        )
     }
 }
 
@@ -1408,10 +1362,6 @@ private fun ChartsPodiumAndRankedDeck(
         nativeSongs.drop(3).chunked(3)
     }
     val colorScheme = MaterialTheme.colorScheme
-    val multiSelectionState = playerViewModel.multiSelectionStateHolder
-    val isSelectionMode by multiSelectionState.isSelectionMode.collectAsStateWithLifecycle()
-    val selectedSongIds by multiSelectionState.selectedSongIds.collectAsStateWithLifecycle()
-    val haptic = LocalHapticFeedback.current
 
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -1428,44 +1378,28 @@ private fun ChartsPodiumAndRankedDeck(
             ) { index, song ->
                 val rank = index + 1
                 val isCurrent = currentSongId == song.id
-                val isSelected = selectedSongIds.contains(song.id)
-                val selectionAnim = rememberCardSelectionAnimState(isSelected = isSelected, targetScale = 0.96f)
-                val podiumShape = remember { AbsoluteSmoothCornerShape(22.dp, 60) }
-                val podiumArtShape = remember { AbsoluteSmoothCornerShape(16.dp, 60) }
-                val podiumBg = lerpColor(
-                    if (isCurrent) colorScheme.primaryContainer else colorScheme.surfaceContainerLow,
-                    colorScheme.secondaryContainer,
-                    selectionAnim.visualProgress
-                )
 
                 Card(
                     modifier = Modifier
                         .width(168.dp)
-                        .scale(selectionAnim.scale)
-                        .selectionBorder(selectionAnim, podiumShape)
-                        .clip(podiumShape)
+                        .clip(AbsoluteSmoothCornerShape(22.dp, 60))
                         .combinedClickable(
                             onClick = {
-                                if (isSelectionMode) {
-                                    multiSelectionState.toggleSelection(song)
-                                } else {
-                                    playerViewModel.showAndPlaySong(song, nativeSongs, sectionTitle)
-                                }
+                                playerViewModel.showAndPlaySong(song, nativeSongs, sectionTitle)
                             },
-                            onLongClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                multiSelectionState.toggleSelection(song)
-                            }
+                            onLongClick = { onMoreOptionsClick(song) }
                         ),
-                    shape = podiumShape,
-                    colors = CardDefaults.cardColors(containerColor = podiumBg)
+                    shape = AbsoluteSmoothCornerShape(22.dp, 60),
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (isCurrent) colorScheme.primaryContainer
+                        else colorScheme.surfaceContainerLow
+                    )
                 ) {
                     Column(modifier = Modifier.padding(10.dp)) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(148.dp)
-                                .clip(podiumArtShape)
                         ) {
                             SmartImage(
                                 crossfadeDurationMillis = 0,
@@ -1474,14 +1408,7 @@ private fun ChartsPodiumAndRankedDeck(
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .clip(podiumArtShape)
-                            )
-                            ExpressiveSelectionOverlayBadge(
-                                isSelected = isSelected,
-                                selectionIndex = if (isSelected) multiSelectionState.getSelectionIndex(song.id) else null,
-                                shape = podiumArtShape,
-                                iconSize = 28.dp,
-                                modifier = Modifier.fillMaxSize()
+                                    .clip(AbsoluteSmoothCornerShape(16.dp, 60))
                             )
                             Surface(
                                 shape = ExpressiveHarmonicShape(lobes1 = 8, amp1 = 0.08f),
@@ -1566,34 +1493,13 @@ private fun ChartsPodiumAndRankedDeck(
                         columnSongs.forEachIndexed { rowIdx, song ->
                             val rankNum = 4 + colIdx * 3 + rowIdx
                             val isCurrent = currentSongId == song.id
-                            val isSelected = selectedSongIds.contains(song.id)
-                            val selectionAnim = rememberCardSelectionAnimState(isSelected = isSelected, targetScale = 0.98f)
-                            val deckRowShape = remember { AbsoluteSmoothCornerShape(16.dp, 60) }
-                            val deckRowColor = lerpColor(
-                                if (isCurrent) colorScheme.primaryContainer else colorScheme.surfaceContainerLow,
-                                colorScheme.secondaryContainer,
-                                selectionAnim.visualProgress
-                            )
                             Surface(
-                                shape = deckRowShape,
-                                color = deckRowColor,
-                                modifier = Modifier
-                                    .scale(selectionAnim.scale)
-                                    .selectionBorder(selectionAnim, deckRowShape)
-                                    .clip(deckRowShape)
-                                    .combinedClickable(
-                                        onClick = {
-                                            if (isSelectionMode) {
-                                                multiSelectionState.toggleSelection(song)
-                                            } else {
-                                                playerViewModel.showAndPlaySong(song, nativeSongs, sectionTitle)
-                                            }
-                                        },
-                                        onLongClick = {
-                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                            multiSelectionState.toggleSelection(song)
-                                        }
-                                    )
+                                onClick = {
+                                    playerViewModel.showAndPlaySong(song, nativeSongs, sectionTitle)
+                                },
+                                shape = AbsoluteSmoothCornerShape(16.dp, 60),
+                                color = if (isCurrent) colorScheme.primaryContainer
+                                else colorScheme.surfaceContainerLow
                             ) {
                                 Row(
                                     modifier = Modifier
@@ -1612,27 +1518,14 @@ private fun ChartsPodiumAndRankedDeck(
                                         modifier = Modifier.width(24.dp)
                                     )
 
-                                    Box(
-                                        modifier = Modifier
-                                            .size(46.dp)
-                                            .clip(RoundedCornerShape(10.dp))
-                                    ) {
-                                        SmartImage(
-                                            crossfadeDurationMillis = 0,
-                                            model = song.albumArtUriString,
-                                            contentDescription = song.title,
-                                            contentScale = ContentScale.Crop,
-                                            shape = RoundedCornerShape(10.dp),
-                                            modifier = Modifier.fillMaxSize()
-                                        )
-                                        ExpressiveSelectionOverlayBadge(
-                                            isSelected = isSelected,
-                                            selectionIndex = if (isSelected) multiSelectionState.getSelectionIndex(song.id) else null,
-                                            shape = RoundedCornerShape(10.dp),
-                                            iconSize = 20.dp,
-                                            modifier = Modifier.fillMaxSize()
-                                        )
-                                    }
+                                    SmartImage(
+                                        crossfadeDurationMillis = 0,
+                                        model = song.albumArtUriString,
+                                        contentDescription = song.title,
+                                        contentScale = ContentScale.Crop,
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier.size(46.dp)
+                                    )
 
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
@@ -1662,7 +1555,7 @@ private fun ChartsPodiumAndRankedDeck(
                                             color = colorScheme.onPrimaryContainer,
                                             isPlaying = true
                                         )
-                                    } else if (!isSelectionMode) {
+                                    } else {
                                         IconButton(
                                             onClick = { playerViewModel.selectSongForInfo(song) },
                                             modifier = Modifier.size(32.dp)
@@ -1790,10 +1683,6 @@ private fun VideoShowcaseCarousel(
 ) {
     val nativeVideos = remember(videos) { videos.map { it.toNativeSong() } }
     val colorScheme = MaterialTheme.colorScheme
-    val multiSelectionState = playerViewModel.multiSelectionStateHolder
-    val isSelectionMode by multiSelectionState.isSelectionMode.collectAsStateWithLifecycle()
-    val selectedSongIds by multiSelectionState.selectedSongIds.collectAsStateWithLifecycle()
-    val haptic = LocalHapticFeedback.current
 
     LazyRow(
         contentPadding = PaddingValues(horizontal = 16.dp),
@@ -1805,32 +1694,16 @@ private fun VideoShowcaseCarousel(
         ) { idx, videoItem ->
             val nativeSong = nativeVideos[idx]
             val hqThumb = remember(videoItem.thumbnail) { upgradeThumbnailUrlToHighQuality(videoItem.thumbnail) }
-            val isSelected = selectedSongIds.contains(nativeSong.id)
-            val selectionAnim = rememberCardSelectionAnimState(isSelected = isSelected, targetScale = 0.96f)
-            val videoShape = remember { AbsoluteSmoothCornerShape(22.dp, 60) }
 
             Card(
-                shape = videoShape,
+                onClick = {
+                    playerViewModel.showAndPlaySong(nativeSong, nativeVideos, sectionTitle)
+                },
+                shape = AbsoluteSmoothCornerShape(22.dp, 60),
                 colors = CardDefaults.cardColors(containerColor = colorScheme.surfaceContainerHigh),
                 modifier = Modifier
                     .width(260.dp)
                     .height(148.dp)
-                    .scale(selectionAnim.scale)
-                    .selectionBorder(selectionAnim, videoShape)
-                    .clip(videoShape)
-                    .combinedClickable(
-                        onClick = {
-                            if (isSelectionMode) {
-                                multiSelectionState.toggleSelection(nativeSong)
-                            } else {
-                                playerViewModel.showAndPlaySong(nativeSong, nativeVideos, sectionTitle)
-                            }
-                        },
-                        onLongClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            multiSelectionState.toggleSelection(nativeSong)
-                        }
-                    )
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
                     SmartImage(
@@ -1838,13 +1711,6 @@ private fun VideoShowcaseCarousel(
                         model = hqThumb,
                         contentDescription = videoItem.title,
                         contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                    ExpressiveSelectionOverlayBadge(
-                        isSelected = isSelected,
-                        selectionIndex = if (isSelected) multiSelectionState.getSelectionIndex(nativeSong.id) else null,
-                        shape = videoShape,
-                        iconSize = 32.dp,
                         modifier = Modifier.fillMaxSize()
                     )
 
@@ -2261,10 +2127,6 @@ fun ExploreTrendingCarousel(
         playerViewModel.stablePlayerState.map { it.isPlaying }.distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = false)
     val colorScheme = MaterialTheme.colorScheme
-    val multiSelectionState = playerViewModel.multiSelectionStateHolder
-    val isSelectionMode by multiSelectionState.isSelectionMode.collectAsStateWithLifecycle()
-    val selectedSongIds by multiSelectionState.selectedSongIds.collectAsStateWithLifecycle()
-    val haptic = LocalHapticFeedback.current
 
     HorizontalMultiBrowseCarousel(
         state = carouselState,
@@ -2278,32 +2140,21 @@ fun ExploreTrendingCarousel(
         val song = nativeSongs[index]
         val isCurrent = currentSongId == song.id
         val isCurrentPlaying = isCurrent && isPlayingNow
-        val isSelected = selectedSongIds.contains(song.id)
-        val selectionAnim = rememberCardSelectionAnimState(isSelected = isSelected, targetScale = 0.97f)
 
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .scale(selectionAnim.scale)
                 .maskClip(MaterialTheme.shapes.extraLarge)
-                .selectionBorder(selectionAnim, MaterialTheme.shapes.extraLarge)
                 .background(colorScheme.surfaceContainerLow)
                 .combinedClickable(
                     onClick = {
-                        if (isSelectionMode) {
-                            multiSelectionState.toggleSelection(song)
-                        } else {
-                            playerViewModel.showAndPlaySong(
-                                song = song,
-                                contextSongs = nativeSongs,
-                                queueName = sectionTitle
-                            )
-                        }
+                        playerViewModel.showAndPlaySong(
+                            song = song,
+                            contextSongs = nativeSongs,
+                            queueName = sectionTitle
+                        )
                     },
-                    onLongClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        multiSelectionState.toggleSelection(song)
-                    }
+                    onLongClick = { onMoreOptionsClick(song) }
                 )
         ) {
             SmartImage(
@@ -2311,13 +2162,6 @@ fun ExploreTrendingCarousel(
                 model = song.albumArtUriString,
                 contentDescription = song.title,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
-            )
-            ExpressiveSelectionOverlayBadge(
-                isSelected = isSelected,
-                selectionIndex = if (isSelected) multiSelectionState.getSelectionIndex(song.id) else null,
-                shape = MaterialTheme.shapes.extraLarge,
-                iconSize = 32.dp,
                 modifier = Modifier.fillMaxSize()
             )
 
@@ -2436,11 +2280,6 @@ fun ExploreDiscoverCardsCarousel(
     }.collectAsStateWithLifecycle(initialValue = false)
     val colorScheme = MaterialTheme.colorScheme
 
-    val multiSelectionState = playerViewModel.multiSelectionStateHolder
-    val isSelectionMode by multiSelectionState.isSelectionMode.collectAsStateWithLifecycle()
-    val selectedSongIds by multiSelectionState.selectedSongIds.collectAsStateWithLifecycle()
-    val haptic = LocalHapticFeedback.current
-
     LazyRow(
         contentPadding = PaddingValues(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(14.dp)
@@ -2451,39 +2290,25 @@ fun ExploreDiscoverCardsCarousel(
         ) { _, song ->
             val isCurrent = currentSongId == song.id
             val isCurrentPlaying = isCurrent && isPlayingNow
-            val isSelected = selectedSongIds.contains(song.id)
-            val selectionAnim = rememberCardSelectionAnimState(isSelected = isSelected, targetScale = 0.96f)
-            val discoverCardColor = lerpColor(
-                if (isCurrent) colorScheme.primaryContainer else colorScheme.surfaceContainerLow,
-                colorScheme.secondaryContainer,
-                selectionAnim.visualProgress
-            )
 
             Card(
                 modifier = Modifier
                     .width(172.dp)
-                    .scale(selectionAnim.scale)
-                    .selectionBorder(selectionAnim, RoundedCornerShape(24.dp))
                     .clip(RoundedCornerShape(24.dp))
                     .combinedClickable(
                         onClick = {
-                            if (isSelectionMode) {
-                                multiSelectionState.toggleSelection(song)
-                            } else {
-                                playerViewModel.showAndPlaySong(
-                                    song = song,
-                                    contextSongs = nativeSongs,
-                                    queueName = sectionTitle
-                                )
-                            }
+                            playerViewModel.showAndPlaySong(
+                                song = song,
+                                contextSongs = nativeSongs,
+                                queueName = sectionTitle
+                            )
                         },
-                        onLongClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            multiSelectionState.toggleSelection(song)
-                        }
+                        onLongClick = { onMoreOptionsClick(song) }
                     ),
                 shape = RoundedCornerShape(24.dp),
-                colors = CardDefaults.cardColors(containerColor = discoverCardColor),
+                colors = CardDefaults.cardColors(
+                    containerColor = if (isCurrent) colorScheme.primaryContainer else colorScheme.surfaceContainerLow
+                ),
                 elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
             ) {
                 Column(modifier = Modifier.padding(10.dp)) {
@@ -2498,13 +2323,6 @@ fun ExploreDiscoverCardsCarousel(
                             model = song.albumArtUriString,
                             contentDescription = song.title,
                             contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                        ExpressiveSelectionOverlayBadge(
-                            isSelected = isSelected,
-                            selectionIndex = if (isSelected) multiSelectionState.getSelectionIndex(song.id) else null,
-                            shape = RoundedCornerShape(18.dp),
-                            iconSize = 28.dp,
                             modifier = Modifier.fillMaxSize()
                         )
 
@@ -2613,11 +2431,6 @@ fun ExploreShortsVerticalCardsCarousel(
     }.collectAsStateWithLifecycle(initialValue = false)
     val colorScheme = MaterialTheme.colorScheme
 
-    val multiSelectionState = playerViewModel.multiSelectionStateHolder
-    val isSelectionMode by multiSelectionState.isSelectionMode.collectAsStateWithLifecycle()
-    val selectedSongIds by multiSelectionState.selectedSongIds.collectAsStateWithLifecycle()
-    val haptic = LocalHapticFeedback.current
-
     LazyRow(
         contentPadding = PaddingValues(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(14.dp)
@@ -2628,32 +2441,21 @@ fun ExploreShortsVerticalCardsCarousel(
         ) { _, song ->
             val isCurrent = currentSongId == song.id
             val isCurrentPlaying = isCurrent && isPlayingNow
-            val isSelected = selectedSongIds.contains(song.id)
-            val selectionAnim = rememberCardSelectionAnimState(isSelected = isSelected, targetScale = 0.96f)
 
             Card(
                 modifier = Modifier
                     .width(148.dp)
                     .height(224.dp)
-                    .scale(selectionAnim.scale)
-                    .selectionBorder(selectionAnim, RoundedCornerShape(22.dp))
                     .clip(RoundedCornerShape(22.dp))
                     .combinedClickable(
                         onClick = {
-                            if (isSelectionMode) {
-                                multiSelectionState.toggleSelection(song)
-                            } else {
-                                playerViewModel.showAndPlaySong(
-                                    song = song,
-                                    contextSongs = nativeSongs,
-                                    queueName = sectionTitle
-                                )
-                            }
+                            playerViewModel.showAndPlaySong(
+                                song = song,
+                                contextSongs = nativeSongs,
+                                queueName = sectionTitle
+                            )
                         },
-                        onLongClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            multiSelectionState.toggleSelection(song)
-                        }
+                        onLongClick = { onMoreOptionsClick(song) }
                     ),
                 shape = RoundedCornerShape(22.dp),
                 colors = CardDefaults.cardColors(containerColor = colorScheme.surfaceContainerLow),
@@ -2665,13 +2467,6 @@ fun ExploreShortsVerticalCardsCarousel(
                         model = song.albumArtUriString,
                         contentDescription = song.title,
                         contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                    ExpressiveSelectionOverlayBadge(
-                        isSelected = isSelected,
-                        selectionIndex = if (isSelected) multiSelectionState.getSelectionIndex(song.id) else null,
-                        shape = RoundedCornerShape(22.dp),
-                        iconSize = 28.dp,
                         modifier = Modifier.fillMaxSize()
                     )
 
@@ -2773,11 +2568,6 @@ fun ExploreNostalgiaVinylCarousel(
     }.collectAsStateWithLifecycle(initialValue = false)
     val colorScheme = MaterialTheme.colorScheme
 
-    val multiSelectionState = playerViewModel.multiSelectionStateHolder
-    val isSelectionMode by multiSelectionState.isSelectionMode.collectAsStateWithLifecycle()
-    val selectedSongIds by multiSelectionState.selectedSongIds.collectAsStateWithLifecycle()
-    val haptic = LocalHapticFeedback.current
-
     LazyRow(
         contentPadding = PaddingValues(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp)
@@ -2788,39 +2578,25 @@ fun ExploreNostalgiaVinylCarousel(
         ) { _, song ->
             val isCurrent = currentSongId == song.id
             val isCurrentPlaying = isCurrent && isPlayingNow
-            val isSelected = selectedSongIds.contains(song.id)
-            val selectionAnim = rememberCardSelectionAnimState(isSelected = isSelected, targetScale = 0.96f)
-            val vinylCardColor = lerpColor(
-                if (isCurrent) colorScheme.primaryContainer else colorScheme.surfaceContainerLow,
-                colorScheme.secondaryContainer,
-                selectionAnim.visualProgress
-            )
 
             Card(
                 modifier = Modifier
                     .width(184.dp)
-                    .scale(selectionAnim.scale)
-                    .selectionBorder(selectionAnim, RoundedCornerShape(24.dp))
                     .clip(RoundedCornerShape(24.dp))
                     .combinedClickable(
                         onClick = {
-                            if (isSelectionMode) {
-                                multiSelectionState.toggleSelection(song)
-                            } else {
-                                playerViewModel.showAndPlaySong(
-                                    song = song,
-                                    contextSongs = nativeSongs,
-                                    queueName = sectionTitle
-                                )
-                            }
+                            playerViewModel.showAndPlaySong(
+                                song = song,
+                                contextSongs = nativeSongs,
+                                queueName = sectionTitle
+                            )
                         },
-                        onLongClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            multiSelectionState.toggleSelection(song)
-                        }
+                        onLongClick = { onMoreOptionsClick(song) }
                     ),
                 shape = RoundedCornerShape(24.dp),
-                colors = CardDefaults.cardColors(containerColor = vinylCardColor),
+                colors = CardDefaults.cardColors(
+                    containerColor = if (isCurrent) colorScheme.primaryContainer else colorScheme.surfaceContainerLow
+                ),
                 elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
             ) {
                 Column(modifier = Modifier.padding(10.dp)) {
@@ -2874,13 +2650,6 @@ fun ExploreNostalgiaVinylCarousel(
                                     model = song.albumArtUriString,
                                     contentDescription = song.title,
                                     contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                                ExpressiveSelectionOverlayBadge(
-                                    isSelected = isSelected,
-                                    selectionIndex = if (isSelected) multiSelectionState.getSelectionIndex(song.id) else null,
-                                    shape = RoundedCornerShape(18.dp),
-                                    iconSize = 26.dp,
                                     modifier = Modifier.fillMaxSize()
                                 )
 
@@ -2972,10 +2741,6 @@ fun ExploreCoversAndRemixesCarousel(
     }.collectAsStateWithLifecycle(initialValue = false)
     val pairs = remember(nativeSongs) { nativeSongs.chunked(2) }
     val colorScheme = MaterialTheme.colorScheme
-    val multiSelectionState = playerViewModel.multiSelectionStateHolder
-    val isSelectionMode by multiSelectionState.isSelectionMode.collectAsStateWithLifecycle()
-    val selectedSongIds by multiSelectionState.selectedSongIds.collectAsStateWithLifecycle()
-    val haptic = LocalHapticFeedback.current
 
     LazyRow(
         contentPadding = PaddingValues(horizontal = 16.dp),
@@ -2989,40 +2754,26 @@ fun ExploreCoversAndRemixesCarousel(
                 pair.forEach { song ->
                     val isCurrent = currentSongId == song.id
                     val isCurrentPlaying = isCurrent && isPlayingNow
-                    val isSelected = selectedSongIds.contains(song.id)
-                    val selectionAnim = rememberCardSelectionAnimState(isSelected = isSelected, targetScale = 0.97f)
-                    val coverRowColor = lerpColor(
-                        if (isCurrent) colorScheme.primaryContainer else colorScheme.surfaceContainerLow,
-                        colorScheme.secondaryContainer,
-                        selectionAnim.visualProgress
-                    )
 
                     Card(
                         modifier = Modifier
                             .width(260.dp)
                             .height(68.dp)
-                            .scale(selectionAnim.scale)
-                            .selectionBorder(selectionAnim, RoundedCornerShape(22.dp))
                             .clip(RoundedCornerShape(22.dp))
                             .combinedClickable(
                                 onClick = {
-                                    if (isSelectionMode) {
-                                        multiSelectionState.toggleSelection(song)
-                                    } else {
-                                        playerViewModel.showAndPlaySong(
-                                            song = song,
-                                            contextSongs = nativeSongs,
-                                            queueName = sectionTitle
-                                        )
-                                    }
+                                    playerViewModel.showAndPlaySong(
+                                        song = song,
+                                        contextSongs = nativeSongs,
+                                        queueName = sectionTitle
+                                    )
                                 },
-                                onLongClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    multiSelectionState.toggleSelection(song)
-                                }
+                                onLongClick = { onMoreOptionsClick(song) }
                             ),
                         shape = RoundedCornerShape(22.dp),
-                        colors = CardDefaults.cardColors(containerColor = coverRowColor),
+                        colors = CardDefaults.cardColors(
+                            containerColor = if (isCurrent) colorScheme.primaryContainer else colorScheme.surfaceContainerLow
+                        ),
                         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
                     ) {
                         Row(
@@ -3042,13 +2793,6 @@ fun ExploreCoversAndRemixesCarousel(
                                     model = song.albumArtUriString,
                                     contentDescription = song.title,
                                     contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                                ExpressiveSelectionOverlayBadge(
-                                    isSelected = isSelected,
-                                    selectionIndex = if (isSelected) multiSelectionState.getSelectionIndex(song.id) else null,
-                                    shape = RoundedCornerShape(14.dp),
-                                    iconSize = 20.dp,
                                     modifier = Modifier.fillMaxSize()
                                 )
 
@@ -3145,11 +2889,6 @@ fun ExploreGeneralSongsCarousel(
     }.collectAsStateWithLifecycle(initialValue = false)
     val colorScheme = MaterialTheme.colorScheme
 
-    val multiSelectionState = playerViewModel.multiSelectionStateHolder
-    val isSelectionMode by multiSelectionState.isSelectionMode.collectAsStateWithLifecycle()
-    val selectedSongIds by multiSelectionState.selectedSongIds.collectAsStateWithLifecycle()
-    val haptic = LocalHapticFeedback.current
-
     LazyRow(
         contentPadding = PaddingValues(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(14.dp)
@@ -3160,32 +2899,21 @@ fun ExploreGeneralSongsCarousel(
         ) { _, song ->
             val isCurrent = currentSongId == song.id
             val isCurrentPlaying = isCurrent && isPlayingNow
-            val isSelected = selectedSongIds.contains(song.id)
-            val selectionAnim = rememberCardSelectionAnimState(isSelected = isSelected, targetScale = 0.96f)
 
             Card(
                 modifier = Modifier
                     .width(200.dp)
                     .height(180.dp)
-                    .scale(selectionAnim.scale)
-                    .selectionBorder(selectionAnim, RoundedCornerShape(24.dp))
                     .clip(RoundedCornerShape(24.dp))
                     .combinedClickable(
                         onClick = {
-                            if (isSelectionMode) {
-                                multiSelectionState.toggleSelection(song)
-                            } else {
-                                playerViewModel.showAndPlaySong(
-                                    song = song,
-                                    contextSongs = nativeSongs,
-                                    queueName = sectionTitle
-                                )
-                            }
+                            playerViewModel.showAndPlaySong(
+                                song = song,
+                                contextSongs = nativeSongs,
+                                queueName = sectionTitle
+                            )
                         },
-                        onLongClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            multiSelectionState.toggleSelection(song)
-                        }
+                        onLongClick = { onMoreOptionsClick(song) }
                     ),
                 shape = RoundedCornerShape(24.dp),
                 colors = CardDefaults.cardColors(containerColor = colorScheme.surfaceContainerLow),
@@ -3197,13 +2925,6 @@ fun ExploreGeneralSongsCarousel(
                         model = song.albumArtUriString,
                         contentDescription = song.title,
                         contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                    ExpressiveSelectionOverlayBadge(
-                        isSelected = isSelected,
-                        selectionIndex = if (isSelected) multiSelectionState.getSelectionIndex(song.id) else null,
-                        shape = RoundedCornerShape(24.dp),
-                        iconSize = 30.dp,
                         modifier = Modifier.fillMaxSize()
                     )
 
@@ -3315,10 +3036,6 @@ fun SongPillsCarousel(
     }
     val scrollState = rememberScrollState()
     val colorScheme = MaterialTheme.colorScheme
-    val multiSelectionState = playerViewModel.multiSelectionStateHolder
-    val isSelectionMode by multiSelectionState.isSelectionMode.collectAsStateWithLifecycle()
-    val selectedSongIds by multiSelectionState.selectedSongIds.collectAsStateWithLifecycle()
-    val haptic = LocalHapticFeedback.current
 
     Column(
         modifier = Modifier
@@ -3331,39 +3048,19 @@ fun SongPillsCarousel(
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 rowSongs.forEach { song ->
                     val isCurrent = currentSongId == song.id
-                    val isSelected = selectedSongIds.contains(song.id)
-                    val selectionAnim = rememberCardSelectionAnimState(isSelected = isSelected, targetScale = 0.96f)
-                    val pillColor = lerpColor(
-                        if (isCurrent) colorScheme.primaryContainer else colorScheme.surfaceContainerHigh,
-                        colorScheme.secondaryContainer,
-                        selectionAnim.visualProgress
-                    )
                     Surface(
+                        onClick = {
+                            playerViewModel.showAndPlaySong(
+                                song = song,
+                                contextSongs = nativeSongs,
+                                queueName = sectionTitle
+                            )
+                        },
                         shape = RoundedCornerShape(28.dp),
-                        color = pillColor,
+                        color = if (isCurrent) colorScheme.primaryContainer else colorScheme.surfaceContainerHigh,
                         modifier = Modifier
                             .width(228.dp)
                             .height(56.dp)
-                            .scale(selectionAnim.scale)
-                            .selectionBorder(selectionAnim, RoundedCornerShape(28.dp))
-                            .clip(RoundedCornerShape(28.dp))
-                            .combinedClickable(
-                                onClick = {
-                                    if (isSelectionMode) {
-                                        multiSelectionState.toggleSelection(song)
-                                    } else {
-                                        playerViewModel.showAndPlaySong(
-                                            song = song,
-                                            contextSongs = nativeSongs,
-                                            queueName = sectionTitle
-                                        )
-                                    }
-                                },
-                                onLongClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    multiSelectionState.toggleSelection(song)
-                                }
-                            )
                     ) {
                         Row(
                             modifier = Modifier
@@ -3372,27 +3069,14 @@ fun SongPillsCarousel(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(CircleShape)
-                            ) {
-                                SmartImage(
-                                    crossfadeDurationMillis = 0,
-                                    model = song.albumArtUriString,
-                                    contentDescription = null,
-                                    contentScale = ContentScale.Crop,
-                                    shape = CircleShape,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                                ExpressiveSelectionOverlayBadge(
-                                    isSelected = isSelected,
-                                    selectionIndex = if (isSelected) multiSelectionState.getSelectionIndex(song.id) else null,
-                                    shape = CircleShape,
-                                    iconSize = 18.dp,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            }
+                            SmartImage(
+                                crossfadeDurationMillis = 0,
+                                model = song.albumArtUriString,
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                shape = CircleShape,
+                                modifier = Modifier.size(40.dp)
+                            )
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = song.title,
@@ -3440,10 +3124,6 @@ fun SongBigBoxCarousel(
     val isPlayingNow by remember(playerViewModel.stablePlayerState) {
         playerViewModel.stablePlayerState.map { it.isPlaying }.distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = false)
-    val multiSelectionState = playerViewModel.multiSelectionStateHolder
-    val isSelectionMode by multiSelectionState.isSelectionMode.collectAsStateWithLifecycle()
-    val selectedSongIds by multiSelectionState.selectedSongIds.collectAsStateWithLifecycle()
-    val haptic = LocalHapticFeedback.current
 
     LazyRow(
         contentPadding = PaddingValues(horizontal = 16.dp),
@@ -3455,32 +3135,19 @@ fun SongBigBoxCarousel(
         ) { _, song ->
             val isThisSong = song.id == currentSongId
             val isThisSongPlaying = isThisSong && isPlayingNow
-            val isSelected = selectedSongIds.contains(song.id)
 
             SongBigBoxItem(
                 song = song,
                 isThisSongPlaying = isThisSongPlaying,
-                isSelected = isSelected,
-                selectionIndex = if (isSelected) multiSelectionState.getSelectionIndex(song.id) else null,
                 onClick = {
-                    if (isSelectionMode) {
-                        multiSelectionState.toggleSelection(song)
-                    } else {
-                        playerViewModel.showAndPlaySong(
-                            song = song,
-                            contextSongs = nativeSongs,
-                            queueName = sectionTitle
-                        )
-                    }
-                },
-                onLongClick = {
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    multiSelectionState.toggleSelection(song)
+                    playerViewModel.showAndPlaySong(
+                        song = song,
+                        contextSongs = nativeSongs,
+                        queueName = sectionTitle
+                    )
                 },
                 onPlayPauseClick = {
-                    if (isSelectionMode) {
-                        multiSelectionState.toggleSelection(song)
-                    } else if (isThisSong) {
+                    if (isThisSong) {
                         playerViewModel.playPause()
                     } else {
                         playerViewModel.showAndPlaySong(
@@ -3499,30 +3166,19 @@ fun SongBigBoxCarousel(
 private fun SongBigBoxItem(
     song: Song,
     isThisSongPlaying: Boolean,
-    isSelected: Boolean = false,
-    selectionIndex: Int? = null,
     onClick: () -> Unit,
-    onLongClick: (() -> Unit)? = null,
     onPlayPauseClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colorScheme = MaterialTheme.colorScheme
-    val selectionAnim = rememberCardSelectionAnimState(isSelected = isSelected, targetScale = 0.97f)
-    val boxColor = lerpColor(colorScheme.surfaceContainer, colorScheme.secondaryContainer, selectionAnim.visualProgress)
 
     Card(
+        onClick = onClick,
         shape = RoundedCornerShape(22.dp),
-        colors = CardDefaults.cardColors(containerColor = boxColor),
+        colors = CardDefaults.cardColors(containerColor = colorScheme.surfaceContainer),
         modifier = modifier
             .width(280.dp)
             .wrapContentHeight()
-            .scale(selectionAnim.scale)
-            .selectionBorder(selectionAnim, RoundedCornerShape(22.dp))
-            .clip(RoundedCornerShape(22.dp))
-            .combinedClickable(
-                onClick = onClick,
-                onLongClick = onLongClick
-            )
     ) {
         Row(
             modifier = Modifier
@@ -3531,27 +3187,14 @@ private fun SongBigBoxItem(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .size(64.dp)
-                    .clip(RoundedCornerShape(14.dp))
-            ) {
-                SmartImage(
-                    crossfadeDurationMillis = 0,
-                    model = song.albumArtUriString,
-                    contentDescription = song.title,
-                    contentScale = ContentScale.Crop,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxSize()
-                )
-                ExpressiveSelectionOverlayBadge(
-                    isSelected = isSelected,
-                    selectionIndex = selectionIndex,
-                    shape = RoundedCornerShape(14.dp),
-                    iconSize = 24.dp,
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
+            SmartImage(
+                crossfadeDurationMillis = 0,
+                model = song.albumArtUriString,
+                contentDescription = song.title,
+                contentScale = ContentScale.Crop,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.size(64.dp)
+            )
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = song.title,
@@ -3611,10 +3254,6 @@ fun MixedStationCarousel(
     val stablePlayerState by playerViewModel.stablePlayerState.collectAsStateWithLifecycle(initialValue = null)
     val isPlayingNow = stablePlayerState?.isPlaying == true
     val currentSongId = stablePlayerState?.currentSong?.id
-    val multiSelectionState = playerViewModel.multiSelectionStateHolder
-    val isSelectionMode by multiSelectionState.isSelectionMode.collectAsStateWithLifecycle()
-    val selectedSongIds by multiSelectionState.selectedSongIds.collectAsStateWithLifecycle()
-    val haptic = LocalHapticFeedback.current
 
     LazyRow(
         contentPadding = PaddingValues(horizontal = 16.dp),
@@ -3651,40 +3290,20 @@ fun MixedStationCarousel(
                 else -> ""
             }
 
-            val songItemNative = (item as? SongItem)?.toNativeSong()
-            val isSongSelected = songItemNative != null && selectedSongIds.contains(songItemNative.id)
-            val selectionAnim = rememberCardSelectionAnimState(isSelected = isSongSelected, targetScale = 0.96f)
-            val cardColor = lerpColor(colorScheme.surfaceContainerHigh, colorScheme.secondaryContainer, selectionAnim.visualProgress)
-
             Card(
+                onClick = {
+                    when (item) {
+                        is PlaylistItem -> navController.navigateSafely(Screen.PlaylistDetail.createRoute(item.id))
+                        is AlbumItem -> navController.navigateSafely(Screen.AlbumDetail.createRoute(item.browseId))
+                        is SongItem -> playerViewModel.showAndPlaySong(item.toNativeSong())
+                        else -> {}
+                    }
+                },
                 shape = RoundedCornerShape(24.dp),
-                colors = CardDefaults.cardColors(containerColor = cardColor),
+                colors = CardDefaults.cardColors(containerColor = colorScheme.surfaceContainerHigh),
                 modifier = Modifier
                     .width(190.dp)
                     .wrapContentHeight()
-                    .scale(selectionAnim.scale)
-                    .selectionBorder(selectionAnim, RoundedCornerShape(24.dp))
-                    .clip(RoundedCornerShape(24.dp))
-                    .combinedClickable(
-                        onClick = {
-                            if (songItemNative != null && isSelectionMode) {
-                                multiSelectionState.toggleSelection(songItemNative)
-                            } else {
-                                when (item) {
-                                    is PlaylistItem -> navController.navigateSafely(Screen.PlaylistDetail.createRoute(item.id))
-                                    is AlbumItem -> navController.navigateSafely(Screen.AlbumDetail.createRoute(item.browseId))
-                                    is SongItem -> playerViewModel.showAndPlaySong(songItemNative ?: item.toNativeSong())
-                                    else -> {}
-                                }
-                            }
-                        },
-                        onLongClick = if (songItemNative != null) {
-                            {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                multiSelectionState.toggleSelection(songItemNative)
-                            }
-                        } else null
-                    )
             ) {
                 Column(modifier = Modifier.padding(10.dp)) {
                     Box(modifier = Modifier.size(170.dp)) {
@@ -3697,15 +3316,6 @@ fun MixedStationCarousel(
                                 .clip(RoundedCornerShape(16.dp)),
                             contentScale = ContentScale.Crop
                         )
-                        if (songItemNative != null) {
-                            ExpressiveSelectionOverlayBadge(
-                                isSelected = isSongSelected,
-                                selectionIndex = if (isSongSelected) multiSelectionState.getSelectionIndex(songItemNative.id) else null,
-                                shape = RoundedCornerShape(16.dp),
-                                iconSize = 28.dp,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        }
                         val isPlayingThis = when (item) {
                             is SongItem -> item.id == currentSongId && isPlayingNow
                             else -> false
@@ -3784,10 +3394,6 @@ fun YTItemCarousel(
     val contextSongs = remember(items) {
         items.filterIsInstance<SongItem>().map { it.toNativeSong() }
     }
-    val multiSelectionState = playerViewModel.multiSelectionStateHolder
-    val isSelectionMode by multiSelectionState.isSelectionMode.collectAsStateWithLifecycle()
-    val selectedSongIds by multiSelectionState.selectedSongIds.collectAsStateWithLifecycle()
-    val haptic = LocalHapticFeedback.current
 
     LazyRow(
         contentPadding = PaddingValues(horizontal = 16.dp),
@@ -3799,26 +3405,14 @@ fun YTItemCarousel(
         ) { _, item ->
             when (item) {
                 is SongItem -> {
-                    val songNative = item.toNativeSong()
-                    val isSelected = selectedSongIds.contains(songNative.id)
                     SongCardItem(
-                        song = songNative,
-                        isSelected = isSelected,
-                        selectionIndex = if (isSelected) multiSelectionState.getSelectionIndex(songNative.id) else null,
+                        song = item.toNativeSong(),
                         onClick = {
-                            if (isSelectionMode) {
-                                multiSelectionState.toggleSelection(songNative)
-                            } else {
-                                playerViewModel.showAndPlaySong(
-                                    song = songNative,
-                                    contextSongs = contextSongs,
-                                    queueName = sectionTitle
-                                )
-                            }
-                        },
-                        onLongClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            multiSelectionState.toggleSelection(songNative)
+                            playerViewModel.showAndPlaySong(
+                                song = item.toNativeSong(),
+                                contextSongs = contextSongs,
+                                queueName = sectionTitle
+                            )
                         }
                     )
                 }
@@ -3845,48 +3439,26 @@ fun YTItemCarousel(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun SongCardItem(
     song: Song,
-    onClick: () -> Unit,
-    isSelected: Boolean = false,
-    selectionIndex: Int? = null,
-    onLongClick: (() -> Unit)? = null
+    onClick: () -> Unit
 ) {
-    val selectionAnim = rememberCardSelectionAnimState(isSelected = isSelected, targetScale = 0.96f)
-    val artShape = remember { AbsoluteSmoothCornerShape(22.dp, 60) }
     Column(
         modifier = Modifier
             .width(148.dp)
-            .scale(selectionAnim.scale)
             .clip(AbsoluteSmoothCornerShape(20.dp, 60))
-            .combinedClickable(
-                onClick = onClick,
-                onLongClick = onLongClick
-            )
+            .clickable(onClick = onClick)
     ) {
-        Box(
+        SmartImage(
+            crossfadeDurationMillis = 0,
+            model = song.albumArtUriString,
+            contentDescription = song.title,
             modifier = Modifier
                 .size(148.dp)
-                .selectionBorder(selectionAnim, artShape)
-                .clip(artShape)
-        ) {
-            SmartImage(
-                crossfadeDurationMillis = 0,
-                model = song.albumArtUriString,
-                contentDescription = song.title,
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop
-            )
-            ExpressiveSelectionOverlayBadge(
-                isSelected = isSelected,
-                selectionIndex = selectionIndex,
-                shape = artShape,
-                iconSize = 28.dp,
-                modifier = Modifier.fillMaxSize()
-            )
-        }
+                .clip(AbsoluteSmoothCornerShape(22.dp, 60)),
+            contentScale = ContentScale.Crop
+        )
         Spacer(modifier = Modifier.height(8.dp))
         Text(
             text = song.title,
