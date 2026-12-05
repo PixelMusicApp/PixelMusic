@@ -73,6 +73,7 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import org.json.JSONArray
 import org.json.JSONObject
+import saurav.shru.pixelmusic.innertube.PlaybackAuthState
 import saurav.shru.pixelmusic.innertube.YouTube
 import saurav.shru.pixelmusic.innertube.models.YouTubeClient
 import saurav.shru.pixelmusic.innertube.models.AlbumItem
@@ -122,6 +123,7 @@ class YtmEditionHooks @Inject constructor(
     private var activeHistoryPlaylistId: String? = null
     private var activeHistoryCpn: String? = null
     private var activeHistoryWatchtimeUrl: String? = null
+    private var activeHistoryAuthState: PlaybackAuthState? = null
     @Volatile private var activeHistorySource: String? = null
     private var activeHistoryDurationSec: Float = 0f
     private var activeHistorySegmentStartSec: Float = 0f
@@ -218,6 +220,15 @@ class YtmEditionHooks @Inject constructor(
                             datastoreRepository.saveVisitorData(fresh)
                         }
                     }
+                }
+                if (rawCookie.isNotBlank()) {
+                    YouTube.snapshotAccountAuth(
+                        cookie = rawCookie,
+                        visitorData = YouTube.visitorData,
+                        dataSyncId = settings.dataSyncId.ifBlank { null }
+                    )
+                } else {
+                    YouTube.clearAccountAuthSnapshot()
                 }
             }
             runCatching {
@@ -437,9 +448,31 @@ class YtmEditionHooks @Inject constructor(
         url?.let { runCatching { android.net.Uri.parse(it).getQueryParameter("cpn") }.getOrNull() }
             ?.takeIf { it.isNotBlank() }
 
-    private fun recordHistoryStatus(step: String, source: String, videoId: String, outcome: String) {
+    private fun resolveAccountHistoryAuthState(): PlaybackAuthState {
+        val snapshot = YouTube.accountAuthSnapshot
+        return if (!snapshot.cookie.isNullOrBlank()) {
+            snapshot
+        } else {
+            YouTube.currentPlaybackAuthState()
+        }
+    }
+
+    private fun recordHistoryStatus(
+        step: String,
+        source: String,
+        videoId: String,
+        outcome: String,
+        usedAuthState: PlaybackAuthState
+    ) {
+        val snapshotVisitor = YouTube.accountAuthSnapshot.visitorData
+        val globalVisitor = YouTube.visitorData
+        val visitorStatus = when {
+            snapshotVisitor.isNullOrBlank() && globalVisitor.isNullOrBlank() -> "visitor empty"
+            usedAuthState.visitorData == snapshotVisitor && globalVisitor == snapshotVisitor -> "visitor match"
+            else -> "visitor mismatch"
+        }
         val timeStr = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date())
-        YoutubeHelper.lastHistoryReportStatus.value = "$step $outcome ($source • $videoId @ $timeStr)"
+        YoutubeHelper.lastHistoryReportStatus.value = "$step $outcome ($source • $visitorStatus • $videoId @ $timeStr)"
     }
 
     private fun startYoutubeHistorySession(
@@ -448,6 +481,7 @@ class YtmEditionHooks @Inject constructor(
         durationSec: Float
     ) {
         initHistoryJob?.cancel()
+        val sessionAuthState = resolveAccountHistoryAuthState()
         val cachedPlayback = YoutubeHelper.playbackTrackingCache[videoId]
         val cachedWatchtime = YoutubeHelper.watchtimeTrackingCache[videoId]
         val cachedAtr = YoutubeHelper.atrTrackingCache[videoId]
@@ -466,6 +500,7 @@ class YtmEditionHooks @Inject constructor(
         activeHistoryPlaylistId = playlistId
         activeHistorySource = source
         activeHistoryCpn = initialCpn
+        activeHistoryAuthState = sessionAuthState
         activeHistoryDurationSec = durationSec
         activeHistoryElapsedSec = 0f
         activeHistorySegmentStartSec = 5.54f
@@ -492,7 +527,8 @@ class YtmEditionHooks @Inject constructor(
                     playlistId = playlistId,
                     cpn = fallbackCpn,
                     client = YouTubeClient.WEB_REMIX,
-                    setLogin = true
+                    setLogin = true,
+                    authState = sessionAuthState
                 ).getOrNull()
 
                 val fexp = resp?.streamingData?.serverAbrStreamingUrl
@@ -514,13 +550,14 @@ class YtmEditionHooks @Inject constructor(
                 YouTube.registerPlayback(
                     playlistId = playlistId,
                     playbackTracking = playbackUrl,
-                    cpn = cpn
+                    cpn = cpn,
+                    authState = sessionAuthState
                 ).onFailure {
                     android.util.Log.w("YtHistory", "registerPlayback ($source) failed for $videoId: ${it.message}")
-                    recordHistoryStatus("playback", source, videoId, "err: ${it.message}")
+                    recordHistoryStatus("playback", source, videoId, "err: ${it.message}", sessionAuthState)
                 }.onSuccess { resp ->
                     android.util.Log.d("YtHistory", "registerPlayback ($source) HTTP ${resp.status.value} for $videoId")
-                    recordHistoryStatus("playback", source, videoId, "HTTP ${resp.status.value}")
+                    recordHistoryStatus("playback", source, videoId, "HTTP ${resp.status.value}", sessionAuthState)
                 }
             }
 
@@ -535,7 +572,8 @@ class YtmEditionHooks @Inject constructor(
                     cmt = "5.54",
                     durationSec = durationSec,
                     state = "playing",
-                    isFinal = false
+                    isFinal = false,
+                    authState = sessionAuthState
                 ).onFailure {
                     android.util.Log.w("YtHistory", "initial watchtime ($source) failed for $videoId: ${it.message}")
                 }.onSuccess { resp ->
@@ -550,13 +588,14 @@ class YtmEditionHooks @Inject constructor(
                 YouTube.atr(
                     atrTracking = atrUrl,
                     cpn = cpn,
-                    playlistId = playlistId
+                    playlistId = playlistId,
+                    authState = sessionAuthState
                 ).onFailure {
                     android.util.Log.w("YtHistory", "atr ($source) failed for $videoId: ${it.message}")
-                    recordHistoryStatus("atr", source, videoId, "err: ${it.message}")
+                    recordHistoryStatus("atr", source, videoId, "err: ${it.message}", sessionAuthState)
                 }.onSuccess { resp ->
                     android.util.Log.d("YtHistory", "atr ($source) HTTP ${resp.status.value} for $videoId")
-                    recordHistoryStatus("atr", source, videoId, "HTTP ${resp.status.value}")
+                    recordHistoryStatus("atr", source, videoId, "HTTP ${resp.status.value}", sessionAuthState)
                 }
             }
 
@@ -578,12 +617,13 @@ class YtmEditionHooks @Inject constructor(
                     cmt = elapsedStr,
                     durationSec = durationSec,
                     state = "playing",
-                    isFinal = false
+                    isFinal = false,
+                    authState = sessionAuthState
                 ).onFailure {
                     android.util.Log.w("YtHistory", "watchtime init2 ($source) failed for $videoId: ${it.message}")
                 }.onSuccess { resp ->
                     android.util.Log.d("YtHistory", "watchtime init2 ($source) HTTP ${resp.status.value} for $videoId")
-                    recordHistoryStatus("watchtime", source, videoId, "HTTP ${resp.status.value}")
+                    recordHistoryStatus("watchtime", source, videoId, "HTTP ${resp.status.value}", sessionAuthState)
                 }
                 activeHistoryPrevSegmentStartSec = 5.54f
                 activeHistorySegmentStartSec = elapsed
@@ -607,6 +647,7 @@ class YtmEditionHooks @Inject constructor(
         val videoId = activeHistoryVideoId ?: return
         val cpn = activeHistoryCpn
         val source = activeHistorySource ?: "streaming"
+        val sessionAuthState = activeHistoryAuthState ?: resolveAccountHistoryAuthState()
         val watchtimeUrl = activeHistoryWatchtimeUrl ?: return
         val now = System.currentTimeMillis()
         if (activeHistoryLastTickMs > 0L) {
@@ -630,11 +671,12 @@ class YtmEditionHooks @Inject constructor(
                     cmt = fullStr,
                     durationSec = durationSec,
                     state = state,
-                    isFinal = true
+                    isFinal = true,
+                    authState = sessionAuthState
                 ).onFailure {
                     android.util.Log.w("YtHistory", "registerWatchtime(final, $source) failed for $videoId: ${it.message}")
                 }.onSuccess { resp ->
-                    recordHistoryStatus("watchtime(final)", source, videoId, "HTTP ${resp.status.value}")
+                    recordHistoryStatus("watchtime(final)", source, videoId, "HTTP ${resp.status.value}", sessionAuthState)
                 }
             }
             return
@@ -659,11 +701,12 @@ class YtmEditionHooks @Inject constructor(
                 cmt = segEndStr,
                 durationSec = durationSec,
                 state = state,
-                isFinal = false
+                isFinal = false,
+                authState = sessionAuthState
             ).onFailure {
                 android.util.Log.w("YtHistory", "registerWatchtime ($source) failed for $videoId: ${it.message}")
             }.onSuccess { resp ->
-                recordHistoryStatus("watchtime", source, videoId, "HTTP ${resp.status.value}")
+                recordHistoryStatus("watchtime", source, videoId, "HTTP ${resp.status.value}", sessionAuthState)
             }
         }
     }
@@ -677,6 +720,7 @@ class YtmEditionHooks @Inject constructor(
         activeHistoryPlaylistId = null
         activeHistoryCpn = null
         activeHistoryWatchtimeUrl = null
+        activeHistoryAuthState = null
         activeHistorySource = null
         activeHistoryDurationSec = 0f
         activeHistorySegmentStartSec = 0f
@@ -934,6 +978,11 @@ class YtmEditionHooks @Inject constructor(
     override suspend fun saveInnerTubeTokens(cookieString: String, dataSyncId: String) {
         YouTube.cookie = cookieString
         YouTube.dataSyncId = dataSyncId
+        if (cookieString.isNotBlank()) {
+            YouTube.snapshotAccountAuth()
+        } else {
+            YouTube.clearAccountAuthSnapshot()
+        }
         datastoreRepository.saveCookies(Cookies(cookieString))
         datastoreRepository.saveDataSyncId(dataSyncId)
         if (cookieString.isNotBlank()) {
@@ -1934,6 +1983,11 @@ class YtmEditionHooks @Inject constructor(
         datastoreRepository.setActiveYtAccount(slot)
         val raw = datastoreRepository.ytRawCookies(slot)
         YouTube.cookie = raw
+        if (raw.isNotBlank()) {
+            YouTube.snapshotAccountAuth()
+        } else {
+            YouTube.clearAccountAuthSnapshot()
+        }
         if (raw.isNotBlank() && datastoreRepository.ytUsername.first().isBlank()) {
             hooksScope.launch(Dispatchers.IO) {
                 runCatching {
@@ -1954,7 +2008,13 @@ class YtmEditionHooks @Inject constructor(
     override suspend fun removeYtAccount(slot: Int): Boolean {
         val removed = datastoreRepository.removeYtAccount(slot)
         val activeSlot = getActiveYtAccountSlot()
-        YouTube.cookie = datastoreRepository.ytRawCookies(activeSlot)
+        val raw = datastoreRepository.ytRawCookies(activeSlot)
+        YouTube.cookie = raw
+        if (raw.isNotBlank()) {
+            YouTube.snapshotAccountAuth()
+        } else {
+            YouTube.clearAccountAuthSnapshot()
+        }
         return removed
     }
 

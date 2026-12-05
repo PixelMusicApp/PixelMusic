@@ -102,6 +102,43 @@ object YouTube {
 
     val authStateFlow: StateFlow<PlaybackAuthState> = mutableAuthState.asStateFlow()
 
+    private val mutableAccountAuthSnapshot = MutableStateFlow(PlaybackAuthState.EMPTY)
+    val accountAuthSnapshotFlow: StateFlow<PlaybackAuthState> = mutableAccountAuthSnapshot.asStateFlow()
+    val accountAuthSnapshot: PlaybackAuthState
+        get() = mutableAccountAuthSnapshot.value
+
+    fun snapshotAccountAuth(
+        cookie: String? = authState.cookie,
+        visitorData: String? = authState.visitorData,
+        dataSyncId: String? = authState.dataSyncId,
+    ) {
+        mutableAccountAuthSnapshot.value = PlaybackAuthState(
+            cookie = cookie,
+            visitorData = visitorData,
+            dataSyncId = dataSyncId,
+        ).normalized()
+    }
+
+    fun clearAccountAuthSnapshot() {
+        mutableAccountAuthSnapshot.value = PlaybackAuthState.EMPTY
+    }
+
+    fun restoreAccountAuthSnapshotIfNeeded() {
+        val snapshot = mutableAccountAuthSnapshot.value
+        if (snapshot.cookie.isNullOrBlank()) return
+        val current = authState
+        if (current.cookie != snapshot.cookie ||
+            current.visitorData != snapshot.visitorData ||
+            current.dataSyncId != snapshot.dataSyncId
+        ) {
+            authState = current.copy(
+                cookie = snapshot.cookie,
+                visitorData = snapshot.visitorData,
+                dataSyncId = snapshot.dataSyncId,
+            )
+        }
+    }
+
     var authState: PlaybackAuthState
         get() = mutableAuthState.value
         set(value) {

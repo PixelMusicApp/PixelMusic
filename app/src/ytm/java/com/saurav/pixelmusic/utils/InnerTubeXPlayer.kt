@@ -54,6 +54,9 @@ object InnerTubeXPlayer {
     @Volatile
     private var currentBundle: ExtractionBundle? = null
 
+    @Volatile
+    private var scopedVisitorData: String? = null
+
     private val bundleMutex = Mutex()
     private val streamClientFailures = java.util.concurrent.ConcurrentHashMap<String, FailedStreamClients>()
     private val lastSessionRefreshElapsedMs = java.util.concurrent.atomic.AtomicLong(0L)
@@ -223,9 +226,10 @@ object InnerTubeXPlayer {
         runCatching {
             val freshVisitor = getFreshVisitorData()
             if (!freshVisitor.isNullOrBlank()) {
-                YouTube.visitorData = freshVisitor
+                scopedVisitorData = freshVisitor
             }
         }
+        YouTube.restoreAccountAuthSnapshotIfNeeded()
         bundleMutex.withLock {
             transportGeneration += 1L
             runCatching { currentBundle?.cipherService?.dispose() }
@@ -267,10 +271,11 @@ object InnerTubeXPlayer {
                 )
             }
 
-            // Sync session cookies from YouTube authState
-            val cookie = YouTube.cookie
-            val visitorData = YouTube.visitorData
-            val dataSyncId = YouTube.dataSyncId
+            // Sync session cookies from immutable account snapshot (with extractor-scoped visitorData)
+            val snapshot = YouTube.accountAuthSnapshot
+            val cookie = snapshot.cookie ?: YouTube.cookie
+            val visitorData = scopedVisitorData ?: snapshot.visitorData ?: YouTube.visitorData
+            val dataSyncId = snapshot.dataSyncId ?: YouTube.dataSyncId
             innerTubeX.replaceSession(
                 cookie = cookie,
                 visitorData = visitorData,
@@ -321,6 +326,8 @@ object InnerTubeXPlayer {
                 cookie: String?,
             ): InnerTubeXPoTokenResult? {
                 val effectiveVisitor = visitorData.takeIf { it.isNotBlank() }
+                    ?: scopedVisitorData.takeIf { !it.isNullOrBlank() }
+                    ?: YouTube.accountAuthSnapshot.visitorData.takeIf { !it.isNullOrBlank() }
                     ?: YouTube.visitorData.takeIf { !it.isNullOrBlank() }
                     ?: getFreshVisitorData().orEmpty()
 

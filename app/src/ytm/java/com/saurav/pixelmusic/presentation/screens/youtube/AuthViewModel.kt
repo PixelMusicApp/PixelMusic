@@ -139,6 +139,7 @@ class AuthViewModel @Inject constructor(
                 YouTube.visitorData = visitorData
                 datastoreRepository.saveVisitorData(visitorData)
             }
+            YouTube.snapshotAccountAuth()
             if (accountName.isBlank()) {
                 fetchAndStoreProfile(targetSlot)
             }
