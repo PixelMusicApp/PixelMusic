@@ -20,7 +20,11 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.lerp as lerpColor
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -142,7 +146,10 @@ import com.saurav.pixelmusic.presentation.components.SmartImageListTargetSize
 import com.saurav.pixelmusic.presentation.components.SongInfoBottomSheet
 import com.saurav.pixelmusic.presentation.components.resolveNavBarOccupiedHeight
 import com.saurav.pixelmusic.presentation.components.subcomps.EnhancedSongListItem
+import com.saurav.pixelmusic.presentation.components.subcomps.ExpressiveSelectionOverlayBadge
 import com.saurav.pixelmusic.presentation.components.subcomps.SongMultiSelectionOverlay
+import com.saurav.pixelmusic.presentation.components.subcomps.rememberCardSelectionAnimState
+import com.saurav.pixelmusic.presentation.components.subcomps.selectionBorder
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import com.saurav.pixelmusic.presentation.navigation.Screen
@@ -1324,11 +1331,25 @@ fun SearchResultsList(
     ) {
         if (topSpotlightItem != null) {
             item(key = "top_result_spotlight") {
+                val spotlightSong = (topSpotlightItem as? SearchResultItem.SongItem)?.song
+                val isSpotlightSongSelected = spotlightSong != null && selectedSongIds.contains(spotlightSong.id)
                 Column(modifier = Modifier.padding(bottom = 8.dp)) {
                     SearchResultSectionHeader(title = "Top Result")
                     SearchTopResultSpotlightCard(
                         item = topSpotlightItem,
-                        onPlaySong = { song -> onSongResultClick(song) },
+                        isSelected = isSpotlightSongSelected,
+                        selectionIndex = if (isSpotlightSongSelected) spotlightSong?.let { multiSelectionState.getSelectionIndex(it.id) } else null,
+                        onSongLongPress = { song ->
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            multiSelectionState.toggleSelection(song)
+                        },
+                        onPlaySong = { song ->
+                            if (isSelectionMode) {
+                                multiSelectionState.toggleSelection(song)
+                            } else {
+                                onSongResultClick(song)
+                            }
+                        },
                         onSongMoreOptions = onSongMoreOptionsClick,
                         onOpenArtist = { artist ->
                             val targetId = artist.channelId ?: artist.id.toString()
@@ -1547,9 +1568,13 @@ fun SearchResultsList(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun SearchTopResultSpotlightCard(
     item: SearchResultItem,
+    isSelected: Boolean = false,
+    selectionIndex: Int? = null,
+    onSongLongPress: ((Song) -> Unit)? = null,
     onPlaySong: (Song) -> Unit,
     onSongMoreOptions: (Song) -> Unit,
     onOpenArtist: (Artist) -> Unit,
@@ -1567,6 +1592,13 @@ private fun SearchTopResultSpotlightCard(
             cornerRadiusBL = 28.dp, smoothnessAsPercentTL = 60
         )
     }
+    val songItem = (item as? SearchResultItem.SongItem)?.song
+    val selectionAnim = rememberCardSelectionAnimState(isSelected = isSelected, targetScale = 0.98f)
+    val surfaceColor = lerpColor(
+        colorScheme.surfaceContainer,
+        colorScheme.secondaryContainer,
+        selectionAnim.visualProgress
+    )
 
     val (title, subtitle, badgeLabel, artUri, isCircleArt, onPrimaryClick, onPlayAction) = when (item) {
         is SearchResultItem.SongItem -> SpotlightData(
@@ -1608,11 +1640,20 @@ private fun SearchTopResultSpotlightCard(
     }
 
     Surface(
-        onClick = onPrimaryClick,
         shape = cardShape,
-        color = colorScheme.surfaceContainer,
+        color = surfaceColor,
         tonalElevation = 3.dp,
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier
+            .fillMaxWidth()
+            .scale(selectionAnim.scale)
+            .selectionBorder(selectionAnim, cardShape)
+            .clip(cardShape)
+            .combinedClickable(
+                onClick = onPrimaryClick,
+                onLongClick = if (songItem != null && onSongLongPress != null) {
+                    { onSongLongPress(songItem) }
+                } else null
+            )
     ) {
         Row(
             modifier = Modifier
@@ -1620,22 +1661,38 @@ private fun SearchTopResultSpotlightCard(
                 .background(
                     Brush.horizontalGradient(
                         colors = listOf(
-                            colorScheme.primaryContainer.copy(alpha = 0.38f),
-                            colorScheme.surfaceContainer
+                            colorScheme.primaryContainer.copy(alpha = if (isSelected) 0.14f else 0.38f),
+                            surfaceColor
                         )
                     )
                 )
                 .padding(16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            SmartImage(
-                model = artUri,
-                contentDescription = title,
-                targetSize = SmartImageListTargetSize,
+            val spotlightArtShape = remember(isCircleArt) {
+                if (isCircleArt) CircleShape else RoundedCornerShape(18.dp)
+            }
+            Box(
                 modifier = Modifier
                     .size(72.dp)
-                    .clip(if (isCircleArt) CircleShape else RoundedCornerShape(18.dp))
-            )
+                    .clip(spotlightArtShape)
+            ) {
+                SmartImage(
+                    model = artUri,
+                    contentDescription = title,
+                    targetSize = SmartImageListTargetSize,
+                    modifier = Modifier.fillMaxSize()
+                )
+                if (songItem != null) {
+                    ExpressiveSelectionOverlayBadge(
+                        isSelected = isSelected,
+                        selectionIndex = selectionIndex,
+                        shape = spotlightArtShape,
+                        iconSize = 26.dp,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            }
 
             Spacer(modifier = Modifier.width(14.dp))
 
