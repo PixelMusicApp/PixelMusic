@@ -10,6 +10,7 @@ import com.saurav.pixelmusic.data.preferences.PlaylistPreferencesRepository
 import com.saurav.pixelmusic.data.preferences.UserPreferencesRepository
 import com.saurav.pixelmusic.data.remote.youtube.toNativeSong
 import com.saurav.pixelmusic.data.repository.MusicRepository
+import com.saurav.pixelmusic.edition.EditionHooks
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -62,6 +63,7 @@ class SmartMixViewModel @Inject constructor(
     private val dailyMixStateHolder: DailyMixStateHolder,
     private val lastFmWebClient: LastFmWebClient,
     private val lastFmWebSessionStore: LastFmWebSessionStore,
+    private val editionHooks: EditionHooks,
     @ApplicationContext private val context: Context
 ) : ViewModel() {
 
@@ -374,9 +376,16 @@ class SmartMixViewModel @Inject constructor(
 
                 _uiState.update { it.copy(generationProgress = "Creating your mix playlist...") }
                 val songIds = finalSongs.map { "youtube_${it.youtubeId}" }
+                val videoIds = finalSongs.mapNotNull { it.youtubeId?.takeIf { id -> id.isNotBlank() } }
                 val coverImage = lastFmTracks.firstOrNull { it.imageUrl.isNotEmpty() }?.imageUrl
 
-                val newPlaylist = withContext(Dispatchers.IO) {
+                val targetPlaylistId = withContext(Dispatchers.IO) {
+                    if (editionHooks.hasYoutubeLoginCookie() && videoIds.isNotEmpty()) {
+                        val uploadedId = editionHooks.createYoutubePlaylist(finalPlaylistName, videoIds).getOrNull()
+                        if (!uploadedId.isNullOrBlank()) {
+                            return@withContext "yt_${uploadedId.removePrefix("VL")}"
+                        }
+                    }
                     if (existingPlaylist != null && existingPlaylist.isAiGenerated) {
                         val updated = existingPlaylist.copy(
                             songIds = songIds,
@@ -384,7 +393,7 @@ class SmartMixViewModel @Inject constructor(
                             lastModified = System.currentTimeMillis()
                         )
                         playlistPreferencesRepository.updatePlaylist(updated)
-                        updated
+                        updated.id
                     } else {
                         playlistPreferencesRepository.createPlaylist(
                             name = finalPlaylistName,
@@ -392,7 +401,7 @@ class SmartMixViewModel @Inject constructor(
                             isAiGenerated = true,
                             coverImageUri = coverImage,
                             source = "LASTFM_MIX"
-                        )
+                        ).id
                     }
                 }
 
@@ -403,7 +412,7 @@ class SmartMixViewModel @Inject constructor(
                 _uiState.update {
                     it.copy(
                         isGenerationSuccess = true,
-                        generatedPlaylistId = newPlaylist.id,
+                        generatedPlaylistId = targetPlaylistId,
                         toastMessage = null
                     )
                 }
