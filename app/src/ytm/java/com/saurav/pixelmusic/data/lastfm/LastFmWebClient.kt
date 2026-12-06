@@ -1,14 +1,30 @@
 package com.saurav.pixelmusic.data.lastfm
 
+import android.annotation.SuppressLint
+import android.content.Context
+import android.webkit.CookieManager
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import com.saurav.pixelmusic.presentation.viewmodel.LastFmTrack
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.FormBody
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.json.JSONObject
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import timber.log.Timber
@@ -16,9 +32,11 @@ import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.coroutines.resume
 
 @Singleton
 class LastFmWebClient @Inject constructor(
+    @ApplicationContext private val context: Context,
     private val sessionStore: LastFmWebSessionStore
 ) {
     class LoginException(message: String) : Exception(message)
@@ -86,116 +104,182 @@ class LastFmWebClient @Inject constructor(
 
     private val authenticatedClient: OkHttpClient by lazy { buildClient() }
 
-    suspend fun login(usernameOrEmail: String, password: String): Result<String> = withContext(Dispatchers.IO) {
-        runCatching {
-            val cleanLogin = usernameOrEmail.trim()
-            if (cleanLogin.isBlank() || password.isBlank()) {
-                throw LoginException("Enter both your Last.fm username/email and password.")
-            }
+    suspend fun login(usernameOrEmail: String, password: String): Result<String> {
+        val cleanLogin = usernameOrEmail.trim()
+        if (cleanLogin.isBlank() || password.isBlank()) {
+            return Result.failure(LoginException("Enter both your Last.fm username/email and password."))
+        }
 
-            val tempCookies = mutableMapOf<String, String>()
-            val loginClient = buildClient(tempCookies)
+        val webViewResult = withTimeoutOrNull(35_000L) {
+            loginViaWebView(cleanLogin, password)
+        } ?: return Result.failure(LoginException("Last.fm login timed out. Please try again."))
 
-            val getLoginReq = Request.Builder()
-                .url("$BASE_URL/login")
-                .header("User-Agent", USER_AGENT)
-                .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8")
-                .header("Accept-Language", "en-US,en;q=0.9")
-                .header("Upgrade-Insecure-Requests", "1")
-                .header("Sec-Fetch-Dest", "document")
-                .header("Sec-Fetch-Mode", "navigate")
-                .header("Sec-Fetch-Site", "none")
-                .header("Sec-Fetch-User", "?1")
-                .get()
-                .build()
-
-            val (loginFinalUrl, loginCode, loginPageHtml, setCookieHeaders) = loginClient.newCall(getLoginReq).execute().use { resp ->
-                if (!resp.isSuccessful) {
-                    throw LoginException("Could not reach Last.fm login page (HTTP ${resp.code}).")
-                }
-                val body = resp.body?.string().orEmpty()
-                val headers = resp.headers("Set-Cookie")
-                LoginPageResponse(resp.request.url.toString(), resp.code, body, headers)
-            }
-
-            // Fallback: parse csrftoken directly from Set-Cookie headers if CookieJar missed it
-            setCookieHeaders.forEach { header ->
-                val match = Regex("(?i)\\bcsrftoken=([^;]+)").find(header)
-                val valStr = match?.groupValues?.getOrNull(1)?.trim()
-                if (!valStr.isNullOrBlank() && tempCookies["csrftoken"].isNullOrBlank()) {
-                    tempCookies["csrftoken"] = valStr
-                }
-            }
-
-            val loginDoc = Jsoup.parse(loginPageHtml, loginFinalUrl)
-            val csrfToken = loginDoc.selectFirst("input[name=csrfmiddlewaretoken]")?.attr("value")
-                ?.takeIf { it.isNotBlank() }
-                ?: loginDoc.selectFirst("input[name*=csrf]")?.attr("value")?.takeIf { it.isNotBlank() }
-                ?: loginDoc.selectFirst("meta[name=csrf-token], meta[name=csrfmiddlewaretoken]")?.attr("content")?.takeIf { it.isNotBlank() }
-                ?: Regex("""csrfmiddlewaretoken["']?\s*[:=]\s*["']([A-Za-z0-9_-]+)["']""")
-                    .find(loginPageHtml)?.groupValues?.getOrNull(1)?.takeIf { it.isNotBlank() }
-                ?: tempCookies.entries.firstOrNull { it.key.equals("csrftoken", ignoreCase = true) }?.value
-                    ?.takeIf { it.isNotBlank() }
-                ?: run {
-                    val title = loginDoc.title().trim().take(60)
-                    val cookieKeys = tempCookies.keys.joinToString(",").ifBlank { "none" }
-                    throw LoginException(
-                        "Could not extract Last.fm CSRF token (HTTP $loginCode, url=$loginFinalUrl, title='$title', cookies=$cookieKeys)."
-                    )
-                }
-
-            val formBody = FormBody.Builder()
-                .add("csrfmiddlewaretoken", csrfToken)
-                .add("username_or_email", cleanLogin)
-                .add("password", password)
-                .add("next", "/user/_")
-                .build()
-
-            val postLoginReq = Request.Builder()
-                .url("$BASE_URL/login")
-                .header("User-Agent", USER_AGENT)
-                .header("Referer", "$BASE_URL/login")
-                .header("Origin", BASE_URL)
-                .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
-                .header("Accept-Language", "en-US,en;q=0.9")
-                .post(formBody)
-                .build()
-
-            val (finalUrl, responseHtml, responseCode) = loginClient.newCall(postLoginReq).execute().use { resp ->
-                Triple(resp.request.url.toString(), resp.body?.string().orEmpty(), resp.code)
-            }
-
-            val postDoc = Jsoup.parse(responseHtml, finalUrl)
-            val errorText = postDoc.selectFirst(".alert-danger, .alert-error, .has-error .help-block")
-                ?.text()
-                ?.trim()
-                ?.takeIf { it.isNotBlank() }
-
-            if (errorText != null) {
-                throw LoginException(errorText)
-            }
-
-            if (finalUrl.contains("/login", ignoreCase = true) ||
-                postDoc.selectFirst("form[action*=/login] input[name=password]") != null
-            ) {
-                throw LoginException("Invalid Last.fm username/email or password.")
-            }
-
-            if (responseCode >= 400) {
-                throw LoginException("Last.fm login failed (HTTP $responseCode).")
-            }
-
-            if (tempCookies["sessionid"].isNullOrBlank()) {
-                throw LoginException("Last.fm login did not return a session cookie. Please try again.")
-            }
-
-            val canonicalUsername = extractUsername(finalUrl, postDoc)
-                ?: fetchCanonicalUsername(loginClient)
+        return webViewResult.mapCatching { (cookies, detectedUrl) ->
+            val tempClient = buildClient(cookies.toMutableMap())
+            val canonicalUsername = Regex("/user/([^/?#]+)").find(detectedUrl)?.groupValues?.getOrNull(1)
+                ?.takeIf { it.isNotBlank() && it != "_" }
+                ?.let { decodeSegment(it) }
+                ?: fetchCanonicalUsername(tempClient)
                 ?: cleanLogin.takeIf { !it.contains("@") }
                 ?: throw LoginException("Logged in, but could not determine your Last.fm username.")
 
-            sessionStore.saveSession(canonicalUsername, tempCookies)
+            sessionStore.saveSession(canonicalUsername, cookies)
             canonicalUsername
+        }
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private suspend fun loginViaWebView(
+        usernameOrEmail: String,
+        password: String
+    ): Result<Pair<Map<String, String>, String>> = withContext(Dispatchers.Main) {
+        suspendCancellableCoroutine { cont ->
+            val cookieManager = CookieManager.getInstance()
+            cookieManager.setAcceptCookie(true)
+            // Clear only Last.fm's sessionid so we don't disturb YouTube cookies
+            cookieManager.setCookie(BASE_URL, "sessionid=; Max-Age=0; Path=/; Domain=.last.fm")
+            cookieManager.setCookie(BASE_URL, "sessionid=; Max-Age=0; Path=/")
+            cookieManager.flush()
+
+            val webView = WebView(context).apply {
+                settings.javaScriptEnabled = true
+                settings.domStorageEnabled = true
+                settings.userAgentString = USER_AGENT
+            }
+            cookieManager.setAcceptThirdPartyCookies(webView, true)
+
+            var finished = false
+            var formSubmitted = false
+            var pollJob: Job? = null
+
+            fun cleanup() {
+                pollJob?.cancel()
+                runCatching {
+                    webView.stopLoading()
+                    webView.destroy()
+                }
+            }
+
+            fun finishSuccess(cookies: Map<String, String>, url: String) {
+                if (finished) return
+                finished = true
+                cleanup()
+                if (cont.isActive) cont.resume(Result.success(cookies to url))
+            }
+
+            fun finishFailure(message: String) {
+                if (finished) return
+                finished = true
+                cleanup()
+                if (cont.isActive) cont.resume(Result.failure(LoginException(message)))
+            }
+
+            fun readLastFmCookies(): Map<String, String> {
+                val raw = cookieManager.getCookie(BASE_URL).orEmpty()
+                if (raw.isBlank()) return emptyMap()
+                return buildMap {
+                    raw.split(";").forEach { part ->
+                        val idx = part.indexOf('=')
+                        if (idx > 0) {
+                            val k = part.substring(0, idx).trim()
+                            val v = part.substring(idx + 1).trim()
+                            if (k.isNotBlank() && v.isNotBlank()) {
+                                put(k, v)
+                            }
+                        }
+                    }
+                }
+            }
+
+            cont.invokeOnCancellation {
+                finished = true
+                cleanup()
+            }
+
+            pollJob = CoroutineScope(Dispatchers.Main).launch {
+                while (isActive && !finished) {
+                    delay(500L)
+                    val cookies = readLastFmCookies()
+                    val currentUrl = webView.url.orEmpty()
+                    if (!cookies["sessionid"].isNullOrBlank() && !currentUrl.contains("/login", ignoreCase = true)) {
+                        cookieManager.flush()
+                        finishSuccess(cookies, currentUrl)
+                        break
+                    }
+                }
+            }
+
+            webView.webViewClient = object : WebViewClient() {
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    if (finished || view == null) return
+                    val currentUrl = url.orEmpty()
+                    val cookies = readLastFmCookies()
+                    if (!cookies["sessionid"].isNullOrBlank() && !currentUrl.contains("/login", ignoreCase = true)) {
+                        cookieManager.flush()
+                        finishSuccess(cookies, currentUrl)
+                        return
+                    }
+
+                    val quotedUser = JSONObject.quote(usernameOrEmail)
+                    val quotedPass = JSONObject.quote(password)
+
+                    val js = """
+                        (function() {
+                            if (document.title === 'Client Challenge') return 'CHALLENGE';
+                            var errEl = document.querySelector('.alert-danger, .alert-error, .has-error .help-block');
+                            if (errEl && errEl.innerText && errEl.innerText.trim().length > 0) {
+                                return 'ERROR:' + errEl.innerText.trim();
+                            }
+                            var userEl = document.querySelector('input[name="username_or_email"]');
+                            var passEl = document.querySelector('input[name="password"]');
+                            if (userEl && passEl) {
+                                if (!${formSubmitted}) {
+                                    userEl.value = $quotedUser;
+                                    userEl.dispatchEvent(new Event('input', { bubbles: true }));
+                                    passEl.value = $quotedPass;
+                                    passEl.dispatchEvent(new Event('input', { bubbles: true }));
+                                    var form = userEl.closest('form') || document.querySelector('form[action*="/login"]');
+                                    var btn = form ? form.querySelector('button[type="submit"], input[type="submit"]') : null;
+                                    if (btn) { btn.click(); return 'SUBMITTED'; }
+                                    if (form) { form.submit(); return 'SUBMITTED'; }
+                                }
+                                return 'FORM_PRESENT';
+                            }
+                            return 'OTHER:' + document.title;
+                        })();
+                    """.trimIndent()
+
+                    view.evaluateJavascript(js) { rawResult ->
+                        if (finished) return@evaluateJavascript
+                        val res = rawResult?.trim('"').orEmpty()
+                        when {
+                            res == "SUBMITTED" -> {
+                                formSubmitted = true
+                            }
+                            res.startsWith("ERROR:") -> {
+                                val errMsg = res.removePrefix("ERROR:").trim()
+                                    .ifBlank { "Invalid Last.fm username/email or password." }
+                                finishFailure(errMsg)
+                            }
+                            res == "FORM_PRESENT" && formSubmitted -> {
+                                finishFailure("Invalid Last.fm username/email or password.")
+                            }
+                        }
+                    }
+                }
+
+                override fun onReceivedError(
+                    view: WebView?,
+                    request: WebResourceRequest?,
+                    error: WebResourceError?
+                ) {
+                    if (request?.isForMainFrame == true && !finished) {
+                        finishFailure("Could not load Last.fm login page: ${error?.description ?: "network error"}")
+                    }
+                }
+            }
+
+            webView.loadUrl("$BASE_URL/login")
         }
     }
 
@@ -341,6 +425,15 @@ class LastFmWebClient @Inject constructor(
         }
 
         val doc = Jsoup.parse(html, finalUrl)
+
+        if (doc.title().equals("Client Challenge", ignoreCase = true)) {
+            if (requireAuth) {
+                sessionStore.markSessionExpired()
+                throw SessionExpiredException("Last.fm requested a security check. Please log in again in Settings.")
+            } else {
+                throw ParseException("Last.fm requested a security check while loading this page.")
+            }
+        }
 
         if (requireAuth) {
             val hasLoginForm = doc.selectFirst("form[action*=/login] input[name=password]") != null
