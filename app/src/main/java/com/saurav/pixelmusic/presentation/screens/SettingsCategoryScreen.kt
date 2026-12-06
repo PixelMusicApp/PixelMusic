@@ -2069,6 +2069,7 @@ fun SettingsCategoryScreen(
                                 var showLastFmLoginDialog by remember { mutableStateOf(false) }
                                 var loginUsernameInput by remember { mutableStateOf(uiState.lastfmUsername) }
                                 var loginPasswordInput by remember { mutableStateOf("") }
+                                var passwordVisible by remember { mutableStateOf(false) }
                                 var isLoggingIn by remember { mutableStateOf(false) }
                                 var loginError by remember { mutableStateOf<String?>(null) }
                                 val loginCoroutineScope = rememberCoroutineScope()
@@ -2116,7 +2117,32 @@ fun SettingsCategoryScreen(
                                                     label = { Text(stringResource(R.string.lastfm_password)) },
                                                     singleLine = true,
                                                     enabled = !isLoggingIn,
-                                                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                                                    visualTransformation = if (passwordVisible) {
+                                                        androidx.compose.ui.text.input.VisualTransformation.None
+                                                    } else {
+                                                        androidx.compose.ui.text.input.PasswordVisualTransformation()
+                                                    },
+                                                    trailingIcon = {
+                                                        IconButton(
+                                                            onClick = { passwordVisible = !passwordVisible },
+                                                            enabled = !isLoggingIn
+                                                        ) {
+                                                            Icon(
+                                                                painter = painterResource(
+                                                                    if (passwordVisible) {
+                                                                        R.drawable.rounded_visibility_off_24
+                                                                    } else {
+                                                                        R.drawable.rounded_visibility_24
+                                                                    }
+                                                                ),
+                                                                contentDescription = if (passwordVisible) {
+                                                                    "Hide password"
+                                                                } else {
+                                                                    "Show password"
+                                                                }
+                                                            )
+                                                        }
+                                                    },
                                                     modifier = Modifier.fillMaxWidth()
                                                 )
                                                 if (!loginError.isNullOrBlank()) {

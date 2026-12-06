@@ -93,6 +93,7 @@ class LastFmWebClient @Inject constructor(
                 .url("$BASE_URL/login")
                 .header("User-Agent", USER_AGENT)
                 .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+                .header("Accept-Language", "en-US,en;q=0.9")
                 .get()
                 .build()
 
@@ -122,6 +123,7 @@ class LastFmWebClient @Inject constructor(
                 .header("Referer", "$BASE_URL/login")
                 .header("Origin", BASE_URL)
                 .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+                .header("Accept-Language", "en-US,en;q=0.9")
                 .post(formBody)
                 .build()
 
@@ -190,6 +192,7 @@ class LastFmWebClient @Inject constructor(
             val req = Request.Builder()
                 .url("$BASE_URL/user/_")
                 .header("User-Agent", USER_AGENT)
+                .header("Accept-Language", "en-US,en;q=0.9")
                 .get()
                 .build()
             client.newCall(req).execute().use { resp ->
@@ -208,6 +211,7 @@ class LastFmWebClient @Inject constructor(
             val getReq = Request.Builder()
                 .url(authUrl)
                 .header("User-Agent", USER_AGENT)
+                .header("Accept-Language", "en-US,en;q=0.9")
                 .get()
                 .build()
 
@@ -251,6 +255,7 @@ class LastFmWebClient @Inject constructor(
                 .header("User-Agent", USER_AGENT)
                 .header("Referer", pageUrl)
                 .header("Origin", BASE_URL)
+                .header("Accept-Language", "en-US,en;q=0.9")
                 .post(formBuilder.build())
                 .build()
 
