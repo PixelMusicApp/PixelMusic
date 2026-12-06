@@ -11,7 +11,10 @@ import com.saurav.pixelmusic.data.database.EngagementDao
 import com.saurav.pixelmusic.data.database.FavoritesDao
 import com.saurav.pixelmusic.data.database.MusicDao
 import com.saurav.pixelmusic.data.database.youtube.AppDatabase
+import com.saurav.pixelmusic.BuildConfig
 import com.saurav.pixelmusic.data.lastfm.LastFM
+import com.saurav.pixelmusic.data.lastfm.LastFmWebClient
+import com.saurav.pixelmusic.data.lastfm.LastFmWebSessionStore
 import com.saurav.pixelmusic.data.model.Album
 import com.saurav.pixelmusic.data.model.Artist
 import com.saurav.pixelmusic.data.model.ArtistRef
@@ -104,7 +107,9 @@ class YtmEditionHooks @Inject constructor(
     private val musicDao: MusicDao,
     private val favoritesDao: FavoritesDao,
     private val engagementDao: EngagementDao,
-    private val userPreferencesRepository: UserPreferencesRepository
+    private val userPreferencesRepository: UserPreferencesRepository,
+    private val lastFmWebClient: LastFmWebClient,
+    private val lastFmWebSessionStore: LastFmWebSessionStore
 ) : EditionHooks {
 
     companion object {
@@ -251,9 +256,7 @@ class YtmEditionHooks @Inject constructor(
                 }
             }
             runCatching {
-                val key = userPreferencesRepository.lastfmApiKeyFlow.first()
-                val secret = userPreferencesRepository.lastfmApiSecretFlow.first()
-                LastFM.initialize(key, secret)
+                LastFM.initialize(BuildConfig.LASTFM_API_KEY, BuildConfig.LASTFM_SECRET)
                 val sk = userPreferencesRepository.lastfmSessionFlow.first()
                 if (sk.isNotBlank()) LastFM.sessionKey = sk
             }
@@ -351,14 +354,7 @@ class YtmEditionHooks @Inject constructor(
                     LastFM.sessionKey = sk.takeIf { it.isNotBlank() }
                 }
             }
-            launch {
-                kotlinx.coroutines.flow.combine(
-                    userPreferencesRepository.lastfmApiKeyFlow,
-                    userPreferencesRepository.lastfmApiSecretFlow
-                ) { k, s -> k to s }.collect { (k, s) ->
-                    LastFM.initialize(k, s)
-                }
-            }
+            LastFM.initialize(BuildConfig.LASTFM_API_KEY, BuildConfig.LASTFM_SECRET)
             launch {
                 userPreferencesRepository.lastfmScrobblingEnabledFlow.collect { enabled ->
                     manager.scrobblingEnabled = enabled
@@ -2093,18 +2089,18 @@ class YtmEditionHooks @Inject constructor(
         onToast: (String) -> Unit
     ): List<Song>? = withContext(Dispatchers.IO) {
         runCatching {
-            val raw = LastFM.get(
-                "track.getSimilar",
-                mapOf("artist" to song.artist, "track" to song.title, "limit" to "15")
-            ).getOrNull() ?: return@withContext null
-            val arr = JSONObject(raw).optJSONObject("similartracks")?.optJSONArray("track") ?: JSONArray()
+            val similar = lastFmWebClient.getSimilarTracks(
+                artist = song.artist,
+                track = song.title,
+                limit = 15
+            ).getOrElse { error ->
+                onToast(error.localizedMessage ?: "Failed to load similar tracks from Last.fm")
+                return@withContext null
+            }
             val results = mutableListOf<Song>()
-            for (i in 0 until arr.length()) {
-                val obj = arr.optJSONObject(i) ?: continue
-                val t = obj.optString("name")
-                val a = obj.optJSONObject("artist")?.optString("name").orEmpty()
-                if (t.isNotBlank()) {
-                    searchYoutubeSongForImport(t, a)?.let { results.add(it) }
+            for (item in similar) {
+                if (item.name.isNotBlank()) {
+                    searchYoutubeSongForImport(item.name, item.artist)?.let { results.add(it) }
                 }
             }
             if (results.isEmpty()) {
@@ -2215,25 +2211,36 @@ class YtmEditionHooks @Inject constructor(
         }
     }
 
-    override suspend fun startLastFmAuth(apiKey: String, apiSecret: String): Result<String> =
+    override suspend fun loginLastFm(usernameOrEmail: String, password: String): Result<String> =
         withContext(Dispatchers.IO) {
-            LastFM.initialize(apiKey, apiSecret)
-            LastFM.getToken().map { "${it.token}|${LastFM.getAuthUrl(it.token)}" }
+            val loginResult = lastFmWebClient.login(usernameOrEmail, password)
+            val canonicalUsername = loginResult.getOrElse { return@withContext Result.failure(it) }
+            userPreferencesRepository.setLastfmUsername(canonicalUsername)
+
+            // Best-effort silent scrobble session key authorization using the logged-in web session.
+            // Scrobbling & Now Playing are the only paths that use the API key.
+            runCatching {
+                LastFM.initialize(BuildConfig.LASTFM_API_KEY, BuildConfig.LASTFM_SECRET)
+                if (LastFM.isInitialized()) {
+                    val token = LastFM.getToken().getOrThrow().token
+                    lastFmWebClient.authorizeScrobbleToken(LastFM.getAuthUrl(token)).getOrThrow()
+                    val auth = LastFM.getSession(token).getOrThrow()
+                    LastFM.sessionKey = auth.session.key
+                    userPreferencesRepository.setLastfmSession(auth.session.key)
+                }
+            }.onFailure { err ->
+                Timber.w(err, "Silent Last.fm scrobble token authorization did not complete; web reads still active")
+            }
+
+            Result.success(canonicalUsername)
         }
 
-    override suspend fun pollLastFmSession(
-        apiKey: String,
-        apiSecret: String,
-        token: String
-    ): Result<Pair<String, String>> = withContext(Dispatchers.IO) {
-        LastFM.initialize(apiKey, apiSecret)
-        LastFM.getSession(token).map { auth ->
-            LastFM.sessionKey = auth.session.key
-            auth.session.key to auth.session.name
-        }
-    }
+    override fun isLastFmWebLoggedIn(): Boolean = lastFmWebSessionStore.hasSession()
+
+    override fun isLastFmSessionExpired(): Boolean = lastFmWebSessionStore.isSessionExpired()
 
     override fun clearLastFmSession() {
+        lastFmWebClient.logout()
         LastFM.sessionKey = null
     }
 

@@ -4,7 +4,6 @@ import com.saurav.pixelmusic.data.lastfm.models.Authentication
 import com.saurav.pixelmusic.data.lastfm.models.LastFmError
 import com.saurav.pixelmusic.data.lastfm.models.TokenResponse
 import io.ktor.client.HttpClient
-import io.ktor.client.call.body
 import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.plugins.defaultRequest
@@ -16,12 +15,17 @@ import io.ktor.serialization.kotlinx.json.json
 import kotlinx.serialization.json.Json
 import java.security.MessageDigest
 
+/**
+ * Last.fm Scrobble & Now Playing API client.
+ * Kept strictly for track.scrobble, track.updateNowPlaying, auth.getToken, and auth.getSession.
+ * All read operations use [LastFmWebClient] via the logged-in user's Last.fm web session.
+ */
 object LastFM {
     var sessionKey: String? = null
 
-    private val json = Json { 
+    private val json = Json {
         isLenient = true
-        ignoreUnknownKeys = true 
+        ignoreUnknownKeys = true
     }
 
     private val client by lazy {
@@ -58,7 +62,7 @@ object LastFM {
             putAll(extra)
         }
         val apiSig = paramsForSig.apiSig(secret)
-        
+
         setBody(FormDataContent(Parameters.build {
             paramsForSig.forEach { (k, v) -> append(k, v) }
             append("api_sig", apiSig)
@@ -89,6 +93,7 @@ object LastFM {
     }
 
     suspend fun getToken() = runCatching {
+        if (!isInitialized()) throw IllegalStateException("Last.fm scrobbling key not configured.")
         val response = client.get {
             lastfmQueryParams(
                 method = "auth.getToken",
@@ -105,6 +110,7 @@ object LastFM {
     }
 
     suspend fun getSession(token: String) = runCatching {
+        if (!isInitialized()) throw IllegalStateException("Last.fm scrobbling key not configured.")
         val response = client.get {
             lastfmQueryParams(
                 method = "auth.getSession",
@@ -133,6 +139,7 @@ object LastFM {
         artist: String, track: String,
         album: String? = null, trackNumber: Int? = null, duration: Int? = null
     ) = runCatching {
+        if (!isInitialized()) return@runCatching
         val sk = sessionKey?.takeIf { it.isNotBlank() } ?: return@runCatching
         val response = client.post {
             lastfmParams(
@@ -160,6 +167,7 @@ object LastFM {
         artist: String, track: String, timestamp: Long,
         album: String? = null, trackNumber: Int? = null, duration: Int? = null
     ) = runCatching {
+        if (!isInitialized()) return@runCatching
         val sk = sessionKey?.takeIf { it.isNotBlank() } ?: return@runCatching
         val response = client.post {
             lastfmParams(
@@ -184,71 +192,12 @@ object LastFM {
         }
     }
 
-    suspend fun get(method: String, params: Map<String, String>): Result<String> = runCatching {
-        val errorRegex = Regex("\"error\"\\s*:\\s*\\d+")
-        val sk = sessionKey?.takeIf { it.isNotBlank() }
-        val useSignedUserQuery = sk != null && method.startsWith("user.", ignoreCase = true)
-
-        suspend fun execute(withSession: Boolean): String {
-            val responseText = client.get {
-                if (withSession && sk != null) {
-                    userAgent("PixelMusic (https://github.com/Saurav-02/PixelMusic)")
-                    val paramsForSig = mutableMapOf(
-                        "method" to method,
-                        "api_key" to API_KEY,
-                        "sk" to sk
-                    ).apply { putAll(params) }
-                    val apiSig = paramsForSig.apiSig(SECRET)
-                    url {
-                        paramsForSig.forEach { (k, v) -> parameters.append(k, v) }
-                        parameters.append("api_sig", apiSig)
-                        parameters.append("format", "json")
-                    }
-                } else {
-                    userAgent("PixelMusic (https://github.com/Saurav-02/PixelMusic)")
-                    url {
-                        parameters.append("method", method)
-                        parameters.append("api_key", API_KEY)
-                        parameters.append("format", "json")
-                        params.forEach { (k, v) ->
-                            parameters.append(k, v)
-                        }
-                    }
-                }
-            }.bodyAsText()
-
-            if (errorRegex.containsMatchIn(responseText)) {
-                val error = json.decodeFromString<LastFmError>(responseText)
-                throw LastFmException(error.error, error.message)
-            }
-            return responseText
-        }
-
-        if (useSignedUserQuery) {
-            try {
-                execute(withSession = true)
-            } catch (e: LastFmException) {
-                // Retry unsigned for public endpoints if session/signature fails
-                if (e.code in listOf(4, 9, 10, 13)) {
-                    execute(withSession = false)
-                } else {
-                    throw e
-                }
-            }
-        } else {
-            execute(withSession = false)
-        }
-    }
-
-    const val DEFAULT_API_KEY = "ffb648875fdb97a786630e887320dcd7"
-    const val DEFAULT_SECRET = "eb27ad1aca46257cbf18f0f663b0a38d"
-
-    private var API_KEY = DEFAULT_API_KEY
-    private var SECRET = DEFAULT_SECRET
+    private var API_KEY: String = ""
+    private var SECRET: String = ""
 
     fun initialize(apiKey: String, secret: String) {
-        API_KEY = apiKey.ifBlank { DEFAULT_API_KEY }
-        SECRET = secret.ifBlank { DEFAULT_SECRET }
+        API_KEY = apiKey.trim()
+        SECRET = secret.trim()
     }
 
     fun isInitialized(): Boolean = API_KEY.isNotEmpty() && SECRET.isNotEmpty()

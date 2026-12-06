@@ -258,6 +258,8 @@ dependencies {
     "ytmImplementation"(libs.innertubex)
     "ytmImplementation"("dev.turingcomplete:kotlin-onetimepassword:2.4.1")
     "ytmImplementation"("androidx.webkit:webkit:1.16.0")
+    "ytmImplementation"(libs.androidx.security.crypto)
+    "ytmImplementation"("org.jsoup:jsoup:1.18.3")
     "ytmImplementation"(libs.androidx.media3.exoplayer.hls)
     "ytmImplementation"("com.github.TeamNewPipe:NewPipeExtractor:v0.26.5")
     "ytmImplementation"("com.github.TeamNewPipe:nanojson:e9d656ddb49a412a5a0a5d5ef20ca7ef09549996")

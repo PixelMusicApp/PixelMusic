@@ -467,9 +467,11 @@ interface EditionHooks {
 
     suspend fun updateYoutubeProfile(name: String, handle: String) {}
 
-    suspend fun startLastFmAuth(apiKey: String, apiSecret: String): Result<String>
+    suspend fun loginLastFm(usernameOrEmail: String, password: String): Result<String>
 
-    suspend fun pollLastFmSession(apiKey: String, apiSecret: String, token: String): Result<Pair<String, String>>
+    fun isLastFmWebLoggedIn(): Boolean = false
+
+    fun isLastFmSessionExpired(): Boolean = false
 
     fun clearLastFmSession()
 

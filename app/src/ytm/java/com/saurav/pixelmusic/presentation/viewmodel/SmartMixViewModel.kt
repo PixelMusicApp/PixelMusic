@@ -3,35 +3,33 @@ package com.saurav.pixelmusic.presentation.viewmodel
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.saurav.pixelmusic.data.lastfm.LastFM
+import com.saurav.pixelmusic.data.lastfm.LastFmWebClient
+import com.saurav.pixelmusic.data.lastfm.LastFmWebSessionStore
 import com.saurav.pixelmusic.data.model.Song
-import com.saurav.pixelmusic.data.model.Playlist
 import com.saurav.pixelmusic.data.preferences.PlaylistPreferencesRepository
 import com.saurav.pixelmusic.data.preferences.UserPreferencesRepository
-import com.saurav.pixelmusic.data.repository.MusicRepository
 import com.saurav.pixelmusic.data.remote.youtube.toNativeSong
-import saurav.shru.pixelmusic.innertube.YouTube
-import saurav.shru.pixelmusic.innertube.models.SongItem
-import saurav.shru.pixelmusic.innertube.models.filterVideo
+import com.saurav.pixelmusic.data.repository.MusicRepository
+import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
-import kotlinx.serialization.json.*
-import dagger.hilt.android.lifecycle.HiltViewModel
-import dagger.hilt.android.qualifiers.ApplicationContext
-import javax.inject.Inject
-import java.util.UUID
-import kotlin.math.absoluteValue
+import kotlinx.coroutines.withContext
+import saurav.shru.pixelmusic.innertube.YouTube
+import saurav.shru.pixelmusic.innertube.models.SongItem
+import saurav.shru.pixelmusic.innertube.models.filterVideo
 import timber.log.Timber
+import javax.inject.Inject
 
 data class SmartMixUiState(
     val isLastfmLoggedIn: Boolean = false,
@@ -62,11 +60,13 @@ class SmartMixViewModel @Inject constructor(
     private val playlistPreferencesRepository: PlaylistPreferencesRepository,
     private val userPreferencesRepository: UserPreferencesRepository,
     private val dailyMixStateHolder: DailyMixStateHolder,
+    private val lastFmWebClient: LastFmWebClient,
+    private val lastFmWebSessionStore: LastFmWebSessionStore,
     @ApplicationContext private val context: Context
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(SmartMixUiState())
-    
+
     // Daily Mix Generation States for Last.fm Recommendation Generator
     private val _dailyMixGenGenerating = MutableStateFlow(false)
     val dailyMixGenGenerating: StateFlow<Boolean> = _dailyMixGenGenerating.asStateFlow()
@@ -81,38 +81,23 @@ class SmartMixViewModel @Inject constructor(
     val dailyMixGenSuccess: StateFlow<Boolean> = _dailyMixGenSuccess.asStateFlow()
     val uiState: StateFlow<SmartMixUiState> = _uiState.asStateFlow()
 
-    private val json = Json { 
-        isLenient = true
-        ignoreUnknownKeys = true 
-    }
-
     init {
         viewModelScope.launch {
-            userPreferencesRepository.lastfmSessionFlow.collect { session ->
-                if (session.isNotBlank() && LastFM.sessionKey.isNullOrBlank()) {
-                    LastFM.sessionKey = session
+            combine(
+                lastFmWebSessionStore.isLoggedInFlow,
+                lastFmWebSessionStore.usernameFlow,
+                userPreferencesRepository.lastfmUsernameFlow
+            ) { loggedIn, storeUser, prefUser ->
+                val resolvedUser = storeUser.ifBlank { prefUser }.trim()
+                loggedIn to resolvedUser
+            }.collect { (loggedIn, resolvedUser) ->
+                _uiState.update {
+                    it.copy(
+                        isLastfmLoggedIn = loggedIn,
+                        username = resolvedUser
+                    )
                 }
-                _uiState.update { it.copy(isLastfmLoggedIn = session.isNotEmpty()) }
             }
-        }
-        viewModelScope.launch {
-            userPreferencesRepository.lastfmUsernameFlow.collect { username ->
-                _uiState.update { it.copy(username = username.trim()) }
-            }
-        }
-    }
-
-    private suspend fun ensureLastFmInitialized() {
-        val storedKey = userPreferencesRepository.lastfmApiKeyFlow.first().trim()
-        val storedSecret = userPreferencesRepository.lastfmApiSecretFlow.first().trim()
-        val key = storedKey.ifBlank { com.saurav.pixelmusic.BuildConfig.LASTFM_API_KEY }
-        val secret = storedSecret.ifBlank { com.saurav.pixelmusic.BuildConfig.LASTFM_SECRET }
-        if (key.isNotBlank() && secret.isNotBlank()) {
-            LastFM.initialize(key, secret)
-        }
-        if (LastFM.sessionKey.isNullOrBlank()) {
-            val sk = userPreferencesRepository.lastfmSessionFlow.first().trim()
-            if (sk.isNotBlank()) LastFM.sessionKey = sk
         }
     }
 
@@ -164,15 +149,16 @@ class SmartMixViewModel @Inject constructor(
         viewModelScope.launch {
             _uiState.update { it.copy(isSearchingSeed = true, searchTrackResults = emptyList()) }
             try {
-                val params = mutableMapOf("track" to track, "limit" to "15")
-                if (artist.isNotEmpty()) params["artist"] = artist
-                val res = LastFM.get("track.search", params).getOrThrow()
-                val jsonEl = json.parseToJsonElement(res)
-                val tracks = parseLastFmTracks(jsonEl)
+                val tracks = lastFmWebClient.searchTracks(track = track, artist = artist, limit = 15).getOrThrow()
                 _uiState.update { it.copy(searchTrackResults = tracks, isSearchingSeed = false) }
             } catch (e: Exception) {
                 Timber.e(e, "Track search failed")
-                _uiState.update { it.copy(isSearchingSeed = false, toastMessage = "Search failed: ${e.localizedMessage}") }
+                _uiState.update {
+                    it.copy(
+                        isSearchingSeed = false,
+                        toastMessage = "Search failed: ${e.localizedMessage ?: "Unknown error"}"
+                    )
+                }
             }
         }
     }
@@ -186,14 +172,16 @@ class SmartMixViewModel @Inject constructor(
         viewModelScope.launch {
             _uiState.update { it.copy(isSearchingSeed = true, searchArtistResults = emptyList()) }
             try {
-                val params = mapOf("artist" to artist, "limit" to "15")
-                val res = LastFM.get("artist.search", params).getOrThrow()
-                val jsonEl = json.parseToJsonElement(res)
-                val artists = parseLastFmArtists(jsonEl)
+                val artists = lastFmWebClient.searchArtists(artist = artist, limit = 15).getOrThrow()
                 _uiState.update { it.copy(searchArtistResults = artists, isSearchingSeed = false) }
             } catch (e: Exception) {
                 Timber.e(e, "Artist search failed")
-                _uiState.update { it.copy(isSearchingSeed = false, toastMessage = "Search failed: ${e.localizedMessage}") }
+                _uiState.update {
+                    it.copy(
+                        isSearchingSeed = false,
+                        toastMessage = "Search failed: ${e.localizedMessage ?: "Unknown error"}"
+                    )
+                }
             }
         }
     }
@@ -204,13 +192,25 @@ class SmartMixViewModel @Inject constructor(
         viewModelScope.launch {
             _uiState.update { it.copy(isSearchingTopSeeds = true, topTracksForSeed = emptyList()) }
             try {
-                val res = LastFM.get("user.gettoptracks", mapOf("user" to user, "limit" to "20", "period" to "overall")).getOrThrow()
-                val jsonEl = json.parseToJsonElement(res)
-                val tracks = parseLastFmTracks(jsonEl)
+                val tracks = lastFmWebClient.getTopTracks(user, period = "overall", limit = 20).getOrThrow()
                 _uiState.update { it.copy(topTracksForSeed = tracks, isSearchingTopSeeds = false) }
+            } catch (e: LastFmWebClient.SessionExpiredException) {
+                Timber.w(e, "Last.fm session expired while loading top tracks")
+                _uiState.update {
+                    it.copy(
+                        isSearchingTopSeeds = false,
+                        isLastfmLoggedIn = false,
+                        toastMessage = e.message
+                    )
+                }
             } catch (e: Exception) {
                 Timber.e(e, "Load top tracks failed")
-                _uiState.update { it.copy(isSearchingTopSeeds = false, toastMessage = "Failed to load top tracks: ${e.localizedMessage}") }
+                _uiState.update {
+                    it.copy(
+                        isSearchingTopSeeds = false,
+                        toastMessage = "Failed to load top tracks: ${e.localizedMessage}"
+                    )
+                }
             }
         }
     }
@@ -221,13 +221,25 @@ class SmartMixViewModel @Inject constructor(
         viewModelScope.launch {
             _uiState.update { it.copy(isSearchingTopSeeds = true, topArtistsForSeed = emptyList()) }
             try {
-                val res = LastFM.get("user.gettopartists", mapOf("user" to user, "limit" to "20", "period" to "overall")).getOrThrow()
-                val jsonEl = json.parseToJsonElement(res)
-                val artists = parseLastFmTopArtists(jsonEl)
+                val artists = lastFmWebClient.getTopArtists(user, period = "overall", limit = 20).getOrThrow()
                 _uiState.update { it.copy(topArtistsForSeed = artists, isSearchingTopSeeds = false) }
+            } catch (e: LastFmWebClient.SessionExpiredException) {
+                Timber.w(e, "Last.fm session expired while loading top artists")
+                _uiState.update {
+                    it.copy(
+                        isSearchingTopSeeds = false,
+                        isLastfmLoggedIn = false,
+                        toastMessage = e.message
+                    )
+                }
             } catch (e: Exception) {
                 Timber.e(e, "Load top artists failed")
-                _uiState.update { it.copy(isSearchingTopSeeds = false, toastMessage = "Failed to load top artists: ${e.localizedMessage}") }
+                _uiState.update {
+                    it.copy(
+                        isSearchingTopSeeds = false,
+                        toastMessage = "Failed to load top artists: ${e.localizedMessage}"
+                    )
+                }
             }
         }
     }
@@ -240,18 +252,35 @@ class SmartMixViewModel @Inject constructor(
         val limit = state.trackCount
 
         viewModelScope.launch {
-            val user = state.username.ifBlank {
-                userPreferencesRepository.lastfmUsernameFlow.first()
-            }.trim()
-            if (user.isEmpty()) {
-                _uiState.update { it.copy(toastMessage = "Link your Last.fm account first") }
+            if (!lastFmWebSessionStore.hasSession()) {
+                val msg = if (lastFmWebSessionStore.isSessionExpired()) {
+                    "Your Last.fm session has expired. Please log in again in Settings."
+                } else {
+                    "Link your Last.fm account first in Settings."
+                }
+                _uiState.update { it.copy(isLastfmLoggedIn = false, toastMessage = msg) }
                 return@launch
             }
+
+            val user = state.username.ifBlank {
+                lastFmWebSessionStore.getUsername().ifBlank {
+                    userPreferencesRepository.lastfmUsernameFlow.first()
+                }
+            }.trim()
+            if (user.isEmpty()) {
+                _uiState.update { it.copy(toastMessage = "Link your Last.fm account first in Settings.") }
+                return@launch
+            }
+
             val generationStartedAtMs = android.os.SystemClock.elapsedRealtime()
-            _uiState.update { it.copy(isGenerating = true, isGenerationSuccess = false, generationProgress = "Connecting to Last.fm...") }
+            _uiState.update {
+                it.copy(
+                    isGenerating = true,
+                    isGenerationSuccess = false,
+                    generationProgress = "Connecting to Last.fm..."
+                )
+            }
             try {
-                ensureLastFmInitialized()
-                // Step 1: Query Last.fm for tracks metadata
                 val lastFmTracks = withContext(Dispatchers.IO) {
                     when (mode) {
                         "top" -> fetchTopTracks(user, limit, state.timePeriod)
@@ -285,13 +314,11 @@ class SmartMixViewModel @Inject constructor(
                     throw Exception("No tracks found on Last.fm for your selections.")
                 }
 
-                // Step 2: Resolve tracks to YouTube Music IDs
                 val basePlaylistName = generatePlaylistName(mode, state)
                 val allPlaylists = playlistPreferencesRepository.userPlaylistsFlow.first()
                 var existingPlaylist = allPlaylists.find { it.name.equals(basePlaylistName, ignoreCase = true) }
                 var finalPlaylistName = basePlaylistName
 
-                // If it exists but is NOT AI-generated, resolve name collision by adding a suffix
                 if (existingPlaylist != null && !existingPlaylist.isAiGenerated) {
                     var suffixCounter = 1
                     while (allPlaylists.any { it.name.equals("$basePlaylistName ($suffixCounter)", ignoreCase = true) }) {
@@ -303,23 +330,30 @@ class SmartMixViewModel @Inject constructor(
 
                 val existingSongIds = existingPlaylist?.songIds?.map { it.removePrefix("youtube_") }?.toSet().orEmpty()
 
-                _uiState.update { it.copy(generationProgress = "Resolving streamable tracks on YouTube Music (0/${lastFmTracks.size})...") }
+                _uiState.update {
+                    it.copy(generationProgress = "Resolving streamable tracks on YouTube Music (0/${lastFmTracks.size})...")
+                }
 
                 val resolvedSongs = mutableListOf<Song>()
-                val semaphore = Semaphore(3) // parallel resolution with concurrency limit
-                val deferreds = lastFmTracks.mapIndexed { index, track ->
+                val semaphore = Semaphore(3)
+                val deferreds = lastFmTracks.map { track ->
                     async(Dispatchers.IO) {
                         semaphore.withPermit {
                             val song = resolveTrackToYoutubeSong(track)
                             if (song != null) {
                                 synchronized(resolvedSongs) {
                                     val ytId = song.youtubeId
-                                    if (ytId != null && 
-                                        !existingSongIds.contains(ytId) && 
-                                        resolvedSongs.none { it.youtubeId == ytId }) {
+                                    if (ytId != null &&
+                                        !existingSongIds.contains(ytId) &&
+                                        resolvedSongs.none { it.youtubeId == ytId }
+                                    ) {
                                         resolvedSongs.add(song)
                                     }
-                                    _uiState.update { it.copy(generationProgress = "Resolving streamable tracks on YouTube Music (${resolvedSongs.size}/${lastFmTracks.size})...") }
+                                    _uiState.update {
+                                        it.copy(
+                                            generationProgress = "Resolving streamable tracks on YouTube Music (${resolvedSongs.size}/${lastFmTracks.size})..."
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -333,16 +367,13 @@ class SmartMixViewModel @Inject constructor(
                     throw Exception("Could not find playable matches on YouTube Music for any generated tracks.")
                 }
 
-                // Step 3: Insert songs into Room database
                 _uiState.update { it.copy(generationProgress = "Saving tracks to local database...") }
                 withContext(Dispatchers.IO) {
                     musicRepository.insertYoutubeSongs(finalSongs)
                 }
 
-                // Step 4: Create playlist in Room database
                 _uiState.update { it.copy(generationProgress = "Creating your mix playlist...") }
                 val songIds = finalSongs.map { "youtube_${it.youtubeId}" }
-                
                 val coverImage = lastFmTracks.firstOrNull { it.imageUrl.isNotEmpty() }?.imageUrl
 
                 val newPlaylist = withContext(Dispatchers.IO) {
@@ -383,6 +414,15 @@ class SmartMixViewModel @Inject constructor(
                         isGenerationSuccess = false
                     )
                 }
+            } catch (e: LastFmWebClient.SessionExpiredException) {
+                Timber.w(e, "Last.fm session expired during mix generation")
+                _uiState.update {
+                    it.copy(
+                        isGenerating = false,
+                        isLastfmLoggedIn = false,
+                        toastMessage = e.message
+                    )
+                }
             } catch (e: Exception) {
                 Timber.e(e, "Mix generation failed")
                 _uiState.update {
@@ -400,8 +440,7 @@ class SmartMixViewModel @Inject constructor(
             val query = "${track.name} ${track.artist}"
             val result = YouTube.search(query, YouTube.SearchFilter.FILTER_SONG).getOrNull()
             val songsList = result?.items?.filterIsInstance<SongItem>()?.filterVideo(true).orEmpty()
-            
-            // Prefer ATV (official audio tracks)
+
             val songItem = songsList.firstOrNull {
                 val musicVideoType = it.endpoint?.watchEndpointMusicSupportedConfigs?.watchEndpointMusicConfig?.musicVideoType
                 musicVideoType == "MUSIC_VIDEO_TYPE_ATV"
@@ -451,47 +490,42 @@ class SmartMixViewModel @Inject constructor(
         }
     }
 
-    // --- Last.fm Track Fetch Helpers ---
+    // --- Last.fm Web Track Fetch Helpers ---
 
     private suspend fun fetchTopTracks(user: String, limit: Int, period: String): List<LastFmTrack> {
-        val page = (1..3).random().toString()
-        val fetchLimit = (limit * 3).coerceAtMost(100)
-        val res = LastFM.get(
-            "user.gettoptracks",
-            mapOf("user" to user, "limit" to fetchLimit.toString(), "period" to period, "page" to page)
-        ).getOrThrow()
-        return parseLastFmTracks(json.parseToJsonElement(res)).shuffled()
+        val page = (1..3).random()
+        val fetchLimit = (limit * 3).coerceAtMost(50)
+        val tracks = lastFmWebClient.getTopTracks(user, period = period, limit = fetchLimit, page = page).getOrThrow()
+        if (tracks.isEmpty() && page > 1) {
+            return lastFmWebClient.getTopTracks(user, period = period, limit = fetchLimit, page = 1).getOrThrow().shuffled()
+        }
+        return tracks.shuffled()
     }
 
     private suspend fun fetchRecentTracks(user: String, limit: Int): List<LastFmTrack> {
-        val fetchLimit = (limit * 3).coerceAtMost(100)
-        val res = LastFM.get(
-            "user.getrecenttracks",
-            mapOf("user" to user, "limit" to fetchLimit.toString())
-        ).getOrThrow()
-        return parseLastFmTracks(json.parseToJsonElement(res))
+        val fetchLimit = (limit * 3).coerceAtMost(50)
+        return lastFmWebClient.getRecentTracks(user, limit = fetchLimit, page = 1).getOrThrow()
     }
 
     private suspend fun fetchSimilarTracks(track: String, artist: String, limit: Int): List<LastFmTrack> {
-        val res = LastFM.get(
-            "track.getsimilar",
-            mapOf("track" to track, "artist" to artist, "limit" to (limit * 4).coerceAtMost(200).toString())
-        ).getOrThrow()
-        return parseLastFmTracks(json.parseToJsonElement(res)).shuffled()
+        return lastFmWebClient.getSimilarTracks(artist = artist, track = track, limit = (limit * 4).coerceAtMost(100))
+            .getOrThrow()
+            .shuffled()
     }
 
     private suspend fun fetchSimilarArtistTracks(artist: String, limit: Int): List<LastFmTrack> {
-        val res = LastFM.get("artist.getsimilar", mapOf("artist" to artist, "limit" to "20")).getOrThrow()
-        val artists = parseLastFmArtists(json.parseToJsonElement(res)).shuffled().take(8)
+        val artists = lastFmWebClient.getSimilarArtists(artist = artist, limit = 20).getOrThrow().shuffled().take(8)
         val list = mutableListOf<LastFmTrack>()
         for (a in artists) {
             try {
-                val page = (1..4).random().toString()
-                val r = LastFM.get(
-                    "artist.gettoptracks",
-                    mapOf("artist" to a, "limit" to (limit / 5).coerceAtLeast(4).toString(), "page" to page)
-                ).getOrThrow()
-                list.addAll(parseLastFmTracks(json.parseToJsonElement(r)))
+                val page = (1..3).random()
+                val tracks = lastFmWebClient.getArtistTopTracks(a, limit = (limit / 5).coerceAtLeast(4), page = page)
+                    .getOrNull().orEmpty()
+                if (tracks.isEmpty() && page > 1) {
+                    list.addAll(lastFmWebClient.getArtistTopTracks(a, limit = (limit / 5).coerceAtLeast(4), page = 1).getOrNull().orEmpty())
+                } else {
+                    list.addAll(tracks)
+                }
             } catch (e: Exception) {
                 // Ignore single artist fetch errors
             }
@@ -500,83 +534,90 @@ class SmartMixViewModel @Inject constructor(
     }
 
     private suspend fun fetchTagTracks(tag: String, limit: Int): List<LastFmTrack> {
-        val page = (1..8).random().toString()
-        val res = LastFM.get(
-            "tag.gettoptracks",
-            mapOf("tag" to tag, "limit" to (limit * 3).coerceAtMost(100).toString(), "page" to page)
-        ).getOrThrow()
-        return parseLastFmTracks(json.parseToJsonElement(res)).shuffled()
+        val page = (1..5).random()
+        val fetchLimit = (limit * 3).coerceAtMost(50)
+        val tracks = lastFmWebClient.getTagTopTracks(tag = tag, limit = fetchLimit, page = page).getOrThrow()
+        if (tracks.isEmpty() && page > 1) {
+            return lastFmWebClient.getTagTopTracks(tag = tag, limit = fetchLimit, page = 1).getOrThrow().shuffled()
+        }
+        return tracks.shuffled()
     }
 
     private suspend fun fetchMix(user: String, total: Int): List<LastFmTrack> {
-        val weighted = mutableListOf<Pair<LastFmTrack, Int>>() // track to weight
+        val weighted = mutableListOf<Pair<LastFmTrack, Int>>()
 
         // Bucket A (weight 3) - Recent plays similarity
         try {
-            val res = LastFM.get("user.getrecenttracks", mapOf("user" to user, "limit" to "50")).getOrThrow()
-            val recent = parseLastFmTracks(json.parseToJsonElement(res))
+            val recent = lastFmWebClient.getRecentTracks(user, limit = 50, page = 1).getOrThrow()
             val recentSeeds = recent.shuffled().take(6)
             recentSeeds.forEach { weighted.add(it to 3) }
 
             for (seed in recentSeeds.take(4)) {
                 try {
-                    val simRes = LastFM.get(
-                        "track.getsimilar",
-                        mapOf("track" to seed.name, "artist" to seed.artist, "limit" to (total / 6).coerceAtLeast(5).toString())
-                    ).getOrThrow()
-                    parseLastFmTracks(json.parseToJsonElement(simRes)).forEach { weighted.add(it to 3) }
-                } catch (e: Exception) {}
+                    lastFmWebClient.getSimilarTracks(
+                        artist = seed.artist,
+                        track = seed.name,
+                        limit = (total / 6).coerceAtLeast(5)
+                    ).getOrNull()?.forEach { weighted.add(it to 3) }
+                } catch (_: Exception) {}
             }
-        } catch (e: Exception) {}
+        } catch (e: LastFmWebClient.SessionExpiredException) {
+            throw e
+        } catch (_: Exception) {}
 
         // Bucket B (weight 2) - Top tracks period
         try {
             val period = listOf("1month", "3month", "6month", "12month").random()
-            val res = LastFM.get("user.gettoptracks", mapOf("user" to user, "limit" to "30", "period" to period)).getOrThrow()
-            parseLastFmTracks(json.parseToJsonElement(res)).forEach { weighted.add(it to 2) }
-        } catch (e: Exception) {}
+            lastFmWebClient.getTopTracks(user, period = period, limit = 30, page = 1)
+                .getOrThrow()
+                .forEach { weighted.add(it to 2) }
+        } catch (e: LastFmWebClient.SessionExpiredException) {
+            throw e
+        } catch (_: Exception) {}
 
         // Bucket B2 (weight 2) - Similar artists of top artists
         var topArtists = emptyList<String>()
         try {
             val period = listOf("overall", "12month", "6month").random()
-            val res = LastFM.get("user.gettopartists", mapOf("user" to user, "limit" to "30", "period" to period)).getOrThrow()
-            topArtists = parseLastFmTopArtists(json.parseToJsonElement(res))
-        } catch (e: Exception) {}
+            topArtists = lastFmWebClient.getTopArtists(user, period = period, limit = 30, page = 1).getOrThrow()
+        } catch (e: LastFmWebClient.SessionExpiredException) {
+            throw e
+        } catch (_: Exception) {}
 
         for (artist in topArtists.shuffled().take(3)) {
             try {
-                val simRes = LastFM.get("artist.getsimilar", mapOf("artist" to artist, "limit" to "12")).getOrThrow()
-                val simPool = parseLastFmArtists(json.parseToJsonElement(simRes)).shuffled().take(3)
+                val simPool = lastFmWebClient.getSimilarArtists(artist = artist, limit = 12)
+                    .getOrNull().orEmpty().shuffled().take(3)
                 for (sa in simPool) {
                     try {
-                        val page = (1..4).random().toString()
-                        val topTracksRes = LastFM.get(
-                            "artist.gettoptracks",
-                            mapOf("artist" to sa, "limit" to (total / 12).coerceAtLeast(4).toString(), "page" to page)
-                        ).getOrThrow()
-                        parseLastFmTracks(json.parseToJsonElement(topTracksRes)).forEach { weighted.add(it to 2) }
-                    } catch (e: Exception) {}
+                        val page = (1..3).random()
+                        val tracks = lastFmWebClient.getArtistTopTracks(
+                            artist = sa,
+                            limit = (total / 12).coerceAtLeast(4),
+                            page = page
+                        ).getOrNull().orEmpty()
+                        tracks.forEach { weighted.add(it to 2) }
+                    } catch (_: Exception) {}
                 }
-            } catch (e: Exception) {}
+            } catch (_: Exception) {}
         }
 
         // Bucket C (weight 1) - Genre tags discovery
         try {
-            val tagsRes = LastFM.get("user.gettoptags", mapOf("user" to user, "limit" to "8")).getOrThrow()
-            val tags = parseLastFmTags(json.parseToJsonElement(tagsRes))
+            val tags = lastFmWebClient.getTopTags(user, limit = 8).getOrThrow()
             if (tags.isNotEmpty()) {
                 val tag = tags.take(5).random()
-                val page = (1..8).random().toString()
-                val tracksRes = LastFM.get(
-                    "tag.gettoptracks",
-                    mapOf("tag" to tag, "limit" to (total * 0.4).toInt().coerceAtLeast(5).toString(), "page" to page)
-                ).getOrThrow()
-                parseLastFmTracks(json.parseToJsonElement(tracksRes)).forEach { weighted.add(it to 1) }
+                val page = (1..5).random()
+                lastFmWebClient.getTagTopTracks(
+                    tag = tag,
+                    limit = (total * 0.4).toInt().coerceAtLeast(5),
+                    page = page
+                ).getOrNull()?.forEach { weighted.add(it to 1) }
             }
-        } catch (e: Exception) {}
+        } catch (e: LastFmWebClient.SessionExpiredException) {
+            throw e
+        } catch (_: Exception) {}
 
-        // Deduplicate - keep highest weight
         val deduped = mutableMapOf<String, Pair<LastFmTrack, Int>>()
         for ((track, weight) in weighted) {
             val k = "${track.name}|${track.artist}".lowercase()
@@ -586,12 +627,10 @@ class SmartMixViewModel @Inject constructor(
             }
         }
 
-        // Merge, sort by weight tier, shuffle within tier
         val merged = listOf(3, 2, 1).flatMap { w ->
             deduped.values.filter { it.second == w }.map { it.first }.shuffled()
         }
 
-        // Artist diversity - max 3 tracks per artist
         val artistCount = mutableMapOf<String, Int>()
         return merged.filter { track ->
             val ak = track.artist.lowercase()
@@ -602,7 +641,6 @@ class SmartMixViewModel @Inject constructor(
     }
 
     private suspend fun fetchRecommendations(user: String, total: Int): List<LastFmTrack> {
-        // Build taste profile
         val topTrackKeys = mutableSetOf<String>()
         val topTrackSeeds = mutableListOf<LastFmTrack>()
         val recentTrackKeys = mutableSetOf<String>()
@@ -613,77 +651,68 @@ class SmartMixViewModel @Inject constructor(
 
         var firstError: Throwable? = null
         coroutineScope {
-            val d1 = async { LastFM.get("user.gettoptracks", mapOf("user" to user, "limit" to "50", "period" to "overall")) }
-            val d2 = async { LastFM.get("user.getrecenttracks", mapOf("user" to user, "limit" to "50")) }
-            val d3 = async { LastFM.get("user.gettopartists", mapOf("user" to user, "limit" to "30", "period" to "overall")) }
-            val d4 = async { LastFM.get("user.gettoptags", mapOf("user" to user, "limit" to "15")) }
+            val d1 = async { lastFmWebClient.getTopTracks(user, period = "overall", limit = 50, page = 1) }
+            val d2 = async { lastFmWebClient.getRecentTracks(user, limit = 50, page = 1) }
+            val d3 = async { lastFmWebClient.getTopArtists(user, period = "overall", limit = 30, page = 1) }
+            val d4 = async { lastFmWebClient.getTopTags(user, limit = 15) }
+            val d5 = async { lastFmWebClient.getLovedTracks(user, limit = 30, page = 1) }
 
             val res1 = d1.await()
             val res2 = d2.await()
             val res3 = d3.await()
             val res4 = d4.await()
+            val res5 = d5.await()
 
-            firstError = listOf(res1, res2, res3, res4).firstNotNullOfOrNull { it.exceptionOrNull() }
+            val errors = listOf(res1, res2, res3, res4, res5).mapNotNull { it.exceptionOrNull() }
+            errors.firstOrNull { it is LastFmWebClient.SessionExpiredException }?.let { throw it }
+            firstError = errors.firstOrNull()
 
-            val r1 = res1.getOrNull()
-            val r2 = res2.getOrNull()
-            val r3 = res3.getOrNull()
-            val r4 = res4.getOrNull()
-
-            if (r1 != null) {
-                parseLastFmTracks(json.parseToJsonElement(r1)).forEach { t ->
-                    val k = "${t.name}|${t.artist}".lowercase()
-                    topTrackKeys.add(k)
-                    topTrackSeeds.add(t)
-                }
+            res1.getOrNull()?.forEach { t ->
+                val k = "${t.name}|${t.artist}".lowercase()
+                topTrackKeys.add(k)
+                topTrackSeeds.add(t)
             }
-            if (r2 != null) {
-                parseLastFmTracks(json.parseToJsonElement(r2)).forEach { t ->
-                    val k = "${t.name}|${t.artist}".lowercase()
-                    val ak = t.artist.lowercase()
-                    recentTrackKeys.add(k)
-                    recentTrackSeeds.add(t)
-                    recentArtists.add(ak)
-                }
+            res2.getOrNull()?.forEach { t ->
+                val k = "${t.name}|${t.artist}".lowercase()
+                val ak = t.artist.lowercase()
+                recentTrackKeys.add(k)
+                recentTrackSeeds.add(t)
+                recentArtists.add(ak)
             }
-            if (r3 != null) {
-                parseLastFmTopArtists(json.parseToJsonElement(r3)).forEach { a ->
-                    topArtistNames.add(a.lowercase())
-                }
+            res3.getOrNull()?.forEach { a ->
+                topArtistNames.add(a.lowercase())
             }
-            if (r4 != null) {
-                parseLastFmTags(json.parseToJsonElement(r4)).forEach { tag ->
-                    topTags.add(tag.lowercase())
-                }
+            res4.getOrNull()?.forEach { tag ->
+                topTags.add(tag.lowercase())
+            }
+            res5.getOrNull()?.forEach { t ->
+                val k = "${t.name}|${t.artist}".lowercase()
+                topTrackKeys.add(k)
+                topTrackSeeds.add(t)
             }
         }
 
-        val weighted = java.util.Collections.synchronizedList(mutableListOf<Pair<LastFmTrack, Int>>()) // thread-safe: concurrent launches write to this
+        val weighted = java.util.Collections.synchronizedList(mutableListOf<Pair<LastFmTrack, Int>>())
 
-        // Parallel candidate pool retrieval
         coroutineScope {
             // Bucket A (weight 4) - similar to recent seeds
             launch {
                 val seeds = recentTrackSeeds.shuffled().take(6)
                 seeds.forEach { seed ->
                     try {
-                        val res = LastFM.get("track.getsimilar", mapOf("track" to seed.name, "artist" to seed.artist, "limit" to "30")).getOrNull()
-                        if (res != null) {
-                            parseLastFmTracks(json.parseToJsonElement(res)).forEach { weighted.add(it to 4) }
-                        }
-                    } catch (e: Exception) {}
+                        lastFmWebClient.getSimilarTracks(seed.artist, seed.name, limit = 30)
+                            .getOrNull()?.forEach { weighted.add(it to 4) }
+                    } catch (_: Exception) {}
                 }
             }
-            // Bucket B (weight 3) - similar to top seeds
+            // Bucket B (weight 3) - similar to top/loved seeds
             launch {
                 val seeds = topTrackSeeds.shuffled().take(5)
                 seeds.forEach { seed ->
                     try {
-                        val res = LastFM.get("track.getsimilar", mapOf("track" to seed.name, "artist" to seed.artist, "limit" to "25")).getOrNull()
-                        if (res != null) {
-                            parseLastFmTracks(json.parseToJsonElement(res)).forEach { weighted.add(it to 3) }
-                        }
-                    } catch (e: Exception) {}
+                        lastFmWebClient.getSimilarTracks(seed.artist, seed.name, limit = 25)
+                            .getOrNull()?.forEach { weighted.add(it to 3) }
+                    } catch (_: Exception) {}
                 }
             }
             // Bucket C (weight 2) - top tracks from similar artists
@@ -691,20 +720,16 @@ class SmartMixViewModel @Inject constructor(
                 val artists = topArtistNames.shuffled().take(6)
                 artists.forEach { art ->
                     try {
-                        val resSim = LastFM.get("artist.getsimilar", mapOf("artist" to art, "limit" to "15")).getOrNull()
-                        if (resSim != null) {
-                            val simList = parseLastFmArtists(json.parseToJsonElement(resSim)).shuffled().take(4)
-                            simList.forEach { sa ->
-                                try {
-                                    val page = (1..4).random().toString()
-                                    val topTracksRes = LastFM.get("artist.gettoptracks", mapOf("artist" to sa, "limit" to "10", "page" to page)).getOrNull()
-                                    if (topTracksRes != null) {
-                                        parseLastFmTracks(json.parseToJsonElement(topTracksRes)).forEach { weighted.add(it to 2) }
-                                    }
-                                } catch (e: Exception) {}
-                            }
+                        val simList = lastFmWebClient.getSimilarArtists(art, limit = 15)
+                            .getOrNull().orEmpty().shuffled().take(4)
+                        simList.forEach { sa ->
+                            try {
+                                val page = (1..3).random()
+                                lastFmWebClient.getArtistTopTracks(sa, limit = 10, page = page)
+                                    .getOrNull()?.forEach { weighted.add(it to 2) }
+                            } catch (_: Exception) {}
                         }
-                    } catch (e: Exception) {}
+                    } catch (_: Exception) {}
                 }
             }
             // Bucket D (weight 1) - genre discoveries
@@ -713,32 +738,26 @@ class SmartMixViewModel @Inject constructor(
                     val tags = topTags.shuffled().take(4)
                     tags.forEach { tag ->
                         try {
-                            val page = (1..8).random().toString()
-                            val limitVal = (total * 0.35).toInt().coerceAtLeast(5).toString()
-                            val res = LastFM.get("tag.gettoptracks", mapOf("tag" to tag, "limit" to limitVal, "page" to page)).getOrNull()
-                            if (res != null) {
-                                parseLastFmTracks(json.parseToJsonElement(res)).forEach { weighted.add(it to 1) }
-                            }
-                        } catch (e: Exception) {}
+                            val page = (1..5).random()
+                            val limitVal = (total * 0.35).toInt().coerceAtLeast(5)
+                            lastFmWebClient.getTagTopTracks(tag, limit = limitVal, page = page)
+                                .getOrNull()?.forEach { weighted.add(it to 1) }
+                        } catch (_: Exception) {}
                     }
                 }
             }
         }
 
-        // If all 4 profile calls failed with an error, surface it instead of showing a generic empty error
         if (topTrackSeeds.isEmpty() && recentTrackSeeds.isEmpty() && topArtistNames.isEmpty() && topTags.isEmpty() && firstError != null) {
             throw firstError!!
         }
 
-        // Fallback if similarity/tag queries returned empty (e.g. regional/Bollywood tracks)
         if (weighted.isEmpty()) {
             val fallbackArtists = (topArtistNames + recentArtists).distinct().shuffled().take(8)
             fallbackArtists.forEach { art ->
                 runCatching {
-                    val topTracksRes = LastFM.get("artist.gettoptracks", mapOf("artist" to art, "limit" to "8")).getOrNull()
-                    if (topTracksRes != null) {
-                        parseLastFmTracks(json.parseToJsonElement(topTracksRes)).forEach { weighted.add(it to 2) }
-                    }
+                    lastFmWebClient.getArtistTopTracks(art, limit = 8, page = 1)
+                        .getOrNull()?.forEach { weighted.add(it to 2) }
                 }
             }
             if (weighted.isEmpty()) {
@@ -747,7 +766,6 @@ class SmartMixViewModel @Inject constructor(
             }
         }
 
-        // Deduplicate
         val deduped = mutableMapOf<String, Pair<LastFmTrack, Int>>()
         for ((track, weight) in weighted) {
             val k = "${track.name}|${track.artist}".lowercase()
@@ -757,20 +775,15 @@ class SmartMixViewModel @Inject constructor(
             }
         }
 
-        // Scoring candidates
         val scored = deduped.values.map { (track, weight) ->
             val score = scoreTrack(track, weight, recentTrackKeys, topArtistNames, recentArtists, topTrackKeys)
             Triple(track, weight, score)
         }
 
-        // Filter and balance
-        // Strict pass: score >= 30
         var filtered = scored.filter { it.third >= 30 }
-        // Relax if thin
         if (filtered.size < (total * 0.65).toInt()) {
             filtered = scored.filter { it.third >= 10 }
         }
-        // Supplement if still thin
         if (filtered.size < (total * 0.5).toInt()) {
             val filteredKeys = filtered.map { "${it.first.name}|${it.first.artist}".lowercase() }.toSet()
             val supplements = scored.filter { it.third != -1 && "${it.first.name}|${it.first.artist}".lowercase() !in filteredKeys }
@@ -783,7 +796,6 @@ class SmartMixViewModel @Inject constructor(
 
         filtered = filtered.sortedByDescending { it.third }
 
-        // 60/40 balance of familiar (weight >= 3) vs discovery (weight <= 2)
         val familiarTarget = (total * 0.60).toInt()
         val discoveryTarget = (total * 0.40).toInt()
         val familiarPool = filtered.filter { it.second >= 3 }
@@ -796,7 +808,6 @@ class SmartMixViewModel @Inject constructor(
             balanced = balanced + extras
         }
 
-        // Artist diversity - max 2 tracks per artist
         val artistCount = mutableMapOf<String, Int>()
         return balanced.map { it.first }.filter { track ->
             val ak = track.artist.lowercase()
@@ -817,139 +828,22 @@ class SmartMixViewModel @Inject constructor(
         val trackKey = "${track.name}|${track.artist}".lowercase()
         val artistKey = track.artist.lowercase()
 
-        // Hard reject: recently heard
         if (recentTrackKeys.contains(trackKey)) return -1
 
         var score = 0
-
-        // Bucket confidence
         when (bucketWeight) {
             4 -> score += 40
             3 -> score += 30
             2 -> score += 20
         }
 
-        // Artist familiarity
         if (topArtistNames.contains(artistKey)) score += 50
         if (recentArtists.contains(artistKey)) score += 30
-
-        // Known favourite penalty
         if (topTrackKeys.contains(trackKey)) score -= 15
 
         return score.coerceAtLeast(0)
     }
 
-    // --- JSON Parsers ---
-
-    private fun parseLastFmTracks(rootElement: JsonElement): List<LastFmTrack> {
-        return try {
-            val root = rootElement.jsonObject
-            val trackArray = when {
-                "toptracks" in root -> root["toptracks"]?.jsonObject?.get("track")
-                "recenttracks" in root -> root["recenttracks"]?.jsonObject?.get("track")
-                "similartracks" in root -> root["similartracks"]?.jsonObject?.get("track")
-                "tracks" in root -> root["tracks"]?.jsonObject?.get("track")
-                "results" in root -> root["results"]?.jsonObject?.get("trackmatches")?.jsonObject?.get("track")
-                else -> null
-            } ?: return emptyList()
-
-            val elements = if (trackArray is JsonArray) {
-                trackArray
-            } else {
-                buildJsonArray { add(trackArray) }
-            }
-
-            elements.mapNotNull { element ->
-                val obj = element.jsonObject
-                val name = obj["name"]?.jsonPrimitive?.content ?: return@mapNotNull null
-                val artistElement = obj["artist"]
-                val artist = when (artistElement) {
-                    is JsonPrimitive -> artistElement.content
-                    is JsonObject -> artistElement["name"]?.jsonPrimitive?.content
-                        ?: artistElement["#text"]?.jsonPrimitive?.content
-                        ?: ""
-                    else -> ""
-                }
-
-                var imageUrl = ""
-                val imageArray = obj["image"] as? JsonArray
-                if (imageArray != null) {
-                    val sizes = listOf("extralarge", "large", "medium")
-                    for (size in sizes) {
-                        val imgObj = imageArray.mapNotNull { it.jsonObject }.firstOrNull { it["size"]?.jsonPrimitive?.content == size }
-                        val text = imgObj?.get("#text")?.jsonPrimitive?.content
-                        if (!text.isNullOrBlank() && !text.contains("2a96cbd8b46e442fc41c2b86b821562f")) {
-                            imageUrl = text
-                            break
-                        }
-                    }
-                    if (imageUrl.isEmpty()) {
-                        val fallbackImg = imageArray.mapNotNull { it.jsonObject }.firstOrNull()?.get("#text")?.jsonPrimitive?.content
-                        if (!fallbackImg.isNullOrBlank() && !fallbackImg.contains("2a96cbd8b46e442fc41c2b86b821562f")) {
-                            imageUrl = fallbackImg
-                        }
-                    }
-                }
-
-                LastFmTrack(name, artist, imageUrl)
-            }
-        } catch (e: Exception) {
-            Timber.e(e, "Error parsing tracks")
-            emptyList()
-        }
-    }
-
-    private fun parseLastFmArtists(rootElement: JsonElement): List<String> {
-        return try {
-            val root = rootElement.jsonObject
-            val artistArray = root["similarartists"]?.jsonObject?.get("artist")
-                ?: root["results"]?.jsonObject?.get("artistmatches")?.jsonObject?.get("artist")
-                ?: return emptyList()
-            val elements = if (artistArray is JsonArray) {
-                artistArray
-            } else {
-                buildJsonArray { add(artistArray) }
-            }
-            elements.mapNotNull { it.jsonObject["name"]?.jsonPrimitive?.content }
-        } catch (e: Exception) {
-            Timber.e(e, "Error parsing artists")
-            emptyList()
-        }
-    }
-
-    private fun parseLastFmTags(rootElement: JsonElement): List<String> {
-        return try {
-            val root = rootElement.jsonObject
-            val tagArray = root["toptags"]?.jsonObject?.get("tag") ?: return emptyList()
-            val elements = if (tagArray is JsonArray) {
-                tagArray
-            } else {
-                buildJsonArray { add(tagArray) }
-            }
-            elements.mapNotNull { it.jsonObject["name"]?.jsonPrimitive?.content }
-        } catch (e: Exception) {
-            Timber.e(e, "Error parsing tags")
-            emptyList()
-        }
-    }
-
-    private fun parseLastFmTopArtists(rootElement: JsonElement): List<String> {
-        return try {
-            val root = rootElement.jsonObject
-            val artistArray = root["topartists"]?.jsonObject?.get("artist") ?: return emptyList()
-            val elements = if (artistArray is JsonArray) {
-                artistArray
-            } else {
-                buildJsonArray { add(artistArray) }
-            }
-            elements.mapNotNull { it.jsonObject["name"]?.jsonPrimitive?.content }
-        } catch (e: Exception) {
-            Timber.e(e, "Error parsing top artists")
-            emptyList()
-        }
-    }
-
-    // Dynamic coroutine helper
     private suspend fun <T> coroutineScope(block: suspend kotlinx.coroutines.CoroutineScope.() -> T): T {
         return kotlinx.coroutines.coroutineScope(block)
     }
@@ -971,13 +865,25 @@ class SmartMixViewModel @Inject constructor(
         tagInput: String = ""
     ) {
         viewModelScope.launch {
-            val user = _uiState.value.username.ifBlank {
-                userPreferencesRepository.lastfmUsernameFlow.first()
-            }.trim()
-            if (user.isEmpty()) {
-                _dailyMixGenError.value = "Link your Last.fm account first in settings."
+            if (!lastFmWebSessionStore.hasSession()) {
+                _dailyMixGenError.value = if (lastFmWebSessionStore.isSessionExpired()) {
+                    "Your Last.fm session has expired. Please log in again in Settings."
+                } else {
+                    "Link your Last.fm account first in Settings."
+                }
                 return@launch
             }
+
+            val user = _uiState.value.username.ifBlank {
+                lastFmWebSessionStore.getUsername().ifBlank {
+                    userPreferencesRepository.lastfmUsernameFlow.first()
+                }
+            }.trim()
+            if (user.isEmpty()) {
+                _dailyMixGenError.value = "Link your Last.fm account first in Settings."
+                return@launch
+            }
+
             val generationStartedAtMs = android.os.SystemClock.elapsedRealtime()
             _dailyMixGenGenerating.value = true
             _dailyMixGenError.value = null
@@ -985,8 +891,6 @@ class SmartMixViewModel @Inject constructor(
             _dailyMixGenProgress.value = "Connecting to Last.fm..."
 
             try {
-                ensureLastFmInitialized()
-                // Step 1: Query Last.fm for tracks metadata
                 val lastFmTracks = withContext(Dispatchers.IO) {
                     when (mode) {
                         "top" -> fetchTopTracks(user, trackCount, timePeriod)
@@ -1022,10 +926,9 @@ class SmartMixViewModel @Inject constructor(
 
                 _dailyMixGenProgress.value = "Resolving tracks on YouTube Music (0/${lastFmTracks.size})..."
 
-                // Step 2: Resolve tracks to YouTube Music IDs
                 val resolvedSongs = mutableListOf<Song>()
-                val semaphore = Semaphore(3) // parallel resolution with concurrency limit
-                val deferreds = lastFmTracks.mapIndexed { _, track ->
+                val semaphore = Semaphore(3)
+                val deferreds = lastFmTracks.map { track ->
                     async(Dispatchers.IO) {
                         semaphore.withPermit {
                             val song = resolveTrackToYoutubeSong(track)
@@ -1046,7 +949,6 @@ class SmartMixViewModel @Inject constructor(
                     throw Exception("Could not find playable matches on YouTube Music.")
                 }
 
-                // Step 3: Insert songs into Room database
                 _dailyMixGenProgress.value = "Saving tracks to local database..."
                 withContext(Dispatchers.IO) {
                     musicRepository.insertYoutubeSongs(resolvedSongs)
@@ -1057,12 +959,15 @@ class SmartMixViewModel @Inject constructor(
                     kotlinx.coroutines.delay(remainingVisualMs)
                 }
 
-                // Step 4: ONLY set Daily Mix songs
                 _dailyMixGenProgress.value = "Updating Daily Mix songs..."
                 dailyMixStateHolder.setDailyMixSongs(resolvedSongs)
 
                 _dailyMixGenSuccess.value = true
                 _dailyMixGenProgress.value = "Success! Daily Mix updated."
+            } catch (e: LastFmWebClient.SessionExpiredException) {
+                Timber.w(e, "Last.fm session expired during Daily Mix generation")
+                _uiState.update { it.copy(isLastfmLoggedIn = false) }
+                _dailyMixGenError.value = e.message
             } catch (e: Exception) {
                 Timber.e(e, "Daily Mix Last.fm generation failed")
                 _dailyMixGenError.value = e.localizedMessage ?: "Unknown error"

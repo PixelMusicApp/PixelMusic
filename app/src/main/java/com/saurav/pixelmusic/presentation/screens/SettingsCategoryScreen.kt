@@ -2066,128 +2066,160 @@ fun SettingsCategoryScreen(
                             }
 
                             SettingsCategory.LASTFM -> {
-                                var isStartingBrowserAuth by remember { mutableStateOf(false) }
-                                var pendingWebToken by remember { mutableStateOf<String?>(null) }
-                                var pendingAuthUrl by remember { mutableStateOf<String?>(null) }
+                                var showLastFmLoginDialog by remember { mutableStateOf(false) }
+                                var loginUsernameInput by remember { mutableStateOf(uiState.lastfmUsername) }
+                                var loginPasswordInput by remember { mutableStateOf("") }
+                                var isLoggingIn by remember { mutableStateOf(false) }
+                                var loginError by remember { mutableStateOf<String?>(null) }
                                 val loginCoroutineScope = rememberCoroutineScope()
 
-                                LaunchedEffect(pendingWebToken) {
-                                    val token = pendingWebToken ?: return@LaunchedEffect
-                                    while (pendingWebToken == token) {
-                                        delay(2500L)
-                                        val sessionResult = playerViewModel.editionHooks.pollLastFmSession(
-                                            com.saurav.pixelmusic.BuildConfig.LASTFM_API_KEY,
-                                            com.saurav.pixelmusic.BuildConfig.LASTFM_SECRET,
-                                            token
-                                        )
-                                        sessionResult.fold(
-                                            onSuccess = { (sk, name) ->
-                                                settingsViewModel.setLastfmSession(sk)
-                                                settingsViewModel.setLastfmUsername(name)
-                                                settingsViewModel.setLastfmScrobblingEnabled(true)
-                                                pendingWebToken = null
-                                                pendingAuthUrl = null
-                                                Toast.makeText(context, context.getString(R.string.lastfm_login_success), Toast.LENGTH_SHORT).show()
-                                            },
-                                            onFailure = { throwable ->
-                                                val msg = throwable.localizedMessage.orEmpty()
-                                                val isWaitingForApproval =
-                                                    msg.contains("[Error 14]") ||
-                                                        msg.contains("not been authorized", ignoreCase = true) ||
-                                                        msg.contains("14")
-                                                if (!isWaitingForApproval && msg.isNotBlank()) {
-                                                    pendingWebToken = null
-                                                    pendingAuthUrl = null
-                                                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                val isWebLoggedIn = remember(uiState.lastfmUsername, showLastFmLoginDialog, isLoggingIn) {
+                                    playerViewModel.editionHooks.isLastFmWebLoggedIn()
+                                }
+                                val isSessionExpired = remember(uiState.lastfmUsername, showLastFmLoginDialog, isLoggingIn) {
+                                    playerViewModel.editionHooks.isLastFmSessionExpired()
+                                }
+
+                                if (showLastFmLoginDialog) {
+                                    AlertDialog(
+                                        onDismissRequest = {
+                                            if (!isLoggingIn) {
+                                                showLastFmLoginDialog = false
+                                                loginError = null
+                                            }
+                                        },
+                                        title = { Text(stringResource(R.string.lastfm_login_dialog_title)) },
+                                        text = {
+                                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                                Text(
+                                                    text = "Sign in with your Last.fm username (or email) and password.",
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                                OutlinedTextField(
+                                                    value = loginUsernameInput,
+                                                    onValueChange = {
+                                                        loginUsernameInput = it
+                                                        loginError = null
+                                                    },
+                                                    label = { Text(stringResource(R.string.lastfm_username)) },
+                                                    singleLine = true,
+                                                    enabled = !isLoggingIn,
+                                                    modifier = Modifier.fillMaxWidth()
+                                                )
+                                                OutlinedTextField(
+                                                    value = loginPasswordInput,
+                                                    onValueChange = {
+                                                        loginPasswordInput = it
+                                                        loginError = null
+                                                    },
+                                                    label = { Text(stringResource(R.string.lastfm_password)) },
+                                                    singleLine = true,
+                                                    enabled = !isLoggingIn,
+                                                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                                                    modifier = Modifier.fillMaxWidth()
+                                                )
+                                                if (!loginError.isNullOrBlank()) {
+                                                    Text(
+                                                        text = loginError!!,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.error
+                                                    )
                                                 }
                                             }
-                                        )
-                                    }
+                                        },
+                                        confirmButton = {
+                                            TextButton(
+                                                enabled = !isLoggingIn && loginUsernameInput.isNotBlank() && loginPasswordInput.isNotBlank(),
+                                                onClick = {
+                                                    isLoggingIn = true
+                                                    loginError = null
+                                                    loginCoroutineScope.launch {
+                                                        val result = playerViewModel.editionHooks.loginLastFm(
+                                                            loginUsernameInput.trim(),
+                                                            loginPasswordInput
+                                                        )
+                                                        isLoggingIn = false
+                                                        result.fold(
+                                                            onSuccess = { canonicalUsername ->
+                                                                settingsViewModel.setLastfmUsername(canonicalUsername)
+                                                                settingsViewModel.setLastfmScrobblingEnabled(true)
+                                                                loginPasswordInput = ""
+                                                                showLastFmLoginDialog = false
+                                                                Toast.makeText(
+                                                                    context,
+                                                                    context.getString(R.string.lastfm_login_success),
+                                                                    Toast.LENGTH_SHORT
+                                                                ).show()
+                                                            },
+                                                            onFailure = { throwable ->
+                                                                loginError = throwable.localizedMessage
+                                                                    ?: "Failed to log in to Last.fm"
+                                                            }
+                                                        )
+                                                    }
+                                                }
+                                            ) {
+                                                if (isLoggingIn) {
+                                                    CircularProgressIndicator(
+                                                        modifier = Modifier.size(16.dp),
+                                                        strokeWidth = 2.dp
+                                                    )
+                                                } else {
+                                                    Text(stringResource(R.string.lastfm_action_login))
+                                                }
+                                            }
+                                        },
+                                        dismissButton = {
+                                            TextButton(
+                                                enabled = !isLoggingIn,
+                                                onClick = {
+                                                    showLastFmLoginDialog = false
+                                                    loginError = null
+                                                }
+                                            ) {
+                                                Text(stringResource(android.R.string.cancel))
+                                            }
+                                        }
+                                    )
                                 }
 
                                 SettingsSubsection(title = stringResource(R.string.settings_accounts_row_title)) {
-                                    val isLoggedIn = uiState.lastfmSession.isNotEmpty()
                                     SettingsItem(
                                         title = when {
-                                            isLoggedIn -> stringResource(R.string.lastfm_logged_in_as, uiState.lastfmUsername)
-                                            isStartingBrowserAuth -> "Opening Browser…"
-                                            pendingWebToken != null -> "Waiting for Browser Approval…"
+                                            isWebLoggedIn -> stringResource(R.string.lastfm_logged_in_as, uiState.lastfmUsername)
+                                            isSessionExpired -> "Last.fm session expired"
                                             else -> stringResource(R.string.lastfm_not_logged_in)
                                         },
                                         subtitle = when {
-                                            isLoggedIn -> "Click to Log Out"
-                                            pendingWebToken != null -> "Tap 'Yes, allow access' in your browser (tap to reopen)"
-                                            else -> "Click to Log In and authorize scrobbling"
+                                            isWebLoggedIn -> "Click to Log Out"
+                                            isSessionExpired -> "Tap to log in again with your Last.fm username and password"
+                                            else -> "Click to Log In with your Last.fm username and password"
                                         },
                                         leadingIcon = {
                                             Icon(
                                                 imageVector = Icons.Outlined.Person,
                                                 contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.secondary
+                                                tint = if (isSessionExpired) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary
                                             )
                                         },
                                         trailingIcon = {
-                                            if (!isLoggedIn && (isStartingBrowserAuth || pendingWebToken != null)) {
-                                                CircularProgressIndicator(
-                                                    modifier = Modifier.size(20.dp),
-                                                    strokeWidth = 2.dp
-                                                )
-                                            } else {
-                                                Icon(
-                                                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                                                    contentDescription = null,
-                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
-                                            }
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
                                         },
                                         onClick = {
-                                            if (isLoggedIn) {
-                                                pendingWebToken = null
-                                                pendingAuthUrl = null
+                                            if (isWebLoggedIn) {
                                                 settingsViewModel.setLastfmSession("")
                                                 settingsViewModel.setLastfmUsername("")
                                                 playerViewModel.editionHooks.clearLastFmSession()
                                                 Toast.makeText(context, "Logged out from Last.fm", Toast.LENGTH_SHORT).show()
-                                            } else if (pendingWebToken != null && !pendingAuthUrl.isNullOrBlank()) {
-                                                runCatching {
-                                                    context.startActivity(Intent(Intent.ACTION_VIEW, pendingAuthUrl!!.toUri()))
-                                                }.onFailure {
-                                                    Toast.makeText(context, "Could not open browser for Last.fm authorization", Toast.LENGTH_SHORT).show()
-                                                }
-                                            } else if (!isStartingBrowserAuth) {
-                                                isStartingBrowserAuth = true
-                                                loginCoroutineScope.launch {
-                                                    val authResult = playerViewModel.editionHooks.startLastFmAuth(
-                                                        com.saurav.pixelmusic.BuildConfig.LASTFM_API_KEY,
-                                                        com.saurav.pixelmusic.BuildConfig.LASTFM_SECRET
-                                                    )
-                                                    authResult.fold(
-                                                        onSuccess = { tokenAndUrl ->
-                                                            isStartingBrowserAuth = false
-                                                            val parts = tokenAndUrl.split("|", limit = 2)
-                                                            val token = parts.getOrNull(0).orEmpty()
-                                                            val authUrl = parts.getOrNull(1)
-                                                                ?: "https://www.last.fm/api/auth/?api_key=${com.saurav.pixelmusic.BuildConfig.LASTFM_API_KEY}&token=$token"
-                                                            pendingWebToken = token
-                                                            pendingAuthUrl = authUrl
-                                                            runCatching {
-                                                                context.startActivity(Intent(Intent.ACTION_VIEW, authUrl.toUri()))
-                                                            }.onFailure {
-                                                                pendingWebToken = null
-                                                                pendingAuthUrl = null
-                                                                Toast.makeText(context, "Could not open browser for Last.fm authorization", Toast.LENGTH_SHORT).show()
-                                                            }
-                                                        },
-                                                        onFailure = { throwable ->
-                                                            isStartingBrowserAuth = false
-                                                            Toast.makeText(
-                                                                context,
-                                                                throwable.localizedMessage ?: "Failed to start browser login",
-                                                                Toast.LENGTH_SHORT
-                                                            ).show()
-                                                        }
-                                                    )
-                                                }
+                                            } else {
+                                                loginUsernameInput = uiState.lastfmUsername
+                                                loginError = null
+                                                showLastFmLoginDialog = true
                                             }
                                         }
                                     )

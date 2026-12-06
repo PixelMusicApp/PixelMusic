@@ -46,6 +46,7 @@ class AccountsViewModel @Inject constructor(
     private val syncManager: com.saurav.pixelmusic.data.worker.SyncManager,
     private val youtubeLibrarySyncManager: com.saurav.pixelmusic.data.worker.YouTubeLibrarySyncManager,
     private val userPreferencesRepository: UserPreferencesRepository,
+    private val lastFmWebSessionStore: com.saurav.pixelmusic.data.lastfm.LastFmWebSessionStore,
     @ApplicationContext private val context: Context
 ) : ViewModel() {
 
@@ -70,11 +71,11 @@ class AccountsViewModel @Inject constructor(
     }
 
     private val lastfmStateFlow = combine(
-        userPreferencesRepository.lastfmSessionFlow,
+        lastFmWebSessionStore.isLoggedInFlow,
         userPreferencesRepository.lastfmUsernameFlow,
         userPreferencesRepository.lastfmScrobblingEnabledFlow
-    ) { session, username, enabled ->
-        Triple(session.isNotEmpty(), username, enabled)
+    ) { loggedIn, username, enabled ->
+        Triple(loggedIn, username, enabled)
     }
 
     val uiState: StateFlow<AccountsUiState> = combine(
@@ -172,15 +173,10 @@ class AccountsViewModel @Inject constructor(
                             com.saurav.pixelmusic.utils.InnerTubeXPlayer.onAccountSessionChanged()
                         }
                         ExternalServiceAccount.LASTFM -> {
+                            lastFmWebSessionStore.clear()
                             userPreferencesRepository.setLastfmSession("")
                             userPreferencesRepository.setLastfmUsername("")
-                            userPreferencesRepository.setLastfmApiKey("")
-                            userPreferencesRepository.setLastfmApiSecret("")
                             com.saurav.pixelmusic.data.lastfm.LastFM.sessionKey = null
-                            com.saurav.pixelmusic.data.lastfm.LastFM.initialize(
-                                apiKey = com.saurav.pixelmusic.BuildConfig.LASTFM_API_KEY,
-                                secret = com.saurav.pixelmusic.BuildConfig.LASTFM_SECRET
-                            )
                         }
                     }
                 }
