@@ -37,6 +37,7 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.layout.ContentScale
@@ -406,7 +407,7 @@ fun MusicRecognitionOverlay(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
                     .padding(32.dp)
-                    .androidx.compose.ui.graphics.graphicsLayer {
+                    .graphicsLayer {
                         scaleX = orbZoomScale.value
                         scaleY = orbZoomScale.value
                         alpha = orbZoomAlpha.value
@@ -448,7 +449,7 @@ fun MusicRecognitionOverlay(
                         fontWeight = FontWeight.Bold,
                         color = textColor,
                         textAlign = TextAlign.Center,
-                        modifier = Modifier.androidx.compose.ui.graphics.graphicsLayer {
+                        modifier = Modifier.graphicsLayer {
                             alpha = orbLabelAlpha.value
                             translationY = orbLabelOffsetY.value
                         }
@@ -779,7 +780,6 @@ fun MusicRecognitionOverlay(
                     textAlign = TextAlign.Center
                 )
             }
-        }
         }
     }
 }
