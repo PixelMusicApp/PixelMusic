@@ -567,8 +567,8 @@ fun WrappedScreen(
                     AnimatedContent(
                         targetState = currentSlide.headerTitle,
                         transitionSpec = {
-                            fadeIn(tween(360, easing = FastOutSlowInEasing))
-                                .togetherWith(fadeOut(tween(220, easing = FastOutSlowInEasing)))
+                            fadeIn(tween(if (reducedMotion) 0 else 280, easing = WrappedEaseOut))
+                                .togetherWith(fadeOut(tween(if (reducedMotion) 0 else 180, easing = WrappedEaseOut)))
                         },
                         label = "slide_header"
                     ) { title ->
@@ -592,12 +592,16 @@ fun WrappedScreen(
                     AnimatedContent(
                         targetState = trackDisplay,
                         transitionSpec = {
-                            (fadeIn(tween(340, easing = FastOutSlowInEasing)) +
-                                slideInVertically(tween(340, easing = FastOutSlowInEasing)) { it / 2 })
-                                .togetherWith(
-                                    fadeOut(tween(200, easing = FastOutSlowInEasing)) +
-                                        slideOutVertically(tween(200, easing = FastOutSlowInEasing)) { -it / 2 }
-                                )
+                            if (reducedMotion) {
+                                fadeIn(tween(0)).togetherWith(fadeOut(tween(0)))
+                            } else {
+                                (fadeIn(tween(280, easing = WrappedEaseOut)) +
+                                    slideInVertically(tween(280, easing = WrappedEaseOut)) { it / 2 })
+                                    .togetherWith(
+                                        fadeOut(tween(180, easing = WrappedEaseOut)) +
+                                            slideOutVertically(tween(180, easing = WrappedEaseOut)) { -it / 2 }
+                                    )
+                            }
                         },
                         label = "wrapped_track_banner"
                     ) { label ->
@@ -872,10 +876,14 @@ fun WrappedScreen(
                                     savedPlaylistId = uiState.savedPlaylistId,
                                     onReplay = {
                                         scope.launch {
-                                            pagerState.animateScrollToPage(
-                                                page = 0,
-                                                animationSpec = tween(720, easing = FastOutSlowInEasing)
-                                            )
+                                            if (reducedMotion) {
+                                                pagerState.scrollToPage(0)
+                                            } else {
+                                                pagerState.animateScrollToPage(
+                                                    page = 0,
+                                                    animationSpec = tween(560, easing = WrappedEaseInOut)
+                                                )
+                                            }
                                         }
                                     },
                                     onSaveImage = {
@@ -1729,11 +1737,16 @@ private fun PodiumSongStorySlide(
 
 @Composable
 private fun TopSongStorySlide(summary: WrappedSummary, palette: SlidePalette, isSettled: Boolean, isOffScreen: Boolean) {
+    val reducedMotion = rememberReducedMotion()
     val topSong = summary.topSongs.firstOrNull()
     val revealed = rememberSlideRevealState(isSettled, isOffScreen, summary.year)
     val entryScale = animateFloatAsState(
-        targetValue = if (revealed) 1f else 0.78f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow),
+        targetValue = if (revealed || reducedMotion) 1f else 0.90f,
+        animationSpec = if (reducedMotion) {
+            tween(140, easing = WrappedEaseOut)
+        } else {
+            spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow)
+        },
         label = "top_song_entry"
     )
     val artShape = MaterialShapes.SoftBurst.toShape()
@@ -1746,8 +1759,8 @@ private fun TopSongStorySlide(summary: WrappedSummary, palette: SlidePalette, is
         verticalArrangement = Arrangement.Center
     ) {
         AnimatedVisibility(
-            visible = revealed,
-            enter = fadeIn(tween(420, easing = FastOutSlowInEasing))
+            visible = revealed || reducedMotion,
+            enter = fadeIn(tween(if (reducedMotion) 0 else 280, easing = WrappedEaseOut))
         ) {
             StoryBadgePill("Your song of ${summary.year}", palette)
         }
@@ -1764,7 +1777,7 @@ private fun TopSongStorySlide(summary: WrappedSummary, palette: SlidePalette, is
                 size = 216.dp,
                 haloColor = palette.cardBg,
                 backgroundColor = palette.background,
-                reducedMotion = rememberReducedMotion(),
+                reducedMotion = reducedMotion,
                 modifier = Modifier.graphicsLayer {
                     scaleX = entryScale.value
                     scaleY = entryScale.value
@@ -1781,9 +1794,13 @@ private fun TopSongStorySlide(summary: WrappedSummary, palette: SlidePalette, is
             }
             Spacer(modifier = Modifier.height(28.dp))
             AnimatedVisibility(
-                visible = revealed,
-                enter = fadeIn(tween(550, delayMillis = 140, easing = FastOutSlowInEasing)) +
-                    slideInVertically(initialOffsetY = { it / 2 }, animationSpec = tween(580, delayMillis = 140, easing = FastOutSlowInEasing))
+                visible = revealed || reducedMotion,
+                enter = if (reducedMotion) {
+                    fadeIn(tween(0))
+                } else {
+                    fadeIn(tween(360, delayMillis = 90, easing = WrappedEaseOut)) +
+                        slideInVertically(initialOffsetY = { it / 3 }, animationSpec = tween(400, delayMillis = 90, easing = WrappedEaseOut))
+                }
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
@@ -1793,7 +1810,8 @@ private fun TopSongStorySlide(summary: WrappedSummary, palette: SlidePalette, is
                         color = palette.onBackground,
                         textAlign = TextAlign.Center,
                         maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.semantics { heading() }
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
@@ -1806,7 +1824,7 @@ private fun TopSongStorySlide(summary: WrappedSummary, palette: SlidePalette, is
                     Surface(shape = CircleShape, color = palette.cardBg) {
                         Text(
                             text = "${topSong.playCount} plays · ${formatListeningDurationCompact(topSong.totalDurationMs)}",
-                            style = MaterialTheme.typography.labelLarge,
+                            style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
                             fontWeight = FontWeight.Bold,
                             color = palette.onCard,
                             modifier = Modifier.padding(horizontal = 18.dp, vertical = 9.dp)
@@ -1827,6 +1845,7 @@ private fun TopSongsStorySlide(
     activeSongId: String?,
     onPlaySong: (SongPlaybackSummary) -> Unit
 ) {
+    val reducedMotion = rememberReducedMotion()
     val visible = rememberSlideRevealState(isSettled, isOffScreen, summary.year)
     val topSongs = remember(summary.topSongs) { summary.topSongs.take(5) }
     val maxDuration = remember(topSongs) { topSongs.maxOfOrNull { it.totalDurationMs }?.coerceAtLeast(1L) ?: 1L }
@@ -1843,7 +1862,8 @@ private fun TopSongsStorySlide(
             text = "The songs you\ncouldn't skip",
             style = MaterialTheme.typography.displayMedium.copy(fontSize = 36.sp, lineHeight = 40.sp),
             fontWeight = FontWeight.ExtraBold,
-            color = palette.onBackground
+            color = palette.onBackground,
+            modifier = Modifier.semantics { heading() }
         )
         Spacer(modifier = Modifier.height(4.dp))
         Column(verticalArrangement = Arrangement.spacedBy(ExpressiveGroupedCardSpacing)) {
@@ -1851,17 +1871,25 @@ private fun TopSongsStorySlide(
                 val isFirst = idx == 0
                 val targetFill = (song.totalDurationMs.toFloat() / maxDuration.toFloat()).coerceIn(0.12f, 1f)
                 val animatedFill = animateFloatAsState(
-                    targetValue = if (visible) targetFill else 0f,
-                    animationSpec = tween(durationMillis = 850, delayMillis = idx * 90, easing = FastOutSlowInEasing),
+                    targetValue = if (visible || reducedMotion) targetFill else 0f,
+                    animationSpec = tween(
+                        durationMillis = if (reducedMotion) 0 else 560,
+                        delayMillis = if (reducedMotion) 0 else idx * 55,
+                        easing = WrappedEaseOut
+                    ),
                     label = "top_song_fill_$idx"
                 )
                 AnimatedVisibility(
-                    visible = visible,
-                    enter = fadeIn(tween(520, delayMillis = idx * 85, easing = FastOutSlowInEasing)) +
-                        slideInVertically(
-                            initialOffsetY = { it / 3 },
-                            animationSpec = tween(580, delayMillis = idx * 85, easing = FastOutSlowInEasing)
-                        )
+                    visible = visible || reducedMotion,
+                    enter = if (reducedMotion) {
+                        fadeIn(tween(0))
+                    } else {
+                        fadeIn(tween(320, delayMillis = idx * 55, easing = WrappedEaseOut)) +
+                            slideInVertically(
+                                initialOffsetY = { it / 4 },
+                                animationSpec = tween(360, delayMillis = idx * 55, easing = WrappedEaseOut)
+                            )
+                    }
                 ) {
                     val isCurrentlyPlaying = song.songId == activeSongId
                     Surface(
@@ -1943,6 +1971,7 @@ private fun TopSongsStorySlide(
 
 @Composable
 private fun ArtistDeckStorySlide(summary: WrappedSummary, palette: SlidePalette, isSettled: Boolean, isOffScreen: Boolean) {
+    val reducedMotion = rememberReducedMotion()
     val revealed = rememberSlideRevealState(isSettled, isOffScreen, summary.year)
     val artists = remember(summary.topArtists) { summary.topArtists.take(5) }
     val totalListeningMs = summary.totalDurationMs.coerceAtLeast(1L)
@@ -1971,10 +2000,12 @@ private fun ArtistDeckStorySlide(summary: WrappedSummary, palette: SlidePalette,
     fun cycleToNextCard(directionUp: Boolean = true) {
         if (artists.size <= 1) return
         scope.launch {
-            dragOffsetY.animateTo(
-                targetValue = if (directionUp) -flyOutPx else flyOutPx,
-                animationSpec = tween(durationMillis = 210, easing = FastOutSlowInEasing)
-            )
+            if (!reducedMotion) {
+                dragOffsetY.animateTo(
+                    targetValue = if (directionUp) -flyOutPx else flyOutPx,
+                    animationSpec = tween(durationMillis = 200, easing = WrappedEaseOut)
+                )
+            }
             selectedIdx = (selectedIdx + 1) % artists.size
             dragOffsetY.snapTo(0f)
         }
@@ -2463,16 +2494,25 @@ private fun TopArtistsStorySlide(summary: WrappedSummary, palette: SlidePalette,
                             it.artist.contains(artist.artist, ignoreCase = true)
                         }?.albumArtUri
                     }
+                    val reducedMotion = rememberReducedMotion()
                     val targetFill = (artist.totalDurationMs.toFloat() / maxDuration.toFloat()).coerceIn(0.10f, 1f)
                     val animatedFill = animateFloatAsState(
-                        targetValue = if (visible) targetFill else 0f,
-                        animationSpec = tween(durationMillis = 820, delayMillis = (idx + 1) * 90, easing = FastOutSlowInEasing),
+                        targetValue = if (visible || reducedMotion) targetFill else 0f,
+                        animationSpec = tween(
+                            durationMillis = if (reducedMotion) 0 else 540,
+                            delayMillis = if (reducedMotion) 0 else (idx + 1) * 55,
+                            easing = WrappedEaseOut
+                        ),
                         label = "artist_fill_$idx"
                     )
                     AnimatedVisibility(
-                        visible = visible,
-                        enter = fadeIn(tween(520, delayMillis = idx * 90, easing = FastOutSlowInEasing)) +
-                            slideInVertically(initialOffsetY = { it / 3 }, animationSpec = tween(560, delayMillis = idx * 90, easing = FastOutSlowInEasing))
+                        visible = visible || reducedMotion,
+                        enter = if (reducedMotion) {
+                            fadeIn(tween(0))
+                        } else {
+                            fadeIn(tween(320, delayMillis = idx * 55, easing = WrappedEaseOut)) +
+                                slideInVertically(initialOffsetY = { it / 4 }, animationSpec = tween(360, delayMillis = idx * 55, easing = WrappedEaseOut))
+                        }
                     ) {
                         Surface(
                             shape = expressiveGroupedCardShape(idx, otherArtists.size),
@@ -2528,11 +2568,16 @@ private fun TopArtistsStorySlide(summary: WrappedSummary, palette: SlidePalette,
 
 @Composable
 private fun TopAlbumsStorySlide(summary: WrappedSummary, palette: SlidePalette, isSettled: Boolean, isOffScreen: Boolean) {
+    val reducedMotion = rememberReducedMotion()
     val topAlbum = summary.topAlbums.firstOrNull()
     val revealed = rememberSlideRevealState(isSettled, isOffScreen, summary.year)
     val heroScale = animateFloatAsState(
-        targetValue = if (revealed) 1f else 0.9f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessLow),
+        targetValue = if (revealed || reducedMotion) 1f else 0.92f,
+        animationSpec = if (reducedMotion) {
+            tween(140, easing = WrappedEaseOut)
+        } else {
+            spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessLow)
+        },
         label = "top_album_scale"
     )
     Column(
@@ -2615,13 +2660,13 @@ private fun TopAlbumsStorySlide(summary: WrappedSummary, palette: SlidePalette, 
             ) {
                 summary.topAlbums.drop(1).take(3).forEachIndexed { idx, album ->
                     val cardAlpha by animateFloatAsState(
-                        targetValue = if (revealed) 1f else 0f,
-                        animationSpec = tween(360, delayMillis = 90 + idx * 50, easing = WrappedEaseOut),
+                        targetValue = if (revealed || reducedMotion) 1f else 0f,
+                        animationSpec = tween(if (reducedMotion) 0 else 320, delayMillis = if (reducedMotion) 0 else 80 + idx * 50, easing = WrappedEaseOut),
                         label = "album_card_alpha_$idx"
                     )
                     val cardScale by animateFloatAsState(
-                        targetValue = if (revealed) 1f else 0.92f,
-                        animationSpec = tween(380, delayMillis = 90 + idx * 50, easing = WrappedEaseOut),
+                        targetValue = if (revealed || reducedMotion) 1f else 0.92f,
+                        animationSpec = tween(if (reducedMotion) 0 else 340, delayMillis = if (reducedMotion) 0 else 80 + idx * 50, easing = WrappedEaseOut),
                         label = "album_card_scale_$idx"
                     )
                     Surface(
@@ -2672,6 +2717,7 @@ private fun TopAlbumsStorySlide(summary: WrappedSummary, palette: SlidePalette, 
 
 @Composable
 private fun GenresStorySlide(summary: WrappedSummary, palette: SlidePalette, isSettled: Boolean, isOffScreen: Boolean) {
+    val reducedMotion = rememberReducedMotion()
     val revealed = rememberSlideRevealState(isSettled, isOffScreen, summary.year)
     val topGenres = remember(summary.topGenres) { summary.topGenres.take(4) }
     val topGenre = topGenres.firstOrNull()?.genre
@@ -2714,11 +2760,24 @@ private fun GenresStorySlide(summary: WrappedSummary, palette: SlidePalette, isS
                 val share = ((genre.totalDurationMs.toFloat() / totalGenreMs.toFloat()) * 100f).roundToInt()
                 val targetFill = (genre.totalDurationMs.toFloat() / maxGenreMs.toFloat()).coerceIn(0.12f, 1f)
                 val animatedFill = animateFloatAsState(
-                    targetValue = if (revealed) targetFill else 0f,
-                    animationSpec = tween(880, delayMillis = idx * 85, easing = FastOutSlowInEasing),
+                    targetValue = if (revealed || reducedMotion) targetFill else 0f,
+                    animationSpec = tween(
+                        durationMillis = if (reducedMotion) 0 else 560,
+                        delayMillis = if (reducedMotion) 0 else idx * 55,
+                        easing = WrappedEaseOut
+                    ),
                     label = "genre_fill_$idx"
                 )
                 val isFirst = idx == 0
+                AnimatedVisibility(
+                    visible = revealed || reducedMotion,
+                    enter = if (reducedMotion) {
+                        fadeIn(tween(0))
+                    } else {
+                        fadeIn(tween(300, delayMillis = idx * 55, easing = WrappedEaseOut)) +
+                            slideInVertically(initialOffsetY = { it / 4 }, animationSpec = tween(340, delayMillis = idx * 55, easing = WrappedEaseOut))
+                    }
+                ) {
                 Surface(
                     shape = expressiveGroupedCardShape(idx, topGenres.size),
                     color = palette.onBackground.copy(alpha = 0.08f),
@@ -2751,6 +2810,7 @@ private fun GenresStorySlide(summary: WrappedSummary, palette: SlidePalette, isS
                         )
                     }
                 }
+                }
             }
         }
         }
@@ -2759,10 +2819,11 @@ private fun GenresStorySlide(summary: WrappedSummary, palette: SlidePalette, isS
 
 @Composable
 private fun ListeningClockStorySlide(summary: WrappedSummary, palette: SlidePalette, isSettled: Boolean, isOffScreen: Boolean) {
+    val reducedMotion = rememberReducedMotion()
     val revealed = rememberSlideRevealState(isSettled, isOffScreen, summary.year)
     val sweepProgress by animateFloatAsState(
-        targetValue = if (revealed) 1f else 0f,
-        animationSpec = tween(1300, easing = FastOutSlowInEasing),
+        targetValue = if (revealed || reducedMotion) 1f else 0f,
+        animationSpec = tween(if (reducedMotion) 0 else 760, easing = WrappedEaseOut),
         label = "clock_rays"
     )
     val hourly = if (summary.hourlyDurationsMs.size == 24) summary.hourlyDurationsMs else List(24) { 0L }
@@ -2907,25 +2968,26 @@ private fun ListeningClockStorySlide(summary: WrappedSummary, palette: SlidePale
 
 @Composable
 private fun HabitsStorySlide(summary: WrappedSummary, palette: SlidePalette, isSettled: Boolean, isOffScreen: Boolean) {
+    val reducedMotion = rememberReducedMotion()
     val revealed = rememberSlideRevealState(isSettled, isOffScreen, summary.year)
     val animatedActiveDays by animateIntAsState(
-        targetValue = if (revealed) summary.activeDays else 0,
-        animationSpec = tween(900, easing = FastOutSlowInEasing),
+        targetValue = if (revealed || reducedMotion) summary.activeDays else 0,
+        animationSpec = tween(if (reducedMotion) 0 else 640, easing = WrappedEaseOut),
         label = "habits_days"
     )
     val animatedStreak by animateIntAsState(
-        targetValue = if (revealed) summary.longestStreakDays else 0,
-        animationSpec = tween(900, delayMillis = 80, easing = FastOutSlowInEasing),
+        targetValue = if (revealed || reducedMotion) summary.longestStreakDays else 0,
+        animationSpec = tween(if (reducedMotion) 0 else 640, delayMillis = if (reducedMotion) 0 else 55, easing = WrappedEaseOut),
         label = "habits_streak"
     )
     val animatedSessions by animateIntAsState(
-        targetValue = if (revealed) summary.totalSessions else 0,
-        animationSpec = tween(950, delayMillis = 160, easing = FastOutSlowInEasing),
+        targetValue = if (revealed || reducedMotion) summary.totalSessions else 0,
+        animationSpec = tween(if (reducedMotion) 0 else 680, delayMillis = if (reducedMotion) 0 else 110, easing = WrappedEaseOut),
         label = "habits_sessions"
     )
     val animatedUniqueSongs by animateIntAsState(
-        targetValue = if (revealed) summary.uniqueSongs else 0,
-        animationSpec = tween(950, delayMillis = 220, easing = FastOutSlowInEasing),
+        targetValue = if (revealed || reducedMotion) summary.uniqueSongs else 0,
+        animationSpec = tween(if (reducedMotion) 0 else 680, delayMillis = if (reducedMotion) 0 else 160, easing = WrappedEaseOut),
         label = "habits_unique"
     )
 
@@ -2942,13 +3004,18 @@ private fun HabitsStorySlide(summary: WrappedSummary, palette: SlidePalette, isS
             text = "How you listened",
             style = MaterialTheme.typography.displayMedium.copy(fontSize = 36.sp, lineHeight = 40.sp),
             fontWeight = FontWeight.ExtraBold,
-            color = palette.onBackground
+            color = palette.onBackground,
+            modifier = Modifier.semantics { heading() }
         )
         Spacer(modifier = Modifier.height(22.dp))
         AnimatedVisibility(
-            visible = revealed,
-            enter = fadeIn(tween(500, easing = FastOutSlowInEasing)) +
-                slideInVertically(initialOffsetY = { it / 3 }, animationSpec = tween(550, easing = FastOutSlowInEasing))
+            visible = revealed || reducedMotion,
+            enter = if (reducedMotion) {
+                fadeIn(tween(0))
+            } else {
+                fadeIn(tween(340, easing = WrappedEaseOut)) +
+                    slideInVertically(initialOffsetY = { it / 4 }, animationSpec = tween(380, easing = WrappedEaseOut))
+            }
         ) {
             Row(
                 modifier = Modifier
@@ -2972,7 +3039,7 @@ private fun HabitsStorySlide(summary: WrappedSummary, palette: SlidePalette, isS
                     ) {
                         Text(
                             text = "$animatedActiveDays",
-                            style = MaterialTheme.typography.displayMedium.copy(fontSize = 42.sp, lineHeight = 46.sp),
+                            style = MaterialTheme.typography.displayMedium.copy(fontSize = 42.sp, lineHeight = 46.sp, fontFeatureSettings = "tnum"),
                             fontWeight = FontWeight.ExtraBold,
                             color = palette.onPill
                         )
@@ -2999,7 +3066,7 @@ private fun HabitsStorySlide(summary: WrappedSummary, palette: SlidePalette, isS
                     ) {
                         Text(
                             text = "$animatedStreak",
-                            style = MaterialTheme.typography.displayMedium.copy(fontSize = 42.sp, lineHeight = 46.sp),
+                            style = MaterialTheme.typography.displayMedium.copy(fontSize = 42.sp, lineHeight = 46.sp, fontFeatureSettings = "tnum"),
                             fontWeight = FontWeight.ExtraBold,
                             color = palette.onCard
                         )
@@ -3014,9 +3081,13 @@ private fun HabitsStorySlide(summary: WrappedSummary, palette: SlidePalette, isS
         }
         Spacer(modifier = Modifier.height(12.dp))
         AnimatedVisibility(
-            visible = revealed,
-            enter = fadeIn(tween(520, delayMillis = 120, easing = FastOutSlowInEasing)) +
-                slideInVertically(initialOffsetY = { it / 3 }, animationSpec = tween(560, delayMillis = 120, easing = FastOutSlowInEasing))
+            visible = revealed || reducedMotion,
+            enter = if (reducedMotion) {
+                fadeIn(tween(0))
+            } else {
+                fadeIn(tween(340, delayMillis = 70, easing = WrappedEaseOut)) +
+                    slideInVertically(initialOffsetY = { it / 4 }, animationSpec = tween(380, delayMillis = 70, easing = WrappedEaseOut))
+            }
         ) {
             Row(
                 modifier = Modifier
@@ -3067,7 +3138,7 @@ private fun HabitsStorySlide(summary: WrappedSummary, palette: SlidePalette, isS
                     ) {
                         Text(
                             text = "$animatedSessions",
-                            style = MaterialTheme.typography.displayMedium.copy(fontSize = 36.sp, lineHeight = 40.sp),
+                            style = MaterialTheme.typography.displayMedium.copy(fontSize = 36.sp, lineHeight = 40.sp, fontFeatureSettings = "tnum"),
                             fontWeight = FontWeight.ExtraBold,
                             color = palette.onCard
                         )
@@ -3082,9 +3153,13 @@ private fun HabitsStorySlide(summary: WrappedSummary, palette: SlidePalette, isS
         }
         Spacer(modifier = Modifier.height(12.dp))
         AnimatedVisibility(
-            visible = revealed,
-            enter = fadeIn(tween(540, delayMillis = 220, easing = FastOutSlowInEasing)) +
-                slideInVertically(initialOffsetY = { it / 3 }, animationSpec = tween(580, delayMillis = 220, easing = FastOutSlowInEasing))
+            visible = revealed || reducedMotion,
+            enter = if (reducedMotion) {
+                fadeIn(tween(0))
+            } else {
+                fadeIn(tween(340, delayMillis = 140, easing = WrappedEaseOut)) +
+                    slideInVertically(initialOffsetY = { it / 4 }, animationSpec = tween(380, delayMillis = 140, easing = WrappedEaseOut))
+            }
         ) {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
@@ -3098,7 +3173,7 @@ private fun HabitsStorySlide(summary: WrappedSummary, palette: SlidePalette, isS
                 ) {
                     Text(
                         text = "$animatedUniqueSongs",
-                        style = MaterialTheme.typography.headlineMedium.copy(fontSize = 34.sp),
+                        style = MaterialTheme.typography.headlineMedium.copy(fontSize = 34.sp, fontFeatureSettings = "tnum"),
                         fontWeight = FontWeight.ExtraBold,
                         color = palette.onCard
                     )
@@ -3115,20 +3190,25 @@ private fun HabitsStorySlide(summary: WrappedSummary, palette: SlidePalette, isS
 
 @Composable
 private fun MilestonesStorySlide(summary: WrappedSummary, palette: SlidePalette, isSettled: Boolean, isOffScreen: Boolean) {
+    val reducedMotion = rememberReducedMotion()
     val revealed = rememberSlideRevealState(isSettled, isOffScreen, summary.year)
     val animatedAge by animateIntAsState(
-        targetValue = if (revealed) summary.listeningAge else 0,
-        animationSpec = tween(950, easing = FastOutSlowInEasing),
+        targetValue = if (revealed || reducedMotion) summary.listeningAge else 0,
+        animationSpec = tween(if (reducedMotion) 0 else 640, easing = WrappedEaseOut),
         label = "milestone_age"
     )
     val animatedPlays by animateIntAsState(
-        targetValue = if (revealed) summary.totalPlayCount else 0,
-        animationSpec = tween(1050, delayMillis = 80, easing = FastOutSlowInEasing),
+        targetValue = if (revealed || reducedMotion) summary.totalPlayCount else 0,
+        animationSpec = tween(if (reducedMotion) 0 else 680, delayMillis = if (reducedMotion) 0 else 60, easing = WrappedEaseOut),
         label = "milestone_plays"
     )
     val badgeScale = animateFloatAsState(
-        targetValue = if (revealed) 1f else 0.78f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow),
+        targetValue = if (revealed || reducedMotion) 1f else 0.90f,
+        animationSpec = if (reducedMotion) {
+            tween(140, easing = WrappedEaseOut)
+        } else {
+            spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow)
+        },
         label = "milestone_badge_scale"
     )
     val ageShape = MaterialShapes.Gem.toShape()
@@ -3148,7 +3228,7 @@ private fun MilestonesStorySlide(summary: WrappedSummary, palette: SlidePalette,
             size = 152.dp,
             haloColor = palette.pillBg,
             backgroundColor = palette.background,
-            reducedMotion = rememberReducedMotion(),
+            reducedMotion = reducedMotion,
             modifier = Modifier.graphicsLayer {
                 scaleX = badgeScale.value
                 scaleY = badgeScale.value
@@ -3237,7 +3317,7 @@ private fun MilestonesStorySlide(summary: WrappedSummary, palette: SlidePalette,
                 ) {
                     Text(
                         text = "$animatedPlays",
-                        style = MaterialTheme.typography.headlineSmall,
+                        style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum"),
                         fontWeight = FontWeight.ExtraBold,
                         color = palette.onCard
                     )
@@ -3254,10 +3334,15 @@ private fun MilestonesStorySlide(summary: WrappedSummary, palette: SlidePalette,
 
 @Composable
 private fun PersonalityStorySlide(summary: WrappedSummary, palette: SlidePalette, isSettled: Boolean, isOffScreen: Boolean) {
+    val reducedMotion = rememberReducedMotion()
     val revealed = rememberSlideRevealState(isSettled, isOffScreen, summary.year)
     val badgeScale = animateFloatAsState(
-        targetValue = if (revealed) 1f else 0.72f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow),
+        targetValue = if (revealed || reducedMotion) 1f else 0.88f,
+        animationSpec = if (reducedMotion) {
+            tween(140, easing = WrappedEaseOut)
+        } else {
+            spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow)
+        },
         label = "personality_badge_scale"
     )
     val badgeShape = MaterialShapes.Clover8Leaf.toShape()
@@ -3276,7 +3361,7 @@ private fun PersonalityStorySlide(summary: WrappedSummary, palette: SlidePalette
             size = 156.dp,
             haloColor = palette.cardBg,
             backgroundColor = palette.background,
-            reducedMotion = rememberReducedMotion(),
+            reducedMotion = reducedMotion,
             modifier = Modifier.graphicsLayer {
                 scaleX = badgeScale.value
                 scaleY = badgeScale.value
@@ -3299,9 +3384,13 @@ private fun PersonalityStorySlide(summary: WrappedSummary, palette: SlidePalette
         }
         Spacer(modifier = Modifier.height(28.dp))
         AnimatedVisibility(
-            visible = revealed,
-            enter = fadeIn(tween(520, delayMillis = 140, easing = FastOutSlowInEasing)) +
-                slideInVertically(initialOffsetY = { it / 2 }, animationSpec = tween(560, delayMillis = 140, easing = FastOutSlowInEasing))
+            visible = revealed || reducedMotion,
+            enter = if (reducedMotion) {
+                fadeIn(tween(0))
+            } else {
+                fadeIn(tween(360, delayMillis = 90, easing = WrappedEaseOut)) +
+                    slideInVertically(initialOffsetY = { it / 3 }, animationSpec = tween(400, delayMillis = 90, easing = WrappedEaseOut))
+            }
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
@@ -3340,10 +3429,15 @@ private fun PlaylistRevealStorySlide(
     savedPlaylistId: String?,
     onSavePlaylist: () -> Unit
 ) {
+    val reducedMotion = rememberReducedMotion()
     val revealed = rememberSlideRevealState(isSettled, isOffScreen, summary.year)
     val coverScale = animateFloatAsState(
-        targetValue = if (revealed) 1f else 0.84f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow),
+        targetValue = if (revealed || reducedMotion) 1f else 0.90f,
+        animationSpec = if (reducedMotion) {
+            tween(140, easing = WrappedEaseOut)
+        } else {
+            spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow)
+        },
         label = "playlist_cover_scale"
     )
     val collageArt = remember(summary.topSongs) { summary.topSongs.take(4).map { it.albumArtUri } }
