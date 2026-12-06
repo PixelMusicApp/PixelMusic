@@ -304,7 +304,8 @@ fun MusicRecognitionOverlay(
             }.getOrDefault(false)
         }
         val orbEaseOut = remember { androidx.compose.animation.core.CubicBezierEasing(0.23f, 1f, 0.32f, 1f) }
-        val orbZoomScale = remember { Animatable(0.84f) }
+        val orbAppearProgress = remember { Animatable(0f) }
+        val orbZoomScale = remember { Animatable(0.88f) }
         val orbZoomAlpha = remember { Animatable(0f) }
         val orbLabelAlpha = remember { Animatable(0f) }
         val orbLabelOffsetY = remember { Animatable(with(density) { 14.dp.toPx() }) }
@@ -312,37 +313,45 @@ fun MusicRecognitionOverlay(
             when (status) {
                 is RecognitionStatus.Listening -> {
                     if (reducedMotion) {
+                        orbAppearProgress.snapTo(1f)
                         orbZoomScale.snapTo(1f)
                         orbZoomAlpha.snapTo(1f)
                         orbLabelAlpha.snapTo(1f)
                         orbLabelOffsetY.snapTo(0f)
                     } else {
-                        orbZoomScale.snapTo(0.84f)
+                        orbAppearProgress.snapTo(0f)
+                        orbZoomScale.snapTo(0.88f)
                         orbZoomAlpha.snapTo(0f)
                         orbLabelAlpha.snapTo(0f)
                         orbLabelOffsetY.snapTo(with(density) { 14.dp.toPx() })
                         launch {
+                            orbAppearProgress.animateTo(
+                                targetValue = 1f,
+                                animationSpec = tween(durationMillis = 640, easing = orbEaseOut)
+                            )
+                        }
+                        launch {
                             orbZoomScale.animateTo(
                                 targetValue = 1f,
-                                animationSpec = spring(dampingRatio = 0.82f, stiffness = 210f)
+                                animationSpec = spring(dampingRatio = 0.84f, stiffness = 200f)
                             )
                         }
                         launch {
                             orbZoomAlpha.animateTo(
                                 targetValue = 1f,
-                                animationSpec = tween(durationMillis = 500, easing = orbEaseOut)
+                                animationSpec = tween(durationMillis = 480, easing = orbEaseOut)
                             )
                         }
                         launch {
                             orbLabelAlpha.animateTo(
                                 targetValue = 1f,
-                                animationSpec = tween(durationMillis = 360, delayMillis = 120, easing = orbEaseOut)
+                                animationSpec = tween(durationMillis = 360, delayMillis = 130, easing = orbEaseOut)
                             )
                         }
                         launch {
                             orbLabelOffsetY.animateTo(
                                 targetValue = 0f,
-                                animationSpec = tween(durationMillis = 400, delayMillis = 120, easing = orbEaseOut)
+                                animationSpec = tween(durationMillis = 400, delayMillis = 130, easing = orbEaseOut)
                             )
                         }
                     }
@@ -373,7 +382,8 @@ fun MusicRecognitionOverlay(
                     }
                 }
                 else -> {
-                    orbZoomScale.snapTo(0.84f)
+                    orbAppearProgress.snapTo(0f)
+                    orbZoomScale.snapTo(0.88f)
                     orbZoomAlpha.snapTo(0f)
                     orbLabelAlpha.snapTo(0f)
                     orbLabelOffsetY.snapTo(with(density) { 14.dp.toPx() })
@@ -423,8 +433,8 @@ fun MusicRecognitionOverlay(
                     }
                     ThinkingOrb(
                         state = ThinkingOrbState.COMPOSING,
-                        initialState = if (reducedMotion) ThinkingOrbState.COMPOSING else ThinkingOrbState.BREATHING,
                         size = 188.dp,
+                        appearProgress = orbAppearProgress.value,
                         inkColor = Color.White,
                         paperColor = Color(0xFF2B2D38)
                     )
@@ -741,26 +751,35 @@ fun MusicRecognitionOverlay(
                 // Rendered above with zoom-out transition into Success
             }
 
-            else -> {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.padding(32.dp)
-                ) {
-                    ScannerButton(
-                        isListening = false,
-                        onClick = onScannerClick
-                    )
-                    Spacer(modifier = Modifier.height(36.dp))
-                    Text(
-                        text = "Tap to recognize",
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontFamily = GoogleSansRounded,
-                        fontWeight = FontWeight.Bold,
-                        color = textColor,
-                        textAlign = TextAlign.Center
-                    )
-                }
+            else -> Unit
+        }
+
+        androidx.compose.animation.AnimatedVisibility(
+            visible = status !is RecognitionStatus.Listening &&
+                status !is RecognitionStatus.Success &&
+                status !is RecognitionStatus.Error,
+            enter = androidx.compose.animation.fadeIn(tween(if (reducedMotion) 0 else 240, easing = orbEaseOut)),
+            exit = androidx.compose.animation.fadeOut(tween(if (reducedMotion) 0 else 180, easing = orbEaseOut))
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.padding(32.dp)
+            ) {
+                ScannerButton(
+                    isListening = false,
+                    onClick = onScannerClick
+                )
+                Spacer(modifier = Modifier.height(36.dp))
+                Text(
+                    text = "Tap to recognize",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontFamily = GoogleSansRounded,
+                    fontWeight = FontWeight.Bold,
+                    color = textColor,
+                    textAlign = TextAlign.Center
+                )
             }
+        }
         }
     }
 }

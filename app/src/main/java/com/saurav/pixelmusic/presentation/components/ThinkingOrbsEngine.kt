@@ -1013,18 +1013,18 @@ private fun fillOrbBuffer(
 @Composable
 fun ThinkingOrb(
     state: ThinkingOrbState = ThinkingOrbState.BREATHING,
-    initialState: ThinkingOrbState = state,
     size: Dp = 280.dp,
     preset: ThinkingOrbPresetSize = ThinkingOrbPresetSize.PX_64,
     speed: Double = 1.0,
     paused: Boolean = false,
+    appearProgress: Float = 1f,
     inkColor: Color = MaterialTheme.colorScheme.primary,
     paperColor: Color = MaterialTheme.colorScheme.surface,
     modifier: Modifier = Modifier
 ) {
-    var prevState by remember { mutableStateOf(initialState) }
+    var prevState by remember { mutableStateOf(state) }
     var targetState by remember { mutableStateOf(state) }
-    val morphProgress = remember { Animatable(if (initialState != state) 0f else 1f) }
+    val morphProgress = remember { Animatable(1f) }
 
     LaunchedEffect(state) {
         if (state != targetState) {
@@ -1034,14 +1034,6 @@ fun ThinkingOrb(
             morphProgress.animateTo(
                 targetValue = 1f,
                 animationSpec = tween(durationMillis = 820, easing = FastOutSlowInEasing)
-            )
-        } else if (morphProgress.value < 0.999f) {
-            morphProgress.animateTo(
-                targetValue = 1f,
-                animationSpec = tween(
-                    durationMillis = 760,
-                    easing = androidx.compose.animation.core.CubicBezierEasing(0.23f, 1f, 0.32f, 1f)
-                )
             )
         }
     }
@@ -1090,28 +1082,45 @@ fun ThinkingOrb(
         fillOrbBuffer(currScratch, currCache, currResolved.mode, logicalSize, tSec, currResolved.opts)
 
         if (m >= 0.999f || prevState == targetState) {
-            for (i in 0 until currScratch.lineCount) {
-                val lutIdx = (currScratch.lineW[i] * 0.35f * 64f).toInt().coerceIn(0, 64)
-                val alpha = (0.50f + 0.50f * currScratch.lineA[i]).coerceIn(0f, 1f)
-                val color = colorLut[lutIdx].copy(alpha = alpha)
-                drawLine(
-                    color = color,
-                    start = Offset(currScratch.lineX1[i] * density, currScratch.lineY1[i] * density),
-                    end = Offset(currScratch.lineX2[i] * density, currScratch.lineY2[i] * density),
-                    strokeWidth = currScratch.lineStroke[i] * strokeScale,
-                    cap = StrokeCap.Round
-                )
+            val form = appearProgress.coerceIn(0f, 1f)
+            val isForming = form < 0.999f
+            val centerPx = (logicalSize * 0.5f) * density
+            val spread = if (isForming) 1f + (1f - form) * 0.28f else 1f
+            val lineAlphaMul = if (isForming) form * form else 1f
+            val dotRadiusMul = if (isForming) 0.30f + 0.70f * form else 1f
+
+            if (lineAlphaMul > 0.01f) {
+                for (i in 0 until currScratch.lineCount) {
+                    val lutIdx = (currScratch.lineW[i] * 0.35f * 64f).toInt().coerceIn(0, 64)
+                    val alpha = ((0.50f + 0.50f * currScratch.lineA[i]) * lineAlphaMul).coerceIn(0f, 1f)
+                    val color = colorLut[lutIdx].copy(alpha = alpha)
+                    val x1 = centerPx + (currScratch.lineX1[i] * density - centerPx) * spread
+                    val y1 = centerPx + (currScratch.lineY1[i] * density - centerPx) * spread
+                    val x2 = centerPx + (currScratch.lineX2[i] * density - centerPx) * spread
+                    val y2 = centerPx + (currScratch.lineY2[i] * density - centerPx) * spread
+                    drawLine(
+                        color = color,
+                        start = Offset(x1, y1),
+                        end = Offset(x2, y2),
+                        strokeWidth = currScratch.lineStroke[i] * strokeScale * dotRadiusMul,
+                        cap = StrokeCap.Round
+                    )
+                }
             }
-            for (k in 0 until currScratch.dotCount) {
-                val idx = currScratch.order[k]
-                val lutIdx = (currScratch.dotW[idx] * 0.35f * 64f).toInt().coerceIn(0, 64)
-                val alpha = (0.50f + 0.50f * currScratch.dotA[idx]).coerceIn(0f, 1f)
-                val color = colorLut[lutIdx].copy(alpha = alpha)
-                drawCircle(
-                    color = color,
-                    radius = currScratch.dotR[idx] * dotScale,
-                    center = Offset(currScratch.dotX[idx] * density, currScratch.dotY[idx] * density)
-                )
+            if (form > 0.01f) {
+                for (k in 0 until currScratch.dotCount) {
+                    val idx = currScratch.order[k]
+                    val lutIdx = (currScratch.dotW[idx] * 0.35f * 64f).toInt().coerceIn(0, 64)
+                    val alpha = ((0.50f + 0.50f * currScratch.dotA[idx]) * form).coerceIn(0f, 1f)
+                    val color = colorLut[lutIdx].copy(alpha = alpha)
+                    val px = centerPx + (currScratch.dotX[idx] * density - centerPx) * spread
+                    val py = centerPx + (currScratch.dotY[idx] * density - centerPx) * spread
+                    drawCircle(
+                        color = color,
+                        radius = currScratch.dotR[idx] * dotScale * dotRadiusMul,
+                        center = Offset(px, py)
+                    )
+                }
             }
         } else {
             // Smooth particle-by-particle morph from prevState -> targetState
