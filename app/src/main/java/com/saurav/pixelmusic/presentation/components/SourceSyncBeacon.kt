@@ -218,19 +218,27 @@ half4 main(float2 fragCoord) {
     float env = smoothstep(0.0, 0.14, iTime) * (1.0 - smoothstep(0.68, 1.0, iTime));
     float strength = band * topThirdMask * env;
 
+    // Feather displacement smoothly to 0 at screen edges so sampling never hits
+    // out-of-bounds transparent-black pixels (which caused the sharp dark bar at y=0)
+    float edgeGuard = smoothstep(0.0, 0.04, uv.y)
+                    * smoothstep(0.0, 0.025, uv.x)
+                    * smoothstep(0.0, 0.025, 1.0 - uv.x);
+
     // Calm radial refraction vector in UV space
     float2 dir = normalize(scaledDiff + float2(0.0, 0.0001));
     float2 uvDir = float2(dir.x / max(aspect * 0.72, 0.001), dir.y);
-    float disp = strength * 0.015;
+    float disp = strength * 0.015 * edgeGuard;
 
-    // Refined chromatic aberration: delicate optical R/G/B split along the wave crest
-    float2 uvR = clamp(uv - uvDir * (disp * 1.24), float2(0.0), float2(1.0));
-    float2 uvG = clamp(uv - uvDir * (disp * 1.00), float2(0.0), float2(1.0));
-    float2 uvB = clamp(uv - uvDir * (disp * 0.76), float2(0.0), float2(1.0));
+    // Sample strictly inside interior pixel centers so Skia never reads transparent border texels
+    float2 minPx = float2(1.5, 1.5);
+    float2 maxPx = max(res - float2(1.5, 1.5), minPx);
+    float2 coordR = clamp((uv - uvDir * (disp * 1.24)) * res, minPx, maxPx);
+    float2 coordG = clamp((uv - uvDir * (disp * 1.00)) * res, minPx, maxPx);
+    float2 coordB = clamp((uv - uvDir * (disp * 0.76)) * res, minPx, maxPx);
 
-    half r = composable.eval(uvR * res).r;
-    half g = composable.eval(uvG * res).g;
-    half b = composable.eval(uvB * res).b;
+    half r = composable.eval(coordR).r;
+    half g = composable.eval(coordG).g;
+    half b = composable.eval(coordB).b;
     half a = composable.eval(fragCoord).a;
 
     // Subtle glassy prism sheen without white blowout
@@ -290,8 +298,8 @@ half4 main(float2 fragCoord) {
         isUpload
     ) * 0.42;
 
-    // Smooth spatial fade toward bottom of top-third and side edges
-    float bottomFade = 1.0 - smoothstep(0.45, 1.0, uv.y);
+    // Smooth spatial fade reaching exact 0 well before the bottom of the top-third canvas
+    float bottomFade = pow(1.0 - smoothstep(0.25, 0.90, uv.y), 1.5);
     float env = smoothstep(0.0, 0.14, uProgress) * (1.0 - smoothstep(0.70, 1.0, uProgress));
 
     half3 primaryHue = uColor.rgb;
@@ -300,9 +308,9 @@ half4 main(float2 fragCoord) {
 
     float alpha = clamp((crest * 0.30 + topWash * 0.45) * bottomFade * env, 0.0, 0.30);
 
-    // 8-bit dither to prevent gradient banding on OLED screens
-    float dither = (hash12(fragCoord) - 0.5) / 255.0;
-    half3 finalRgb = clamp(softGlow * half(alpha) + half3(dither), half3(0.0), half3(1.0));
+    // Valid premultiplied alpha + 8-bit dither only where visible (prevents light-mode edge seams)
+    float dither = ((hash12(fragCoord) - 0.5) / 255.0) * step(0.004, alpha);
+    half3 finalRgb = clamp(softGlow * half(alpha) + half3(dither), half3(0.0), half3(alpha));
     return half4(finalRgb, half(alpha));
 }
 """

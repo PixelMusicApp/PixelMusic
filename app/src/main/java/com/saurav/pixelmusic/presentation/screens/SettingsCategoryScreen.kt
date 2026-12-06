@@ -995,7 +995,8 @@ fun SettingsCategoryScreen(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
                                                     .padding(horizontal = 16.dp, vertical = 6.dp),
-                                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                                verticalAlignment = Alignment.CenterVertically
                                             ) {
                                                 androidx.compose.material3.FilledTonalButton(
                                                     onClick = {
@@ -1006,15 +1007,23 @@ fun SettingsCategoryScreen(
                                                             force = true
                                                         )
                                                     },
-                                                    modifier = Modifier.weight(1f)
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .height(44.dp),
+                                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp)
                                                 ) {
                                                     Icon(
                                                         painter = painterResource(R.drawable.rounded_download_24),
                                                         contentDescription = null,
-                                                        modifier = Modifier.size(18.dp)
+                                                        modifier = Modifier.size(16.dp)
                                                     )
-                                                    Spacer(modifier = Modifier.size(8.dp))
-                                                    Text(stringResource(R.string.setcat_source_sync_test_download))
+                                                    Spacer(modifier = Modifier.width(6.dp))
+                                                    Text(
+                                                        text = stringResource(R.string.setcat_source_sync_test_download),
+                                                        maxLines = 1,
+                                                        softWrap = false,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
                                                 }
                                                 androidx.compose.material3.FilledTonalButton(
                                                     onClick = {
@@ -1025,15 +1034,23 @@ fun SettingsCategoryScreen(
                                                             force = true
                                                         )
                                                     },
-                                                    modifier = Modifier.weight(1f)
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .height(44.dp),
+                                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp)
                                                 ) {
                                                     Icon(
                                                         painter = painterResource(R.drawable.rounded_playlist_add_24),
                                                         contentDescription = null,
-                                                        modifier = Modifier.size(18.dp)
+                                                        modifier = Modifier.size(16.dp)
                                                     )
-                                                    Spacer(modifier = Modifier.size(8.dp))
-                                                    Text(stringResource(R.string.setcat_source_sync_test_upload))
+                                                    Spacer(modifier = Modifier.width(6.dp))
+                                                    Text(
+                                                        text = stringResource(R.string.setcat_source_sync_test_upload),
+                                                        maxLines = 1,
+                                                        softWrap = false,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
                                                 }
                                             }
                                         }
