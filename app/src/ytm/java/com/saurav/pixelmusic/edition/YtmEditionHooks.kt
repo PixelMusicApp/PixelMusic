@@ -793,35 +793,77 @@ class YtmEditionHooks @Inject constructor(
     }
 
     override suspend fun saveInnerTubeTokens(cookieString: String, dataSyncId: String) {
-        val cleanDataSync = dataSyncId.trim().ifBlank { null }
-        YouTube.cookie = cookieString.ifBlank { null }
+        val parsed = com.saurav.pixelmusic.presentation.screens.youtube.InnerTubeTokenParser.parse(cookieString)
+        val cleanCookie = parsed.cookie
+        val cleanDataSync = parsed.dataSyncId.ifBlank { dataSyncId.trim() }.ifBlank { null }
+        val cleanVisitorData = parsed.visitorData.ifBlank { null }
+
+        if (cleanCookie.isNotBlank() && !com.saurav.pixelmusic.presentation.screens.youtube.InnerTubeTokenParser.isLikelyValidCookie(cleanCookie)) {
+            return
+        }
+
+        YouTube.cookie = cleanCookie.ifBlank { null }
         YouTube.dataSyncId = cleanDataSync
-        YouTube.visitorData = null
-        datastoreRepository.clearVisitorData()
-        if (cookieString.isNotBlank()) {
+        YouTube.visitorData = cleanVisitorData
+
+        val activeSlot = datastoreRepository.activeYtAccount.first()
+        val targetSlot = if (activeSlot in 1..com.saurav.pixelmusic.data.remote.youtube.MAX_YT_ACCOUNTS) activeSlot else 1
+
+        if (cleanCookie.isNotBlank()) {
+            datastoreRepository.saveYtAccountSession(
+                slot = targetSlot,
+                cookies = Cookies(cleanCookie),
+                dataSyncId = cleanDataSync,
+                name = parsed.accountName,
+                handle = parsed.accountHandle,
+                avatarUrl = ""
+            )
+            if (cleanVisitorData != null) {
+                datastoreRepository.saveVisitorData(cleanVisitorData, slot = targetSlot)
+            } else {
+                datastoreRepository.clearVisitorData(slot = targetSlot)
+            }
             YouTube.snapshotAccountAuth(
-                cookie = cookieString,
-                visitorData = null,
+                cookie = cleanCookie,
+                visitorData = cleanVisitorData,
                 dataSyncId = cleanDataSync,
             )
         } else {
+            datastoreRepository.clearVisitorData(slot = targetSlot)
+            datastoreRepository.saveCookies(Cookies(""))
+            datastoreRepository.saveDataSyncId("")
             YouTube.clearAccountAuthSnapshot()
         }
         com.saurav.pixelmusic.utils.InnerTubeXPlayer.onAccountSessionChanged()
-        datastoreRepository.saveCookies(Cookies(cookieString))
-        datastoreRepository.saveDataSyncId(cleanDataSync.orEmpty())
-        if (cookieString.isNotBlank()) {
+
+        if (cleanCookie.isNotBlank()) {
             withContext(Dispatchers.IO) {
                 runCatching {
+                    if (cleanDataSync == null || cleanVisitorData == null) {
+                        val (visitor, datasync) = YouTube.fetchAuthenticatedSessionMetadata()
+                        if (!datasync.isNullOrBlank() && YouTube.dataSyncId.isNullOrBlank()) {
+                            datastoreRepository.saveDataSyncId(datasync, slot = targetSlot)
+                            YouTube.dataSyncId = datasync
+                        }
+                        if (!visitor.isNullOrBlank() && YouTube.visitorData.isNullOrBlank()) {
+                            datastoreRepository.saveVisitorData(visitor, slot = targetSlot)
+                            YouTube.visitorData = visitor
+                        }
+                        if (!YouTube.cookie.isNullOrBlank()) {
+                            YouTube.snapshotAccountAuth()
+                        }
+                    }
                     val info = YouTube.accountInfo().getOrNull()
                     if (info != null && info.name.isNotBlank()) {
                         datastoreRepository.updateYtAccountProfile(
+                            slot = targetSlot,
                             name = info.name,
                             handle = info.channelHandle.orEmpty(),
                             avatarUrl = info.thumbnailUrl.orEmpty()
                         )
                     }
                 }
+                runCatching { youtubeLibrarySyncManager.get().syncNow() }
             }
         }
     }

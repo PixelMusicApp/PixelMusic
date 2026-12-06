@@ -104,38 +104,14 @@ class AuthViewModel @Inject constructor(
 
     fun saveManualCookie(tokenString: String) {
         viewModelScope.launch {
-            var cookieStr = ""
-            var dataSyncId = ""
-            var visitorData = ""
-            var accountName = ""
-            var accountHandle = ""
+            val parsed = InnerTubeTokenParser.parse(tokenString)
+            val cookieStr = parsed.cookie
+            val dataSyncId = parsed.dataSyncId
+            val visitorData = parsed.visitorData
+            val accountName = parsed.accountName
+            val accountHandle = parsed.accountHandle
 
-            // 1. Check if it's the formatted token string
-            if (tokenString.contains("***INNERTUBE COOKIE***")) {
-                fun extractBlock(key: String): String {
-                    val header = "***$key***"
-                    val startIdx = tokenString.indexOf(header)
-                    if (startIdx == -1) return ""
-                    val equalsIdx = tokenString.indexOf("=", startIdx + header.length)
-                    if (equalsIdx == -1) return ""
-                    val nextHeaderIdx = tokenString.indexOf("***", equalsIdx)
-                    return if (nextHeaderIdx != -1) {
-                        tokenString.substring(equalsIdx + 1, nextHeaderIdx)
-                    } else {
-                        tokenString.substring(equalsIdx + 1)
-                    }.trim()
-                }
-
-                cookieStr = extractBlock("INNERTUBE COOKIE")
-                dataSyncId = extractBlock("DATASYNC ID")
-                visitorData = extractBlock("VISITOR DATA")
-                accountName = extractBlock("ACCOUNT NAME")
-                accountHandle = extractBlock("ACCOUNT CHANNEL HANDLE")
-            } else {
-                cookieStr = tokenString.trim()
-            }
-
-            if (cookieStr.isBlank()) {
+            if (cookieStr.isBlank() || !InnerTubeTokenParser.isLikelyValidCookie(cookieStr)) {
                 _eventsChannel.emit(ScreenEvent.Out.LoginFailed("Invalid or empty cookie token"))
                 return@launch
             }
@@ -230,6 +206,7 @@ class AuthViewModel @Inject constructor(
     fun getFullTokenString(): Flow<String> = kotlinx.coroutines.flow.flow {
         val cookies = datastoreRepository.cookies.first().toRawCookie()
         val settings = datastoreRepository.settings.first()
+        val visitorData = datastoreRepository.visitorDataFlow.first()
         val name = datastoreRepository.ytUsername.first()
         val handle = datastoreRepository.ytHandle.first()
 
@@ -237,6 +214,11 @@ class AuthViewModel @Inject constructor(
             if (cookies.isNotEmpty()) {
                 append("***INNERTUBE COOKIE*** =\n")
                 append(cookies)
+                append("\n")
+            }
+            if (visitorData.isNotEmpty()) {
+                append("***VISITOR DATA*** =\n")
+                append(visitorData)
                 append("\n")
             }
             if (settings.dataSyncId.isNotEmpty()) {
@@ -285,4 +267,73 @@ class AuthViewModel @Inject constructor(
             data class LoginFailed(val message: String) : Out()
         }
     }
+}
+
+internal data class ParsedInnerTubeToken(
+    val cookie: String,
+    val dataSyncId: String,
+    val visitorData: String,
+    val accountName: String,
+    val accountHandle: String
+)
+
+internal object InnerTubeTokenParser {
+    private val headerRegex = Regex("""\*\*\*\s*([A-Z0-9 _-]+?)\s*\*\*\*\s*=\s*""")
+    private val cookiePrefixRegex = Regex("""^(?i)cookie:\s*""")
+
+    fun parse(rawInput: String): ParsedInnerTubeToken {
+        val normalized = rawInput.replace("\r\n", "\n").replace("\r", "\n").trim()
+        if (normalized.isBlank()) {
+            return ParsedInnerTubeToken("", "", "", "", "")
+        }
+
+        val matches = headerRegex.findAll(normalized).toList()
+        if (matches.isNotEmpty()) {
+            val blocks = mutableMapOf<String, String>()
+            matches.forEachIndexed { index, match ->
+                val key = match.groupValues[1].trim().uppercase()
+                val valueStart = match.range.last + 1
+                val valueEnd = if (index + 1 < matches.size) matches[index + 1].range.first else normalized.length
+                val rawValue = normalized.substring(valueStart, valueEnd).trim()
+                blocks[key] = rawValue
+            }
+            return ParsedInnerTubeToken(
+                cookie = sanitizeCookieString(blocks["INNERTUBE COOKIE"].orEmpty()),
+                dataSyncId = sanitizeSingleLine(blocks["DATASYNC ID"].orEmpty()),
+                visitorData = sanitizeSingleLine(blocks["VISITOR DATA"].orEmpty()),
+                accountName = sanitizeSingleLine(blocks["ACCOUNT NAME"].orEmpty()),
+                accountHandle = sanitizeSingleLine(blocks["ACCOUNT CHANNEL HANDLE"].orEmpty())
+            )
+        }
+
+        return ParsedInnerTubeToken(
+            cookie = sanitizeCookieString(normalized),
+            dataSyncId = "",
+            visitorData = "",
+            accountName = "",
+            accountHandle = ""
+        )
+    }
+
+    fun isLikelyValidCookie(cookie: String): Boolean {
+        if (cookie.isBlank()) return false
+        if (cookie.contains('\n') || cookie.contains('\r')) return false
+        return cookie.contains("=")
+    }
+
+    private fun sanitizeCookieString(raw: String): String {
+        val strippedPrefix = raw.trim().replace(cookiePrefixRegex, "")
+        // Collapse multi-line cookie pastes into valid single-line HTTP header syntax
+        val lines = strippedPrefix.lines()
+            .map { it.trim().trimEnd(';') }
+            .filter { it.isNotEmpty() }
+        return if (lines.size <= 1) {
+            strippedPrefix.replace("\n", "").trim()
+        } else {
+            lines.joinToString("; ")
+        }
+    }
+
+    private fun sanitizeSingleLine(raw: String): String =
+        raw.lines().joinToString(" ") { it.trim() }.trim()
 }

@@ -976,6 +976,7 @@ fun AdvancedTokenLoginDialog(
     onSaveToken: (String) -> Unit
 ) {
     var tokenInput by remember { mutableStateOf(currentCookie) }
+    var validationError by remember { mutableStateOf<String?>(null) }
     @Suppress("DEPRECATION")
     val clipboardManager = androidx.compose.ui.platform.LocalClipboardManager.current
     val context = LocalContext.current
@@ -996,10 +997,13 @@ fun AdvancedTokenLoginDialog(
             ) {
                 TextField(
                     value = tokenInput,
-                    onValueChange = { tokenInput = it },
+                    onValueChange = {
+                        tokenInput = it
+                        if (validationError != null) validationError = null
+                    },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(280.dp),
+                        .height(260.dp),
                     textStyle = androidx.compose.ui.text.TextStyle(
                         fontFamily = FontFamily.Monospace,
                         fontSize = 13.sp,
@@ -1021,6 +1025,15 @@ fun AdvancedTokenLoginDialog(
                         cursorColor = MaterialTheme.colorScheme.primary
                     )
                 )
+
+                if (validationError != null) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = validationError!!,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
 
                 Spacer(modifier = Modifier.height(8.dp))
                 
@@ -1053,14 +1066,35 @@ fun AdvancedTokenLoginDialog(
         },
         confirmButton = {
             TextButton(
-                onClick = { onSaveToken(tokenInput.trim()) },
+                onClick = {
+                    val parsed = com.saurav.pixelmusic.presentation.screens.youtube.InnerTubeTokenParser.parse(tokenInput)
+                    if (!com.saurav.pixelmusic.presentation.screens.youtube.InnerTubeTokenParser.isLikelyValidCookie(parsed.cookie)) {
+                        validationError = "Could not parse a valid cookie token. Paste the full token block or cookie header."
+                    } else {
+                        validationError = null
+                        onSaveToken(tokenInput.trim())
+                    }
+                },
                 enabled = tokenInput.isNotBlank()
             ) {
                 Text("OK", fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(
+                    onClick = {
+                        val pasted = clipboardManager.getText()?.text.orEmpty()
+                        if (pasted.isNotBlank()) {
+                            tokenInput = pasted
+                            validationError = null
+                        } else {
+                            Toast.makeText(context, "Clipboard is empty", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                ) {
+                    Text("Paste")
+                }
                 TextButton(
                     onClick = { 
                         clipboardManager.setText(androidx.compose.ui.text.AnnotatedString(tokenInput))
