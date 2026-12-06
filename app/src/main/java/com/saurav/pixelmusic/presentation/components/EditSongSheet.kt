@@ -8,14 +8,19 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.*
 import androidx.compose.material3.BasicAlertDialog
 import androidx.compose.runtime.*
@@ -42,11 +47,13 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -70,8 +77,11 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.media3.common.Player
+import com.saurav.pixelmusic.BuildConfig
 import com.saurav.pixelmusic.data.media.AudioMetadataReader
 import com.saurav.pixelmusic.data.media.CoverArtUpdate
+import com.saurav.pixelmusic.data.media.OnlineCoverArtCandidate
+import com.saurav.pixelmusic.data.media.OnlineCoverArtFetcher
 import dev.shreyaspatil.capturable.controller.rememberCaptureController
 import java.io.ByteArrayOutputStream
 import java.util.Locale
@@ -164,6 +174,7 @@ private fun EditSongContent(
     var editedCoverArt by remember { mutableStateOf<CoverArtUpdate?>(null) }
     var isCoverArtDeleted by remember { mutableStateOf(false) }
     var showCoverArtCropper by remember { mutableStateOf(false) }
+    var showOnlineCoverPicker by remember { mutableStateOf(false) }
     var pendingCoverArtUri by remember { mutableStateOf<Uri?>(null) }
 
     var showInfoDialog by remember { mutableStateOf(false) }
@@ -216,6 +227,24 @@ private fun EditSongContent(
             replayGainTrackGainDb = formatReplayGainForInput(embeddedMetadata?.replayGainTrackGainDb)
             replayGainAlbumGainDb = formatReplayGainForInput(embeddedMetadata?.replayGainAlbumGainDb)
         }
+    }
+
+    if (showOnlineCoverPicker && BuildConfig.IS_OFFLINE_EDITION) {
+        val initialQuery = remember(title, artist) {
+            listOf(title, artist)
+                .map { it.trim() }
+                .filter { it.isNotEmpty() && !it.equals("<unknown>", ignoreCase = true) }
+                .joinToString(" ")
+        }
+        OnlineCoverArtPickerDialog(
+            initialQuery = initialQuery,
+            onDismiss = { showOnlineCoverPicker = false },
+            onCoverDownloaded = { downloadedUri ->
+                pendingCoverArtUri = downloadedUri
+                showOnlineCoverPicker = false
+                showCoverArtCropper = true
+            }
+        )
     }
 
     if (showCoverArtCropper && pendingCoverArtUri != null) {
@@ -331,6 +360,11 @@ private fun EditSongContent(
                         pickCoverArtLauncher.launch(
                             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                         )
+                    },
+                    onFetchOnline = if (BuildConfig.IS_OFFLINE_EDITION) {
+                        { showOnlineCoverPicker = true }
+                    } else {
+                        null
                     },
                     onDelete = {
                         coverArtPreview = null
@@ -692,6 +726,7 @@ private fun CoverArtEditorCard(
     preview: ImageBitmap?,
     isDeleted: Boolean,
     onPickNewArt: () -> Unit,
+    onFetchOnline: (() -> Unit)? = null,
     onDelete: () -> Unit,
     onReset: () -> Unit,
 ) {
@@ -807,6 +842,14 @@ private fun CoverArtEditorCard(
                     Text(stringResource(R.string.edit_song_change_cover_art), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
 
+                if (onFetchOnline != null) {
+                    FilledTonalButton(onClick = onFetchOnline) {
+                        Icon(painter = painterResource(R.drawable.rounded_download_24), contentDescription = null)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(stringResource(R.string.edit_song_fetch_cover_art), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+
                 if (preview != null || isDeleted) {
                     TextButton(onClick = onReset) {
                         Icon(painter = painterResource(R.drawable.rounded_restore_24), contentDescription = null)
@@ -824,6 +867,230 @@ private fun CoverArtEditorCard(
                         Icon(Icons.Rounded.Delete, contentDescription = null)
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(stringResource(R.string.edit_song_delete_cover_art), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun OnlineCoverArtPickerDialog(
+    initialQuery: String,
+    onDismiss: () -> Unit,
+    onCoverDownloaded: (Uri) -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var query by remember { mutableStateOf(initialQuery) }
+    var results by remember { mutableStateOf<List<OnlineCoverArtCandidate>>(emptyList()) }
+    var isSearching by remember { mutableStateOf(false) }
+    var isDownloading by remember { mutableStateOf(false) }
+    var statusMessage by remember { mutableStateOf<String?>(null) }
+
+    fun triggerSearch(searchText: String) {
+        val trimmed = searchText.trim()
+        if (trimmed.isEmpty() || isSearching) return
+        scope.launch {
+            isSearching = true
+            statusMessage = null
+            val found = OnlineCoverArtFetcher.searchCoverArt(trimmed)
+            results = found
+            if (found.isEmpty()) {
+                statusMessage = context.getString(R.string.edit_song_fetch_empty)
+            }
+            isSearching = false
+        }
+    }
+
+    LaunchedEffect(initialQuery) {
+        if (initialQuery.isNotBlank()) {
+            triggerSearch(initialQuery)
+        }
+    }
+
+    BasicAlertDialog(
+        onDismissRequest = {
+            if (!isDownloading) onDismiss()
+        }
+    ) {
+        Surface(
+            shape = RoundedCornerShape(32.dp),
+            tonalElevation = 6.dp,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh
+        ) {
+            Column(
+                modifier = Modifier
+                    .widthIn(max = 420.dp)
+                    .padding(horizontal = 20.dp, vertical = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.edit_song_fetch_dialog_title),
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontFamily = GoogleSansRounded
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        placeholder = {
+                            Text(
+                                text = stringResource(R.string.edit_song_fetch_search_placeholder),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { triggerSearch(query) }),
+                        modifier = Modifier.weight(1f)
+                    )
+
+                    FilledTonalIconButton(
+                        enabled = query.isNotBlank() && !isSearching && !isDownloading,
+                        onClick = { triggerSearch(query) },
+                        shape = CircleShape
+                    ) {
+                        Icon(Icons.Rounded.Search, contentDescription = null)
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(340.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    when {
+                        isSearching -> {
+                            CircularProgressIndicator()
+                        }
+
+                        isDownloading -> {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                CircularProgressIndicator()
+                                Text(
+                                    text = stringResource(R.string.edit_song_fetch_downloading),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+
+                        results.isEmpty() -> {
+                            Text(
+                                text = statusMessage ?: stringResource(R.string.edit_song_fetch_empty),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(horizontal = 16.dp)
+                            )
+                        }
+
+                        else -> {
+                            LazyVerticalGrid(
+                                columns = GridCells.Fixed(2),
+                                modifier = Modifier.fillMaxSize(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                items(results, key = { it.fullResUrl }) { candidate ->
+                                    Surface(
+                                        shape = RoundedCornerShape(18.dp),
+                                        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(18.dp))
+                                            .clickable(enabled = !isDownloading) {
+                                                scope.launch {
+                                                    isDownloading = true
+                                                    statusMessage = null
+                                                    val uri = OnlineCoverArtFetcher.downloadToTempUri(
+                                                        context = context,
+                                                        imageUrl = candidate.fullResUrl
+                                                    )
+                                                    isDownloading = false
+                                                    if (uri != null) {
+                                                        onCoverDownloaded(uri)
+                                                    } else {
+                                                        statusMessage = context.getString(R.string.edit_song_fetch_download_failed)
+                                                    }
+                                                }
+                                            }
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            SmartImage(
+                                                model = candidate.thumbnailUrl,
+                                                contentDescription = candidate.title,
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .aspectRatio(1f)
+                                                    .clip(RoundedCornerShape(12.dp)),
+                                                contentScale = ContentScale.Crop,
+                                                placeholderResId = R.drawable.rounded_music_note_24,
+                                                errorResId = R.drawable.rounded_broken_image_24
+                                            )
+                                            Text(
+                                                text = candidate.title,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = buildString {
+                                                    if (candidate.artist.isNotBlank()) {
+                                                        append(candidate.artist)
+                                                        append(" • ")
+                                                    }
+                                                    append(candidate.source)
+                                                },
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (statusMessage != null && results.isNotEmpty()) {
+                    Text(
+                        text = statusMessage!!,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    TextButton(
+                        enabled = !isDownloading,
+                        onClick = onDismiss
+                    ) {
+                        Text(stringResource(R.string.cancel), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
