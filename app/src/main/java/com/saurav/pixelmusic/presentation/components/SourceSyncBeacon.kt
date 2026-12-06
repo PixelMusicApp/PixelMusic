@@ -4,14 +4,13 @@ import android.graphics.Paint
 import android.os.Build
 import androidx.annotation.RequiresApi
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -32,7 +31,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RenderEffect
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
@@ -44,7 +42,6 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
@@ -55,12 +52,9 @@ import com.saurav.pixelmusic.presentation.components.lyrics.pixelmusic.createAgs
 import com.saurav.pixelmusic.presentation.components.lyrics.pixelmusic.setAgslColorUniform
 import com.saurav.pixelmusic.presentation.components.lyrics.pixelmusic.setAgslUniform
 import com.saurav.pixelmusic.utils.AndroidVersionCompat
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicLong
 
 enum class SyncSourceType {
@@ -80,13 +74,12 @@ data class SourceSyncEvent(
 )
 
 /**
- * Global iOS AirDrop / NameDrop-inspired top-of-screen AGSL beacon for major online data syncs
+ * Global AirDrop-inspired top-of-screen AGSL beacon for major online data syncs
  * (YouTube uploads/fetches, Last.fm mixes/searches, AI Mix generation, and imports).
- * Combines:
- * 1. Full-screen AGSL RuntimeShader RenderEffect (liquid shockwave refraction + RGB chromatic aberration).
- * 2. Top-center bezel AGSL aurora crown glow (multi-layered radial light dispersion with dithering).
- * 3. Spring-driven screen bulge/lift via graphicsLayer.
- * 4. Synchronized haptic feedback pulse.
+ *
+ * Scoped strictly to the top 1/3 of the screen with an off-screen virtual origin so the
+ * liquid refractive wave glides in already formed, slow, and calm — without page squeeze,
+ * harsh white blowout, or edge artifacts.
  */
 object SourceSyncBeacon {
     @Volatile
@@ -104,8 +97,6 @@ object SourceSyncBeacon {
     internal var liveActive by mutableStateOf(false)
     internal var liveProgress by mutableFloatStateOf(0f)
     internal var liveIsUpload by mutableStateOf(false)
-    internal var liveContentScale by mutableFloatStateOf(1f)
-    internal var liveContentTranslationYDp by mutableFloatStateOf(0f)
 
     @Volatile
     private var lastEmitKey: String = ""
@@ -129,8 +120,6 @@ object SourceSyncBeacon {
         liveEventId = event.id
         liveIsUpload = event.isUpload
         liveProgress = 0f
-        liveContentScale = 1f
-        liveContentTranslationYDp = 0f
         liveActive = true
     }
 
@@ -138,8 +127,6 @@ object SourceSyncBeacon {
         if (liveEventId == eventId) {
             liveActive = false
             liveProgress = 0f
-            liveContentScale = 1f
-            liveContentTranslationYDp = 0f
         }
     }
 
@@ -179,10 +166,10 @@ object SourceSyncBeacon {
 }
 
 /**
- * Layer 1: Full-screen AGSL RuntimeShader RenderEffect.
- * Samples the live underlying Compose UI and applies a liquid-edged semicircular shockwave
- * originating from the top-center bezel (0.5, 0.0) with optical RGB chromatic aberration
- * (cyan/blue outer dispersion, magenta/violet inner fringe) and radial lens bulge.
+ * Layer 1: Top-third AGSL RuntimeShader RenderEffect.
+ * Uses a virtual origin above the top bezel (0.5, -0.24) so the curved wavefront enters
+ * already formed and wide, refracting the underlying UI gently with subtle RGB chromatic
+ * dispersion strictly within the top 1/3 of the viewport.
  */
 private const val AirDropShockwaveRenderAgsl = """
 uniform shader composable;
@@ -194,78 +181,77 @@ layout(color) uniform half4 iTint;
 half4 main(float2 fragCoord) {
     float2 res = max(iResolution, float2(1.0));
     float2 uv = fragCoord / res;
+
+    // Fast-path outside the top ~1/3 of the screen: untouched pixels
+    if (uv.y > 0.38) {
+        return composable.eval(fragCoord);
+    }
+
     float aspect = res.x / res.y;
 
-    // Exact top-center bezel origin (0.5, 0.0)
-    float2 center = float2(0.5, 0.0);
+    // Virtual origin well above the top bezel so the arc arrives already formed and smooth
+    float2 center = float2(0.5, -0.24);
     float2 diff = uv - center;
-    float2 scaledDiff = float2(diff.x * aspect, diff.y);
+    float2 scaledDiff = float2(diff.x * aspect * 0.72, diff.y);
     float dist = length(scaledDiff);
     float angle = atan(scaledDiff.y, scaledDiff.x);
 
-    // Organic fluid edge warping so the shockwave stretches like liquid glass
+    // Very gentle organic wave contour (calm liquid glass, no chaotic wobble)
     float liquidWarp = (
-        sin(angle * 3.0 + iTime * 4.5) * 0.014 +
-        sin(angle * 5.0 - iTime * 3.2) * 0.008 +
-        cos(angle * 2.0 + iTime * 2.6) * 0.006
-    ) * smoothstep(0.0, 0.16, dist);
+        sin(angle * 3.0 + iTime * 2.4) * 0.007 +
+        cos(angle * 2.0 - iTime * 1.8) * 0.004
+    );
     float organicDist = dist + liquidWarp;
 
-    // Download (iReverse == 0): expands outward from top bezel into screen
-    // Upload   (iReverse == 1): converges inward from screen back into top bezel
+    // Download (iReverse == 0): glides smoothly down from virtual space into top 1/3
+    // Upload   (iReverse == 1): glides smoothly up from top 1/3 back into virtual space
     float flow = mix(iTime, 1.0 - iTime, step(0.5, iReverse));
 
-    // Primary leading shockwave + subtle trailing harmonic ripple
-    float radius = flow * 1.48;
-    float band = smoothstep(radius - 0.18, radius, organicDist)
-               - smoothstep(radius, radius + 0.09, organicDist);
+    // Wave starts just above y=0 (dist ~0.24) and dissolves cleanly before y=0.36 (dist ~0.60)
+    float radius = mix(0.16, 0.62, flow);
+    float bandDelta = (organicDist - radius) / 0.085;
+    float band = exp(-bandDelta * bandDelta);
 
-    float radius2 = max(0.0, radius - 0.22);
-    float band2 = (smoothstep(radius2 - 0.12, radius2, organicDist)
-                 - smoothstep(radius2, radius2 + 0.07, organicDist)) * 0.40;
+    // Smooth vertical feathering strictly to the top 1/3 of the screen
+    float topThirdMask = 1.0 - smoothstep(0.17, 0.36, uv.y);
+    // Silky fade-in and fade-out envelope
+    float env = smoothstep(0.0, 0.14, iTime) * (1.0 - smoothstep(0.68, 1.0, iTime));
+    float strength = band * topThirdMask * env;
 
-    // Smooth entry and silky tail decay
-    float env = smoothstep(0.0, 0.06, iTime) * (1.0 - smoothstep(0.72, 1.0, iTime));
-
-    // Radial displacement vector in aspect-corrected UV space
+    // Calm radial refraction vector in UV space
     float2 dir = normalize(scaledDiff + float2(0.0, 0.0001));
-    float2 uvDir = float2(dir.x / max(aspect, 0.001), dir.y);
+    float2 uvDir = float2(dir.x / max(aspect * 0.72, 0.001), dir.y);
+    float disp = strength * 0.015;
 
-    float waveDisp = (band + band2 * 0.55) * 0.036 * env;
-    // Gentle magnifying lens bulge just behind the wavefront
-    float wakeBulge = smoothstep(radius, radius - 0.26, organicDist)
-                    * (1.0 - smoothstep(radius - 0.26, radius - 0.56, organicDist))
-                    * 0.011 * env;
-
-    // Chromatic aberration: sample R, G, B at staggered refractive offsets
-    float2 uvR = clamp(uv - uvDir * (waveDisp * 1.38 + wakeBulge), float2(0.0), float2(1.0));
-    float2 uvG = clamp(uv - uvDir * (waveDisp * 1.00 + wakeBulge), float2(0.0), float2(1.0));
-    float2 uvB = clamp(uv - uvDir * (waveDisp * 0.62 + wakeBulge), float2(0.0), float2(1.0));
+    // Refined chromatic aberration: delicate optical R/G/B split along the wave crest
+    float2 uvR = clamp(uv - uvDir * (disp * 1.24), float2(0.0), float2(1.0));
+    float2 uvG = clamp(uv - uvDir * (disp * 1.00), float2(0.0), float2(1.0));
+    float2 uvB = clamp(uv - uvDir * (disp * 0.76), float2(0.0), float2(1.0));
 
     half r = composable.eval(uvR * res).r;
     half g = composable.eval(uvG * res).g;
     half b = composable.eval(uvB * res).b;
-    half a = composable.eval(uv * res).a;
+    half a = composable.eval(fragCoord).a;
 
-    // Refractive prism light splitting along leading (cyan/ice) and trailing (violet/magenta) edges
-    float leadFringe = smoothstep(radius - 0.02, radius + 0.025, organicDist)
-                     * (1.0 - smoothstep(radius + 0.025, radius + 0.095, organicDist));
-    float trailFringe = smoothstep(radius - 0.16, radius - 0.045, organicDist)
-                      * (1.0 - smoothstep(radius - 0.045, radius + 0.015, organicDist));
+    // Subtle glassy prism sheen without white blowout
+    float leadDelta = (organicDist - (radius + 0.025)) / 0.045;
+    float trailDelta = (organicDist - (radius - 0.035)) / 0.055;
+    float leadFringe = exp(-leadDelta * leadDelta) * topThirdMask * env;
+    float trailFringe = exp(-trailDelta * trailDelta) * topThirdMask * env;
 
-    half3 cyanFringe = half3(0.54, 0.91, 1.0) * half(leadFringe * 0.42);
-    half3 magentaFringe = half3(0.84, 0.58, 1.0) * half(trailFringe * 0.26);
-    half3 coreGlow = mix(half3(0.84, 0.93, 1.0), iTint.rgb, half(0.24)) * half((band * 0.44 + band2 * 0.18));
+    half3 cyanTint = half3(0.45, 0.82, 0.98) * half(leadFringe * 0.14);
+    half3 accentTint = mix(half3(0.72, 0.56, 0.96), iTint.rgb, half(0.55)) * half(trailFringe * 0.13);
+    half3 sheen = mix(iTint.rgb, half3(0.86, 0.93, 1.0), half(0.35)) * half(strength * 0.14);
 
-    half3 rgb = clamp(half3(r, g, b) + (cyanFringe + magentaFringe + coreGlow) * half(env), half3(0.0), half3(1.0));
+    half3 rgb = clamp(half3(r, g, b) + cyanTint + accentTint + sheen, half3(0.0), half3(1.0));
     return half4(rgb, a);
 }
 """
 
 /**
- * Layer 2: Top-edge aurora glow AGSL shader.
- * Renders smooth, multi-layered radial light dispersion with subtle organic shimmer
- * and 8-bit dithering (zero banding) anchored to the exact top-center bezel.
+ * Layer 2: Soft top-third atmospheric aurora wash.
+ * Anchored to the same off-screen virtual origin so there are zero sharp edges,
+ * zero white hotspots, and zero banding on OLED displays.
  */
 private const val AirDropTopAuroraAgsl = """
 uniform float2 uResolution;
@@ -283,56 +269,45 @@ half4 main(float2 fragCoord) {
     float2 res = max(uResolution, float2(1.0));
     float2 uv = fragCoord / res;
     float aspect = res.x / res.y;
-    float2 origin = float2(0.5, 0.0);
 
-    // Wide elliptical dome spanning cleanly across the top bezel
-    float2 delta = float2((uv.x - origin.x) * aspect * 0.48, uv.y - origin.y);
+    // Virtual origin well above the top bezel (in top-third local coordinates)
+    float2 origin = float2(0.5, -0.68);
+    float2 delta = float2((uv.x - origin.x) * aspect * 0.28, uv.y - origin.y);
     float dist = length(delta);
-    float angle = atan(delta.y, delta.x);
-
-    // Subtle living aurora shimmer
-    float shimmer = 0.045 * sin(angle * 4.0 + uProgress * 6.0)
-                  + 0.025 * cos(angle * 7.0 - uProgress * 4.2);
-    float d = max(0.0, dist + shimmer * smoothstep(0.0, 0.25, dist));
 
     float isUpload = step(0.5, uReverse);
-    // Download blooms immediately at bezel and melts out; upload gathers and peaks at bezel
-    float crownCurve = mix(
-        smoothstep(0.0, 0.14, uProgress) * (1.0 - smoothstep(0.32, 0.92, uProgress)),
-        smoothstep(0.18, 0.78, uProgress) * (1.0 - smoothstep(0.84, 1.0, uProgress)),
-        isUpload
-    );
-
-    // Three layered radial fields: white-hot core, cyan-blue halo, soft magenta/accent outer aurora
-    float core = exp(-d * 9.5) * 0.95;
-    float innerHalo = exp(-d * 4.4) * 0.72;
-    float outerAurora = exp(-d * 2.2) * 0.48;
-
-    // Chromatic rim wave detaching from the top bezel
     float flow = mix(uProgress, 1.0 - uProgress, isUpload);
-    float rimR = mix(0.06, 1.18, flow);
-    float rim = exp(-pow((d - rimR) / 0.11, 2.0)) * 0.52;
 
-    float edgeFade = (1.0 - smoothstep(0.55, 1.0, uv.y)) * (1.0 - smoothstep(0.40, 0.50, abs(uv.x - 0.5)));
-    float env = smoothstep(0.0, 0.05, uProgress) * (1.0 - smoothstep(0.78, 1.0, uProgress));
+    // Wide, already-formed soft wave crest gliding across the top-third canvas
+    float waveR = mix(0.48, 1.65, flow);
+    float crestDelta = (dist - waveR) / 0.26;
+    float crest = exp(-crestDelta * crestDelta);
 
-    half3 whiteCore = half3(1.0, 1.0, 1.0);
-    half3 cyanTone = half3(0.52, 0.90, 1.0);
-    half3 violetTone = mix(half3(0.76, 0.56, 1.0), uColor.rgb, half(0.42));
+    // Gentle ambient top-edge atmospheric wash (no harsh white core)
+    float topWash = exp(-uv.y * 3.4) * mix(
+        smoothstep(0.0, 0.20, uProgress) * (1.0 - smoothstep(0.45, 0.95, uProgress)),
+        smoothstep(0.15, 0.72, uProgress) * (1.0 - smoothstep(0.80, 1.0, uProgress)),
+        isUpload
+    ) * 0.42;
 
-    half3 auroraColor = whiteCore * half(core * crownCurve)
-                      + cyanTone * half((innerHalo * crownCurve + rim * 0.65))
-                      + violetTone * half((outerAurora * crownCurve + rim * 0.45));
+    // Smooth spatial fade toward bottom of top-third and side edges
+    float bottomFade = 1.0 - smoothstep(0.45, 1.0, uv.y);
+    float env = smoothstep(0.0, 0.14, uProgress) * (1.0 - smoothstep(0.70, 1.0, uProgress));
 
-    float alpha = clamp((core * 0.75 + innerHalo * 0.55 + outerAurora * 0.35) * crownCurve + rim * 0.45, 0.0, 0.88);
-    alpha *= edgeFade * env;
+    half3 primaryHue = uColor.rgb;
+    half3 iceHue = half3(0.50, 0.84, 0.98);
+    half3 softGlow = mix(primaryHue, iceHue, half(0.35 + crest * 0.25));
 
-    // Subtle dither to eliminate gradient banding on OLED displays
+    float alpha = clamp((crest * 0.30 + topWash * 0.45) * bottomFade * env, 0.0, 0.30);
+
+    // 8-bit dither to prevent gradient banding on OLED screens
     float dither = (hash12(fragCoord) - 0.5) / 255.0;
-    half3 finalRgb = clamp(auroraColor * half(edgeFade * env) + half3(dither), half3(0.0), half3(1.0));
-    return half4(finalRgb, half(clamp(alpha, 0.0, 1.0)));
+    half3 finalRgb = clamp(softGlow * half(alpha) + half3(dither), half3(0.0), half3(1.0));
+    return half4(finalRgb, half(alpha));
 }
 """
+
+private val CalmAirDropEasing = CubicBezierEasing(0.22f, 0.0f, 0.18f, 1.0f)
 
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
 private fun createComposeAgslRenderEffect(
@@ -341,9 +316,9 @@ private fun createComposeAgslRenderEffect(
 ): RenderEffect = agslRenderEffect(shader, inputName).asComposeRenderEffect()
 
 /**
- * Applies the iOS AirDrop / NameDrop full-screen refractive shockwave RenderEffect
- * and spring-driven content bulge/lift to the root UI container.
- * Updates uniforms strictly inside graphicsLayer so Compose skips recomposition.
+ * Applies the calm top-third AGSL refractive shockwave RenderEffect to the root UI container.
+ * Updates uniforms strictly inside graphicsLayer so Compose skips recomposition and keeps
+ * page geometry completely steady (no squeeze or jump).
  */
 fun Modifier.sourceSyncAirDropEffect(): Modifier = composed {
     if (!AndroidVersionCompat.supportsSourceSyncAnimation) return@composed this
@@ -360,21 +335,11 @@ fun Modifier.sourceSyncAirDropEffect(): Modifier = composed {
     this.graphicsLayer {
         if (!SourceSyncBeacon.liveActive) {
             renderEffect = null
-            scaleX = 1f
-            scaleY = 1f
-            translationY = 0f
             return@graphicsLayer
         }
 
         val progress = SourceSyncBeacon.liveProgress.coerceIn(0f, 1f)
         val isUpload = SourceSyncBeacon.liveIsUpload
-        val contentScale = SourceSyncBeacon.liveContentScale
-        val contentTranslateY = SourceSyncBeacon.liveContentTranslationYDp.dp.toPx()
-
-        transformOrigin = TransformOrigin(0.5f, 0.12f)
-        scaleX = contentScale
-        scaleY = contentScale
-        translationY = contentTranslateY
 
         if (
             shockwaveShader != null &&
@@ -478,8 +443,6 @@ private fun SourceSyncBeaconOverlay(
     val haptic = LocalHapticFeedback.current
     val primaryColor = MaterialTheme.colorScheme.primary
     val progress = remember { Animatable(0f) }
-    val scaleAnim = remember { Animatable(1f) }
-    val translationYAnim = remember { Animatable(0f) }
 
     val auroraShader = remember {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && AndroidVersionCompat.supportsAgsl) {
@@ -498,101 +461,16 @@ private fun SourceSyncBeaconOverlay(
 
     LaunchedEffect(event.id) {
         SourceSyncBeacon.beginLiveState(event)
-
-        coroutineScope {
-            // 1. Primary refractive shockwave + top-edge aurora timeline
-            launch {
-                progress.animateTo(
-                    targetValue = 1f,
-                    animationSpec = tween(
-                        durationMillis = 1000,
-                        easing = FastOutSlowInEasing
-                    )
-                ) {
-                    SourceSyncBeacon.liveProgress = value
-                }
-            }
-
-            // 2. Spring-driven screen bulge & lift (damped spring physics)
-            launch {
-                if (event.isUpload) {
-                    // Pull screen subtly upward toward the top bezel, then spring back with a crisp pop
-                    scaleAnim.animateTo(
-                        targetValue = 0.972f,
-                        animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing)
-                    ) {
-                        SourceSyncBeacon.liveContentScale = value
-                    }
-                    scaleAnim.animateTo(
-                        targetValue = 1f,
-                        animationSpec = spring(dampingRatio = 0.65f, stiffness = 300f)
-                    ) {
-                        SourceSyncBeacon.liveContentScale = value
-                    }
-                } else {
-                    // Brief outward bulge as the incoming wave washes over the UI, then damped spring return
-                    scaleAnim.animateTo(
-                        targetValue = 1.026f,
-                        animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing)
-                    ) {
-                        SourceSyncBeacon.liveContentScale = value
-                    }
-                    scaleAnim.animateTo(
-                        targetValue = 1f,
-                        animationSpec = spring(dampingRatio = 0.62f, stiffness = 280f)
-                    ) {
-                        SourceSyncBeacon.liveContentScale = value
-                    }
-                }
-            }
-
-            launch {
-                if (event.isUpload) {
-                    translationYAnim.animateTo(
-                        targetValue = -14f,
-                        animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing)
-                    ) {
-                        SourceSyncBeacon.liveContentTranslationYDp = value
-                    }
-                    translationYAnim.animateTo(
-                        targetValue = 0f,
-                        animationSpec = spring(dampingRatio = 0.65f, stiffness = 300f)
-                    ) {
-                        SourceSyncBeacon.liveContentTranslationYDp = value
-                    }
-                } else {
-                    translationYAnim.animateTo(
-                        targetValue = 10f,
-                        animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing)
-                    ) {
-                        SourceSyncBeacon.liveContentTranslationYDp = value
-                    }
-                    translationYAnim.animateTo(
-                        targetValue = 0f,
-                        animationSpec = spring(dampingRatio = 0.62f, stiffness = 280f)
-                    ) {
-                        SourceSyncBeacon.liveContentTranslationYDp = value
-                    }
-                }
-            }
-
-            // 3. Synchronized haptic pulse matching the wave peak
-            launch {
-                if (event.isUpload) {
-                    delay(70L)
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    delay(170L)
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    delay(260L)
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                } else {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    delay(115L)
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                }
-            }
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        progress.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(
+                durationMillis = 1850,
+                easing = CalmAirDropEasing
+            )
+        ) {
+            SourceSyncBeacon.liveProgress = value
         }
-
         onFinished()
     }
 
@@ -600,7 +478,7 @@ private fun SourceSyncBeaconOverlay(
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(340.dp)
+                .fillMaxHeight(0.36f)
         ) {
             auroraShader.setAgslUniform("uResolution", size.width, size.height)
             auroraShader.setAgslUniform("uProgress", progress.value)
@@ -612,29 +490,29 @@ private fun SourceSyncBeaconOverlay(
             }
         }
     } else {
-        // Radial gradient pulse fallback for devices without AGSL RuntimeShader support
+        // Soft top-third radial gradient fallback for devices without AGSL RuntimeShader support
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(280.dp)
+                .fillMaxHeight(0.36f)
         ) {
             val t = progress.value
             val flow = if (event.isUpload) 1f - t else t
-            val alpha = ((1f - t) * (t * 6f).coerceAtMost(1f)).coerceIn(0f, 0.72f)
-            val radius = (size.width * (0.25f + flow * 0.95f)).coerceAtLeast(1f)
+            val alpha = ((1f - t) * (t * 4f).coerceAtMost(1f) * 0.28f).coerceIn(0f, 0.28f)
+            val center = Offset(size.width * 0.5f, -size.height * 0.68f)
+            val radius = (size.height * (0.65f + flow * 1.15f)).coerceAtLeast(1f)
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        Color.White.copy(alpha = alpha * 0.9f),
-                        Color(0xFF85E6FF).copy(alpha = alpha * 0.55f),
-                        primaryColor.copy(alpha = alpha * 0.25f),
+                        primaryColor.copy(alpha = alpha),
+                        Color(0xFF7FD6FA).copy(alpha = alpha * 0.55f),
                         Color.Transparent
                     ),
-                    center = Offset(size.width * 0.5f, 0f),
+                    center = center,
                     radius = radius
                 ),
                 radius = radius,
-                center = Offset(size.width * 0.5f, 0f)
+                center = center
             )
         }
     }
