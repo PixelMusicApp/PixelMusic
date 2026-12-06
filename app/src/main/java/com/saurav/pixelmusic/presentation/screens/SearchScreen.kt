@@ -1338,7 +1338,7 @@ fun SearchResultsList(
                     SearchTopResultSpotlightCard(
                         item = topSpotlightItem,
                         isSelected = isSpotlightSongSelected,
-                        selectionIndex = if (isSpotlightSongSelected) spotlightSong?.let { multiSelectionState.getSelectionIndex(it.id) } else null,
+                        selectionIndex = if (isSpotlightSongSelected) multiSelectionState.getSelectionIndex(spotlightSong.id) else null,
                         onSongLongPress = { song ->
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             multiSelectionState.toggleSelection(song)

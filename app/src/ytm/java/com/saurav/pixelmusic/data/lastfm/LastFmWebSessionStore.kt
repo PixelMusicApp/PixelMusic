@@ -25,6 +25,7 @@ class LastFmWebSessionStore @Inject constructor(
         private const val KEY_SESSION_EXPIRED = "session_expired"
     }
 
+    @Suppress("DEPRECATION")
     private val prefs: SharedPreferences by lazy {
         runCatching {
             val masterKey = MasterKey.Builder(context)

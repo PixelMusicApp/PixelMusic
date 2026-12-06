@@ -1814,6 +1814,11 @@ suspend fun artist(browseId: String): Result<ArtistPage> = runCatching {
      * from `account/account_menu` so existing signed-in installs recover valid session metadata
      * without requiring a fresh WebView login.
      */
+    private val accountMenuJson = Json {
+        ignoreUnknownKeys = true
+        explicitNulls = false
+    }
+
     suspend fun fetchAuthenticatedSessionMetadata(
         authState: PlaybackAuthState = currentPlaybackAuthState(),
     ): Pair<String?, String?> = runCatching {
@@ -1825,10 +1830,7 @@ suspend fun artist(browseId: String): Result<ArtistPage> = runCatching {
         }
         try {
             val raw = innerTube.accountMenu(WEB_REMIX).bodyAsText()
-            val response = Json {
-                ignoreUnknownKeys = true
-                explicitNulls = false
-            }.decodeFromString<AccountMenuResponse>(raw)
+            val response = accountMenuJson.decodeFromString<AccountMenuResponse>(raw)
             val visitor = response.responseContext?.visitorData?.takeIf { it.isNotBlank() }
             val datasyncMatch = Regex("\"datasyncId\"\\s*:\\s*\"([^\"]+)\"").find(raw)?.groupValues?.getOrNull(1)
             visitor to datasyncMatch?.takeIf { it.isNotBlank() }

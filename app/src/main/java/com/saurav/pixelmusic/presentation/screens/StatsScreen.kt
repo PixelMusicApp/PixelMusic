@@ -349,7 +349,7 @@ fun StatsScreen(
                             modifier = Modifier.padding(horizontal = 20.dp)
                         )
                     }
-                    if (!BuildConfig.IS_OFFLINE_EDITION && showDailyRhythm && summary?.dayListeningDistribution != null) {
+                    if (!BuildConfig.IS_OFFLINE_EDITION && showDailyRhythm && summary.dayListeningDistribution != null) {
                         item(key = "daily_rhythm_card", contentType = "daily_rhythm") {
                             DailyRhythmCard(
                                 distribution = summary.dayListeningDistribution,

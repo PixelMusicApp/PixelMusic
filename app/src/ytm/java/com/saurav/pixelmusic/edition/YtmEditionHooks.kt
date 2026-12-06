@@ -933,7 +933,7 @@ class YtmEditionHooks @Inject constructor(
                 dateAdded = System.currentTimeMillis()
             )
             com.saurav.pixelmusic.presentation.viewmodel.SearchStateHolder.albumIdMap[albumId] = browseId
-            albumItem.playlistId?.takeIf { it.isNotBlank() }?.let { plId ->
+            albumItem.playlistId.takeIf { it.isNotBlank() }?.let { plId ->
                 com.saurav.pixelmusic.presentation.viewmodel.SearchStateHolder.albumPlaylistIdMap[albumId] = plId
             }
             page.isSaved?.let { saved ->
@@ -968,7 +968,7 @@ class YtmEditionHooks @Inject constructor(
                 dateAdded = System.currentTimeMillis()
             )
             com.saurav.pixelmusic.presentation.viewmodel.SearchStateHolder.albumIdMap[albumId] = browseId
-            albumItem.playlistId?.takeIf { it.isNotBlank() }?.let { plId ->
+            albumItem.playlistId.takeIf { it.isNotBlank() }?.let { plId ->
                 com.saurav.pixelmusic.presentation.viewmodel.SearchStateHolder.albumPlaylistIdMap[albumId] = plId
             }
             page.isSaved?.let { saved ->

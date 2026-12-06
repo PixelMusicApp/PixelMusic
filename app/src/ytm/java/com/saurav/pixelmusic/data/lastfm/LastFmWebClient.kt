@@ -314,7 +314,7 @@ class LastFmWebClient @Inject constructor(
                 .get()
                 .build()
             client.newCall(req).execute().use { resp ->
-                val html = resp.body?.string().orEmpty()
+                val html = resp.body.string()
                 val doc = Jsoup.parse(html, resp.request.url.toString())
                 extractUsername(resp.request.url.toString(), doc)
             }
@@ -338,7 +338,7 @@ class LastFmWebClient @Inject constructor(
                     sessionStore.markSessionExpired()
                     throw SessionExpiredException()
                 }
-                resp.request.url.toString() to resp.body?.string().orEmpty()
+                resp.request.url.toString() to resp.body.string()
             }
 
             val doc = Jsoup.parse(html, pageUrl)
@@ -408,7 +408,7 @@ class LastFmWebClient @Inject constructor(
             .build()
 
         val (finalUrl, code, html) = authenticatedClient.newCall(req).execute().use { resp ->
-            Triple(resp.request.url.toString(), resp.code, resp.body?.string().orEmpty())
+            Triple(resp.request.url.toString(), resp.code, resp.body.string())
         }
 
         if (requireAuth && (code == 401 || code == 403 || finalUrl.contains("/login", ignoreCase = true))) {
