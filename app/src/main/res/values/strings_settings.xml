@@ -140,7 +140,7 @@
     <string name="setcat_ai_gen_animation_default">Expressive Shapes (Default)</string>
     <string name="setcat_ai_gen_animation_thinking_orbs">Thinking Orbs</string>
     <string name="setcat_source_sync_animation_title">Source Sync Animation</string>
-    <string name="setcat_source_sync_animation_subtitle">Show a top-screen AGSL pulse when major data syncs with YouTube, Last.fm, or AI Mixes</string>
+    <string name="setcat_source_sync_animation_subtitle">Top-screen wave when syncing YouTube, Last.fm, or AI Mixes</string>
     <string name="setcat_source_sync_test_download">Test Download</string>
     <string name="setcat_source_sync_test_upload">Test Upload</string>
     <string name="setcat_tab_home">Home</string>

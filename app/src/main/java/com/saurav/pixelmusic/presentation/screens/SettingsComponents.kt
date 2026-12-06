@@ -265,7 +265,8 @@ fun SwitchSettingItem(
         onCheckedChange: (Boolean) -> Unit,
         leadingIcon: @Composable (() -> Unit)? = null,
         enabled: Boolean = true,
-        onDisabledClick: (() -> Unit)? = null
+        onDisabledClick: (() -> Unit)? = null,
+        bottomContent: (@Composable () -> Unit)? = null
 ) {
     val view = LocalView.current
     val appHapticsConfig = LocalAppHapticsConfig.current
@@ -302,11 +303,12 @@ fun SwitchSettingItem(
                     )
                     .graphicsLayer { alpha = if (enabled) 1f else 0.48f }
         ) {
-            Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(16.dp).fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(16.dp).fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
                 if (leadingIcon != null) {
                     Box(
                             modifier = Modifier.padding(end = 4.dp).size(24.dp),
@@ -370,6 +372,8 @@ fun SwitchSettingItem(
                         uncheckedIconColor = MaterialTheme.colorScheme.surfaceVariant
                     )
                 )
+                }
+                bottomContent?.invoke()
             }
         }
         if (highlighted) {
