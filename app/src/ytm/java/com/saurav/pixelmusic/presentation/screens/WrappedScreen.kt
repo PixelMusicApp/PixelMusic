@@ -843,9 +843,9 @@ fun WrappedScreen(
                                     activeSongId = uiState.activeHighlightSongId,
                                     onPlaySong = { song -> wrappedViewModel.playHighlightSong(song) }
                                 )
-                                WrappedSlide.ARTIST_DECK -> ArtistDeckStorySlide(summary, p, isSettled, isOffScreen)
+                                WrappedSlide.ARTIST_DECK -> ArtistDeckStorySlide(summary, p, isSettled, isOffScreen, uiState.artistArtUrls)
                                 WrappedSlide.ARTIST_QUIZ -> ArtistQuizStorySlide(summary, p, isSettled, isOffScreen)
-                                WrappedSlide.TOP_ARTISTS -> TopArtistsStorySlide(summary, p, isSettled, isOffScreen)
+                                WrappedSlide.TOP_ARTISTS -> TopArtistsStorySlide(summary, p, isSettled, isOffScreen, uiState.artistArtUrls)
                                 WrappedSlide.TOP_ALBUMS -> TopAlbumsStorySlide(summary, p, isSettled, isOffScreen)
                                 WrappedSlide.GENRES -> GenresStorySlide(summary, p, isSettled, isOffScreen)
                                 WrappedSlide.CLOCK -> ListeningClockStorySlide(summary, p, isSettled, isOffScreen)
@@ -1970,7 +1970,13 @@ private fun TopSongsStorySlide(
 }
 
 @Composable
-private fun ArtistDeckStorySlide(summary: WrappedSummary, palette: SlidePalette, isSettled: Boolean, isOffScreen: Boolean) {
+private fun ArtistDeckStorySlide(
+    summary: WrappedSummary,
+    palette: SlidePalette,
+    isSettled: Boolean,
+    isOffScreen: Boolean,
+    artistArtUrls: Map<String, String> = emptyMap()
+) {
     val reducedMotion = rememberReducedMotion()
     val revealed = rememberSlideRevealState(isSettled, isOffScreen, summary.year)
     val artists = remember(summary.topArtists) { summary.topArtists.take(5) }
@@ -2103,10 +2109,11 @@ private fun ArtistDeckStorySlide(summary: WrappedSummary, palette: SlidePalette,
                         }
                         val (accentBg, accentOnBg) = rankAccents[artistIdx % rankAccents.size]
                         val artShape = cardShapes[artistIdx % cardShapes.size]
-                        val artistArt = remember(artist.artist, summary.topSongs) {
-                            summary.topSongs.firstOrNull {
-                                it.artist.contains(artist.artist, ignoreCase = true)
-                            }?.albumArtUri ?: summary.topSongs.firstOrNull()?.albumArtUri
+                        val artistArt = remember(artist.artist, summary.topSongs, artistArtUrls) {
+                            artistArtUrls[artist.artist.trim().lowercase()]
+                                ?: summary.topSongs.firstOrNull {
+                                    it.artist.contains(artist.artist, ignoreCase = true)
+                                }?.albumArtUri
                         }
                         val sharePct = ((artist.totalDurationMs.toFloat() / totalListeningMs.toFloat()) * 100f)
                             .roundToInt()
@@ -2413,18 +2420,29 @@ private fun ArtistQuizStorySlide(summary: WrappedSummary, palette: SlidePalette,
 }
 
 @Composable
-private fun TopArtistsStorySlide(summary: WrappedSummary, palette: SlidePalette, isSettled: Boolean, isOffScreen: Boolean) {
+private fun TopArtistsStorySlide(
+    summary: WrappedSummary,
+    palette: SlidePalette,
+    isSettled: Boolean,
+    isOffScreen: Boolean,
+    artistArtUrls: Map<String, String> = emptyMap()
+) {
     val visible = rememberSlideRevealState(isSettled, isOffScreen, summary.year)
     val topArtist = summary.topArtists.firstOrNull()
     val otherArtists = remember(summary.topArtists) { summary.topArtists.drop(1).take(4) }
     val maxDuration = remember(summary.topArtists) {
         summary.topArtists.maxOfOrNull { it.totalDurationMs }?.coerceAtLeast(1L) ?: 1L
     }
-    val topArtistArt = remember(summary) {
+    val topArtistArt = remember(summary, artistArtUrls) {
         val name = topArtist?.artist
-        summary.topSongs.firstOrNull {
-            name != null && it.artist.contains(name, ignoreCase = true)
-        }?.albumArtUri ?: summary.topSongs.firstOrNull()?.albumArtUri
+        if (name != null) {
+            artistArtUrls[name.trim().lowercase()]
+                ?: summary.topSongs.firstOrNull {
+                    it.artist.contains(name, ignoreCase = true)
+                }?.albumArtUri
+        } else {
+            null
+        }
     }
     val heroScale = animateFloatAsState(
         targetValue = if (visible) 1f else 0.8f,
@@ -2489,10 +2507,11 @@ private fun TopArtistsStorySlide(summary: WrappedSummary, palette: SlidePalette,
             Spacer(modifier = Modifier.height(26.dp))
             Column(verticalArrangement = Arrangement.spacedBy(ExpressiveGroupedCardSpacing)) {
                 otherArtists.forEachIndexed { idx, artist ->
-                    val artistArt = remember(artist.artist, summary.topSongs) {
-                        summary.topSongs.firstOrNull {
-                            it.artist.contains(artist.artist, ignoreCase = true)
-                        }?.albumArtUri
+                    val artistArt = remember(artist.artist, summary.topSongs, artistArtUrls) {
+                        artistArtUrls[artist.artist.trim().lowercase()]
+                            ?: summary.topSongs.firstOrNull {
+                                it.artist.contains(artist.artist, ignoreCase = true)
+                            }?.albumArtUri
                     }
                     val reducedMotion = rememberReducedMotion()
                     val targetFill = (artist.totalDurationMs.toFloat() / maxDuration.toFloat()).coerceIn(0.10f, 1f)
