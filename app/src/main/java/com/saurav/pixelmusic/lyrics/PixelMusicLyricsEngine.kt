@@ -59,12 +59,12 @@ object PixelMusicLyricsEngine {
         PixelMusicLyricsPreferences.effectiveProviderOrder(orderString, preferredProviderId)
 
     fun getDisplayName(providerId: String): String = when (providerId) {
-        "BetterLyrics" -> "Apple Music"
-        "Unison" -> "Unison"
-        "YouLyPlus" -> "YouLyPlus"
-        "Paxsenix" -> "PaxSenix"
-        "LrcRed" -> "lrc.red"
-        "SimpMusic" -> "SimpMusic"
+        "BetterLyrics" -> "PixelMusic TTML"
+        "Unison" -> "PixelMusic Unison"
+        "YouLyPlus" -> "PixelMusic Plus"
+        "Paxsenix" -> "PixelMusic Cloud"
+        "LrcRed" -> "PixelMusic LRC"
+        "SimpMusic" -> "PixelMusic Community"
         "LrcLib" -> "LRCLIB"
         "Musixmatch" -> "Musixmatch"
         "LyricFind" -> "LyricFind"
