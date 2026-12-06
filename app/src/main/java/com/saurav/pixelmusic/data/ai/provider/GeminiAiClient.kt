@@ -295,8 +295,14 @@ class GeminiAiClient(private val apiKey: String) : AiClient {
                     ?.contentOrNull
                     ?: continue
                 val short = name.removePrefix("models/")
-                if (short.startsWith("gemini", ignoreCase = true) &&
-                    !short.contains("embedding", ignoreCase = true)
+                val lower = short.lowercase()
+                if (lower.startsWith("gemini") &&
+                    !lower.contains("embedding") &&
+                    !lower.contains("-tts") &&
+                    !lower.contains("tts-") &&
+                    !lower.contains("image") &&
+                    !lower.contains("robotics") &&
+                    !lower.contains("native-audio")
                 ) {
                     result.add(short)
                 }

@@ -12,6 +12,7 @@ import com.saurav.pixelmusic.data.ai.AiSystemPromptType
 import com.saurav.pixelmusic.data.ai.provider.AiProviderException
 import com.saurav.pixelmusic.data.preferences.PlaylistPreferencesRepository
 import com.saurav.pixelmusic.data.model.Song
+import com.saurav.pixelmusic.edition.EditionHooks
 import com.saurav.pixelmusic.presentation.components.SourceSyncBeacon
 import com.saurav.pixelmusic.presentation.components.SyncSourceType
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -39,7 +40,8 @@ class AiStateHolder @Inject constructor(
     private val dailyMixManager: DailyMixManager,
     private val playlistPreferencesRepository: PlaylistPreferencesRepository,
     private val dailyMixStateHolder: DailyMixStateHolder,
-    private val notificationManager: AiNotificationManager
+    private val notificationManager: AiNotificationManager,
+    private val editionHooks: EditionHooks
 ) {
     // State
     // AI State Management: Observables for tracking background generation progress
@@ -268,16 +270,44 @@ class AiStateHolder @Inject constructor(
                                 existingNames = existingPlaylistNames
                             )
                             val songIds = generatedSongs.map { it.id }
-                            val createdPlaylist = playlistPreferencesRepository.createPlaylist(
-                                name = resolvedPlaylistName,
-                                songIds = songIds,
-                                isAiGenerated = true
-                            )
+                            val youtubeVideoIds = generatedSongs.mapNotNull { song ->
+                                when {
+                                    !song.youtubeId.isNullOrBlank() -> song.youtubeId
+                                    song.contentUriString.startsWith("youtube://") -> song.contentUriString.substringAfter("youtube://")
+                                    song.id.startsWith("youtube_") -> song.id.removePrefix("youtube_")
+                                    song.id.toLongOrNull() == null -> song.id
+                                    else -> null
+                                }?.takeIf { it.isNotBlank() }
+                            }
+                            var createdPlaylistId: String? = null
+                            if (!com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION &&
+                                editionHooks.hasYoutubeLoginCookie() &&
+                                youtubeVideoIds.isNotEmpty()
+                            ) {
+                                val remoteResult = editionHooks.createYoutubePlaylist(resolvedPlaylistName, youtubeVideoIds)
+                                if (remoteResult.isSuccess) {
+                                    val uploadedId = remoteResult.getOrThrow()
+                                    editionHooks.syncYoutubePlaylists()
+                                    createdPlaylistId = "yt_${uploadedId.removePrefix("VL")}"
+                                } else {
+                                    Timber.tag("AiPlaylist").w(
+                                        remoteResult.exceptionOrNull(),
+                                        "Failed to upload AI playlist to YouTube Music; falling back to local save"
+                                    )
+                                }
+                            }
+                            if (createdPlaylistId == null) {
+                                createdPlaylistId = playlistPreferencesRepository.createPlaylist(
+                                    name = resolvedPlaylistName,
+                                    songIds = songIds,
+                                    isAiGenerated = true
+                                ).id
+                            }
                             val remainingVisualMs = 7000L - (android.os.SystemClock.elapsedRealtime() - generationStartedAtMs)
                             if (remainingVisualMs > 0L) {
                                 kotlinx.coroutines.delay(remainingVisualMs)
                             }
-                            _lastCreatedAiPlaylistId.value = createdPlaylist.id
+                            _lastCreatedAiPlaylistId.value = createdPlaylistId
                             _aiStatus.value = "Success! Your mix is ready."
                             SourceSyncBeacon.emit(
                                 source = SyncSourceType.AI_MIX,
@@ -292,7 +322,7 @@ class AiStateHolder @Inject constructor(
                                 notificationManager.showCompletion(
                                     "Your AI mix is ready",
                                     "$resolvedPlaylistName · ${generatedSongs.size} songs. Tap to open it.",
-                                    playlistId = createdPlaylist.id
+                                    playlistId = createdPlaylistId
                                 )
                             }
                             kotlinx.coroutines.delay(1480) // Allow full 3-into-1 merge, 1-component zoom, and dissolve reveal to complete

@@ -89,9 +89,15 @@ class GeminiModelService @Inject constructor(
                 val fullName = match.groupValues[1]
                 val modelName = fullName.removePrefix("models/")
 
-                // Filter for generative models (gemini, gemini-pro, gemini-flash, etc.)
-                if (modelName.startsWith("gemini", ignoreCase = true) &&
-                    !modelName.contains("embedding", ignoreCase = true)) {
+                // Filter for text-generative models (exclude embedding, TTS, image-gen, robotics, and native-audio models)
+                val lower = modelName.lowercase()
+                if (lower.startsWith("gemini") &&
+                    !lower.contains("embedding") &&
+                    !lower.contains("-tts") &&
+                    !lower.contains("tts-") &&
+                    !lower.contains("image") &&
+                    !lower.contains("robotics") &&
+                    !lower.contains("native-audio")) {
                     models.add(GeminiModel(
                         name = modelName,
                         displayName = formatDisplayName(modelName)
