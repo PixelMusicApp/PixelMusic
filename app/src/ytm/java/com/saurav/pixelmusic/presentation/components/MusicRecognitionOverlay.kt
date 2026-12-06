@@ -17,6 +17,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -390,6 +391,15 @@ fun MusicRecognitionOverlay(
 
         if (status is RecognitionStatus.Listening || (status is RecognitionStatus.Success && orbZoomAlpha.value > 0.01f)) {
             val listeningTransition = rememberInfiniteTransition(label = "orb_listening_breath")
+            val glowPulse by listeningTransition.animateFloat(
+                initialValue = if (reducedMotion) 1f else 0.88f,
+                targetValue = if (reducedMotion) 1f else 1.12f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 1800, easing = orbEaseOut),
+                    repeatMode = RepeatMode.Reverse
+                ),
+                label = "glow_pulse"
+            )
             val orbBreathScale by listeningTransition.animateFloat(
                 initialValue = 1f,
                 targetValue = if (reducedMotion) 1f else 1.035f,
@@ -420,14 +430,34 @@ fun MusicRecognitionOverlay(
                         alpha = orbZoomAlpha.value
                     }
             ) {
-                ThinkingOrb(
-                    state = ThinkingOrbState.COMPOSING,
-                    size = 204.dp,
-                    speed = 1.15,
-                    appearProgress = orbAppearProgress.value,
-                    inkColor = Color.White,
-                    paperColor = Color(0xFF2B2D38)
-                )
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.size(240.dp)
+                ) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val baseRadius = (size.minDimension / 2f) * glowPulse
+                        drawCircle(
+                            brush = androidx.compose.ui.graphics.Brush.radialGradient(
+                                colors = listOf(
+                                    Color.White.copy(alpha = 0.28f),
+                                    Color(0xFFD8E6FF).copy(alpha = 0.14f),
+                                    Color.Transparent
+                                ),
+                                center = center,
+                                radius = baseRadius
+                            ),
+                            radius = baseRadius
+                        )
+                    }
+                    ThinkingOrb(
+                        state = ThinkingOrbState.COMPOSING,
+                        size = 204.dp,
+                        speed = 1.15,
+                        appearProgress = orbAppearProgress.value,
+                        inkColor = Color.White,
+                        paperColor = Color(0xFF2B2D38)
+                    )
+                }
                 if (status is RecognitionStatus.Listening || orbLabelAlpha.value > 0.01f) {
                     Spacer(modifier = Modifier.height(24.dp))
                     Text(
@@ -744,31 +774,6 @@ fun MusicRecognitionOverlay(
             else -> Unit
         }
 
-        androidx.compose.animation.AnimatedVisibility(
-            visible = status !is RecognitionStatus.Listening &&
-                status !is RecognitionStatus.Success &&
-                status !is RecognitionStatus.Error,
-            enter = androidx.compose.animation.fadeIn(tween(if (reducedMotion) 0 else 240, easing = orbEaseOut)),
-            exit = androidx.compose.animation.fadeOut(tween(if (reducedMotion) 0 else 180, easing = orbEaseOut))
-        ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.padding(32.dp)
-            ) {
-                ScannerButton(
-                    isListening = false,
-                    onClick = onScannerClick
-                )
-                Spacer(modifier = Modifier.height(36.dp))
-                Text(
-                    text = "Tap to recognize",
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontFamily = GoogleSansRounded,
-                    fontWeight = FontWeight.Bold,
-                    color = textColor,
-                    textAlign = TextAlign.Center
-                )
-            }
-        }
+
     }
 }
