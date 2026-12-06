@@ -20,6 +20,8 @@ import com.saurav.pixelmusic.data.database.MusicDao
 import com.saurav.pixelmusic.edition.ArtistBrowseMoreRef
 import com.saurav.pixelmusic.edition.EditionHooks
 import com.saurav.pixelmusic.edition.EditionUiBridge
+import com.saurav.pixelmusic.presentation.components.SourceSyncBeacon
+import com.saurav.pixelmusic.presentation.components.SyncSourceType
 import com.saurav.pixelmusic.edition.PlayerPixelJamBridge
 import kotlinx.coroutines.flow.first
 import android.media.MediaMetadataRetriever
@@ -4800,6 +4802,37 @@ class PlayerViewModel @Inject constructor(
         if (videoId != null) {
             editionHooks.syncYoutubeLikedSongsIfLoggedIn()
         }
+    }
+
+    private var libraryYoutubeSyncJob: Job? = null
+
+    /**
+     * Triggers a background YouTube Music library sync (playlists, liked songs, albums, artists)
+     * when the user manually pulls down to refresh on Library pages.
+     */
+    fun refreshLibraryWithYoutubeSync(): Job? {
+        if (com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION || !editionHooks.hasYoutubeLoginCookie()) {
+            return null
+        }
+        val existing = libraryYoutubeSyncJob
+        if (existing != null && existing.isActive) {
+            return existing
+        }
+        val job = viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                editionHooks.syncYoutubeLibrary(force = true)
+            }.onSuccess {
+                SourceSyncBeacon.emit(
+                    source = SyncSourceType.YOUTUBE,
+                    title = "YouTube Library Synced",
+                    isUpload = false
+                )
+            }.onFailure { e ->
+                Log.w("PlayerViewModel", "Background YouTube library sync failed", e)
+            }
+        }
+        libraryYoutubeSyncJob = job
+        return job
     }
     
     fun addSongToQueue(song: Song) {

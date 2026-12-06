@@ -540,14 +540,20 @@ fun LibraryScreen(
     var isMinDelayActive by remember { mutableStateOf(false) }
     var refreshGeneration by remember { mutableStateOf(0) }
 
-    val onRefresh: () -> Unit = remember(scope) {
+    val onRefresh: () -> Unit = remember(scope, playerViewModel) {
         {
             val currentRefreshGeneration = refreshGeneration + 1
             refreshGeneration = currentRefreshGeneration
             isMinDelayActive = true
             isRefreshing = true
+            val syncJob = playerViewModel.refreshLibraryWithYoutubeSync()
             scope.launch {
                 kotlinx.coroutines.delay(PULL_REFRESH_MIN_VISIBLE_MS)
+                if (syncJob != null) {
+                    kotlinx.coroutines.withTimeoutOrNull(4500L) {
+                        syncJob.join()
+                    }
+                }
                 if (currentRefreshGeneration != refreshGeneration) return@launch
                 isMinDelayActive = false
                 isRefreshing = false
