@@ -380,11 +380,12 @@ class SmartMixViewModel @Inject constructor(
                 val coverImage = lastFmTracks.firstOrNull { it.imageUrl.isNotEmpty() }?.imageUrl
 
                 val targetPlaylistId = withContext(Dispatchers.IO) {
-                    if (editionHooks.hasYoutubeLoginCookie() && videoIds.isNotEmpty()) {
-                        val uploadedId = editionHooks.createYoutubePlaylist(finalPlaylistName, videoIds).getOrNull()
-                        if (!uploadedId.isNullOrBlank()) {
-                            return@withContext "yt_${uploadedId.removePrefix("VL")}"
-                        }
+                    if (editionHooks.hasYoutubeLoginCookie()) {
+                        val uploadedId = editionHooks.createYoutubePlaylist(finalPlaylistName, videoIds)
+                            .getOrElse { err ->
+                                throw Exception("Failed to save playlist to YouTube Music: ${err.localizedMessage ?: "Unknown error"}")
+                            }
+                        return@withContext "yt_${uploadedId.removePrefix("VL")}"
                     }
                     if (existingPlaylist != null && existingPlaylist.isAiGenerated) {
                         val updated = existingPlaylist.copy(
