@@ -360,6 +360,7 @@ constructor(
         val FOLDERS_SOURCE = stringPreferencesKey("folders_source")
         val FOLDER_BACK_GESTURE_NAVIGATION = booleanPreferencesKey("folder_back_gesture_navigation")
         val USE_SMOOTH_CORNERS = booleanPreferencesKey("use_smooth_corners")
+        val SOURCE_SYNC_ANIMATION_ENABLED = booleanPreferencesKey("source_sync_animation_enabled")
         val AOD_SCREEN_ENABLED = booleanPreferencesKey("aod_screen_enabled")
         val AOD_SCREEN_STYLE = stringPreferencesKey("aod_screen_style")
         val KEEP_PLAYING_IN_BACKGROUND = booleanPreferencesKey("keep_playing_in_background")
@@ -2233,6 +2234,17 @@ constructor(
     suspend fun setUseSmoothCorners(enabled: Boolean) {
         dataStore.edit { preferences ->
             preferences[PreferencesKeys.USE_SMOOTH_CORNERS] = enabled
+        }
+    }
+
+    val sourceSyncAnimationEnabledFlow: Flow<Boolean> = dataStore.data
+        .map { preferences ->
+            preferences[PreferencesKeys.SOURCE_SYNC_ANIMATION_ENABLED] ?: true
+        }
+
+    suspend fun setSourceSyncAnimationEnabled(enabled: Boolean) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.SOURCE_SYNC_ANIMATION_ENABLED] = enabled
         }
     }
 

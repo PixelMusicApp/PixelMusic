@@ -352,6 +352,7 @@ fun SmoothModalBottomSheet(
                             content()
                         }
                     }
+                    SourceSyncBeaconHost(usePopup = true)
                     PixelToastHost(usePopup = true)
                 }
             }
@@ -474,6 +475,7 @@ fun SmoothModalBottomSheet(
                     ) {
                         content()
                     }
+                    SourceSyncBeaconHost(usePopup = true)
                     PixelToastHost(usePopup = true)
                 }
             }

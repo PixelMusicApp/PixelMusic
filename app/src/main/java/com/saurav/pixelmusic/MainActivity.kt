@@ -39,6 +39,8 @@ import com.saurav.pixelmusic.edition.EditionHooks
 import com.saurav.pixelmusic.edition.EditionUiBridge
 import com.saurav.pixelmusic.presentation.components.HomeShuffleFab
 import com.saurav.pixelmusic.presentation.components.PixelToastHost
+import com.saurav.pixelmusic.presentation.components.SourceSyncBeacon
+import com.saurav.pixelmusic.presentation.components.SourceSyncBeaconHost
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.compose.animation.slideInVertically
@@ -976,6 +978,10 @@ class MainActivity : ComponentActivity() {
         }
         val motionBlurIntensity by userPreferencesRepository.uiMotionBlurIntensityFlow.collectAsStateWithLifecycle(initialValue = 1f)
         val motionBlurEnabled by userPreferencesRepository.uiMotionBlurEnabledFlow.collectAsStateWithLifecycle(initialValue = false)
+        val sourceSyncAnimationEnabled by userPreferencesRepository.sourceSyncAnimationEnabledFlow.collectAsStateWithLifecycle(initialValue = true)
+        LaunchedEffect(sourceSyncAnimationEnabled) {
+            SourceSyncBeacon.isEnabled = sourceSyncAnimationEnabled
+        }
         val scopedHapticFeedback = remember(platformHapticFeedback, appHapticsConfig.enabled) {
             if (appHapticsConfig.enabled) platformHapticFeedback else NoOpHapticFeedback
         }
@@ -1633,7 +1639,8 @@ class MainActivity : ComponentActivity() {
                     }
                 )
 
-                // 4. Global Material You Expressive Toast Pill overlay above all screens & sheets
+                // 4. Global Material You Expressive Toast Pill & Top Source Sync Beacon overlays
+                SourceSyncBeaconHost()
                 PixelToastHost()
                 }
             }

@@ -23,6 +23,8 @@ import com.saurav.pixelmusic.data.model.Playlist
 import com.saurav.pixelmusic.data.model.SearchFilterType
 import com.saurav.pixelmusic.data.model.SearchResultItem
 import com.saurav.pixelmusic.data.model.Song
+import com.saurav.pixelmusic.presentation.components.SourceSyncBeacon
+import com.saurav.pixelmusic.presentation.components.SyncSourceType
 import com.saurav.pixelmusic.data.model.youtube.Cookies
 import com.saurav.pixelmusic.data.model.youtube.UmihiSettings
 import com.saurav.pixelmusic.data.preferences.PlaylistPreferencesRepository
@@ -724,6 +726,7 @@ class YtmEditionHooks @Inject constructor(
         runCatching {
             val cleanPlId = playlistId.removePrefix("yt_").removePrefix("youtube_").removePrefix("VL")
             val repo = AppDatabase.getInstance(context).playlistRepository()
+            var addedCount = 0
             songIdsToAdd.forEach { rawId ->
                 val cleanVid = rawId.removePrefix("youtube_")
                 if (cleanVid.isNotBlank()) {
@@ -735,7 +738,16 @@ class YtmEditionHooks @Inject constructor(
                             position = Int.MAX_VALUE
                         )
                     )
+                    addedCount++
                 }
+            }
+            if (addedCount > 0) {
+                SourceSyncBeacon.emit(
+                    source = SyncSourceType.YOUTUBE,
+                    title = "Added to YouTube Playlist",
+                    subtitle = "$addedCount track${if (addedCount == 1) "" else "s"}",
+                    isUpload = true
+                )
             }
             true
         }.getOrDefault(false)
@@ -930,6 +942,11 @@ class YtmEditionHooks @Inject constructor(
             }
             com.saurav.pixelmusic.presentation.viewmodel.SearchStateHolder.albumFeedbackTokenMap[albumId] =
                 page.saveFeedbackToken to page.removeFeedbackToken
+            SourceSyncBeacon.emit(
+                source = SyncSourceType.YOUTUBE,
+                title = "Loaded from YouTube",
+                subtitle = albumItem.title
+            )
             album to songs
         }.getOrNull()
     }
@@ -1073,6 +1090,11 @@ class YtmEditionHooks @Inject constructor(
                     }
                 }
             }
+            SourceSyncBeacon.emit(
+                source = SyncSourceType.YOUTUBE,
+                title = "Loaded from YouTube",
+                subtitle = artist.name
+            )
             YoutubeArtistDetailsResult(artist, songs, albums, singles, related)
         }.getOrNull()
     }
@@ -1686,6 +1708,11 @@ class YtmEditionHooks @Inject constructor(
             val songs = page.songs.map { it.toNativeSong() }
             val resolvedTitle = page.playlist.title.ifBlank { "YouTube Playlist" }
             onProgress(songs.size, songs.size, resolvedTitle, "")
+            SourceSyncBeacon.emit(
+                source = SyncSourceType.YOUTUBE,
+                title = "Imported from YouTube",
+                subtitle = "$resolvedTitle · ${songs.size} tracks"
+            )
             Triple(resolvedTitle, songs, page.playlist.thumbnail.orEmpty())
         }.getOrNull()
     }
@@ -1710,6 +1737,11 @@ class YtmEditionHooks @Inject constructor(
                 val match = searchYoutubeSongForImport(track.title, track.artist, track.durationMs)
                 if (match != null) resolved.add(match)
             }
+            SourceSyncBeacon.emit(
+                source = SyncSourceType.SPOTIFY,
+                title = "Imported from Spotify",
+                subtitle = "$name · ${resolved.size} tracks"
+            )
             Triple(name, resolved, tracks.size)
         }.getOrNull()
     }
@@ -1723,6 +1755,12 @@ class YtmEditionHooks @Inject constructor(
             val videoIds = songs.mapNotNull { it.youtubeId?.takeIf { id -> id.isNotBlank() } }
             val plId = YouTube.createPlaylist(name, videoIds).getOrThrow()
             onProgress(videoIds.size, videoIds.size)
+            SourceSyncBeacon.emit(
+                source = SyncSourceType.YOUTUBE,
+                title = "Uploaded to YouTube",
+                subtitle = "$name · ${videoIds.size} tracks",
+                isUpload = true
+            )
             plId
         }
     }
@@ -1865,7 +1903,13 @@ class YtmEditionHooks @Inject constructor(
                     radioVideoId = page.artist.radioEndpoint?.videoId,
                     shufflePlaylistId = page.artist.shuffleEndpoint?.playlistId,
                     shuffleVideoId = page.artist.shuffleEndpoint?.videoId
-                )
+                ).also {
+                    SourceSyncBeacon.emit(
+                        source = SyncSourceType.YOUTUBE,
+                        title = "Loaded from YouTube",
+                        subtitle = artist.name
+                    )
+                }
             }.getOrNull()
         }
 
@@ -2022,6 +2066,12 @@ class YtmEditionHooks @Inject constructor(
     override suspend fun createYoutubePlaylist(name: String, videoIds: List<String>?): Result<String> =
         withContext(Dispatchers.IO) {
             YouTube.createPlaylist(name, videoIds).onSuccess { newPlaylistId ->
+                SourceSyncBeacon.emit(
+                    source = SyncSourceType.YOUTUBE,
+                    title = "Created on YouTube",
+                    subtitle = name,
+                    isUpload = true
+                )
                 runCatching {
                     val cleanId = newPlaylistId.removePrefix("VL")
                     val repo = AppDatabase.getInstance(appContext).playlistRepository()
@@ -2246,6 +2296,11 @@ class YtmEditionHooks @Inject constructor(
                 onToast("No Last.fm similar tracks found")
                 null
             } else {
+                SourceSyncBeacon.emit(
+                    source = SyncSourceType.LASTFM,
+                    title = "Fetched from Last.fm",
+                    subtitle = "${results.size} similar tracks"
+                )
                 listOf(song) + results
             }
         }.getOrNull()

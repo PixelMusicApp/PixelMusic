@@ -59,6 +59,14 @@ object AndroidVersionCompat {
         get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
 
     /**
+     * Top-of-screen AGSL Source Sync Beacon animation is capped to Android 15+ (API 35+)
+     * and the online YTM edition.
+     */
+    val supportsSourceSyncAnimation: Boolean
+        get() = !com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM
+
+    /**
      * Android Spatializer API ([android.media.AudioManager.getSpatializer]) was introduced in
      * Android 12L (API 32, S_V2), and hardware E-AC3-JOC decoders expose Dolby Atmos bitstreams.
      */

@@ -976,6 +976,17 @@ fun SettingsCategoryScreen(
                                             Icon(painterResource(R.drawable.rounded_swap_horiz_24), null, tint = MaterialTheme.colorScheme.secondary)
                                         }
                                     )
+                                    if (AndroidVersionCompat.supportsSourceSyncAnimation) {
+                                        SwitchSettingItem(
+                                            title = stringResource(R.string.setcat_source_sync_animation_title),
+                                            subtitle = stringResource(R.string.setcat_source_sync_animation_subtitle),
+                                            checked = uiState.sourceSyncAnimationEnabled,
+                                            onCheckedChange = { settingsViewModel.setSourceSyncAnimationEnabled(it) },
+                                            leadingIcon = {
+                                                Icon(painterResource(R.drawable.rounded_auto_awesome_24), null, tint = MaterialTheme.colorScheme.secondary)
+                                            }
+                                        )
+                                    }
                                     if (AndroidVersionCompat.supportsMotionBlur) {
                                         SwitchSettingItem(
                                             title = "Motion Blur",

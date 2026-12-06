@@ -12,6 +12,8 @@ import com.saurav.pixelmusic.data.ai.AiSystemPromptType
 import com.saurav.pixelmusic.data.ai.provider.AiProviderException
 import com.saurav.pixelmusic.data.preferences.PlaylistPreferencesRepository
 import com.saurav.pixelmusic.data.model.Song
+import com.saurav.pixelmusic.presentation.components.SourceSyncBeacon
+import com.saurav.pixelmusic.presentation.components.SyncSourceType
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -277,6 +279,11 @@ class AiStateHolder @Inject constructor(
                             }
                             _lastCreatedAiPlaylistId.value = createdPlaylist.id
                             _aiStatus.value = "Success! Your mix is ready."
+                            SourceSyncBeacon.emit(
+                                source = SyncSourceType.AI_MIX,
+                                title = "AI Mix Ready",
+                                subtitle = "$resolvedPlaylistName · ${generatedSongs.size} songs"
+                            )
                             _aiSuccess.value = true
                             if (_showAiGeneratingOverlay.value) {
                                 // Playlist is already auto-opening right in front of the user: clear progress notification immediately!
@@ -295,6 +302,11 @@ class AiStateHolder @Inject constructor(
                             // Play immediately logic
                             _aiStatus.value = "Starting playback..."
                             _aiSuccess.value = true
+                            SourceSyncBeacon.emit(
+                                source = SyncSourceType.AI_MIX,
+                                title = "AI Mix Ready",
+                                subtitle = "${generatedSongs.size} songs"
+                            )
                             val sessionName = genResult.title ?: "AI: $prompt"
                             notificationManager.showCompletion("Your AI mix is playing", "Tap to open the player.", openPlayer = true)
                             dailyMixStateHolder.setDailyMixSongs(generatedSongs)

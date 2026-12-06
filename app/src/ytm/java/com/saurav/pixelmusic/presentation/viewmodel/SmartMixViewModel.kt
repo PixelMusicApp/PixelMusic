@@ -6,6 +6,8 @@ import androidx.lifecycle.viewModelScope
 import com.saurav.pixelmusic.data.lastfm.LastFmWebClient
 import com.saurav.pixelmusic.data.lastfm.LastFmWebSessionStore
 import com.saurav.pixelmusic.data.model.Song
+import com.saurav.pixelmusic.presentation.components.SourceSyncBeacon
+import com.saurav.pixelmusic.presentation.components.SyncSourceType
 import com.saurav.pixelmusic.data.preferences.PlaylistPreferencesRepository
 import com.saurav.pixelmusic.data.preferences.UserPreferencesRepository
 import com.saurav.pixelmusic.data.remote.youtube.toNativeSong
@@ -152,6 +154,13 @@ class SmartMixViewModel @Inject constructor(
             _uiState.update { it.copy(isSearchingSeed = true, searchTrackResults = emptyList()) }
             try {
                 val tracks = lastFmWebClient.searchTracks(track = track, artist = artist, limit = 15).getOrThrow()
+                if (tracks.isNotEmpty()) {
+                    SourceSyncBeacon.emit(
+                        source = SyncSourceType.LASTFM,
+                        title = "Fetched from Last.fm",
+                        subtitle = "${tracks.size} track matches"
+                    )
+                }
                 _uiState.update { it.copy(searchTrackResults = tracks, isSearchingSeed = false) }
             } catch (e: Exception) {
                 Timber.e(e, "Track search failed")
@@ -175,6 +184,13 @@ class SmartMixViewModel @Inject constructor(
             _uiState.update { it.copy(isSearchingSeed = true, searchArtistResults = emptyList()) }
             try {
                 val artists = lastFmWebClient.searchArtists(artist = artist, limit = 15).getOrThrow()
+                if (artists.isNotEmpty()) {
+                    SourceSyncBeacon.emit(
+                        source = SyncSourceType.LASTFM,
+                        title = "Fetched from Last.fm",
+                        subtitle = "${artists.size} artist matches"
+                    )
+                }
                 _uiState.update { it.copy(searchArtistResults = artists, isSearchingSeed = false) }
             } catch (e: Exception) {
                 Timber.e(e, "Artist search failed")
@@ -195,6 +211,13 @@ class SmartMixViewModel @Inject constructor(
             _uiState.update { it.copy(isSearchingTopSeeds = true, topTracksForSeed = emptyList()) }
             try {
                 val tracks = lastFmWebClient.getTopTracks(user, period = "overall", limit = 20).getOrThrow()
+                if (tracks.isNotEmpty()) {
+                    SourceSyncBeacon.emit(
+                        source = SyncSourceType.LASTFM,
+                        title = "Fetched from Last.fm",
+                        subtitle = "Top ${tracks.size} tracks"
+                    )
+                }
                 _uiState.update { it.copy(topTracksForSeed = tracks, isSearchingTopSeeds = false) }
             } catch (e: LastFmWebClient.SessionExpiredException) {
                 Timber.w(e, "Last.fm session expired while loading top tracks")
@@ -224,6 +247,13 @@ class SmartMixViewModel @Inject constructor(
             _uiState.update { it.copy(isSearchingTopSeeds = true, topArtistsForSeed = emptyList()) }
             try {
                 val artists = lastFmWebClient.getTopArtists(user, period = "overall", limit = 20).getOrThrow()
+                if (artists.isNotEmpty()) {
+                    SourceSyncBeacon.emit(
+                        source = SyncSourceType.LASTFM,
+                        title = "Fetched from Last.fm",
+                        subtitle = "Top ${artists.size} artists"
+                    )
+                }
                 _uiState.update { it.copy(topArtistsForSeed = artists, isSearchingTopSeeds = false) }
             } catch (e: LastFmWebClient.SessionExpiredException) {
                 Timber.w(e, "Last.fm session expired while loading top artists")
@@ -410,6 +440,11 @@ class SmartMixViewModel @Inject constructor(
                 if (remainingVisualMs > 0L) {
                     kotlinx.coroutines.delay(remainingVisualMs)
                 }
+                SourceSyncBeacon.emit(
+                    source = SyncSourceType.LASTFM,
+                    title = "Last.fm Mix Ready",
+                    subtitle = "$finalPlaylistName · ${songIds.size} tracks"
+                )
                 _uiState.update {
                     it.copy(
                         isGenerationSuccess = true,

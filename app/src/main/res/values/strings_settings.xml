@@ -139,6 +139,8 @@
     <string name="setcat_ai_gen_animation_style_desc">Choose the animation style for Daily Mix, Smart Mix, and AI Playlist generation</string>
     <string name="setcat_ai_gen_animation_default">Expressive Shapes (Default)</string>
     <string name="setcat_ai_gen_animation_thinking_orbs">Thinking Orbs</string>
+    <string name="setcat_source_sync_animation_title">Source Sync Animation</string>
+    <string name="setcat_source_sync_animation_subtitle">Show a top-screen AGSL pulse when major data syncs with YouTube, Last.fm, or AI Mixes</string>
     <string name="setcat_tab_home">Home</string>
     <string name="setcat_tab_explore">Explore</string>
     <string name="setcat_tab_library">Library</string>

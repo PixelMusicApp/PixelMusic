@@ -92,6 +92,7 @@ data class SettingsUiState(
     val aodScreenEnabled: Boolean = true,
     val aodScreenStyle: com.saurav.pixelmusic.data.preferences.AodScreenStyle = com.saurav.pixelmusic.data.preferences.AodScreenStyle.DEFAULT,
     val aiGenerationAnimationStyle: com.saurav.pixelmusic.data.preferences.AiGenerationAnimationStyle = com.saurav.pixelmusic.data.preferences.AiGenerationAnimationStyle.DEFAULT,
+    val sourceSyncAnimationEnabled: Boolean = true,
     val disableCastAutoplay: Boolean = false,
     val resumeOnHeadsetReconnect: Boolean = false,
     val showQueueHistory: Boolean = true,
@@ -395,6 +396,12 @@ class SettingsViewModel @Inject constructor(
             userPreferencesRepository.setAiGenerationAnimationStyle(style)
         }
     }
+
+    fun setSourceSyncAnimationEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            userPreferencesRepository.setSourceSyncAnimationEnabled(enabled)
+        }
+    }
     
     fun onGeminiApiKeyChange(apiKey: String) {
         viewModelScope.launch {
@@ -605,6 +612,12 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             userPreferencesRepository.aiGenerationAnimationStyleFlow.collect { style ->
                 _uiState.update { it.copy(aiGenerationAnimationStyle = style) }
+            }
+        }
+
+        viewModelScope.launch {
+            userPreferencesRepository.sourceSyncAnimationEnabledFlow.collect { enabled ->
+                _uiState.update { it.copy(sourceSyncAnimationEnabled = enabled) }
             }
         }
 
