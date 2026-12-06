@@ -92,23 +92,50 @@ class LastFmWebClient @Inject constructor(
             val getLoginReq = Request.Builder()
                 .url("$BASE_URL/login")
                 .header("User-Agent", USER_AGENT)
-                .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+                .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8")
                 .header("Accept-Language", "en-US,en;q=0.9")
+                .header("Upgrade-Insecure-Requests", "1")
+                .header("Sec-Fetch-Dest", "document")
+                .header("Sec-Fetch-Mode", "navigate")
+                .header("Sec-Fetch-Site", "none")
+                .header("Sec-Fetch-User", "?1")
                 .get()
                 .build()
 
-            val loginPageHtml = loginClient.newCall(getLoginReq).execute().use { resp ->
+            val (loginFinalUrl, loginCode, loginPageHtml, setCookieHeaders) = loginClient.newCall(getLoginReq).execute().use { resp ->
                 if (!resp.isSuccessful) {
                     throw LoginException("Could not reach Last.fm login page (HTTP ${resp.code}).")
                 }
-                resp.body?.string().orEmpty()
+                val body = resp.body?.string().orEmpty()
+                val headers = resp.headers("Set-Cookie")
+                LoginPageResponse(resp.request.url.toString(), resp.code, body, headers)
             }
 
-            val loginDoc = Jsoup.parse(loginPageHtml, "$BASE_URL/login")
+            // Fallback: parse csrftoken directly from Set-Cookie headers if CookieJar missed it
+            setCookieHeaders.forEach { header ->
+                val match = Regex("(?i)\\bcsrftoken=([^;]+)").find(header)
+                val valStr = match?.groupValues?.getOrNull(1)?.trim()
+                if (!valStr.isNullOrBlank() && tempCookies["csrftoken"].isNullOrBlank()) {
+                    tempCookies["csrftoken"] = valStr
+                }
+            }
+
+            val loginDoc = Jsoup.parse(loginPageHtml, loginFinalUrl)
             val csrfToken = loginDoc.selectFirst("input[name=csrfmiddlewaretoken]")?.attr("value")
                 ?.takeIf { it.isNotBlank() }
-                ?: tempCookies["csrftoken"]
-                ?: throw LoginException("Could not extract Last.fm CSRF token. Please try again.")
+                ?: loginDoc.selectFirst("input[name*=csrf]")?.attr("value")?.takeIf { it.isNotBlank() }
+                ?: loginDoc.selectFirst("meta[name=csrf-token], meta[name=csrfmiddlewaretoken]")?.attr("content")?.takeIf { it.isNotBlank() }
+                ?: Regex("""csrfmiddlewaretoken["']?\s*[:=]\s*["']([A-Za-z0-9_-]+)["']""")
+                    .find(loginPageHtml)?.groupValues?.getOrNull(1)?.takeIf { it.isNotBlank() }
+                ?: tempCookies.entries.firstOrNull { it.key.equals("csrftoken", ignoreCase = true) }?.value
+                    ?.takeIf { it.isNotBlank() }
+                ?: run {
+                    val title = loginDoc.title().trim().take(60)
+                    val cookieKeys = tempCookies.keys.joinToString(",").ifBlank { "none" }
+                    throw LoginException(
+                        "Could not extract Last.fm CSRF token (HTTP $loginCode, url=$loginFinalUrl, title='$title', cookies=$cookieKeys)."
+                    )
+                }
 
             val formBody = FormBody.Builder()
                 .add("csrfmiddlewaretoken", csrfToken)
