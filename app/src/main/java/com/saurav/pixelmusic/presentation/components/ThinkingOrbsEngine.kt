@@ -1013,6 +1013,7 @@ private fun fillOrbBuffer(
 @Composable
 fun ThinkingOrb(
     state: ThinkingOrbState = ThinkingOrbState.BREATHING,
+    initialState: ThinkingOrbState = state,
     size: Dp = 280.dp,
     preset: ThinkingOrbPresetSize = ThinkingOrbPresetSize.PX_64,
     speed: Double = 1.0,
@@ -1021,9 +1022,9 @@ fun ThinkingOrb(
     paperColor: Color = MaterialTheme.colorScheme.surface,
     modifier: Modifier = Modifier
 ) {
-    var prevState by remember { mutableStateOf(state) }
+    var prevState by remember { mutableStateOf(initialState) }
     var targetState by remember { mutableStateOf(state) }
-    val morphProgress = remember { Animatable(1f) }
+    val morphProgress = remember { Animatable(if (initialState != state) 0f else 1f) }
 
     LaunchedEffect(state) {
         if (state != targetState) {
@@ -1033,6 +1034,14 @@ fun ThinkingOrb(
             morphProgress.animateTo(
                 targetValue = 1f,
                 animationSpec = tween(durationMillis = 820, easing = FastOutSlowInEasing)
+            )
+        } else if (morphProgress.value < 0.999f) {
+            morphProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(
+                    durationMillis = 760,
+                    easing = androidx.compose.animation.core.CubicBezierEasing(0.23f, 1f, 0.32f, 1f)
+                )
             )
         }
     }

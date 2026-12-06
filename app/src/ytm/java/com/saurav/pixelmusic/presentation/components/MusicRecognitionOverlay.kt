@@ -294,35 +294,100 @@ fun MusicRecognitionOverlay(
             )
         }
 
-        val orbZoomScale = remember { Animatable(1f) }
-        val orbZoomAlpha = remember { Animatable(1f) }
-        LaunchedEffect(status) {
-            if (status is RecognitionStatus.Success) {
-                launch {
-                    orbZoomScale.animateTo(
-                        targetValue = 3.8f,
-                        animationSpec = spring(dampingRatio = 0.78f, stiffness = 85f)
-                    )
+        val reducedMotion = remember(context) {
+            runCatching {
+                android.provider.Settings.Global.getFloat(
+                    context.contentResolver,
+                    android.provider.Settings.Global.ANIMATOR_DURATION_SCALE,
+                    1f
+                ) == 0f
+            }.getOrDefault(false)
+        }
+        val orbEaseOut = remember { androidx.compose.animation.core.CubicBezierEasing(0.23f, 1f, 0.32f, 1f) }
+        val orbZoomScale = remember { Animatable(0.84f) }
+        val orbZoomAlpha = remember { Animatable(0f) }
+        val orbLabelAlpha = remember { Animatable(0f) }
+        val orbLabelOffsetY = remember { Animatable(with(density) { 14.dp.toPx() }) }
+        LaunchedEffect(status, reducedMotion) {
+            when (status) {
+                is RecognitionStatus.Listening -> {
+                    if (reducedMotion) {
+                        orbZoomScale.snapTo(1f)
+                        orbZoomAlpha.snapTo(1f)
+                        orbLabelAlpha.snapTo(1f)
+                        orbLabelOffsetY.snapTo(0f)
+                    } else {
+                        orbZoomScale.snapTo(0.84f)
+                        orbZoomAlpha.snapTo(0f)
+                        orbLabelAlpha.snapTo(0f)
+                        orbLabelOffsetY.snapTo(with(density) { 14.dp.toPx() })
+                        launch {
+                            orbZoomScale.animateTo(
+                                targetValue = 1f,
+                                animationSpec = spring(dampingRatio = 0.82f, stiffness = 210f)
+                            )
+                        }
+                        launch {
+                            orbZoomAlpha.animateTo(
+                                targetValue = 1f,
+                                animationSpec = tween(durationMillis = 500, easing = orbEaseOut)
+                            )
+                        }
+                        launch {
+                            orbLabelAlpha.animateTo(
+                                targetValue = 1f,
+                                animationSpec = tween(durationMillis = 360, delayMillis = 120, easing = orbEaseOut)
+                            )
+                        }
+                        launch {
+                            orbLabelOffsetY.animateTo(
+                                targetValue = 0f,
+                                animationSpec = tween(durationMillis = 400, delayMillis = 120, easing = orbEaseOut)
+                            )
+                        }
+                    }
                 }
-                launch {
-                    orbZoomAlpha.animateTo(
-                        targetValue = 0f,
-                        animationSpec = tween(durationMillis = 520, easing = FastOutSlowInEasing)
-                    )
+                is RecognitionStatus.Success -> {
+                    if (reducedMotion) {
+                        orbZoomAlpha.snapTo(0f)
+                        orbLabelAlpha.snapTo(0f)
+                    } else {
+                        launch {
+                            orbZoomScale.animateTo(
+                                targetValue = 3.8f,
+                                animationSpec = spring(dampingRatio = 0.78f, stiffness = 85f)
+                            )
+                        }
+                        launch {
+                            orbZoomAlpha.animateTo(
+                                targetValue = 0f,
+                                animationSpec = tween(durationMillis = 520, easing = orbEaseOut)
+                            )
+                        }
+                        launch {
+                            orbLabelAlpha.animateTo(
+                                targetValue = 0f,
+                                animationSpec = tween(durationMillis = 180, easing = orbEaseOut)
+                            )
+                        }
+                    }
                 }
-            } else {
-                orbZoomScale.snapTo(1f)
-                orbZoomAlpha.snapTo(1f)
+                else -> {
+                    orbZoomScale.snapTo(0.84f)
+                    orbZoomAlpha.snapTo(0f)
+                    orbLabelAlpha.snapTo(0f)
+                    orbLabelOffsetY.snapTo(with(density) { 14.dp.toPx() })
+                }
             }
         }
 
         if (status is RecognitionStatus.Listening || (status is RecognitionStatus.Success && orbZoomAlpha.value > 0.01f)) {
             val pulseTransition = rememberInfiniteTransition(label = "orb_glow_pulse")
             val glowPulse by pulseTransition.animateFloat(
-                initialValue = 0.88f,
-                targetValue = 1.12f,
+                initialValue = if (reducedMotion) 1f else 0.88f,
+                targetValue = if (reducedMotion) 1f else 1.12f,
                 animationSpec = infiniteRepeatable(
-                    animation = tween(durationMillis = 1800, easing = FastOutSlowInEasing),
+                    animation = tween(durationMillis = 1800, easing = orbEaseOut),
                     repeatMode = RepeatMode.Reverse
                 ),
                 label = "glow_pulse"
@@ -331,8 +396,11 @@ fun MusicRecognitionOverlay(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
                     .padding(32.dp)
-                    .scale(orbZoomScale.value)
-                    .alpha(orbZoomAlpha.value)
+                    .androidx.compose.ui.graphics.graphicsLayer {
+                        scaleX = orbZoomScale.value
+                        scaleY = orbZoomScale.value
+                        alpha = orbZoomAlpha.value
+                    }
             ) {
                 Box(
                     contentAlignment = Alignment.Center,
@@ -355,12 +423,13 @@ fun MusicRecognitionOverlay(
                     }
                     ThinkingOrb(
                         state = ThinkingOrbState.COMPOSING,
+                        initialState = if (reducedMotion) ThinkingOrbState.COMPOSING else ThinkingOrbState.BREATHING,
                         size = 188.dp,
                         inkColor = Color.White,
                         paperColor = Color(0xFF2B2D38)
                     )
                 }
-                if (status is RecognitionStatus.Listening) {
+                if (status is RecognitionStatus.Listening || orbLabelAlpha.value > 0.01f) {
                     Spacer(modifier = Modifier.height(28.dp))
                     Text(
                         text = "Listening for music…",
@@ -368,7 +437,11 @@ fun MusicRecognitionOverlay(
                         fontFamily = GoogleSansRounded,
                         fontWeight = FontWeight.Bold,
                         color = textColor,
-                        textAlign = TextAlign.Center
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.androidx.compose.ui.graphics.graphicsLayer {
+                            alpha = orbLabelAlpha.value
+                            translationY = orbLabelOffsetY.value
+                        }
                     )
                 }
             }
