@@ -130,6 +130,7 @@ fun SongInfoBottomSheet(
 ) {
     val context = LocalContext.current
     var showEditSheet by remember { mutableStateOf(false) }
+    var showRingtoneTrimmerSheet by remember { mutableStateOf(false) }
     var showArtistPicker by remember { mutableStateOf(false) }
     val audioMeta by songInfoViewModel.audioMeta.collectAsStateWithLifecycle()
     val resolvedArtists by songInfoViewModel.resolvedArtists.collectAsStateWithLifecycle()
@@ -218,7 +219,7 @@ fun SongInfoBottomSheet(
     val currentColorScheme = MaterialTheme.colorScheme
     SmoothModalBottomSheet(
         onDismissRequest = {
-            if (!showEditSheet) {
+            if (!showEditSheet && !showRingtoneTrimmerSheet) {
                 onDismiss()
             }
         },
@@ -602,6 +603,27 @@ fun SongInfoBottomSheet(
                                             }
                                         }
 
+                                        if (com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
+                                            FilledTonalButton(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .heightIn(min = 60.dp),
+                                                colors = ButtonDefaults.filledTonalButtonColors(
+                                                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                                                ),
+                                                shape = CircleShape,
+                                                onClick = { showRingtoneTrimmerSheet = true }
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Notifications,
+                                                    contentDescription = stringResource(R.string.player_option_set_ringtone)
+                                                )
+                                                Spacer(Modifier.width(8.dp))
+                                                Text(stringResource(R.string.player_option_set_ringtone))
+                                            }
+                                        }
+
                                         if (isFromPlaylist && !com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
                                             FilledTonalButton(
                                                 modifier = Modifier
@@ -876,6 +898,17 @@ fun SongInfoBottomSheet(
     }
 
     if (com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
+        RingtoneTrimmerSheet(
+            visible = showRingtoneTrimmerSheet,
+            song = song,
+            onPauseMainPlayer = {
+                if (playerViewModel.stablePlayerState.value.isPlaying) {
+                    playerViewModel.playOrPause()
+                }
+            },
+            onDismiss = { showRingtoneTrimmerSheet = false }
+        )
+
         EditSongSheet(
             visible = showEditSheet,
             song = song,

@@ -366,6 +366,7 @@ fun FullPlayerContent(
 
     var showFetchLyricsDialog by remember { mutableStateOf(false) }
     var showEditSongSheet by remember { mutableStateOf(false) }
+    var showRingtoneTrimmerSheet by remember { mutableStateOf(false) }
     var showAodScreen by remember { mutableStateOf(false) }
     val aodMorphAnim = remember { Animatable(0f) }
     val aodSourceBounds = sharedAodSourceBounds ?: remember { AodSourceBounds() }
@@ -2212,6 +2213,44 @@ fun FullPlayerContent(
                                             }
                                         )
                                     }
+
+                                    // Card 1c: Set as ringtone (local/offline edition only)
+                                    Surface(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        shape = middleCardShape,
+                                        color = cardColor,
+                                        tonalElevation = 0.dp,
+                                        shadowElevation = 0.dp
+                                    ) {
+                                        SongActionRow(
+                                            painter = rememberVectorPainter(Icons.Rounded.Notifications),
+                                            title = stringResource(R.string.player_option_set_ringtone),
+                                            subtitle = stringResource(R.string.player_option_set_ringtone_desc),
+                                            iconBgColor = defaultIconBg,
+                                            iconTint = defaultIconTint,
+                                            trailingContent = {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(30.dp)
+                                                        .clip(CircleShape)
+                                                        .background(LocalMaterialTheme.current.surfaceContainerHigh),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                                        contentDescription = null,
+                                                        tint = LocalMaterialTheme.current.onSurfaceVariant,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                }
+                                            },
+                                            onClick = {
+                                                smoothDismiss {
+                                                    showRingtoneTrimmerSheet = true
+                                                }
+                                            }
+                                        )
+                                    }
                                 }
 
                                 // Card 2: Download (online edition only)
@@ -2408,6 +2447,17 @@ fun FullPlayerContent(
     }
 
     if (com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
+        RingtoneTrimmerSheet(
+            visible = showRingtoneTrimmerSheet,
+            song = song,
+            onPauseMainPlayer = {
+                if (playerViewModel.stablePlayerState.value.isPlaying) {
+                    playerViewModel.playOrPause()
+                }
+            },
+            onDismiss = { showRingtoneTrimmerSheet = false }
+        )
+
         EditSongSheet(
             visible = showEditSongSheet,
             song = song,

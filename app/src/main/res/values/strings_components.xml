@@ -95,6 +95,21 @@
     <string name="edit_song_apply_cover_art">Apply cover art</string>
     <string name="edit_song_unable_to_load_image">Unable to load the selected image</string>
 
+    <!-- Ringtone trimmer -->
+    <string name="player_option_set_ringtone">Set as ringtone</string>
+    <string name="player_option_set_ringtone_desc">Trim a clip from any part of this song</string>
+    <string name="ringtone_sheet_title">Set as ringtone</string>
+    <string name="ringtone_clip_length_format">%1$ds clip</string>
+    <string name="ringtone_preview">Preview</string>
+    <string name="ringtone_stop_preview">Stop</string>
+    <string name="ringtone_set_action">Set ringtone</string>
+    <string name="ringtone_setting_progress">Trimming…</string>
+    <string name="ringtone_set_success">Ringtone set (%1$s – %2$s)</string>
+    <string name="ringtone_set_failed">Couldn\'t set ringtone for this audio file</string>
+    <string name="ringtone_permission_title">Allow system settings access</string>
+    <string name="ringtone_permission_body">PixelMusic needs permission to modify system settings so it can set your trimmed clip as the default ringtone.</string>
+    <string name="ringtone_permission_action">Open settings</string>
+
     <!-- Song info bottom sheet -->
     <string name="song_info_share_chooser_title">Share song file via</string>
     <string name="cd_play_song_action">Play song</string>
