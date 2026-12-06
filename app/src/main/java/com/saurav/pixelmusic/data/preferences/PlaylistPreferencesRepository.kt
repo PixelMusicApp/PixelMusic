@@ -109,9 +109,10 @@ class PlaylistPreferencesRepository @Inject constructor(
         val localWithPins = localPlaylists.map { it.copy(isPinned = pinnedIds.contains(it.id)) }
         val ytWithPins = mappedYtPlaylists.map { it.copy(isPinned = pinnedIds.contains(it.id)) }
         if (!com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION && editionHooks.hasYoutubeLoginCookie()) {
-            // YTM edition signed-in: YouTube account playlists are the single source of truth;
-            // never mix local-only playlists or duplicate copies into the Library Playlists tab.
-            ytWithPins.distinctBy { it.id }
+            // YTM edition signed-in: YouTube account playlists are the single source of truth,
+            // except locally generated AI / Last.fm Smart Mix playlists which live in local storage.
+            val generatedLocal = localWithPins.filter { it.isAiGenerated || it.source == "LASTFM_MIX" }
+            (generatedLocal + ytWithPins).distinctBy { it.id }
         } else {
             (localWithPins + ytWithPins).distinctBy { it.id }
         }
