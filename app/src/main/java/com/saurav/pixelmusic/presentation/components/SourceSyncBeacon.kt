@@ -1,7 +1,6 @@
 package com.saurav.pixelmusic.presentation.components
 
 import android.graphics.Paint
-import android.graphics.toArgb
 import android.os.Build
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -23,12 +22,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.CloudUpload
-import androidx.compose.material.icons.rounded.Equalizer
-import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -49,9 +43,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -63,6 +59,7 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.zIndex
+import com.saurav.pixelmusic.R
 import com.saurav.pixelmusic.presentation.components.lyrics.pixelmusic.asAgslPaintShader
 import com.saurav.pixelmusic.presentation.components.lyrics.pixelmusic.createAgslShader
 import com.saurav.pixelmusic.presentation.components.lyrics.pixelmusic.setAgslColorUniform
@@ -430,15 +427,15 @@ private fun SourceSyncBeaconOverlay(
                     color = badgeContainer
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        val icon = when {
-                            event.isUpload -> Icons.Rounded.CloudUpload
-                            event.source == SyncSourceType.AI_MIX -> Icons.Rounded.AutoAwesome
-                            event.source == SyncSourceType.LASTFM -> Icons.Rounded.Equalizer
-                            event.source == SyncSourceType.SHAZAM -> Icons.Rounded.GraphicEq
-                            else -> Icons.Rounded.MusicNote
+                        val iconRes = when {
+                            event.isUpload -> R.drawable.rounded_playlist_add_24
+                            event.source == SyncSourceType.AI_MIX -> R.drawable.rounded_auto_awesome_24
+                            event.source == SyncSourceType.LASTFM -> R.drawable.rounded_trending_up_24
+                            event.source == SyncSourceType.YOUTUBE -> R.drawable.rounded_play_circle_24
+                            else -> R.drawable.rounded_music_note_24
                         }
                         Icon(
-                            imageVector = icon,
+                            painter = painterResource(iconRes),
                             contentDescription = null,
                             tint = badgeContent,
                             modifier = Modifier.size(17.dp)
