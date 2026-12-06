@@ -3,30 +3,14 @@ package com.saurav.pixelmusic.presentation.components
 import android.graphics.Paint
 import android.os.Build
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -34,22 +18,14 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
@@ -59,17 +35,14 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.zIndex
-import com.saurav.pixelmusic.R
 import com.saurav.pixelmusic.presentation.components.lyrics.pixelmusic.asAgslPaintShader
 import com.saurav.pixelmusic.presentation.components.lyrics.pixelmusic.createAgslShader
 import com.saurav.pixelmusic.presentation.components.lyrics.pixelmusic.setAgslColorUniform
 import com.saurav.pixelmusic.presentation.components.lyrics.pixelmusic.setAgslUniform
 import com.saurav.pixelmusic.utils.AndroidVersionCompat
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicLong
 
 enum class SyncSourceType {
@@ -126,7 +99,8 @@ object SourceSyncBeacon {
         source: SyncSourceType,
         title: String,
         subtitle: String? = null,
-        isUpload: Boolean = false
+        isUpload: Boolean = false,
+        force: Boolean = false
     ) {
         if (!AndroidVersionCompat.supportsSourceSyncAnimation || !isEnabled) return
         val cleanTitle = title.trim()
@@ -135,7 +109,7 @@ object SourceSyncBeacon {
 
         val now = System.currentTimeMillis()
         val dedupeKey = "${source.name}|$cleanTitle|${cleanSubtitle.orEmpty()}|$isUpload"
-        if (dedupeKey == lastEmitKey && (now - lastEmitMs) < 1200L) return
+        if (!force && dedupeKey == lastEmitKey && (now - lastEmitMs) < 1200L) return
         lastEmitKey = dedupeKey
         lastEmitMs = now
 
@@ -158,29 +132,51 @@ object SourceSyncBeacon {
 private const val AirDropTopWaveAgsl = """
 uniform float2 uResolution;
 uniform float uProgress;
-uniform float uAlpha;
-layout(color) uniform half4 uPrimaryColor;
-layout(color) uniform half4 uSecondaryColor;
+uniform float uReverse;
+layout(color) uniform half4 uColor;
+
+float waveBand(float dist, float radius, float width) {
+    float d = (dist - radius) / width;
+    return exp(-d * d);
+}
 
 half4 main(float2 fragCoord) {
     float2 uv = fragCoord / max(uResolution, float2(1.0));
     float aspect = uResolution.x / max(uResolution.y, 1.0);
     float2 origin = float2(0.5, 0.0);
-    float2 delta = float2((uv.x - origin.x) * aspect * 0.52, uv.y - origin.y);
+
+    // Wide elliptical projection so the pulse spans generously across the top of the screen
+    float2 delta = float2((uv.x - origin.x) * aspect * 0.42, uv.y - origin.y);
     float dist = length(delta);
 
-    // Expanding AirDrop-like energy pulse from top-center cutout
-    float waveRadius = mix(0.02, 1.15, uProgress);
-    float ring1 = exp(-pow((dist - waveRadius) * 7.5, 2.0));
-    float ring2 = exp(-pow((dist - (waveRadius * 0.62)) * 9.0, 2.0)) * 0.65;
+    // Directional flow:
+    // Download (uReverse == 0): flows outward from just below the camera cutout into the screen
+    // Upload   (uReverse == 1): flows inward from the screen back up into the camera cutout
+    float dir = mix(uProgress, 1.0 - uProgress, step(0.5, uReverse));
 
-    // Soft top-edge radial aura
-    float coreGlow = exp(-dist * 3.8) * (1.0 - smoothstep(0.55, 1.0, uProgress));
-    float edgeFade = (1.0 - smoothstep(0.35, 1.0, uv.y)) * (1.0 - smoothstep(0.32, 0.50, abs(uv.x - 0.5)));
+    // Three staggered, overlapping continuous wavefronts starting already clear of the cutout
+    float r1 = mix(0.14, 1.32, dir);
+    float r2 = mix(-0.08, 1.06, dir);
+    float r3 = mix(-0.30, 0.80, dir);
 
-    float intensity = clamp((ring1 * 0.72 + ring2 * 0.45 + coreGlow * 0.60) * edgeFade * uAlpha, 0.0, 0.85);
-    half3 color = mix(uPrimaryColor.rgb, uSecondaryColor.rgb, clamp(dist * 1.4, 0.0, 1.0));
-    return half4(color * intensity, intensity);
+    float w1 = waveBand(dist, r1, 0.13) * 0.88;
+    float w2 = waveBand(dist, r2, 0.14) * 0.66;
+    float w3 = waveBand(dist, r3, 0.15) * 0.44;
+
+    // Smooth cutout crown glow that peaks at start (download) or end (upload)
+    float crownPulse = mix(1.0 - smoothstep(0.0, 0.72, uProgress), smoothstep(0.28, 0.96, uProgress), step(0.5, uReverse));
+    float crown = exp(-dist * 4.5) * crownPulse * 0.58;
+
+    // Immediate entrance (no idle delay) + silky tail fade
+    float envelope = smoothstep(0.0, 0.03, uProgress) * (1.0 - smoothstep(0.76, 1.0, uProgress));
+    float spatialMask = (1.0 - smoothstep(0.52, 1.0, uv.y)) * (1.0 - smoothstep(0.38, 0.50, abs(uv.x - 0.5)));
+
+    float waveSum = w1 + w2 + w3;
+    float intensity = clamp((waveSum + crown) * envelope * spatialMask, 0.0, 0.88);
+
+    // Clean single-hue Material You luminous glow with a subtle white specular core on wave crests
+    half3 crestColor = mix(uColor.rgb, half3(1.0), clamp(waveSum * 0.35, 0.0, 0.42));
+    return half4(crestColor * intensity, intensity);
 }
 """
 
@@ -264,53 +260,9 @@ private fun SourceSyncBeaconOverlay(
     event: SourceSyncEvent,
     onFinished: () -> Unit
 ) {
-    val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
-    val colorScheme = MaterialTheme.colorScheme
-
-    val startOffsetPx = remember(density) { with(density) { -88.dp.toPx() } }
-    val offsetY = remember { Animatable(startOffsetPx) }
-    val pillScale = remember { Animatable(0.72f) }
-    val pillAlpha = remember { Animatable(0f) }
-    val waveProgress = remember { Animatable(0f) }
-    val waveAlpha = remember { Animatable(0f) }
-    val checkScale = remember { Animatable(0f) }
-    var isDismissing by remember { mutableStateOf(false) }
-
-    val (accentColor, secondaryColor, badgeContainer, badgeContent) = remember(event.source, colorScheme) {
-        when (event.source) {
-            SyncSourceType.YOUTUBE -> Quadruple(
-                colorScheme.primary,
-                colorScheme.tertiary,
-                colorScheme.primaryContainer,
-                colorScheme.onPrimaryContainer
-            )
-            SyncSourceType.LASTFM -> Quadruple(
-                colorScheme.error,
-                colorScheme.tertiary,
-                colorScheme.errorContainer,
-                colorScheme.onErrorContainer
-            )
-            SyncSourceType.AI_MIX -> Quadruple(
-                colorScheme.tertiary,
-                colorScheme.primary,
-                colorScheme.tertiaryContainer,
-                colorScheme.onTertiaryContainer
-            )
-            SyncSourceType.SPOTIFY -> Quadruple(
-                colorScheme.secondary,
-                colorScheme.primary,
-                colorScheme.secondaryContainer,
-                colorScheme.onSecondaryContainer
-            )
-            SyncSourceType.SHAZAM -> Quadruple(
-                colorScheme.primary,
-                colorScheme.secondary,
-                colorScheme.primaryContainer,
-                colorScheme.onPrimaryContainer
-            )
-        }
-    }
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val progress = remember { Animatable(0f) }
 
     val agslShader = remember {
         if (Build.VERSION.SDK_INT >= 35 && AndroidVersionCompat.supportsAgsl) {
@@ -323,168 +275,27 @@ private fun SourceSyncBeaconOverlay(
 
     LaunchedEffect(event.id) {
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-        val enterJob = launch {
-            launch {
-                offsetY.animateTo(
-                    targetValue = 0f,
-                    animationSpec = spring(
-                        dampingRatio = 0.68f,
-                        stiffness = Spring.StiffnessMediumLow
-                    )
-                )
-            }
-            launch {
-                pillScale.animateTo(
-                    targetValue = 1f,
-                    animationSpec = spring(
-                        dampingRatio = 0.65f,
-                        stiffness = Spring.StiffnessMedium
-                    )
-                )
-            }
-            launch {
-                pillAlpha.animateTo(1f, tween(durationMillis = 200, easing = FastOutSlowInEasing))
-            }
-            launch {
-                waveAlpha.animateTo(1f, tween(durationMillis = 160))
-                waveProgress.animateTo(1f, tween(durationMillis = 950, easing = FastOutSlowInEasing))
-                waveAlpha.animateTo(0f, tween(durationMillis = 320, easing = LinearEasing))
-            }
-            launch {
-                delay(220L)
-                checkScale.animateTo(
-                    targetValue = 1f,
-                    animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMedium)
-                )
-            }
-        }
-        enterJob.join()
-        delay(1350L)
-        if (!isDismissing) {
-            isDismissing = true
-            val exitJob = launch {
-                launch {
-                    offsetY.animateTo(startOffsetPx, tween(durationMillis = 260, easing = FastOutSlowInEasing))
-                }
-                launch {
-                    pillScale.animateTo(0.84f, tween(durationMillis = 240, easing = FastOutSlowInEasing))
-                }
-                launch {
-                    pillAlpha.animateTo(0f, tween(durationMillis = 210, easing = LinearEasing))
-                }
-            }
-            exitJob.join()
-            onFinished()
-        }
+        progress.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(durationMillis = 1350, easing = LinearEasing)
+        )
+        onFinished()
     }
 
-    Box(
-        modifier = Modifier.fillMaxWidth(),
-        contentAlignment = Alignment.TopCenter
-    ) {
-        if (agslShader != null && waveAlpha.value > 0.01f) {
-            Canvas(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(152.dp)
-            ) {
-                agslShader.setAgslUniform("uResolution", size.width, size.height)
-                agslShader.setAgslUniform("uProgress", waveProgress.value)
-                agslShader.setAgslUniform("uAlpha", waveAlpha.value)
-                agslShader.setAgslColorUniform("uPrimaryColor", accentColor.toArgb())
-                agslShader.setAgslColorUniform("uSecondaryColor", secondaryColor.toArgb())
-                nativePaint.shader = agslShader.asAgslPaintShader()
-                drawIntoCanvas { canvas ->
-                    canvas.nativeCanvas.drawRect(0f, 0f, size.width, size.height, nativePaint)
-                }
-            }
-        }
-
-        Surface(
+    if (agslShader != null) {
+        Canvas(
             modifier = Modifier
-                .statusBarsPadding()
-                .padding(top = 8.dp, start = 16.dp, end = 16.dp)
-                .widthIn(min = 180.dp, max = 340.dp)
-                .graphicsLayer {
-                    translationY = offsetY.value
-                    scaleX = pillScale.value
-                    scaleY = pillScale.value
-                    alpha = pillAlpha.value
-                },
-            shape = CircleShape,
-            color = colorScheme.surfaceContainerHigh,
-            tonalElevation = 6.dp,
-            shadowElevation = 10.dp
+                .fillMaxWidth()
+                .height(300.dp)
         ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Surface(
-                    modifier = Modifier.size(30.dp),
-                    shape = CircleShape,
-                    color = badgeContainer
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        val iconRes = when {
-                            event.isUpload -> R.drawable.rounded_playlist_add_24
-                            event.source == SyncSourceType.AI_MIX -> R.drawable.rounded_auto_awesome_24
-                            event.source == SyncSourceType.LASTFM -> R.drawable.rounded_trending_up_24
-                            event.source == SyncSourceType.YOUTUBE -> R.drawable.rounded_play_circle_24
-                            else -> R.drawable.rounded_music_note_24
-                        }
-                        Icon(
-                            painter = painterResource(iconRes),
-                            contentDescription = null,
-                            tint = badgeContent,
-                            modifier = Modifier.size(17.dp)
-                        )
-                    }
-                }
-
-                Column(
-                    modifier = Modifier.weight(1f, fill = false),
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    Text(
-                        text = event.title,
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                        color = colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    if (!event.subtitle.isNullOrBlank()) {
-                        Text(
-                            text = event.subtitle,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-
-                Icon(
-                    imageVector = Icons.Rounded.CheckCircle,
-                    contentDescription = null,
-                    tint = accentColor,
-                    modifier = Modifier
-                        .size(18.dp)
-                        .graphicsLayer {
-                            scaleX = checkScale.value
-                            scaleY = checkScale.value
-                            alpha = checkScale.value
-                        }
-                )
+            agslShader.setAgslUniform("uResolution", size.width, size.height)
+            agslShader.setAgslUniform("uProgress", progress.value)
+            agslShader.setAgslUniform("uReverse", if (event.isUpload) 1f else 0f)
+            agslShader.setAgslColorUniform("uColor", primaryColor.toArgb())
+            nativePaint.shader = agslShader.asAgslPaintShader()
+            drawIntoCanvas { canvas ->
+                canvas.nativeCanvas.drawRect(0f, 0f, size.width, size.height, nativePaint)
             }
         }
     }
 }
-
-private data class Quadruple<A, B, C, D>(
-    val first: A,
-    val second: B,
-    val third: C,
-    val fourth: D
-)

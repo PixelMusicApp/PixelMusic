@@ -986,6 +986,57 @@ fun SettingsCategoryScreen(
                                                 Icon(painterResource(R.drawable.rounded_auto_awesome_24), null, tint = MaterialTheme.colorScheme.secondary)
                                             }
                                         )
+                                        AnimatedVisibility(
+                                            visible = uiState.sourceSyncAnimationEnabled,
+                                            enter = expandVertically() + fadeIn(),
+                                            exit = shrinkVertically() + fadeOut()
+                                        ) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                            ) {
+                                                androidx.compose.material3.FilledTonalButton(
+                                                    onClick = {
+                                                        com.saurav.pixelmusic.presentation.components.SourceSyncBeacon.emit(
+                                                            source = com.saurav.pixelmusic.presentation.components.SyncSourceType.YOUTUBE,
+                                                            title = "Test Download",
+                                                            isUpload = false,
+                                                            force = true
+                                                        )
+                                                    },
+                                                    modifier = Modifier.weight(1f)
+                                                ) {
+                                                    Icon(
+                                                        painter = painterResource(R.drawable.rounded_download_24),
+                                                        contentDescription = null,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                    Spacer(modifier = Modifier.size(8.dp))
+                                                    Text(stringResource(R.string.setcat_source_sync_test_download))
+                                                }
+                                                androidx.compose.material3.FilledTonalButton(
+                                                    onClick = {
+                                                        com.saurav.pixelmusic.presentation.components.SourceSyncBeacon.emit(
+                                                            source = com.saurav.pixelmusic.presentation.components.SyncSourceType.YOUTUBE,
+                                                            title = "Test Upload",
+                                                            isUpload = true,
+                                                            force = true
+                                                        )
+                                                    },
+                                                    modifier = Modifier.weight(1f)
+                                                ) {
+                                                    Icon(
+                                                        painter = painterResource(R.drawable.rounded_playlist_add_24),
+                                                        contentDescription = null,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                    Spacer(modifier = Modifier.size(8.dp))
+                                                    Text(stringResource(R.string.setcat_source_sync_test_upload))
+                                                }
+                                            }
+                                        }
                                     }
                                     if (AndroidVersionCompat.supportsMotionBlur) {
                                         SwitchSettingItem(
