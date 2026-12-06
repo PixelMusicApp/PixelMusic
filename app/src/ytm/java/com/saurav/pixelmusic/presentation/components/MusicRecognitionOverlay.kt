@@ -17,7 +17,6 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -61,6 +60,7 @@ import com.saurav.pixelmusic.ui.effects.successSweepEffect
 import com.saurav.pixelmusic.ui.theme.GoogleSansRounded
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
@@ -74,8 +74,28 @@ fun MusicRecognitionOverlay(
     var status by remember { mutableStateOf<RecognitionStatus>(RecognitionStatus.Ready) }
     var isOpeningApp by remember { mutableStateOf(false) }
     var isClosing by remember { mutableStateOf(false) }
+    var recognitionJob by remember { mutableStateOf<Job?>(null) }
 
     val coroutineScope = rememberCoroutineScope()
+
+    val startRecognition: () -> Unit = {
+        recognitionJob?.cancel()
+        status = RecognitionStatus.Listening
+        recognitionJob = coroutineScope.launch {
+            val result = MusicRecognizer.recognizeCurrentAudio()
+            result.onSuccess {
+                status = RecognitionStatus.Success(it)
+            }.onFailure {
+                status = RecognitionStatus.Error(it.message ?: "Could not recognize song")
+            }
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            recognitionJob?.cancel()
+        }
+    }
     val context = LocalContext.current
     val density = LocalDensity.current
     val view = LocalView.current
@@ -99,15 +119,7 @@ fun MusicRecognitionOverlay(
         ActivityResultContracts.RequestPermission()
     ) { isGranted ->
         if (isGranted) {
-            status = RecognitionStatus.Listening
-            coroutineScope.launch {
-                val result = MusicRecognizer.recognizeCurrentAudio()
-                result.onSuccess {
-                    status = RecognitionStatus.Success(it)
-                }.onFailure {
-                    status = RecognitionStatus.Error(it.message ?: "Could not recognize song")
-                }
-            }
+            startRecognition()
         } else {
             status = RecognitionStatus.Error("Microphone permission is required to listen to music.")
         }
@@ -117,15 +129,7 @@ fun MusicRecognitionOverlay(
         if (status is RecognitionStatus.Ready) {
             val permissionCheck = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO)
             if (permissionCheck == PackageManager.PERMISSION_GRANTED) {
-                status = RecognitionStatus.Listening
-                coroutineScope.launch {
-                    val result = MusicRecognizer.recognizeCurrentAudio()
-                    result.onSuccess {
-                        status = RecognitionStatus.Success(it)
-                    }.onFailure {
-                        status = RecognitionStatus.Error(it.message ?: "Could not recognize song")
-                    }
-                }
+                startRecognition()
             } else {
                 permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
             }
@@ -139,15 +143,7 @@ fun MusicRecognitionOverlay(
         if (status is RecognitionStatus.Ready || status is RecognitionStatus.Error) {
             val permissionCheck = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO)
             if (permissionCheck == PackageManager.PERMISSION_GRANTED) {
-                status = RecognitionStatus.Listening
-                coroutineScope.launch {
-                    val result = MusicRecognizer.recognizeCurrentAudio()
-                    result.onSuccess {
-                        status = RecognitionStatus.Success(it)
-                    }.onFailure {
-                        status = RecognitionStatus.Error(it.message ?: "Could not recognize song")
-                    }
-                }
+                startRecognition()
             } else {
                 permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
             }
@@ -306,7 +302,7 @@ fun MusicRecognitionOverlay(
         }
         val orbEaseOut = remember { androidx.compose.animation.core.CubicBezierEasing(0.23f, 1f, 0.32f, 1f) }
         val orbAppearProgress = remember { Animatable(0f) }
-        val orbZoomScale = remember { Animatable(0.88f) }
+        val orbZoomScale = remember { Animatable(0.94f) }
         val orbZoomAlpha = remember { Animatable(0f) }
         val orbLabelAlpha = remember { Animatable(0f) }
         val orbLabelOffsetY = remember { Animatable(with(density) { 14.dp.toPx() }) }
@@ -321,20 +317,20 @@ fun MusicRecognitionOverlay(
                         orbLabelOffsetY.snapTo(0f)
                     } else {
                         orbAppearProgress.snapTo(0f)
-                        orbZoomScale.snapTo(0.88f)
+                        orbZoomScale.snapTo(0.94f)
                         orbZoomAlpha.snapTo(0f)
                         orbLabelAlpha.snapTo(0f)
                         orbLabelOffsetY.snapTo(with(density) { 14.dp.toPx() })
                         launch {
                             orbAppearProgress.animateTo(
                                 targetValue = 1f,
-                                animationSpec = tween(durationMillis = 640, easing = orbEaseOut)
+                                animationSpec = tween(durationMillis = 720, easing = orbEaseOut)
                             )
                         }
                         launch {
                             orbZoomScale.animateTo(
                                 targetValue = 1f,
-                                animationSpec = spring(dampingRatio = 0.84f, stiffness = 200f)
+                                animationSpec = spring(dampingRatio = 0.86f, stiffness = 190f)
                             )
                         }
                         launch {
@@ -384,7 +380,7 @@ fun MusicRecognitionOverlay(
                 }
                 else -> {
                     orbAppearProgress.snapTo(0f)
-                    orbZoomScale.snapTo(0.88f)
+                    orbZoomScale.snapTo(0.94f)
                     orbZoomAlpha.snapTo(0f)
                     orbLabelAlpha.snapTo(0f)
                     orbLabelOffsetY.snapTo(with(density) { 14.dp.toPx() })
@@ -393,55 +389,47 @@ fun MusicRecognitionOverlay(
         }
 
         if (status is RecognitionStatus.Listening || (status is RecognitionStatus.Success && orbZoomAlpha.value > 0.01f)) {
-            val pulseTransition = rememberInfiniteTransition(label = "orb_glow_pulse")
-            val glowPulse by pulseTransition.animateFloat(
-                initialValue = if (reducedMotion) 1f else 0.88f,
-                targetValue = if (reducedMotion) 1f else 1.12f,
+            val listeningTransition = rememberInfiniteTransition(label = "orb_listening_breath")
+            val orbBreathScale by listeningTransition.animateFloat(
+                initialValue = 1f,
+                targetValue = if (reducedMotion) 1f else 1.035f,
                 animationSpec = infiniteRepeatable(
-                    animation = tween(durationMillis = 1800, easing = orbEaseOut),
+                    animation = tween(durationMillis = 2200, easing = FastOutSlowInEasing),
                     repeatMode = RepeatMode.Reverse
                 ),
-                label = "glow_pulse"
+                label = "orb_breath_scale"
+            )
+            val labelBreathAlpha by listeningTransition.animateFloat(
+                initialValue = if (reducedMotion) 1f else 0.78f,
+                targetValue = 1f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 1600, easing = FastOutSlowInEasing),
+                    repeatMode = RepeatMode.Reverse
+                ),
+                label = "label_breath_alpha"
             )
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
                     .padding(32.dp)
                     .graphicsLayer {
-                        scaleX = orbZoomScale.value
-                        scaleY = orbZoomScale.value
+                        val combinedScale = orbZoomScale.value *
+                            if (status is RecognitionStatus.Listening) orbBreathScale else 1f
+                        scaleX = combinedScale
+                        scaleY = combinedScale
                         alpha = orbZoomAlpha.value
                     }
             ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier.size(230.dp)
-                ) {
-                    Canvas(modifier = Modifier.fillMaxSize()) {
-                        val baseRadius = (size.minDimension / 2f) * glowPulse
-                        drawCircle(
-                            brush = androidx.compose.ui.graphics.Brush.radialGradient(
-                                colors = listOf(
-                                    Color.White.copy(alpha = 0.28f),
-                                    Color(0xFFD8E6FF).copy(alpha = 0.14f),
-                                    Color.Transparent
-                                ),
-                                center = center,
-                                radius = baseRadius
-                            ),
-                            radius = baseRadius
-                        )
-                    }
-                    ThinkingOrb(
-                        state = ThinkingOrbState.COMPOSING,
-                        size = 188.dp,
-                        appearProgress = orbAppearProgress.value,
-                        inkColor = Color.White,
-                        paperColor = Color(0xFF2B2D38)
-                    )
-                }
+                ThinkingOrb(
+                    state = ThinkingOrbState.COMPOSING,
+                    size = 204.dp,
+                    speed = 1.15,
+                    appearProgress = orbAppearProgress.value,
+                    inkColor = Color.White,
+                    paperColor = Color(0xFF2B2D38)
+                )
                 if (status is RecognitionStatus.Listening || orbLabelAlpha.value > 0.01f) {
-                    Spacer(modifier = Modifier.height(28.dp))
+                    Spacer(modifier = Modifier.height(24.dp))
                     Text(
                         text = "Listening for music…",
                         style = MaterialTheme.typography.headlineSmall,
@@ -450,7 +438,8 @@ fun MusicRecognitionOverlay(
                         color = textColor,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.graphicsLayer {
-                            alpha = orbLabelAlpha.value
+                            alpha = orbLabelAlpha.value *
+                                if (status is RecognitionStatus.Listening) labelBreathAlpha else 1f
                             translationY = orbLabelOffsetY.value
                         }
                     )

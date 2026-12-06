@@ -10,7 +10,11 @@ import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 object MusicRecognizer {
 
@@ -44,12 +48,18 @@ object MusicRecognizer {
         try {
             val startTime = System.currentTimeMillis()
 
-            // FORCE the microphone to listen for exactly 4 seconds to build a rich signature.
-            while (System.currentTimeMillis() - startTime < 4000) {
-                val readSize = audioRecord.read(buffer, 0, buffer.size)
-                if (readSize > 0) {
-                    generator.feedPcm16Mono(buffer.copyOfRange(0, readSize))
+            // Listen for up to 4 seconds using non-blocking reads so cancellation and mic errors never hang
+            while (currentCoroutineContext().isActive && System.currentTimeMillis() - startTime < 4000) {
+                val readSize = audioRecord.read(buffer, 0, buffer.size, AudioRecord.READ_NON_BLOCKING)
+                when {
+                    readSize > 0 -> generator.feedPcm16Mono(buffer.copyOfRange(0, readSize))
+                    readSize == 0 -> delay(15)
+                    else -> return@withContext Result.failure(Exception("Microphone read error ($readSize)."))
                 }
+            }
+
+            if (!currentCoroutineContext().isActive) {
+                return@withContext Result.failure(Exception("Listening cancelled"))
             }
 
             // Now that we have 4 seconds of audio, generate the final fingerprint
@@ -59,8 +69,10 @@ object MusicRecognizer {
                 return@withContext Result.failure(Exception("Could not capture audio signature. It might be too quiet."))
             }
 
-            // Send the complete signature to Shazam's API
-            return@withContext Shazam.recognize(signature.uri, signature.sampleDurationMs)
+            // Send the complete signature to Shazam's API with a bounded timeout
+            return@withContext withTimeoutOrNull(18_000L) {
+                Shazam.recognize(signature.uri, signature.sampleDurationMs)
+            } ?: Result.failure(Exception("Recognition timed out. Please try again."))
 
         } finally {
             runCatching {

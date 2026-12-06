@@ -18,6 +18,7 @@ import io.ktor.http.ContentType
 import io.ktor.http.contentType
 import io.ktor.http.isSuccess
 import io.ktor.serialization.kotlinx.json.json
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -25,6 +26,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.util.concurrent.TimeUnit
 import kotlinx.serialization.json.Json
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -71,8 +73,10 @@ object Shazam {
 
             engine {
                 config {
-                    readTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
-                    connectTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
+                    connectTimeout(15, TimeUnit.SECONDS)
+                    readTimeout(15, TimeUnit.SECONDS)
+                    writeTimeout(15, TimeUnit.SECONDS)
+                    callTimeout(15, TimeUnit.SECONDS)
                 }
             }
         }
@@ -137,7 +141,10 @@ object Shazam {
      * Cancel all pending requests
      */
     fun cancelPendingRequests() {
-        requestQueue.clear()
+        while (true) {
+            val pending = requestQueue.poll() ?: break
+            pending.completeWith(Result.failure(Exception("Recognition cancelled")))
+        }
     }
 
     /**
@@ -155,58 +162,78 @@ object Shazam {
     private suspend fun enqueueRequest(
         signature: String,
         sampleDurationMs: Long,
-    ): Result<RecognitionResult> =
-        requestMutex.withLock {
-            if (requestQueue.size >= MAX_QUEUE_SIZE) {
-                return Result.failure(Exception("Request queue is full. Please wait."))
+    ): Result<RecognitionResult> {
+        val request =
+            requestMutex.withLock {
+                if (requestQueue.size >= MAX_QUEUE_SIZE) {
+                    return Result.failure(Exception("Request queue is full. Please wait."))
+                }
+
+                val requestId = nextRequestId++
+                val pending =
+                    PendingRequest(
+                        id = requestId,
+                        signature = signature,
+                        sampleDurationMs = sampleDurationMs,
+                    )
+
+                requestQueue.offer(pending)
+
+                if (!isProcessingQueue) {
+                    isProcessingQueue = true
+                    scope.launch {
+                        processQueue()
+                    }
+                }
+
+                pending
             }
 
-            val requestId = nextRequestId++
-            val request =
-                PendingRequest(
-                    id = requestId,
-                    signature = signature,
-                    sampleDurationMs = sampleDurationMs,
-                )
-
-            requestQueue.offer(request)
-
-            if (!isProcessingQueue) {
-                isProcessingQueue = true
-                processQueue()
-            }
-
-            return request.awaitResult()
-        }
+        return request.awaitResult()
+    }
 
     /**
      * Process request queue
      */
     private suspend fun processQueue() {
-        while (true) {
-            val request = requestQueue.poll() ?: break
+        try {
+            while (true) {
+                val request = requestQueue.poll() ?: break
 
-            while (activeRequests.get() >= MAX_CONCURRENT_REQUESTS) {
-                delay(100)
+                while (activeRequests.get() >= MAX_CONCURRENT_REQUESTS) {
+                    delay(100)
+                }
+
+                activeRequests.incrementAndGet()
+
+                scope.launch {
+                    try {
+                        val result = executeRequest(request.signature, request.sampleDurationMs)
+                        request.completeWith(result)
+                    } catch (t: Throwable) {
+                        request.completeWith(
+                            Result.failure(
+                                if (t is Exception) t else Exception(t.message ?: "Recognition failed", t)
+                            )
+                        )
+                    } finally {
+                        activeRequests.decrementAndGet()
+                    }
+                }
+
+                enforceRateLimit()
             }
-
-            activeRequests.incrementAndGet()
-
-            scope.launch {
-                try {
-                    val result = executeRequest(request.signature, request.sampleDurationMs)
-                    request.completeWith(result)
-                } catch (e: Exception) {
-                    request.completeWith(Result.failure(e))
-                } finally {
-                    activeRequests.decrementAndGet()
+        } finally {
+            requestMutex.withLock {
+                if (requestQueue.isNotEmpty()) {
+                    scope.launch {
+                        processQueue()
+                    }
+                } else {
+                    isProcessingQueue = false
                 }
             }
-
-            enforceRateLimit()
         }
-
-        isProcessingQueue = false
     }
 
     /**
@@ -449,20 +476,12 @@ object Shazam {
         val signature: String,
         val sampleDurationMs: Long,
     ) {
-        private val mutex = Mutex()
-        private var result: Result<RecognitionResult>? = null
-        private var isCompleted = false
+        private val deferred = CompletableDeferred<Result<RecognitionResult>>()
 
-        suspend fun awaitResult(): Result<RecognitionResult> {
-            while (!isCompleted) {
-                delay(50)
-            }
-            return result ?: Result.failure(Exception("Result not received"))
-        }
+        suspend fun awaitResult(): Result<RecognitionResult> = deferred.await()
 
         fun completeWith(result: Result<RecognitionResult>) {
-            this.result = result
-            this.isCompleted = true
+            deferred.complete(result)
         }
     }
 
