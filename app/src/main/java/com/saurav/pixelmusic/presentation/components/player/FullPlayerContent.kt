@@ -2454,7 +2454,7 @@ fun FullPlayerContent(
             song = song,
             onPauseMainPlayer = {
                 if (playerViewModel.stablePlayerState.value.isPlaying) {
-                    playerViewModel.playOrPause()
+                    playerViewModel.playPause()
                 }
             },
             onDismiss = { showRingtoneTrimmerSheet = false }
