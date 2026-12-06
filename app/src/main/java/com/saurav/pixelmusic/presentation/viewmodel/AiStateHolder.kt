@@ -12,6 +12,7 @@ import com.saurav.pixelmusic.data.ai.AiSystemPromptType
 import com.saurav.pixelmusic.data.ai.provider.AiProviderException
 import com.saurav.pixelmusic.data.preferences.PlaylistPreferencesRepository
 import com.saurav.pixelmusic.data.model.Song
+import com.saurav.pixelmusic.data.repository.MusicRepository
 import com.saurav.pixelmusic.edition.EditionHooks
 import com.saurav.pixelmusic.presentation.components.SourceSyncBeacon
 import com.saurav.pixelmusic.presentation.components.SyncSourceType
@@ -41,7 +42,8 @@ class AiStateHolder @Inject constructor(
     private val playlistPreferencesRepository: PlaylistPreferencesRepository,
     private val dailyMixStateHolder: DailyMixStateHolder,
     private val notificationManager: AiNotificationManager,
-    private val editionHooks: EditionHooks
+    private val editionHooks: EditionHooks,
+    private val musicRepository: MusicRepository
 ) {
     // State
     // AI State Management: Observables for tracking background generation progress
@@ -269,8 +271,19 @@ class AiStateHolder @Inject constructor(
                                 prompt = prompt,
                                 existingNames = existingPlaylistNames
                             )
+                            val youtubeSongs = generatedSongs.filter { song ->
+                                !song.youtubeId.isNullOrBlank() ||
+                                    song.contentUriString.startsWith("youtube://") ||
+                                    song.id.startsWith("youtube_") ||
+                                    song.id.toLongOrNull() == null
+                            }
+                            if (youtubeSongs.isNotEmpty()) {
+                                withContext(Dispatchers.IO) {
+                                    musicRepository.insertYoutubeSongs(youtubeSongs)
+                                }
+                            }
                             val songIds = generatedSongs.map { it.id }
-                            val youtubeVideoIds = generatedSongs.mapNotNull { song ->
+                            val youtubeVideoIds = youtubeSongs.mapNotNull { song ->
                                 when {
                                     !song.youtubeId.isNullOrBlank() -> song.youtubeId
                                     song.contentUriString.startsWith("youtube://") -> song.contentUriString.substringAfter("youtube://")
@@ -287,7 +300,6 @@ class AiStateHolder @Inject constructor(
                                 val remoteResult = editionHooks.createYoutubePlaylist(resolvedPlaylistName, youtubeVideoIds)
                                 if (remoteResult.isSuccess) {
                                     val uploadedId = remoteResult.getOrThrow()
-                                    editionHooks.syncYoutubePlaylists()
                                     createdPlaylistId = "yt_${uploadedId.removePrefix("VL")}"
                                 } else {
                                     Timber.tag("AiPlaylist").w(
