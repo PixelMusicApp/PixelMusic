@@ -28,6 +28,13 @@ class LastFmWebClient @Inject constructor(
 
     class ParseException(message: String) : Exception(message)
 
+    private data class LoginPageResponse(
+        val url: String,
+        val code: Int,
+        val html: String,
+        val setCookies: List<String>
+    )
+
     companion object {
         private const val BASE_URL = "https://www.last.fm"
         private const val USER_AGENT =
