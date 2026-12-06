@@ -1563,15 +1563,11 @@ fun SyncedLyricsList(
                 return@LaunchedEffect
             }
 
-            // Music Style Dynamic Velocity
-            val dynamicAnimationSpec = if (useAnimatedLyrics) {
-                val currentLineTime = lines.getOrNull(currentLineIndex)?.time ?: 0
-                val nextLineTime = lines.getOrNull(currentLineIndex + 1)?.time ?: (currentLineTime + 1000)
-                val timeDiff = (nextLineTime - currentLineTime).coerceIn(250, 2000) // Bound the duration
-                
+            // Consistent, silky scroll spec so line advances feel responsive regardless of line length
+            val smoothScrollSpec = if (useAnimatedLyrics) {
                 tween<Float>(
-                    durationMillis = timeDiff,
-                    easing = FastOutSlowInEasing
+                    durationMillis = 420,
+                    easing = androidx.compose.animation.core.CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
                 )
             } else {
                 autoscrollAnimationSpec
@@ -1581,7 +1577,7 @@ fun SyncedLyricsList(
                 listState = listState,
                 layoutInfo = snapperLayoutInfo,
                 targetIndex = currentLineIndex,
-                animationSpec = dynamicAnimationSpec
+                animationSpec = smoothScrollSpec
             )
             lastAutoScrolledLineIndex = currentLineIndex
         }
@@ -1602,17 +1598,14 @@ fun SyncedLyricsList(
                     
                     val parallaxModifier = if (useAnimatedLyrics) {
                         Modifier.graphicsLayer {
-                            // Calculate translation dynamically inside graphicsLayer to avoid recomposing the row during scroll
+                            // Subtle GPU-only drift inside graphicsLayer without layout jitter
                             val currentLayoutInfo = listState.layoutInfo
                             val lineItemInfo = currentLayoutInfo.visibleItemsInfo.find { it.index == index }
                             val itemCenter = lineItemInfo?.let { it.offset + (it.size / 2f) }
-                            val viewportCenter = currentLayoutInfo.viewportEndOffset / 2f
-                            
+                            val viewportCenter = (currentLayoutInfo.viewportEndOffset / 2f).coerceAtLeast(1f)
                             val distanceFromCenter = itemCenter?.let { it - viewportCenter } ?: 0f
-                            
-                            val maxTranslation = 40f 
                             val distanceRatio = (distanceFromCenter / viewportCenter).coerceIn(-1f, 1f)
-                            translationY = distanceRatio * distanceRatio * distanceRatio * maxTranslation 
+                            translationY = distanceRatio * 10f
                         }
                     } else Modifier
 
@@ -1719,88 +1712,61 @@ fun LyricLineRow(
     val unhighlightedColor = LocalContentColor.current.copy(alpha = 0.45f)
     val lineColor by animateColorAsState(
         targetValue = if (isCurrentLine) accentColor else unhighlightedColor,
-        animationSpec = if (useAnimatedLyrics) spring(
-            stiffness = Spring.StiffnessVeryLow,
-            dampingRatio = Spring.DampingRatioMediumBouncy
-        ) else tween(durationMillis = 250),
+        animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
         label = "lineColor"
     )
 
-    // Animated mode: fisheye scaling + alpha based on distance from current line
+    // Smooth GPU-only focus spotlight (no layout-thrashing padding animation or bouncy overshoot)
     val targetScale = if (useAnimatedLyrics) when (distanceFromCurrent) {
-        0 -> if (immersiveMode) 1.02f else 1.1f; 1 -> 0.95f; else -> 0.85f
+        0 -> if (immersiveMode) 1.02f else 1.05f
+        1 -> 0.97f
+        else -> 0.93f
     } else 1f
-    val targetPadding = if (useAnimatedLyrics) when (distanceFromCurrent) {
-        0 -> 32.dp; 1 -> 16.dp; else -> 8.dp
-    } else 12.dp
+    val verticalPadding = if (useAnimatedLyrics) 14.dp else 12.dp
     val targetAlpha = if (useAnimatedLyrics) when (distanceFromCurrent) {
-        0 -> 1.0f; 1 -> 0.6f; else -> 0.3f
+        0 -> 1.0f
+        1 -> 0.58f
+        else -> 0.32f
     } else 1f
 
     val scale by animateFloatAsState(
         targetValue = targetScale,
         animationSpec = if (useAnimatedLyrics) spring(
-            stiffness = Spring.StiffnessVeryLow,
-            dampingRatio = Spring.DampingRatioMediumBouncy
+            stiffness = Spring.StiffnessMediumLow,
+            dampingRatio = Spring.DampingRatioNoBouncy
         ) else tween(durationMillis = 200),
         label = "lineScale"
     )
-    val verticalPadding by animateDpAsState(
-        targetValue = targetPadding,
-        animationSpec = if (useAnimatedLyrics) spring(
-            stiffness = Spring.StiffnessVeryLow,
-            dampingRatio = Spring.DampingRatioMediumBouncy
-        ) else tween(durationMillis = 200),
-        label = "linePadding"
-    )
     val alpha by animateFloatAsState(
         targetValue = targetAlpha,
-        animationSpec = if (useAnimatedLyrics) spring(
-            stiffness = Spring.StiffnessLow,
-            dampingRatio = Spring.DampingRatioNoBouncy
-        ) else tween(durationMillis = 200),
+        animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
         label = "lineAlpha"
     )
 
-    // Blur Effect
-    val targetBlur = if (useAnimatedLyrics && animatedLyricsBlurEnabled && distanceFromCurrent > 0) {
-        (distanceFromCurrent * animatedLyricsBlurStrength).coerceAtMost(10f).dp
-    } else 0.dp
-
-    val blurRadius by animateDpAsState(
-        targetValue = targetBlur,
-        animationSpec = if (useAnimatedLyrics) tween(durationMillis = 400) else tween(durationMillis = 200),
-        label = "lineBlur"
-    )
-
-    // Animated mode: apply graphicsLayer for scale/alpha transforms
     val baseModifier = if (useAnimatedLyrics && !immersiveMode) {
         when (lyricsAlignment) {
-            "center" -> modifier.padding(horizontal = 36.dp)
-            "right" -> modifier.padding(start = 36.dp)
-            else -> modifier.padding(end = 36.dp)
+            "center" -> modifier.padding(horizontal = 24.dp)
+            "right" -> modifier.padding(start = 24.dp)
+            else -> modifier.padding(end = 24.dp)
         }
     } else {
         modifier
     }
-    
-    // THIS IS THE FIX: We make sure the blur modifier is ALWAYS attached to the animated modifier
+
     val animatedModifier = if (useAnimatedLyrics) {
-        baseModifier
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-                this.alpha = alpha
-                transformOrigin = TransformOrigin(
-                    pivotFractionX = when (lyricsAlignment) {
-                        "center" -> 0.5f
-                        "right" -> 1f
-                        else -> 0f
-                    },
-                    pivotFractionY = 0.5f
-                )
-            }
-            .then(if (blurRadius > 0.dp) Modifier.blur(blurRadius) else Modifier)
+        baseModifier.graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+            this.alpha = alpha
+            transformOrigin = TransformOrigin(
+                pivotFractionX = when (lyricsAlignment) {
+                    "center" -> 0.5f
+                    "right" -> 1f
+                    else -> 0f
+                },
+                pivotFractionY = 0.5f
+            )
+        }
     } else baseModifier
 
     // Roman or Translate Logic

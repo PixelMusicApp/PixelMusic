@@ -16,32 +16,32 @@ enum class PixelMusicLyricsStyle(
     val shaded: Boolean = false,
 ) {
     MOTION(
-        displayName = "Style 1",
-        description = "Words rise as they're sung, long notes swell, lines cascade",
+        displayName = "Luminous Bloom",
+        description = "Words rise as they're sung, held notes swell, and lines cascade with a soft glow",
         risesWords = true,
         shaded = true,
     ),
     LEGACY(
-        displayName = "Style 2",
-        description = "The original wave across the sung letters",
+        displayName = "Kinetic Wave",
+        description = "A fluid wave and glow sweep across each letter as it's sung",
         risesWords = false,
         shaded = true,
     ),
     BORING(
-        displayName = "Boring",
-        description = "Style 1's rise, without the glow",
+        displayName = "Crisp Rise",
+        description = "Words lift cleanly into focus as they're sung, without the glow",
         risesWords = true,
         shaded = false,
     ),
     PLAIN(
-        displayName = "Plain",
-        description = "Style 2's sweep, without the glow or the wave",
+        displayName = "Clean Sweep",
+        description = "Smooth word-by-word highlight sweep with minimal motion",
         risesWords = false,
         shaded = false,
     ),
     PIXELMUSIC(
-        displayName = "PixelMusic",
-        description = "Original PixelMusic spring-animated synced lyrics",
+        displayName = "Focus Drift",
+        description = "Focused line spotlight with smooth scale, fade, and gentle scroll",
         risesWords = false,
         shaded = false,
     );
