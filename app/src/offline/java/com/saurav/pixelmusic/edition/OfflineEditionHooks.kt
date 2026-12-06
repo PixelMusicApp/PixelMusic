@@ -152,6 +152,8 @@ class OfflineEditionHooks @Inject constructor() : EditionHooks {
 
     override suspend fun fetchYoutubeAlbumSongs(browseId: String): Pair<Album?, List<Song>>? = null
 
+    override suspend fun fetchYoutubeAlbumDetails(browseId: String): YoutubeAlbumDetailsResult? = null
+
     override suspend fun fetchYoutubeArtistDetails(browseId: String): YoutubeArtistDetailsResult? = null
 
     override suspend fun fetchDailyMixYoutubeSupplement(

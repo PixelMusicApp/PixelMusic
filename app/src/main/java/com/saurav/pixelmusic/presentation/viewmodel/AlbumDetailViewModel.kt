@@ -5,6 +5,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.saurav.pixelmusic.data.model.Album
+import com.saurav.pixelmusic.data.model.Artist
 import com.saurav.pixelmusic.data.model.Song
 import com.saurav.pixelmusic.data.preferences.UserPreferencesRepository
 import com.saurav.pixelmusic.data.repository.MusicRepository // Importar MusicRepository
@@ -27,6 +28,9 @@ import javax.inject.Inject
 data class AlbumDetailUiState(
     val album: Album? = null,
     val songs: List<Song> = emptyList(),
+    val relatedSongs: List<Song> = emptyList(),
+    val relatedAlbums: List<Album> = emptyList(),
+    val relatedArtists: List<Artist> = emptyList(),
     val isLoading: Boolean = false,
     val error: String? = null,
     val onlinePlaylistId: String? = null,
@@ -169,10 +173,11 @@ class AlbumDetailViewModel @Inject constructor(
             _uiState.update { it.copy(isLoading = true, error = null) }
             try {
                 val result = withContext(Dispatchers.IO) {
-                    editionHooks.fetchYoutubeAlbumSongs(browseId)
+                    editionHooks.fetchYoutubeAlbumDetails(browseId)
                 }
                 if (result != null) {
-                    val (albumModel, songsModels) = result
+                    val albumModel = result.album
+                    val songsModels = result.songs
                     val effectiveSongs = songsModels.ifEmpty { fallbackSongs }
                     val resolvedAlbum = albumModel ?: fallbackAlbum
                     if (songsModels.isNotEmpty()) {
@@ -187,6 +192,9 @@ class AlbumDetailViewModel @Inject constructor(
                         _uiState.value = AlbumDetailUiState(
                             album = resolvedAlbum,
                             songs = effectiveSongs,
+                            relatedSongs = result.relatedSongs,
+                            relatedAlbums = result.relatedAlbums,
+                            relatedArtists = result.relatedArtists,
                             isLoading = false,
                             error = null,
                             onlinePlaylistId = playlistId,

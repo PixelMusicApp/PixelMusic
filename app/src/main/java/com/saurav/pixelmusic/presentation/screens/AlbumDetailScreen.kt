@@ -24,12 +24,27 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextAlign
+import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.ui.res.painterResource
@@ -93,6 +108,7 @@ import coil.compose.AsyncImagePainter
 import coil.size.Size
 import com.saurav.pixelmusic.R
 import com.saurav.pixelmusic.data.model.Album
+import com.saurav.pixelmusic.data.model.Artist
 import com.saurav.pixelmusic.data.model.Song
 import com.saurav.pixelmusic.presentation.components.CollapsibleCommonTopBar
 import com.saurav.pixelmusic.presentation.components.ExpressiveScrollBar
@@ -351,7 +367,7 @@ fun AlbumDetailScreen(
                             }
                             items(
                                 count = discSongs.size,
-                                key = { index -> "album_song_${discSongs[index].id}" },
+                                key = { index -> "album_song_${discNumber}_${discSongs[index].id}_$index" },
                                 contentType = { "album_song" }
                             ) { index ->
                                 val song = discSongs[index]
@@ -378,6 +394,232 @@ fun AlbumDetailScreen(
                                     },
                                     onClick = { playerViewModel.showAndPlaySong(song, songs) }
                                 )
+                            }
+                        }
+
+                        if (uiState.relatedSongs.isNotEmpty()) {
+                            item(key = "related_songs_spacer_top", contentType = "spacer") {
+                                Spacer(modifier = Modifier.height(16.dp))
+                            }
+                            item(key = "related_songs_header", contentType = "section_header") {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
+                                ) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.rounded_music_note_24),
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Text(
+                                        text = "Related Songs",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                            }
+                            itemsIndexed(
+                                items = uiState.relatedSongs,
+                                key = { idx, song -> "album_related_song_${song.id}_$idx" },
+                                contentType = { _, _ -> "album_related_song" }
+                            ) { idx, song ->
+                                val isSongSelected = selectedSongIds.contains(song.id)
+                                EnhancedSongListItem(
+                                    song = song,
+                                    isCurrentSong = albumCurrentSongId == song.id,
+                                    isPlaying = albumIsPlaying,
+                                    showAlbumArt = true,
+                                    customShape = com.saurav.pixelmusic.presentation.components.expressiveGroupedCardShape(idx, uiState.relatedSongs.size),
+                                    isSelected = isSongSelected,
+                                    selectionIndex = if (isSongSelected) multiSelectionState.getSelectionIndex(song.id) else null,
+                                    isSelectionMode = isSelectionMode,
+                                    onLongPress = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        multiSelectionState.toggleSelection(song)
+                                    },
+                                    onMoreOptionsClick = {
+                                        playerViewModel.selectSongForInfo(song)
+                                        showSongInfoBottomSheet = true
+                                    },
+                                    onClick = { playerViewModel.showAndPlaySong(song, uiState.relatedSongs) }
+                                )
+                            }
+                        }
+
+                        if (uiState.relatedAlbums.isNotEmpty()) {
+                            item(key = "related_albums_spacer_top", contentType = "spacer") {
+                                Spacer(modifier = Modifier.height(16.dp))
+                            }
+                            item(key = "related_albums_header", contentType = "section_header") {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
+                                ) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.rounded_album_24),
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Text(
+                                        text = "More Albums",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                            }
+                            item(key = "related_albums_row", contentType = "related_albums_row") {
+                                LazyRow(
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    contentPadding = PaddingValues(vertical = 8.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    itemsIndexed(
+                                        items = uiState.relatedAlbums,
+                                        key = { idx, relatedAlbum -> "related_album_${relatedAlbum.id}_$idx" }
+                                    ) { _, relatedAlbum ->
+                                        Card(
+                                            colors = CardDefaults.cardColors(
+                                                containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.6f)
+                                            ),
+                                            shape = AbsoluteSmoothCornerShape(16.dp, 60),
+                                            modifier = Modifier
+                                                .width(140.dp)
+                                                .clickable {
+                                                    navController.navigateSafely(
+                                                        Screen.AlbumDetail.createRoute(relatedAlbum.id)
+                                                    )
+                                                }
+                                        ) {
+                                            Column(
+                                                modifier = Modifier.padding(12.dp),
+                                                horizontalAlignment = Alignment.Start
+                                            ) {
+                                                SmartImage(
+                                                    model = relatedAlbum.albumArtUriString,
+                                                    contentDescription = relatedAlbum.title,
+                                                    modifier = Modifier
+                                                        .size(116.dp)
+                                                        .clip(RoundedCornerShape(10.dp))
+                                                )
+                                                Spacer(modifier = Modifier.height(8.dp))
+                                                Text(
+                                                    text = relatedAlbum.title,
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    color = MaterialTheme.colorScheme.onSurface
+                                                )
+                                                Text(
+                                                    text = if (relatedAlbum.year > 0) relatedAlbum.year.toString() else relatedAlbum.artist,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if (uiState.relatedArtists.isNotEmpty()) {
+                            item(key = "related_artists_spacer_top", contentType = "spacer") {
+                                Spacer(modifier = Modifier.height(16.dp))
+                            }
+                            item(key = "related_artists_header", contentType = "section_header") {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
+                                ) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.rounded_artist_24),
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Text(
+                                        text = "Artists",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                            }
+                            item(key = "related_artists_row", contentType = "related_artists_row") {
+                                LazyRow(
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    contentPadding = PaddingValues(vertical = 8.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    itemsIndexed(
+                                        items = uiState.relatedArtists,
+                                        key = { idx, artistItem -> "related_artist_${artistItem.id}_$idx" }
+                                    ) { _, artistItem ->
+                                        Card(
+                                            colors = CardDefaults.cardColors(
+                                                containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.6f)
+                                            ),
+                                            shape = AbsoluteSmoothCornerShape(16.dp, 60),
+                                            modifier = Modifier
+                                                .width(120.dp)
+                                                .clickable {
+                                                    navController.navigateSafely(
+                                                        Screen.ArtistDetail.createRoute(artistItem.id)
+                                                    )
+                                                }
+                                        ) {
+                                            Column(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(12.dp),
+                                                horizontalAlignment = Alignment.CenterHorizontally
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(84.dp)
+                                                        .clip(CircleShape)
+                                                        .background(MaterialTheme.colorScheme.primaryContainer),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    if (!artistItem.imageUrl.isNullOrBlank()) {
+                                                        SmartImage(
+                                                            model = artistItem.imageUrl,
+                                                            contentDescription = artistItem.name,
+                                                            contentScale = ContentScale.Crop,
+                                                            modifier = Modifier.fillMaxSize()
+                                                        )
+                                                    } else {
+                                                        Icon(
+                                                            imageVector = Icons.Outlined.Person,
+                                                            contentDescription = artistItem.name,
+                                                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                            modifier = Modifier.size(36.dp)
+                                                        )
+                                                    }
+                                                }
+                                                Spacer(modifier = Modifier.height(8.dp))
+                                                Text(
+                                                    text = artistItem.name,
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    textAlign = TextAlign.Center,
+                                                    color = MaterialTheme.colorScheme.onSurface
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -608,6 +850,7 @@ private fun SharedAlbumTopBarProbe(
         modifier = Modifier
             .fillMaxWidth()
             .height(headerHeight)
+            .background(surfaceColor.copy(alpha = solidAlpha))
             .clipToBounds()
     ) {
         if (expandedContentAlpha > 0.01f) {

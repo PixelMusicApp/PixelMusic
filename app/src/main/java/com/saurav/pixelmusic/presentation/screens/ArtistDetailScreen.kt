@@ -434,10 +434,10 @@ fun ArtistDetailScreen(
                                     contentPadding = PaddingValues(horizontal = 0.dp, vertical = 8.dp),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    items(
+                                    itemsIndexed(
                                         items = albumSections.take(5),
-                                        key = { section -> "album_card_${section.albumId}" }
-                                    ) { section ->
+                                        key = { idx, section -> "album_card_${section.albumId}_${section.browseId ?: idx}_$idx" }
+                                    ) { _, section ->
                                         ArtistAlbumCard(
                                             title = section.title,
                                             year = section.year,
@@ -478,10 +478,10 @@ fun ArtistDetailScreen(
                                     contentPadding = PaddingValues(horizontal = 0.dp, vertical = 8.dp),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    items(
+                                    itemsIndexed(
                                         items = singlesAndEPs.take(5),
-                                        key = { section -> "single_card_${section.albumId}" }
-                                    ) { section ->
+                                        key = { idx, section -> "single_card_${section.albumId}_${section.browseId ?: idx}_$idx" }
+                                    ) { _, section ->
                                         ArtistAlbumCard(
                                             title = section.title,
                                             year = section.year,

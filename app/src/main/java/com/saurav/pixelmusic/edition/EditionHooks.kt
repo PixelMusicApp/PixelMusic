@@ -32,6 +32,16 @@ data class YoutubeArtistDetailsResult(
     val relatedArtists: List<Artist>
 )
 
+data class YoutubeAlbumDetailsResult(
+    val album: Album?,
+    val songs: List<Song>,
+    val otherVersions: List<Album> = emptyList(),
+    val artists: List<Artist> = emptyList(),
+    val relatedSongs: List<Song> = emptyList(),
+    val relatedAlbums: List<Album> = emptyList(),
+    val relatedArtists: List<Artist> = emptyList()
+)
+
 data class ArtistBrowseMoreRef(val browseId: String, val params: String? = null)
 
 data class ArtistAlbumSectionData(
@@ -232,6 +242,11 @@ interface EditionHooks {
     suspend fun fetchYoutubePlaylistSongs(playlistId: String): List<Song>
 
     suspend fun fetchYoutubeAlbumSongs(browseId: String): Pair<Album?, List<Song>>?
+
+    suspend fun fetchYoutubeAlbumDetails(browseId: String): YoutubeAlbumDetailsResult? =
+        fetchYoutubeAlbumSongs(browseId)?.let { (album, songs) ->
+            YoutubeAlbumDetailsResult(album = album, songs = songs)
+        }
 
     suspend fun fetchYoutubeArtistDetails(browseId: String): YoutubeArtistDetailsResult?
 

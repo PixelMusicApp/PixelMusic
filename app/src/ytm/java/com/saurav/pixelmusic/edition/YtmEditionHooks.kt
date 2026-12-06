@@ -892,6 +892,97 @@ class YtmEditionHooks @Inject constructor(
         }.getOrNull()
     }
 
+    override suspend fun fetchYoutubeAlbumDetails(browseId: String): YoutubeAlbumDetailsResult? = withContext(Dispatchers.IO) {
+        runCatching {
+            val page = YouTube.album(browseId).getOrNull() ?: return@withContext null
+            val songs = page.songs.map { it.toNativeSong() }
+            val albumItem = page.album
+            val albumId = -(16_000_000_000_000L + abs(albumItem.title.lowercase().hashCode().toLong()))
+            val artistName = albumItem.artists?.joinToString(", ") { it.name }.orEmpty()
+            val album = Album(
+                id = albumId,
+                title = albumItem.title,
+                artist = artistName,
+                year = albumItem.year ?: 0,
+                albumArtUriString = upgradeThumbnailUrlToHighQuality(albumItem.thumbnail),
+                songCount = songs.size,
+                dateAdded = System.currentTimeMillis()
+            )
+            com.saurav.pixelmusic.presentation.viewmodel.SearchStateHolder.albumIdMap[albumId] = browseId
+            albumItem.playlistId?.takeIf { it.isNotBlank() }?.let { plId ->
+                com.saurav.pixelmusic.presentation.viewmodel.SearchStateHolder.albumPlaylistIdMap[albumId] = plId
+            }
+            page.isSaved?.let { saved ->
+                com.saurav.pixelmusic.presentation.viewmodel.SearchStateHolder.albumSavedStateMap[albumId] = saved
+                runCatching { musicDao.setAlbumInLibrary(albumId, saved) }
+            }
+            com.saurav.pixelmusic.presentation.viewmodel.SearchStateHolder.albumFeedbackTokenMap[albumId] =
+                page.saveFeedbackToken to page.removeFeedbackToken
+
+            val otherVersions = page.otherVersions.map { item ->
+                val verId = -(16_000_000_000_000L + abs(item.title.lowercase().hashCode().toLong()))
+                com.saurav.pixelmusic.presentation.viewmodel.SearchStateHolder.albumIdMap[verId] = item.browseId
+                Album(
+                    id = verId,
+                    title = item.title,
+                    artist = item.artists?.joinToString(", ") { it.name }.orEmpty(),
+                    year = item.year ?: 0,
+                    albumArtUriString = upgradeThumbnailUrlToHighQuality(item.thumbnail),
+                    songCount = 0,
+                    dateAdded = System.currentTimeMillis()
+                )
+            }
+
+            val albumArtists = albumItem.artists.orEmpty().mapNotNull { art ->
+                val cleanName = art.name.trim()
+                if (cleanName.isBlank()) return@mapNotNull null
+                val artId = -(17_000_000_000_000L + abs(cleanName.lowercase().hashCode().toLong()))
+                art.id?.takeIf { it.isNotBlank() }?.let { artBrowseId ->
+                    com.saurav.pixelmusic.presentation.viewmodel.SearchStateHolder.artistIdMap[artId] = artBrowseId
+                }
+                Artist(
+                    id = artId,
+                    name = cleanName,
+                    songCount = 0,
+                    imageUrl = null
+                )
+            }
+
+            val primaryArtistBrowseId = albumItem.artists?.firstOrNull()?.id?.takeIf { it.isNotBlank() }
+            val artistDetails = primaryArtistBrowseId?.let { fetchYoutubeArtistDetails(it) }
+            val albumSongIds = songs.map { it.id }.toSet()
+            val relatedSongs = artistDetails?.songs
+                ?.filterNot { it.id in albumSongIds }
+                ?.distinctBy { it.id }
+                ?.take(10)
+                .orEmpty()
+            val relatedAlbums = (otherVersions + artistDetails?.albums.orEmpty() + artistDetails?.singles.orEmpty())
+                .filter { it.id != albumId }
+                .distinctBy { it.id }
+                .take(12)
+            val enrichedAlbumArtists = albumArtists.mapIndexed { idx, art ->
+                if (idx == 0 && artistDetails != null && !artistDetails.artist.imageUrl.isNullOrBlank()) {
+                    art.copy(imageUrl = artistDetails.artist.imageUrl)
+                } else {
+                    art
+                }
+            }
+            val relatedArtists = (enrichedAlbumArtists + artistDetails?.relatedArtists.orEmpty())
+                .distinctBy { it.id }
+                .take(12)
+
+            YoutubeAlbumDetailsResult(
+                album = album,
+                songs = songs,
+                otherVersions = otherVersions,
+                artists = enrichedAlbumArtists,
+                relatedSongs = relatedSongs,
+                relatedAlbums = relatedAlbums,
+                relatedArtists = relatedArtists
+            )
+        }.getOrNull()
+    }
+
     override suspend fun fetchYoutubeArtistDetails(browseId: String): YoutubeArtistDetailsResult? = withContext(Dispatchers.IO) {
         runCatching {
             val page = YouTube.artist(browseId).getOrNull() ?: return@withContext null
@@ -911,8 +1002,10 @@ class YtmEditionHooks @Inject constructor(
                     when (item) {
                         is SongItem -> songs.add(item.toNativeSong())
                         is AlbumItem -> {
+                            val albId = -(16_000_000_000_000L + abs(item.title.lowercase().hashCode().toLong()))
+                            com.saurav.pixelmusic.presentation.viewmodel.SearchStateHolder.albumIdMap[albId] = item.browseId
                             val alb = Album(
-                                id = -(16_000_000_000_000L + abs(item.title.lowercase().hashCode().toLong())),
+                                id = albId,
                                 title = item.title,
                                 artist = item.artists?.joinToString(", ") { it.name }.orEmpty(),
                                 year = item.year ?: 0,
@@ -922,14 +1015,18 @@ class YtmEditionHooks @Inject constructor(
                             )
                             if (section.title.contains("Single", ignoreCase = true)) singles.add(alb) else albums.add(alb)
                         }
-                        is ArtistItem -> related.add(
-                            Artist(
-                                id = -(17_000_000_000_000L + abs(item.title.lowercase().hashCode().toLong())),
-                                name = item.title,
-                                songCount = 0,
-                                imageUrl = upgradeThumbnailUrlToHighQuality(item.thumbnail)
+                        is ArtistItem -> {
+                            val relId = -(17_000_000_000_000L + abs(item.title.lowercase().hashCode().toLong()))
+                            com.saurav.pixelmusic.presentation.viewmodel.SearchStateHolder.artistIdMap[relId] = item.id
+                            related.add(
+                                Artist(
+                                    id = relId,
+                                    name = item.title,
+                                    songCount = 0,
+                                    imageUrl = upgradeThumbnailUrlToHighQuality(item.thumbnail)
+                                )
                             )
-                        )
+                        }
                         else -> Unit
                     }
                 }

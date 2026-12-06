@@ -3810,17 +3810,10 @@ fun AlbumGridItemRedesigned(
                             .height(20.dp)
                             .clip(RoundedCornerShape(4.dp))
                     )
-                    Spacer(modifier = Modifier.height(4.dp))
+                    Spacer(modifier = Modifier.height(6.dp))
                     ShimmerBox(
                         modifier = Modifier
                             .fillMaxWidth(0.6f)
-                            .height(16.dp)
-                            .clip(RoundedCornerShape(4.dp))
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    ShimmerBox(
-                        modifier = Modifier
-                            .fillMaxWidth(0.4f)
                             .height(16.dp)
                             .clip(RoundedCornerShape(4.dp))
                     )
@@ -3865,7 +3858,7 @@ fun AlbumGridItemRedesigned(
                     )
                 ) {
                     Box(contentAlignment = Alignment.BottomStart) {
-                        var isLoadingImage by remember { mutableStateOf(true) }
+                        var isLoadingImage by remember(album.albumArtUriString) { mutableStateOf(false) }
                         SmartImage(
                             model = album.albumArtUriString,
                             contentDescription = stringResource(R.string.cd_album_art_for_title, album.title),
@@ -3878,7 +3871,7 @@ fun AlbumGridItemRedesigned(
                                 isLoadingImage = state is AsyncImagePainter.State.Loading
                             }
                         )
-                        if (isLoadingImage) {
+                        if (isLoadingImage && !album.albumArtUriString.isNullOrBlank()) {
                             ShimmerBox(
                                 modifier = Modifier
                                     .aspectRatio(3f / 2f)
@@ -3915,7 +3908,6 @@ fun AlbumGridItemRedesigned(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(album.artist, style = MaterialTheme.typography.bodySmall, color = onGradientColor.copy(alpha = 0.85f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(formatSongCount(album.songCount), style = MaterialTheme.typography.bodySmall, color = onGradientColor.copy(alpha = 0.7f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
 
@@ -3969,21 +3961,12 @@ fun ArtistListItem(
                         .clip(CircleShape)
                 )
                 Spacer(modifier = Modifier.width(16.dp))
-                Column {
-                    ShimmerBox(
-                        modifier = Modifier
-                            .fillMaxWidth(0.6f)
-                            .height(20.dp)
-                            .clip(RoundedCornerShape(4.dp))
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    ShimmerBox(
-                        modifier = Modifier
-                            .fillMaxWidth(0.3f)
-                            .height(16.dp)
-                            .clip(RoundedCornerShape(4.dp))
-                    )
-                }
+                ShimmerBox(
+                    modifier = Modifier
+                        .fillMaxWidth(0.55f)
+                        .height(20.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                )
             } else {
                 Box(
                     modifier = Modifier
@@ -4013,10 +3996,13 @@ fun ArtistListItem(
                     }
                 }
                 Spacer(modifier = Modifier.width(16.dp))
-                Column {
-                    Text(artist.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Text(formatSongCount(artist.songCount), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+                Text(
+                    text = artist.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
     }
@@ -4138,7 +4124,7 @@ fun AlbumListItem(
                             .aspectRatio(1f)
                             .fillMaxHeight()
                     ) {
-                        var isLoadingImage by remember { mutableStateOf(true) }
+                        var isLoadingImage by remember(album.albumArtUriString) { mutableStateOf(false) }
                         SmartImage(
                             model = album.albumArtUriString,
                             contentDescription = stringResource(R.string.cd_album_art_for_title, album.title),
@@ -4149,7 +4135,7 @@ fun AlbumListItem(
                                 isLoadingImage = state is AsyncImagePainter.State.Loading
                             }
                         )
-                        if (isLoadingImage) {
+                        if (isLoadingImage && !album.albumArtUriString.isNullOrBlank()) {
                             ShimmerBox(modifier = Modifier.fillMaxSize())
                         }
 
@@ -4197,13 +4183,6 @@ fun AlbumListItem(
                                 album.artist,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = onGradientColor.copy(alpha = 0.85f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                formatSongCount(album.songCount),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = onGradientColor.copy(alpha = 0.7f),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
