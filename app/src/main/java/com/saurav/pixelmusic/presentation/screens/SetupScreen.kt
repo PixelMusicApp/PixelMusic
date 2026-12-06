@@ -108,7 +108,10 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -218,7 +221,7 @@ fun SetupScreen(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 setupViewModel.checkPermissions(context)
-                if (isWaitingForAuthReturn && uiState.ytUsername.isNotEmpty()) {
+                if (isWaitingForAuthReturn && (uiState.isYoutubeLoggedIn || uiState.ytUsername.isNotEmpty())) {
                     triggerSweepAnimation = true
                     isWaitingForAuthReturn = false
                 }
@@ -255,8 +258,8 @@ fun SetupScreen(
     val loginPageIndex = remember(pages) { pages.indexOf(SetupPage.Login) }
 
     // Trigger sweep when landing on connected state
-    LaunchedEffect(pagerState.currentPage, uiState.ytUsername) {
-        if (pagerState.currentPage == loginPageIndex && uiState.ytUsername.isNotEmpty()) {
+    LaunchedEffect(pagerState.currentPage, uiState.isYoutubeLoggedIn, uiState.ytUsername) {
+        if (pagerState.currentPage == loginPageIndex && (uiState.isYoutubeLoggedIn || uiState.ytUsername.isNotEmpty())) {
             triggerSweepAnimation = true
         }
     }
@@ -295,7 +298,12 @@ fun SetupScreen(
                 setupViewModel.checkPermissions(context)
                 pagerState.scrollToPage(blockedPageIndex)
                 previousPageIndex = blockedPageIndex
-                Toast.makeText(context, context.getString(R.string.toast_grant_permission_first), Toast.LENGTH_SHORT).show()
+                val message = if (pages[blockedPageIndex] == SetupPage.Login) {
+                    "Please sign in to YouTube Music to continue"
+                } else {
+                    context.getString(R.string.toast_grant_permission_first)
+                }
+                Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
                 return@LaunchedEffect
             }
         }
@@ -325,24 +333,32 @@ fun SetupScreen(
     ) {
         Scaffold(
             bottomBar = {
+                val isYoutubeSatisfied = com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION || uiState.isYoutubeLoggedIn
                 SetupBottomBar(
                     pagerState = pagerState,
                     animated = (pagerState.currentPage != 0),
                     isNextButtonEnabled = isNextButtonEnabled,
-                    isFinishButtonEnabled = uiState.allPermissionsGranted,
+                    isFinishButtonEnabled = uiState.allPermissionsGranted && isYoutubeSatisfied,
                     onNextClicked = {
                         val page = pages[pagerState.currentPage]
                         if (isPermissionGateSatisfied(context, page, uiState)) {
                             navigateToPage(pagerState.currentPage + 1)
                         } else {
                             setupViewModel.checkPermissions(context)
-                            Toast.makeText(context, context.getString(R.string.toast_grant_permission_first), Toast.LENGTH_SHORT).show()
+                            val message = if (page == SetupPage.Login) {
+                                "Please sign in to YouTube Music to continue"
+                            } else {
+                                context.getString(R.string.toast_grant_permission_first)
+                            }
+                            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
                         }
                     },
                     onFinishClicked = {
-                        if (allRequiredPermissionsGrantedNow(context)) {
+                        if (allRequiredPermissionsGrantedNow(context) && isYoutubeSatisfied) {
                             setupViewModel.setSetupComplete()
                             onSetupComplete()
+                        } else if (!isYoutubeSatisfied) {
+                            Toast.makeText(context, "Please sign in to YouTube Music to continue", Toast.LENGTH_SHORT).show()
                         } else {
                             setupViewModel.checkPermissions(context)
                             Toast.makeText(context, context.getString(R.string.toast_grant_all_permissions), Toast.LENGTH_SHORT).show()
@@ -616,12 +632,51 @@ fun OverlayPermissionPage(
 }
 
 @Composable
+fun YoutubeSignInRequiredGate(
+    navController: NavController,
+    setupViewModel: SetupViewModel = hiltViewModel()
+) {
+    val context = LocalContext.current
+    val uiState by setupViewModel.uiState.collectAsStateWithLifecycle()
+    var showAdvancedYtLoginDialog by remember { mutableStateOf(false) }
+
+    Scaffold { paddingValues ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(paddingValues),
+            contentAlignment = Alignment.Center
+        ) {
+            LoginPage(
+                uiState = uiState,
+                onLoginClick = {
+                    navController.navigateSafely(com.saurav.pixelmusic.presentation.navigation.Screen.YoutubeAuth.createRoute())
+                },
+                onAdvancedLoginClick = { showAdvancedYtLoginDialog = true }
+            )
+        }
+    }
+
+    setupViewModel.editionUiBridge.AdvancedTokenLoginDialogHost(
+        showDialog = showAdvancedYtLoginDialog,
+        useAuthViewModel = false,
+        onDismiss = { showAdvancedYtLoginDialog = false },
+        onTokenSaved = { token ->
+            showAdvancedYtLoginDialog = false
+            setupViewModel.saveInnerTubeTokens(token, "")
+            Toast.makeText(context, "Cookie saved! Linking account...", Toast.LENGTH_SHORT).show()
+        }
+    )
+}
+
+@Composable
 fun LoginPage(
     uiState: SetupUiState,
     onLoginClick: () -> Unit,
     onAdvancedLoginClick: () -> Unit
 ) {
-    val isLoggedIn = uiState.ytUsername.isNotEmpty()
+    val uriHandler = LocalUriHandler.current
+    val isLoggedIn = uiState.isYoutubeLoggedIn || uiState.ytUsername.isNotEmpty()
 
     val dynamicGradient = Brush.sweepGradient(
         colors = listOf(
@@ -693,7 +748,12 @@ fun LoginPage(
                     Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = AbsoluteSmoothCornerShape(16.dp, 60)) {
                         Row(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Icon(Icons.Rounded.CheckCircle, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
-                            Text(uiState.ytUsername, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSecondaryContainer)
+                            Text(
+                                text = uiState.ytUsername.ifBlank { "YouTube Music Connected" },
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
                         }
                     }
                 }
@@ -703,60 +763,113 @@ fun LoginPage(
     } else {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.SpaceBetween,
-            modifier = Modifier.fillMaxSize().padding(24.dp)
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = 20.dp)
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = "YouTube Music",
+                    text = "Sign in Required",
                     style = MaterialTheme.typography.displayMedium.copy(fontFamily = GoogleSansRounded, fontSize = 32.sp),
                     textAlign = TextAlign.Center
                 )
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(12.dp))
                 Text(
-                    text = "Choose how you'd like to connect your library to get personalized recommendations.",
+                    text = "This edition is a YouTube Music client. Sign in with your YouTube Music account to continue, or use the Offline edition for local playback.",
                     style = MaterialTheme.typography.bodyLarge,
                     textAlign = TextAlign.Center,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
 
-            Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(180.dp),
+                contentAlignment = Alignment.Center
+            ) {
                 PermissionIconCollage(
-                    modifier = Modifier.height(220.dp),
-                    icons = persistentListOf(R.drawable.rounded_music_note_24, R.drawable.rounded_library_music_24, R.drawable.rounded_search_24, R.drawable.rounded_album_24, R.drawable.rounded_playlist_play_24)
+                    modifier = Modifier.height(170.dp),
+                    icons = persistentListOf(
+                        R.drawable.rounded_music_note_24,
+                        R.drawable.rounded_library_music_24,
+                        R.drawable.rounded_search_24,
+                        R.drawable.rounded_album_24,
+                        R.drawable.rounded_playlist_play_24
+                    )
                 )
             }
 
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Button(
                     onClick = onLoginClick,
-                    contentPadding = PaddingValues(horizontal = 32.dp, vertical = 16.dp),
-                    modifier = Modifier.fillMaxWidth(0.85f)
+                    contentPadding = PaddingValues(horizontal = 24.dp, vertical = 16.dp),
+                    modifier = Modifier.fillMaxWidth(0.9f)
                 ) {
                     Text(
-                        text = "Manual Login", 
+                        text = "Sign in to YouTube Music",
                         style = MaterialTheme.typography.titleMedium
                     )
                 }
 
-                Button(
+                FilledTonalButton(
                     onClick = onAdvancedLoginClick,
-                    contentPadding = PaddingValues(horizontal = 32.dp, vertical = 16.dp),
-                    modifier = Modifier.fillMaxWidth(0.85f)
+                    contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp),
+                    modifier = Modifier.fillMaxWidth(0.9f)
                 ) {
                     Text(
-                        text = "Advanced Login (Tokens)", 
+                        text = "Advanced Login (Tokens)",
                         style = MaterialTheme.typography.titleMedium
                     )
                 }
-                
-                Spacer(modifier = Modifier.height(16.dp))
+
+                Spacer(modifier = Modifier.height(4.dp))
+
+                Surface(
+                    onClick = { uriHandler.openUri("https://pixelmusic.pages.dev") },
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    shape = RoundedCornerShape(24.dp),
+                    modifier = Modifier.fillMaxWidth(0.9f)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.rounded_public_24),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(24.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Use Offline Edition",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "No account needed • pixelmusic.pages.dev",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                            contentDescription = "Open pixelmusic.pages.dev",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
             }
         }
     }
@@ -928,6 +1041,9 @@ private fun isPermissionGateSatisfied(
                     context,
                     Manifest.permission.POST_NOTIFICATIONS
                 ) == PackageManager.PERMISSION_GRANTED
+        }
+        SetupPage.Login -> {
+            com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION || uiState.isYoutubeLoggedIn
         }
         else -> true
     }

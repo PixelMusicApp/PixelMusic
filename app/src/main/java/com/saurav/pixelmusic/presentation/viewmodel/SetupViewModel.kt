@@ -53,6 +53,7 @@ data class SetupUiState(
     val isRestoringBackup: Boolean = false,
     val restorePlan: RestorePlan? = null,
     val backupTransferProgress: BackupTransferProgressUpdate? = null,
+    val isYoutubeLoggedIn: Boolean = false,
     val ytUsername: String = "",
     val ytAvatarUrl: String = "",
     val overlayPermissionGranted: Boolean = false
@@ -143,6 +144,12 @@ class SetupViewModel @Inject constructor(
         viewModelScope.launch {
             fileExplorerStateHolder.isLoading.collect { loading ->
                 _uiState.update { it.copy(isLoadingDirectories = loading) }
+            }
+        }
+
+        viewModelScope.launch {
+            editionHooks.observeHasYoutubeLoginCookie().collect { loggedIn ->
+                _uiState.update { it.copy(isYoutubeLoggedIn = loggedIn) }
             }
         }
 

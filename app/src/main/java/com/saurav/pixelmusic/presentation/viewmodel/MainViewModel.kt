@@ -9,6 +9,7 @@ import com.saurav.pixelmusic.data.worker.SyncProgress
 import com.saurav.pixelmusic.edition.EditionHooks
 import com.saurav.pixelmusic.utils.LogUtils
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
@@ -40,6 +41,18 @@ class MainViewModel @Inject constructor(
             started = SharingStarted.Eagerly,
             initialValue = null
         )
+
+    val isYoutubeLoggedIn: StateFlow<Boolean?> = if (com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
+        MutableStateFlow(true)
+    } else {
+        editionHooks.observeHasYoutubeLoginCookie()
+            .map { it as Boolean? }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.Eagerly,
+                initialValue = null
+            )
+    }
 
     val hasCompletedInitialSync: StateFlow<Boolean> = userPreferencesRepository.lastSyncTimestampFlow
         .map { it > 0L }

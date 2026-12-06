@@ -332,6 +332,7 @@ class MainActivity : ComponentActivity() {
             val currentAlbumArtColorSchemePair by playerViewModel.currentAlbumArtColorSchemePair.collectAsStateWithLifecycle()
             val colorSchemePairOverride = if (colorPalette == "ALBUM_ART") currentAlbumArtColorSchemePair else null
             val isSetupComplete by mainViewModel.isSetupComplete.collectAsStateWithLifecycle()
+            val isYoutubeLoggedIn by mainViewModel.isYoutubeLoggedIn.collectAsStateWithLifecycle()
             
             // Crash report dialog state
             var showCrashReportDialog by remember { mutableStateOf(false) }
@@ -359,10 +360,20 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            // Sync Trigger: When we are NOT showing setup (meaning permissions are good and setup is done)
-            LaunchedEffect(showSetupScreen) {
-                if (showSetupScreen == false) {
-                     LogUtils.i(this, "Setup complete/skipped and permissions valid. Starting sync.")
+            val showYoutubeLoginGate = remember(showSetupScreen, isYoutubeLoggedIn, isBenchmarkMode) {
+                when {
+                    isBenchmarkMode -> false
+                    com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION -> false
+                    showSetupScreen != false -> false
+                    isYoutubeLoggedIn == null -> null
+                    else -> !isYoutubeLoggedIn!!
+                }
+            }
+
+            // Sync Trigger: When setup is done, permissions are good, and YTM sign-in requirement is met
+            LaunchedEffect(showSetupScreen, showYoutubeLoginGate) {
+                if (showSetupScreen == false && showYoutubeLoginGate == false) {
+                     LogUtils.i(this, "Setup complete/skipped, permissions valid, and auth satisfied. Starting sync.")
                      mainViewModel.startSync()
                 }
             }
@@ -423,41 +434,63 @@ class MainActivity : ComponentActivity() {
                         modifier = Modifier.fillMaxSize(),
                         color = MaterialTheme.colorScheme.background
                     ) {
-                        if (showSetupScreen == null) {
+                        if (showSetupScreen == null || showYoutubeLoginGate == null) {
                         SetupGateLoadingScreen()
                     } else {
+                        val gateDestination = when {
+                            showSetupScreen -> "setup"
+                            showYoutubeLoginGate -> "youtube_auth_gate"
+                            else -> "main"
+                        }
                         AnimatedContent(
-                            targetState = showSetupScreen,
+                            targetState = gateDestination,
                             transitionSpec = {
-                                if (targetState) {
-                                    // Transition to Setup
+                                if (targetState != "main") {
+                                    // Transition to Setup or Sign-in Gate
                                     fadeIn(animationSpec = tween(400)) togetherWith fadeOut(animationSpec = tween(400))
                                 } else {
-                                    // Transition from Setup to Main App
+                                    // Transition from Setup / Sign-in Gate to Main App
                                     scaleIn(initialScale = 0.95f, animationSpec = tween(450)) + fadeIn(animationSpec = tween(450)) togetherWith
                                             slideOutHorizontally(targetOffsetX = { -it }, animationSpec = tween(450)) + fadeOut(animationSpec = tween(450))
                                 }
                             },
                             label = "SetupTransition"
-                        ) { shouldShowSetup ->
-                            if (shouldShowSetup) {
-                                val setupNavController = rememberNavController()
-                                NavHost(
-                                    navController = setupNavController,
-                                    startDestination = "setup_main"
-                                ) {
-                                    composable("setup_main") {
-                                        SetupScreen(
-                                            navController = setupNavController,
-                                            onSetupComplete = {
-                                                // Repository-backed setup completion updates the gate automatically.
-                                            }
-                                        )
+                        ) { destination ->
+                            when (destination) {
+                                "setup" -> {
+                                    val setupNavController = rememberNavController()
+                                    NavHost(
+                                        navController = setupNavController,
+                                        startDestination = "setup_main"
+                                    ) {
+                                        composable("setup_main") {
+                                            SetupScreen(
+                                                navController = setupNavController,
+                                                onSetupComplete = {
+                                                    // Repository-backed setup completion updates the gate automatically.
+                                                }
+                                            )
+                                        }
+                                        editionUiBridge.registerSetupAuthRoute(this, setupNavController)
                                     }
-                                    editionUiBridge.registerSetupAuthRoute(this, setupNavController)
                                 }
-                            } else {
-                                MainAppContent(playerViewModel, mainViewModel)
+                                "youtube_auth_gate" -> {
+                                    val authGateNavController = rememberNavController()
+                                    NavHost(
+                                        navController = authGateNavController,
+                                        startDestination = "youtube_signin_required"
+                                    ) {
+                                        composable("youtube_signin_required") {
+                                            com.saurav.pixelmusic.presentation.screens.YoutubeSignInRequiredGate(
+                                                navController = authGateNavController
+                                            )
+                                        }
+                                        editionUiBridge.registerSetupAuthRoute(this, authGateNavController)
+                                    }
+                                }
+                                else -> {
+                                    MainAppContent(playerViewModel, mainViewModel)
+                                }
                             }
                         }
                     }
