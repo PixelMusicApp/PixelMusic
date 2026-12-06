@@ -37,6 +37,12 @@ fun buildLocalAudioSelection(minDurationMs: Int): Pair<String, Array<String>> {
         append(")")
         append(" AND COALESCE(${MediaStore.Audio.Media.TITLE}, '') != ''")
         append(" AND ${MediaStore.Audio.Media.DATA} IS NOT NULL")
+        append(" AND COALESCE(${MediaStore.Audio.Media.IS_RINGTONE}, 0) = 0")
+        append(" AND COALESCE(${MediaStore.Audio.Media.IS_NOTIFICATION}, 0) = 0")
+        append(" AND COALESCE(${MediaStore.Audio.Media.IS_ALARM}, 0) = 0")
+        append(" AND LOWER(${MediaStore.Audio.Media.DATA}) NOT LIKE '%/ringtones/%'")
+        append(" AND LOWER(${MediaStore.Audio.Media.DATA}) NOT LIKE '%/notifications/%'")
+        append(" AND LOWER(${MediaStore.Audio.Media.DATA}) NOT LIKE '%/alarms/%'")
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
             append(" AND (${MediaStore.Audio.Media.IS_PENDING} = 0 OR ${MediaStore.Audio.Media.IS_PENDING} IS NULL)")
         }

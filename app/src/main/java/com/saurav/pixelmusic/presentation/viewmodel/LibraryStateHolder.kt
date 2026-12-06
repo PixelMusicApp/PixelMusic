@@ -136,9 +136,18 @@ class LibraryStateHolder @Inject constructor(
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val artistsPagingFlow: Flow<androidx.paging.PagingData<Artist>> =
-        _currentArtistSortOption.flatMapLatest { sortOption ->
-            // Show only YouTube Music artists — individual artists from the user's YT library/subscriptions.
-            musicRepository.getPaginatedYouTubeOnlyArtists(sortOption)
+        combine(_currentArtistSortOption, effectiveStorageFilter) { sort, filter ->
+            sort to filter
+        }.flatMapLatest { (sortOption, filter) ->
+            if (com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION ||
+                filter == StorageFilter.OFFLINE ||
+                filter == StorageFilter.DOWNLOADED_ONLY
+            ) {
+                musicRepository.getPaginatedArtists(sortOption, filter)
+            } else {
+                // Show YouTube Music artists when browsing All / Online in the YTM edition.
+                musicRepository.getPaginatedYouTubeOnlyArtists(sortOption)
+            }
         }.flowOn(Dispatchers.IO)
 
     @OptIn(ExperimentalCoroutinesApi::class)

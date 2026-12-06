@@ -460,8 +460,17 @@ object RingtoneTrimmer {
             .trim()
             .ifBlank { "PixelMusic_Ringtone" }
             .take(40)
-        val fileName = "${safeTitle}_ringtone_${System.currentTimeMillis()}.m4a"
+        val fileName = "${safeTitle}_pm_ringtone_${System.currentTimeMillis()}.m4a"
         val resolver = context.contentResolver
+
+        // Remove any previous PixelMusic-generated ringtone so old clips don't accumulate.
+        runCatching {
+            resolver.delete(
+                MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                "${MediaStore.Audio.Media.IS_RINGTONE} = 1 AND (${MediaStore.MediaColumns.DISPLAY_NAME} LIKE ? OR ${MediaStore.MediaColumns.DISPLAY_NAME} LIKE ?)",
+                arrayOf("%_pm_ringtone_%.m4a", "%_ringtone_%.m4a")
+            )
+        }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val values = ContentValues().apply {

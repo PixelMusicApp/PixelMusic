@@ -1210,9 +1210,7 @@ constructor(
             Environment.DIRECTORY_MUSIC,
             Environment.DIRECTORY_DOWNLOADS,
             Environment.DIRECTORY_PODCASTS,
-            Environment.DIRECTORY_AUDIOBOOKS,
-            Environment.DIRECTORY_RINGTONES,
-            Environment.DIRECTORY_NOTIFICATIONS
+            Environment.DIRECTORY_AUDIOBOOKS
         ).forEach { dirName ->
             candidates.add(Environment.getExternalStoragePublicDirectory(dirName))
         }
