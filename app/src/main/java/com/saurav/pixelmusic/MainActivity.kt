@@ -1546,7 +1546,7 @@ class MainActivity : ComponentActivity() {
                                         com.saurav.pixelmusic.presentation.components.LibraryFabAction(
                                             id = "manual",
                                             label = "New playlist",
-                                            imageVector = androidx.compose.material.icons.Icons.Rounded.Add,
+                                            iconRes = R.drawable.rounded_playlist_add_24,
                                             onClick = { showFabCreatePlaylistDialog = true }
                                         )
                                     )

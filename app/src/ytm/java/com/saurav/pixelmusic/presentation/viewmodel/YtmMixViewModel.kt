@@ -372,9 +372,9 @@ class YtmMixViewModel @Inject constructor(
                 val filterHints = state.selectedFilters.joinToString(" ") { it.queryHint }.trim()
                 val targetCount = 28
 
-                val knownLibraryVideoIds = withContext(Dispatchers.IO) {
+                val knownLibraryVideoIds: Set<String> = withContext(Dispatchers.IO) {
                     runCatching {
-                        musicDao.getAllSongsList()
+                        musicRepository.getAllSongsOnce()
                             .mapNotNull { it.youtubeId?.takeIf { id -> id.isNotBlank() } }
                             .toSet()
                     }.getOrDefault(emptySet())
