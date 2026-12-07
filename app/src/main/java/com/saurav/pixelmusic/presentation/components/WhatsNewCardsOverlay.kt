@@ -13,7 +13,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -65,6 +65,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -221,8 +222,11 @@ private fun parseChangelogToCards(versionName: String, rawChangelog: String?): L
             continue
         }
 
-        // Skip version title lines like "## v4.5.4" or "What's new"
-        if (line.startsWith("#") && line.length < 40 && (line.contains("v", ignoreCase = true) || line.contains("what's new", ignoreCase = true))) {
+        // Skip header lines like "**What's New in PixelMusic**" or "## v4.5.4"
+        val plainHeaderCheck = line.replace("*", "").replace("#", "").trim().lowercase()
+        if (plainHeaderCheck.startsWith("what's new") ||
+            (line.startsWith("#") && line.length < 40 && line.contains("v", ignoreCase = true))
+        ) {
             continue
         }
 
@@ -260,7 +264,7 @@ private fun parseChangelogToCards(versionName: String, rawChangelog: String?): L
         cards.add(
             WhatsNewFeatureCard(
                 id = "changelog_$idx",
-                pillLabel = if (idx == 0) "NEW IN $versionName" else "WHAT'S NEW",
+                pillLabel = if (idx == 0) "NEW" else "WHAT'S NEW",
                 title = rawTitle,
                 description = rawDesc,
                 imageUrl = pendingImageUrl,
@@ -297,10 +301,10 @@ private fun WhatsNewCardsOverlay(
     var currentIndex by remember(cards) { mutableIntStateOf(0) }
     var isClosing by remember { mutableStateOf(false) }
 
-    // MusicRecognitionOverlay-inspired spring entrance & exit
-    val offscreenStartY = with(density) { -180.dp.toPx() }
-    val cardDropOffsetY = remember { Animatable(offscreenStartY) }
-    val cardScale = remember { Animatable(0.76f) }
+    // Confident, critically-damped entrance & exit (no wobble)
+    val startOffsetY = with(density) { 48.dp.toPx() }
+    val cardDropOffsetY = remember { Animatable(startOffsetY) }
+    val cardScale = remember { Animatable(0.88f) }
     val cardAlpha = remember { Animatable(0f) }
     val rootAlpha = remember { Animatable(0f) }
 
@@ -317,38 +321,38 @@ private fun WhatsNewCardsOverlay(
     LaunchedEffect(Unit) {
         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
         launch {
-            rootAlpha.animateTo(1f, animationSpec = tween(durationMillis = 300))
+            rootAlpha.animateTo(1f, animationSpec = tween(durationMillis = 240))
         }
         launch {
             cardDropOffsetY.animateTo(
                 targetValue = 0f,
-                animationSpec = spring(dampingRatio = 0.78f, stiffness = 220f)
+                animationSpec = spring(dampingRatio = 0.94f, stiffness = 380f)
             )
         }
         launch {
             cardScale.animateTo(
                 targetValue = 1f,
-                animationSpec = spring(dampingRatio = 0.78f, stiffness = 220f)
+                animationSpec = spring(dampingRatio = 0.94f, stiffness = 380f)
             )
         }
         launch {
-            cardAlpha.animateTo(1f, animationSpec = tween(durationMillis = 320))
+            cardAlpha.animateTo(1f, animationSpec = tween(durationMillis = 240))
         }
     }
 
     LaunchedEffect(isClosing) {
         if (isClosing) {
-            launch { rootAlpha.animateTo(0f, animationSpec = tween(durationMillis = 250)) }
+            launch { rootAlpha.animateTo(0f, animationSpec = tween(durationMillis = 200)) }
             launch {
                 cardDropOffsetY.animateTo(
-                    targetValue = offscreenStartY * 0.6f,
-                    animationSpec = spring(dampingRatio = 0.85f, stiffness = 260f)
+                    targetValue = startOffsetY * 0.6f,
+                    animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing)
                 )
             }
             launch {
-                cardScale.animateTo(0.84f, animationSpec = tween(durationMillis = 230, easing = FastOutSlowInEasing))
+                cardScale.animateTo(0.90f, animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing))
             }
-            cardAlpha.animateTo(0f, animationSpec = tween(durationMillis = 220))
+            cardAlpha.animateTo(0f, animationSpec = tween(durationMillis = 180))
             onDismiss()
         }
     }
@@ -379,38 +383,36 @@ private fun WhatsNewCardsOverlay(
                 val stackPos = visibleCards.size - 1 - reversedIdx
                 key(card.id) {
                     val dragX = remember { Animatable(0f) }
-                    val dragY = remember { Animatable(0f) }
                     var isDismissingCard by remember { mutableStateOf(false) }
 
-                    val dismissThresholdPx = with(density) { 110.dp.toPx() }
-                    val dragFraction = (hypot(dragX.value, dragY.value) / dismissThresholdPx).coerceIn(0f, 1f)
+                    val dismissThresholdPx = with(density) { 78.dp.toPx() }
+                    val dragFraction = (abs(dragX.value) / dismissThresholdPx).coerceIn(0f, 1f)
 
                     val targetScale = when (stackPos) {
-                        0 -> 1f
+                        0 -> 1f - (0.04f * dragFraction)
                         1 -> 0.94f + (0.06f * dragFraction)
                         else -> 0.88f + (0.06f * dragFraction)
                     }
                     val targetOffsetY = with(density) {
                         when (stackPos) {
                             0 -> 0.dp.toPx()
-                            1 -> 14.dp.toPx() * (1f - dragFraction * 0.5f)
-                            else -> 28.dp.toPx() * (1f - dragFraction * 0.3f)
+                            1 -> 12.dp.toPx() * (1f - dragFraction)
+                            else -> 24.dp.toPx() * (1f - dragFraction * 0.5f)
                         }
                     }
                     val targetAlpha = when (stackPos) {
-                        0 -> 1f - (dragFraction * 0.18f)
-                        1 -> 0.94f
-                        else -> 0.78f
+                        0 -> 1f - (dragFraction * 0.28f)
+                        1 -> 0.96f
+                        else -> 0.86f
                     }
 
                     val cardModifier = Modifier
-                        .widthIn(max = 348.dp)
-                        .fillMaxWidth()
+                        .width(308.dp)
+                        .height(424.dp)
                         .zIndex((10 - stackPos).toFloat())
                         .graphicsLayer {
                             translationX = if (stackPos == 0) dragX.value else 0f
-                            translationY = (if (stackPos == 0) dragY.value else 0f) + targetOffsetY
-                            rotationZ = if (stackPos == 0) (dragX.value / 26f).coerceIn(-12f, 12f) else 0f
+                            translationY = targetOffsetY
                             scaleX = targetScale
                             scaleY = targetScale
                             alpha = targetAlpha
@@ -418,45 +420,50 @@ private fun WhatsNewCardsOverlay(
                         .then(
                             if (stackPos == 0 && !isDismissingCard && !isClosing) {
                                 Modifier.pointerInput(card.id) {
-                                    detectDragGestures(
+                                    val velocityTracker = VelocityTracker()
+                                    detectHorizontalDragGestures(
                                         onDragEnd = {
+                                            val vx = velocityTracker.calculateVelocity().x
                                             scope.launch {
-                                                val dist = hypot(dragX.value, dragY.value)
-                                                if (dist > dismissThresholdPx) {
+                                                val shouldDismiss = abs(dragX.value) > dismissThresholdPx || abs(vx) > 550f
+                                                if (shouldDismiss) {
                                                     isDismissingCard = true
                                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                    val flyX = if (abs(dragX.value) > 20f) {
-                                                        if (dragX.value > 0) 1100f else -1100f
-                                                    } else 0f
-                                                    val flyY = if (abs(dragY.value) > abs(dragX.value)) {
-                                                        if (dragY.value > 0) 900f else -900f
-                                                    } else dragY.value * 1.4f
-                                                    launch {
-                                                        dragX.animateTo(flyX, tween(220, easing = FastOutSlowInEasing))
+                                                    val dir = when {
+                                                        abs(vx) > 250f -> if (vx > 0f) 1f else -1f
+                                                        dragX.value >= 0f -> 1f
+                                                        else -> -1f
                                                     }
-                                                    dragY.animateTo(flyY, tween(220, easing = FastOutSlowInEasing))
+                                                    dragX.animateTo(
+                                                        targetValue = dir * 1150f,
+                                                        animationSpec = tween(durationMillis = 190, easing = FastOutSlowInEasing)
+                                                    )
                                                     if (currentIndex + 1 >= cards.size) {
                                                         triggerDismiss()
                                                     } else {
                                                         currentIndex += 1
                                                     }
                                                 } else {
-                                                    launch { dragX.animateTo(0f, spring(dampingRatio = 0.72f, stiffness = 360f)) }
-                                                    dragY.animateTo(0f, spring(dampingRatio = 0.72f, stiffness = 360f))
+                                                    dragX.animateTo(
+                                                        targetValue = 0f,
+                                                        animationSpec = spring(dampingRatio = 0.92f, stiffness = 460f)
+                                                    )
                                                 }
                                             }
                                         },
                                         onDragCancel = {
                                             scope.launch {
-                                                launch { dragX.animateTo(0f, spring(dampingRatio = 0.72f, stiffness = 360f)) }
-                                                dragY.animateTo(0f, spring(dampingRatio = 0.72f, stiffness = 360f))
+                                                dragX.animateTo(
+                                                    targetValue = 0f,
+                                                    animationSpec = spring(dampingRatio = 0.92f, stiffness = 460f)
+                                                )
                                             }
                                         },
-                                        onDrag = { change, dragAmount ->
+                                        onHorizontalDrag = { change, dragAmount ->
                                             change.consume()
+                                            velocityTracker.addPosition(change.uptimeMillis, change.position)
                                             scope.launch {
-                                                dragX.snapTo(dragX.value + dragAmount.x)
-                                                dragY.snapTo(dragY.value + dragAmount.y)
+                                                dragX.snapTo(dragX.value + dragAmount)
                                             }
                                         }
                                     )
@@ -468,6 +475,7 @@ private fun WhatsNewCardsOverlay(
                         card = card,
                         index = currentIndex + stackPos,
                         totalCount = cards.size,
+                        showSwipeHint = stackPos == 0,
                         modifier = cardModifier
                     )
                 }
@@ -534,6 +542,7 @@ private fun WhatsNewExpressiveCard(
     card: WhatsNewFeatureCard,
     index: Int,
     totalCount: Int,
+    showSwipeHint: Boolean,
     modifier: Modifier = Modifier
 ) {
     val containerColor: Color
@@ -592,14 +601,14 @@ private fun WhatsNewExpressiveCard(
         modifier = modifier,
         shape = cardShape,
         color = containerColor,
-        tonalElevation = 8.dp,
-        shadowElevation = 14.dp
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp
     ) {
         Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp)
+                .fillMaxSize()
+                .padding(22.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             // Top row: Feature Pill + Card Index Pill
             Row(
@@ -617,6 +626,8 @@ private fun WhatsNewExpressiveCard(
                         fontWeight = FontWeight.Bold,
                         fontSize = 11.sp,
                         letterSpacing = 0.8.sp,
+                        maxLines = 1,
+                        softWrap = false,
                         color = pillTextColor,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                     )
@@ -679,13 +690,16 @@ private fun WhatsNewExpressiveCard(
             }
 
             // Big Expressive Header + Description
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 Text(
                     text = card.title,
                     fontFamily = GoogleSansRounded,
                     fontWeight = FontWeight.ExtraBold,
-                    fontSize = 26.sp,
-                    lineHeight = 30.sp,
+                    fontSize = 23.sp,
+                    lineHeight = 27.sp,
                     color = onContainerColor,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
@@ -693,16 +707,17 @@ private fun WhatsNewExpressiveCard(
                 Text(
                     text = card.description,
                     style = MaterialTheme.typography.bodyMedium,
-                    fontSize = 15.sp,
-                    lineHeight = 22.sp,
+                    fontSize = 14.5.sp,
+                    lineHeight = 21.sp,
                     color = onContainerColor.copy(alpha = 0.86f),
-                    maxLines = 4,
+                    maxLines = 5,
                     overflow = TextOverflow.Ellipsis
                 )
             }
 
-            // Subtle swipe hint pill
+            // Subtle swipe hint pill (only on top card so nothing peeks through)
             Row(
+                modifier = Modifier.graphicsLayer { alpha = if (showSwipeHint) 1f else 0f },
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
@@ -710,13 +725,14 @@ private fun WhatsNewExpressiveCard(
                     imageVector = Icons.Rounded.PlayArrow,
                     contentDescription = null,
                     tint = onContainerColor.copy(alpha = 0.55f),
-                    modifier = Modifier.size(16.dp)
+                    modifier = Modifier.size(15.dp)
                 )
                 Text(
-                    text = "Swipe card to continue",
+                    text = "Swipe to continue",
                     fontFamily = GoogleSansRounded,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
+                    maxLines = 1,
                     color = onContainerColor.copy(alpha = 0.58f)
                 )
             }
