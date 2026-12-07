@@ -1482,10 +1482,42 @@ class MainActivity : ComponentActivity() {
                             isNavBarHidden = isNavBarEffectivelyHidden
                         )
 
-                        val isHomeOrExploreRoute = currentRoute == Screen.Home.route ||
-                            currentRoute == Screen.Explore.route
-                        val isFabVisible by remember(currentRoute, isSearchBarActive, isExpandedOrExpanding) {
-                            derivedStateOf { isHomeOrExploreRoute && !isSearchBarActive && !isExpandedOrExpanding }
+                        val dismissUndoBarSlice by remember {
+                            playerViewModel.playerUiState
+                                .map { state ->
+                                    DismissUndoBarSlice(
+                                        isVisible = state.showDismissUndoBar,
+                                        durationMillis = state.undoBarVisibleDuration
+                                    )
+                                }
+                                .distinctUntilChanged()
+                        }.collectAsStateWithLifecycle(initialValue = DismissUndoBarSlice())
+
+                        var showFabCreatePlaylistDialog by remember { mutableStateOf(false) }
+                        var showFabCreateAiPlaylistDialog by remember { mutableStateOf(false) }
+                        var fabAiRequested by remember { mutableStateOf(false) }
+
+                        val fabLibraryRoutes = remember {
+                            setOf(
+                                Screen.Library.route,
+                                Screen.PlaylistDetail.route,
+                                Screen.AlbumDetail.route,
+                                Screen.ArtistDetail.route,
+                                Screen.ArtistAlbumsAll.route,
+                                Screen.ArtistSongsAll.route,
+                                Screen.DailyMixScreen.route,
+                                Screen.RecentlyPlayed.route,
+                                Screen.Stats.route
+                            )
+                        }
+                        val fabMode = when {
+                            currentRoute == Screen.Home.route -> com.saurav.pixelmusic.presentation.components.FabMode.HOME_SHUFFLE
+                            currentRoute == Screen.Explore.route -> com.saurav.pixelmusic.presentation.components.FabMode.EXPLORE_PIXELJAM
+                            currentRoute in fabLibraryRoutes -> com.saurav.pixelmusic.presentation.components.FabMode.LIBRARY_NEW
+                            else -> null
+                        }
+                        val isFabVisible by remember(fabMode, isSearchBarActive, isExpandedOrExpanding) {
+                            derivedStateOf { fabMode != null && !isSearchBarActive && !isExpandedOrExpanding }
                         }
                         androidx.compose.animation.AnimatedVisibility(
                             visible = isFabVisible,
@@ -1497,7 +1529,7 @@ class MainActivity : ComponentActivity() {
                                     alpha = (1f - playerViewModel.playerContentExpansionFraction.value * 3f).coerceIn(0f, 1f)
                                 }
                         ) {
-                            val isExplore = currentRoute == Screen.Explore.route
+                            val activeFabMode = fabMode ?: com.saurav.pixelmusic.presentation.components.FabMode.HOME_SHUFFLE
                             val currentSong by remember {
                                 playerViewModel.stablePlayerState
                                     .map { it.currentSong }
@@ -1505,48 +1537,182 @@ class MainActivity : ComponentActivity() {
                             }.collectAsStateWithLifecycle(initialValue = null)
 
                             val isLtActive by playerViewModel.isPixelJamInRoom.collectAsStateWithLifecycle()
+                            val hasActiveAiProviderApiKey by playerViewModel.hasActiveAiProviderApiKey.collectAsStateWithLifecycle()
+                            val contextForFab = androidx.compose.ui.platform.LocalContext.current
 
-                            HomeShuffleFab(
+                            val libraryFabActions = remember(hasActiveAiProviderApiKey) {
+                                buildList {
+                                    add(
+                                        com.saurav.pixelmusic.presentation.components.LibraryFabAction(
+                                            id = "manual",
+                                            label = "New playlist",
+                                            imageVector = androidx.compose.material.icons.Icons.Rounded.PlaylistAdd,
+                                            onClick = { showFabCreatePlaylistDialog = true }
+                                        )
+                                    )
+                                    add(
+                                        com.saurav.pixelmusic.presentation.components.LibraryFabAction(
+                                            id = "ai",
+                                            label = "AI playlist",
+                                            iconRes = R.drawable.rounded_auto_awesome_24,
+                                            onClick = {
+                                                if (hasActiveAiProviderApiKey) {
+                                                    playerViewModel.clearAiPlaylistError()
+                                                    showFabCreateAiPlaylistDialog = true
+                                                } else {
+                                                    com.saurav.pixelmusic.presentation.components.PixelToast.makeText(
+                                                        contextForFab,
+                                                        contextForFab.getString(R.string.toast_set_ai_provider_api_key_first),
+                                                        android.widget.Toast.LENGTH_SHORT
+                                                    ).show()
+                                                }
+                                            }
+                                        )
+                                    )
+                                    if (!com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
+                                        add(
+                                            com.saurav.pixelmusic.presentation.components.LibraryFabAction(
+                                                id = "lastfm_mix",
+                                                label = "Last.fm mix",
+                                                iconRes = R.drawable.rounded_graphic_eq_24,
+                                                onClick = { navController.navigateSafely(Screen.SmartMix.route) }
+                                            )
+                                        )
+                                        add(
+                                            com.saurav.pixelmusic.presentation.components.LibraryFabAction(
+                                                id = "ytm_mix",
+                                                label = "YT Music mix",
+                                                iconRes = R.drawable.ic_yt_music,
+                                                tintColor = androidx.compose.ui.graphics.Color.Unspecified,
+                                                onClick = { editionUiBridge.openYtmMixScreen(navController) }
+                                            )
+                                        )
+                                    }
+                                }
+                            }
+
+                            com.saurav.pixelmusic.presentation.components.HomeShuffleFab(
                                 isShuffleEnabled = false,
-                                isPlayerActive = currentSong != null,
+                                isPlayerActive = (currentSong != null && !shouldHideMiniPlayer) || dismissUndoBarSlice.isVisible,
                                 baseBottomOffset = innerPadding.calculateBottomPadding(),
-                                isExploreMode = isExplore,
+                                fabMode = activeFabMode,
+                                navBarCompactMode = navBarCompactMode,
+                                navBarHorizontalPadding = horizontalPadding,
                                 isSessionActive = isLtActive,
+                                libraryActions = libraryFabActions,
                                 onClick = {
-                                    if (isExplore) {
-                                        navController.navigateSafely(Screen.SmartMix.route)
-                                    } else {
-                                        val yourMix = playerViewModel.yourMixSongs.value
-                                        if (yourMix.isNotEmpty()) {
-                                            playerViewModel.playSongsShuffled(yourMix, "Your Mix")
-                                        } else {
-                                            playerViewModel.playRandomSong()
+                                    when (activeFabMode) {
+                                        com.saurav.pixelmusic.presentation.components.FabMode.EXPLORE_PIXELJAM -> {
+                                            if (!com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
+                                                playerViewModel.openPixelJamSheet()
+                                            }
                                         }
+                                        com.saurav.pixelmusic.presentation.components.FabMode.HOME_SHUFFLE -> {
+                                            val yourMix = playerViewModel.yourMixSongs.value
+                                            if (yourMix.isNotEmpty()) {
+                                                playerViewModel.playSongsShuffled(yourMix, "Your Mix")
+                                            } else {
+                                                playerViewModel.playRandomSong()
+                                            }
+                                        }
+                                        com.saurav.pixelmusic.presentation.components.FabMode.LIBRARY_NEW -> Unit
                                     }
                                 },
                                 onSwipeUp = if (com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
                                     null
                                 } else {
                                     { showRecognitionDialog = true }
-                                },
-                                onListenTogetherClick = if (com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
-                                    null
-                                } else {
-                                    { playerViewModel.openPixelJamSheet() }
                                 }
                             )
                         }
 
-                        val dismissUndoBarSlice by remember {
-                            playerViewModel.playerUiState
-                                .map { state ->
-                                    DismissUndoBarSlice(
-                                        isVisible = state.showDismissUndoBar,
-                                        durationMillis = state.undoBarVisibleDuration
+                        if (showFabCreatePlaylistDialog) {
+                            val fabPlaylistViewModel: com.saurav.pixelmusic.presentation.viewmodel.PlaylistViewModel =
+                                androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel()
+                            val hasAiKey by playerViewModel.hasActiveAiProviderApiKey.collectAsStateWithLifecycle()
+                            val contextForDialog = androidx.compose.ui.platform.LocalContext.current
+                            com.saurav.pixelmusic.presentation.screens.CreatePlaylistDialog(
+                                visible = true,
+                                onDismiss = { showFabCreatePlaylistDialog = false },
+                                onGenerateClick = {
+                                    showFabCreatePlaylistDialog = false
+                                    if (hasAiKey) {
+                                        playerViewModel.clearAiPlaylistError()
+                                        showFabCreateAiPlaylistDialog = true
+                                    } else {
+                                        com.saurav.pixelmusic.presentation.components.PixelToast.makeText(
+                                            contextForDialog,
+                                            contextForDialog.getString(R.string.toast_set_gemini_api_key_first),
+                                            android.widget.Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
+                                },
+                                onCreate = { name, imageUri, color, icon, songIds, cropScale, cropPanX, cropPanY, shapeType, d1, d2, d3, d4, smartRuleKey, privacyStatus ->
+                                    fabPlaylistViewModel.createPlaylist(
+                                        name = name,
+                                        coverImageUri = imageUri,
+                                        coverColor = color,
+                                        coverIcon = icon,
+                                        songIds = songIds,
+                                        cropScale = cropScale,
+                                        cropPanX = cropPanX,
+                                        cropPanY = cropPanY,
+                                        isAiGenerated = false,
+                                        isQueueGenerated = false,
+                                        coverShapeType = shapeType,
+                                        coverShapeDetail1 = d1,
+                                        coverShapeDetail2 = d2,
+                                        coverShapeDetail3 = d3,
+                                        coverShapeDetail4 = d4,
+                                        smartRuleKey = smartRuleKey,
+                                        privacyStatus = privacyStatus
                                     )
                                 }
-                                .distinctUntilChanged()
-                        }.collectAsStateWithLifecycle(initialValue = DismissUndoBarSlice())
+                            )
+                        }
+
+                        val isGeneratingAi by playerViewModel.isGeneratingAiPlaylist.collectAsStateWithLifecycle()
+                        val aiSuccess by playerViewModel.aiSuccess.collectAsStateWithLifecycle()
+                        val aiStatus by playerViewModel.aiStatus.collectAsStateWithLifecycle()
+                        val aiError by playerViewModel.aiError.collectAsStateWithLifecycle()
+                        val lastCreatedAiId by playerViewModel.lastCreatedAiPlaylistId.collectAsStateWithLifecycle()
+
+                        LaunchedEffect(lastCreatedAiId, fabAiRequested) {
+                            val id = lastCreatedAiId
+                            if (fabAiRequested && !id.isNullOrBlank()) {
+                                fabAiRequested = false
+                                showFabCreateAiPlaylistDialog = false
+                                playerViewModel.clearLastCreatedAiPlaylistId()
+                                navController.navigateSafely(Screen.PlaylistDetail.createRoute(id))
+                            }
+                        }
+
+                        if (showFabCreateAiPlaylistDialog || fabAiRequested) {
+                            com.saurav.pixelmusic.presentation.components.CreateAiPlaylistDialog(
+                                visible = true,
+                                isGenerating = isGeneratingAi,
+                                isSuccess = aiSuccess,
+                                status = aiStatus,
+                                error = aiError,
+                                onDismiss = {
+                                    showFabCreateAiPlaylistDialog = false
+                                    fabAiRequested = false
+                                    playerViewModel.clearAiPlaylistError()
+                                    playerViewModel.clearLastCreatedAiPlaylistId()
+                                },
+                                onGenerate = { playlistName, prompt, minLength, maxLength ->
+                                    showFabCreateAiPlaylistDialog = false
+                                    fabAiRequested = true
+                                    playerViewModel.generateAiPlaylist(
+                                        prompt = prompt,
+                                        minLength = minLength,
+                                        maxLength = maxLength,
+                                        saveAsPlaylist = true,
+                                        playlistName = playlistName
+                                    )
+                                }
+                            )
+                        }
                         val onUndoDismissPlaylist = remember(playerViewModel) {
                             { playerViewModel.undoDismissPlaylist() }
                         }
