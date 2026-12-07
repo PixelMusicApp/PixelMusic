@@ -1,9 +1,12 @@
 package com.saurav.pixelmusic.data.image
 
+import android.content.Context
 import android.net.Uri
+import coil.imageLoader
 import coil.intercept.Interceptor
 import coil.request.ErrorResult
 import coil.request.ImageResult
+import com.saurav.pixelmusic.data.preferences.AlbumArtQuality
 import com.saurav.pixelmusic.presentation.components.SmartImageCache
 import com.saurav.pixelmusic.utils.LocalArtworkUri
 import com.saurav.pixelmusic.utils.ThumbnailUrlUtils
@@ -23,7 +26,9 @@ import java.util.concurrent.ConcurrentHashMap
  * 3. Transparently falling back (`maxresdefault` -> `sddefault` -> `hqdefault`) if a high-res
  *    YouTube thumbnail returns HTTP 404, while storing the result under the same canonical key.
  */
-class ArtworkSingleFlightInterceptor : Interceptor {
+class ArtworkSingleFlightInterceptor(
+    private val context: Context? = null
+) : Interceptor {
 
     private val keyLocks = ConcurrentHashMap<String, Mutex>()
 
@@ -57,9 +62,28 @@ class ArtworkSingleFlightInterceptor : Interceptor {
         }
 
         val effectiveQuality = SmartImageCache.getEffectiveQuality()
-        val optimizedUrl = ThumbnailUrlUtils.optimizeArtworkUrl(rawUrl, effectiveQuality) ?: rawUrl
-        val canonicalKey = ThumbnailUrlUtils.getCanonicalArtworkDiskCacheKey(optimizedUrl, effectiveQuality)
+        var resolvedQuality = effectiveQuality
+        var optimizedUrl = ThumbnailUrlUtils.optimizeArtworkUrl(rawUrl, effectiveQuality) ?: rawUrl
+        var canonicalKey = ThumbnailUrlUtils.getCanonicalArtworkDiskCacheKey(optimizedUrl, effectiveQuality)
             ?: optimizedUrl
+
+        // If the requested quality tier isn't cached on disk yet, reuse any already-cached tier
+        // (e.g. reuse 720p on mobile data or 360p on Wi-Fi) to avoid re-downloading the same artwork.
+        val diskCache = context?.imageLoader?.diskCache
+        if (diskCache != null && !hasDiskSnapshot(diskCache, canonicalKey)) {
+            val fallbackQualities = listOf(AlbumArtQuality.HIGH, AlbumArtQuality.LOW)
+                .filter { it != effectiveQuality }
+            for (altQuality in fallbackQualities) {
+                val altUrl = ThumbnailUrlUtils.optimizeArtworkUrl(rawUrl, altQuality) ?: rawUrl
+                val altKey = ThumbnailUrlUtils.getCanonicalArtworkDiskCacheKey(altUrl, altQuality) ?: altUrl
+                if (hasDiskSnapshot(diskCache, altKey)) {
+                    resolvedQuality = altQuality
+                    optimizedUrl = altUrl
+                    canonicalKey = altKey
+                    break
+                }
+            }
+        }
 
         val normalizedRequest = originalRequest.newBuilder()
             .data(optimizedUrl)
@@ -84,5 +108,11 @@ class ArtworkSingleFlightInterceptor : Interceptor {
             }
             result
         }
+    }
+
+    private fun hasDiskSnapshot(diskCache: coil.disk.DiskCache, key: String): Boolean {
+        return runCatching {
+            diskCache.openSnapshot(key)?.use { true } == true
+        }.getOrDefault(false)
     }
 }

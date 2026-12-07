@@ -252,7 +252,7 @@ object AppModule {
             .dispatcher(Dispatchers.Default) // Use CPU-bound dispatcher for decoding
             .allowHardware(true) // Re-enable hardware bitmaps for better performance
             .components {
-                add(com.saurav.pixelmusic.data.image.ArtworkSingleFlightInterceptor())
+                add(com.saurav.pixelmusic.data.image.ArtworkSingleFlightInterceptor(context))
                 add(localArtworkCoilFetcherFactory)
                 if (android.os.Build.VERSION.SDK_INT >= 28) {
                     add(coil.decode.ImageDecoderDecoder.Factory())
@@ -268,7 +268,7 @@ object AppModule {
             .diskCache {
                 DiskCache.Builder()
                     .directory(context.cacheDir.resolve("image_cache"))
-                    .maxSizeBytes(100L * 1024 * 1024) // 100 MB disk cache
+                    .maxSizeBytes(350L * 1024 * 1024) // 350 MB disk cache
                     .build()
             }
             .respectCacheHeaders(false) // Ignore server cache headers, always cache

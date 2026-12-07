@@ -172,9 +172,10 @@ fun LibraryAlbumsTab(
                                 album?.albumArtUriString?.let { uri ->
                                     val effectiveQuality = com.saurav.pixelmusic.presentation.components.SmartImageCache.getEffectiveQuality()
                                     val optimizedUri = com.saurav.pixelmusic.utils.ThumbnailUrlUtils.optimizeArtworkUrl(uri, effectiveQuality) ?: uri
+                                    val canonicalDiskKey = com.saurav.pixelmusic.utils.ThumbnailUrlUtils.getCanonicalArtworkDiskCacheKey(optimizedUri, effectiveQuality) ?: optimizedUri
                                     val request = ImageRequest.Builder(context)
                                         .data(optimizedUri)
-                                        .diskCacheKey(optimizedUri)
+                                        .diskCacheKey(canonicalDiskKey)
                                         .size(Size(256, 256))
                                         .build()
                                     imageLoader.enqueue(request)
@@ -204,9 +205,10 @@ fun LibraryAlbumsTab(
                                 album?.albumArtUriString?.let { uri ->
                                     val effectiveQuality = com.saurav.pixelmusic.presentation.components.SmartImageCache.getEffectiveQuality()
                                     val optimizedUri = com.saurav.pixelmusic.utils.ThumbnailUrlUtils.optimizeArtworkUrl(uri, effectiveQuality) ?: uri
+                                    val canonicalDiskKey = com.saurav.pixelmusic.utils.ThumbnailUrlUtils.getCanonicalArtworkDiskCacheKey(optimizedUri, effectiveQuality) ?: optimizedUri
                                     val request = ImageRequest.Builder(context)
                                         .data(optimizedUri)
-                                        .diskCacheKey(optimizedUri)
+                                        .diskCacheKey(canonicalDiskKey)
                                         .size(Size(256, 256))
                                         .build()
                                     imageLoader.enqueue(request)

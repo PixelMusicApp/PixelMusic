@@ -3250,12 +3250,22 @@ class MusicService : MediaLibraryService() {
             scheme == "http" || scheme == "https" -> {
                 val effectiveQuality = com.saurav.pixelmusic.presentation.components.SmartImageCache.getEffectiveQuality()
                 val optimizedUrl = com.saurav.pixelmusic.utils.ThumbnailUrlUtils.optimizeArtworkUrl(uriString, effectiveQuality) ?: uriString
-                val canonicalDiskKey = com.saurav.pixelmusic.utils.ThumbnailUrlUtils.getCanonicalArtworkDiskCacheKey(optimizedUrl) ?: optimizedUrl
+                val canonicalDiskKey = com.saurav.pixelmusic.utils.ThumbnailUrlUtils.getCanonicalArtworkDiskCacheKey(optimizedUrl, effectiveQuality) ?: optimizedUrl
+                val altQuality = if (effectiveQuality == com.saurav.pixelmusic.data.preferences.AlbumArtQuality.HIGH) {
+                    com.saurav.pixelmusic.data.preferences.AlbumArtQuality.LOW
+                } else {
+                    com.saurav.pixelmusic.data.preferences.AlbumArtQuality.HIGH
+                }
+                val altCanonicalKey = com.saurav.pixelmusic.utils.ThumbnailUrlUtils.getCanonicalArtworkDiskCacheKey(uriString, altQuality)
 
                 val cachedBytes = runCatching {
                     val loader = coil.Coil.imageLoader(applicationContext)
                     loader.diskCache?.openSnapshot(canonicalDiskKey)?.use { snapshot ->
                         snapshot.data.toFile().readBytes()
+                    } ?: altCanonicalKey?.let { key ->
+                        loader.diskCache?.openSnapshot(key)?.use { snapshot ->
+                            snapshot.data.toFile().readBytes()
+                        }
                     } ?: loader.diskCache?.openSnapshot(optimizedUrl)?.use { snapshot ->
                         snapshot.data.toFile().readBytes()
                     } ?: loader.diskCache?.openSnapshot(uriString)?.use { snapshot ->
@@ -3278,9 +3288,11 @@ class MusicService : MediaLibraryService() {
 
     private suspend fun loadArtworkBytesViaCoil(uri: Uri): ByteArray? {
         val uriStr = uri.toString()
-        val canonicalDiskKey = com.saurav.pixelmusic.utils.ThumbnailUrlUtils.getCanonicalArtworkDiskCacheKey(uriStr) ?: uriStr
+        val effectiveQuality = com.saurav.pixelmusic.presentation.components.SmartImageCache.getEffectiveQuality()
+        val optimizedUrl = com.saurav.pixelmusic.utils.ThumbnailUrlUtils.optimizeArtworkUrl(uriStr, effectiveQuality) ?: uriStr
+        val canonicalDiskKey = com.saurav.pixelmusic.utils.ThumbnailUrlUtils.getCanonicalArtworkDiskCacheKey(optimizedUrl, effectiveQuality) ?: optimizedUrl
         val request = ImageRequest.Builder(applicationContext)
-            .data(uri)
+            .data(optimizedUrl)
             .diskCacheKey(canonicalDiskKey)
             .size(
                 ArtworkTransportSanitizer.WIDGET_CONFIG.maxDimensionPx,

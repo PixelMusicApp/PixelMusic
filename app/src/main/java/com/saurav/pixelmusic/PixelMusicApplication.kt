@@ -254,7 +254,11 @@ startupScope.launch {
         if (isLowOrHidden) {
             com.saurav.pixelmusic.ui.blur.GlassBackdropRegistry.discardAll()
             com.saurav.pixelmusic.ui.blur.BlurEffectCache.clear()
-            imageLoader.get().memoryCache?.clear()
+            if (!isUiHidden && (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ||
+                    level >= ComponentCallbacks2.TRIM_MEMORY_COMPLETE)
+            ) {
+                imageLoader.get().memoryCache?.clear()
+            }
             artistImageRepository.get().clearCache()
             MediaMetadataRetrieverPool.clear()
         }
