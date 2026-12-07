@@ -14,8 +14,17 @@ import com.saurav.pixelmusic.ui.blur.ProgressiveHeaderBackdrop
 import com.saurav.pixelmusic.ui.blur.glassRoot
 import com.saurav.pixelmusic.ui.blur.rememberGlassState
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
@@ -155,6 +164,8 @@ import com.saurav.pixelmusic.presentation.navigation.Screen
 import com.saurav.pixelmusic.presentation.navigation.navigateSafely
 import com.saurav.pixelmusic.presentation.viewmodel.ExploreViewModel
 import com.saurav.pixelmusic.presentation.viewmodel.PlayerViewModel
+import com.saurav.pixelmusic.presentation.viewmodel.TrendingPlatform
+import com.saurav.pixelmusic.presentation.viewmodel.TrendingTrackItem
 import com.saurav.pixelmusic.presentation.viewmodel.QuickPicksViewModel
 import com.saurav.pixelmusic.ui.modifiers.scrollMotionBlur
 import com.saurav.pixelmusic.ui.theme.GoogleSansRounded
@@ -306,7 +317,7 @@ fun ExploreScreen(
             val lastVisibleItem = layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
             totalItems > 0 && lastVisibleItem >= totalItems - 6
         }.collect { nearEnd ->
-            if (nearEnd && uiState.selectedMood == null && uiState.selectedFilter != "Charts") {
+            if (nearEnd && uiState.selectedFilter != "Charts" && uiState.selectedFilter != "Moods & Genres") {
                 exploreViewModel.loadMore()
             }
         }
@@ -461,60 +472,16 @@ fun ExploreScreen(
                             ),
                             verticalArrangement = Arrangement.spacedBy(22.dp)
                         ) {
-                            // ── 1. CLEAN FILTER & MOOD CHIPS ───────────────────────────────
+                            // ── 1. CLEAN TOP FILTER CHIPS ──────────────────────────────────
                             item(key = "explore_filters") {
                                 ExploreFilterAndMoodDock(
                                     selectedFilter = uiState.selectedFilter,
-                                    selectedMood = uiState.selectedMood,
-                                    onFilterClick = { exploreViewModel.setSelectedFilter(it) },
-                                    onMoodClick = { exploreViewModel.setSelectedMood(it) }
+                                    onFilterClick = { exploreViewModel.setSelectedFilter(it) }
                                 )
                             }
 
-                            // ── 2. MOOD VIEW ───────────────────────────────────────────────
-                            if (uiState.selectedMood != null && uiState.selectedFilter != "Charts") {
-                                if (uiState.isMoodLoading) {
-                                    item(key = "mood_loading") {
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(32.dp),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            ContainedLoadingIndicator(modifier = Modifier.size(44.dp))
-                                        }
-                                    }
-                                } else if (uiState.moodSections.isEmpty()) {
-                                    item(key = "mood_empty") {
-                                        ExploreEmptyState(
-                                            message = "No content for \"${uiState.selectedMood}\"",
-                                            subMessage = "Try a different mood."
-                                        )
-                                    }
-                                } else {
-                                    uiState.moodSections.forEachIndexed { index, section ->
-                                        val sectionKey = "mood_sec_${uiState.selectedMood}_${index}_${section.title.hashCode()}"
-                                        item(key = "${sectionKey}_header") {
-                                            SectionHeader(title = section.title)
-                                        }
-                                        item(key = sectionKey) {
-                                            RenderExpressiveExploreShelf(
-                                                section = section,
-                                                shelfIndex = index,
-                                                navController = navController,
-                                                playerViewModel = playerViewModel,
-                                                onSongMoreOptions = { song ->
-                                                    playerViewModel.selectSongForInfo(song)
-                                                    showSongInfoBottomSheet = true
-                                                }
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-
-                            // ── 3. CHARTS VIEW ─────────────────────────────────────────────
-                            else if (uiState.selectedFilter == "Charts") {
+                            // ── 2. CHARTS VIEW ─────────────────────────────────────────────
+                            if (uiState.selectedFilter == "Charts") {
                                 item(key = "charts_region_selector") {
                                     ChartRegionSelectorRow(
                                         selectedCountryName = uiState.selectedChartCountryName,
@@ -675,7 +642,8 @@ fun ExploreScreen(
                                         SectionHeader(
                                             title = "Top Charts • ${uiState.selectedChartCountryName}",
                                             actionLabel = "See All",
-                                            onActionClick = { navController.navigateSafely(Screen.Charts.route) }
+                                            onActionClick = { navController.navigateSafely(Screen.Charts.route) },
+                                            modifier = Modifier.animateItem()
                                         )
                                     }
                                     item(key = "inline_charts_region_bar") {
@@ -690,16 +658,69 @@ fun ExploreScreen(
                                         )
                                     }
                                     item(key = "inline_charts_podium_and_deck") {
-                                        ChartsPodiumAndRankedDeck(
-                                            songs = inlineChartSongs.take(12),
-                                            sectionTitle = "Top Charts (${uiState.selectedChartCountryName})",
-                                            currentSongId = currentSongId,
-                                            isPlaying = isPlaying,
+                                        AnimatedContent(
+                                            targetState = uiState.selectedChartCountryName to inlineChartSongs.take(12),
+                                            transitionSpec = {
+                                                (fadeIn(tween(260, easing = FastOutSlowInEasing)) +
+                                                    slideInVertically(tween(260, easing = FastOutSlowInEasing)) { it / 16 }) togetherWith
+                                                    fadeOut(tween(180)) using SizeTransform(clip = false)
+                                            },
+                                            label = "chartsRegionSwap"
+                                        ) { (countryName, chartSlice) ->
+                                            ChartsPodiumAndRankedDeck(
+                                                songs = chartSlice,
+                                                sectionTitle = "Top Charts ($countryName)",
+                                                currentSongId = currentSongId,
+                                                isPlaying = isPlaying,
+                                                playerViewModel = playerViewModel,
+                                                onMoreOptionsClick = { song ->
+                                                    playerViewModel.selectSongForInfo(song)
+                                                    showSongInfoBottomSheet = true
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+
+                                // D2. Moods & Vibes Interactive Section (moved from top second-line pills)
+                                if (uiState.selectedFilter == "All" || uiState.selectedFilter == "For You") {
+                                    item(key = "inline_moods_vibes_section") {
+                                        InlineMoodsAndVibesSection(
+                                            selectedMood = uiState.selectedMood ?: "Feel good",
+                                            isLoading = uiState.isMoodLoading,
+                                            moodSections = uiState.moodSections,
+                                            onMoodClick = { exploreViewModel.setSelectedMood(it) },
+                                            onSeeAllClick = { navController.navigateSafely(Screen.MoodsAndGenres.route) },
+                                            navController = navController,
                                             playerViewModel = playerViewModel,
-                                            onMoreOptionsClick = { song ->
+                                            onSongMoreOptions = { song ->
                                                 playerViewModel.selectSongForInfo(song)
                                                 showSongInfoBottomSheet = true
-                                            }
+                                            },
+                                            modifier = Modifier.animateItem()
+                                        )
+                                    }
+                                }
+
+                                // D3. Location-Aware Social Trending (Apple Music / Spotify / Instagram)
+                                if (uiState.selectedFilter == "All" || uiState.selectedFilter == "For You") {
+                                    item(key = "social_trending_section") {
+                                        SocialTrendingSection(
+                                            selectedPlatform = uiState.selectedTrendingPlatform,
+                                            regionLabel = uiState.trendingRegionLabel,
+                                            tracks = uiState.trendingTracks,
+                                            isLoading = uiState.isTrendingLoading,
+                                            onPlatformClick = { exploreViewModel.setTrendingPlatform(it) },
+                                            onTrackClick = { track ->
+                                                exploreViewModel.playTrendingTrack(track) { song, queue ->
+                                                    playerViewModel.showAndPlaySong(
+                                                        song,
+                                                        queue,
+                                                        "Trending on ${track.platform.label}"
+                                                    )
+                                                }
+                                            },
+                                            modifier = Modifier.animateItem()
                                         )
                                     }
                                 }
@@ -993,6 +1014,24 @@ fun ExploreScreen(
 // ─────────────────────────────────────────────────────────────────────────────
 
 @Composable
+private fun Modifier.expressivePressScale(pressedScale: Float = 0.95f): Modifier {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed) pressedScale else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "expressivePressScale"
+    )
+    return this.graphicsLayer {
+        scaleX = scale
+        scaleY = scale
+    }
+}
+
+@Composable
 private fun ExploreFilterChip(
     text: String,
     isSelected: Boolean,
@@ -1000,12 +1039,27 @@ private fun ExploreFilterChip(
     modifier: Modifier = Modifier
 ) {
     val colorScheme = MaterialTheme.colorScheme
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (isPressed) 0.93f else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "chip_scale_$text"
+    )
+    val horizontalPad by animateDpAsState(
+        targetValue = if (isSelected) 20.dp else 16.dp,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 420f),
+        label = "chip_pad_$text"
+    )
 
     val chipShape = CircleShape
 
     val contentColor by animateColorAsState(
         targetValue = if (isSelected) colorScheme.onPrimary else colorScheme.onSurface,
-        animationSpec = tween(520, easing = ExpressiveWaveEasing),
+        animationSpec = tween(420, easing = ExpressiveWaveEasing),
         label = "chip_content_$text"
     )
 
@@ -1013,24 +1067,28 @@ private fun ExploreFilterChip(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .height(38.dp)
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+            }
             .expressiveSelectionColorWave(
                 isSelected = isSelected,
                 unselectedColor = colorScheme.surfaceContainerHigh,
                 selectedColor = colorScheme.primary,
                 shape = chipShape,
-                durationMillis = 560
+                durationMillis = 480
             )
             .clickable(
-                interactionSource = remember { MutableInteractionSource() },
+                interactionSource = interactionSource,
                 indication = null,
                 onClick = onClick
             )
-            .padding(horizontal = 18.dp)
+            .padding(horizontal = horizontalPad)
     ) {
         Text(
             text = text,
             fontFamily = GoogleSansRounded,
-            fontWeight = FontWeight.SemiBold,
+            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
             style = MaterialTheme.typography.labelLarge,
             color = contentColor,
             maxLines = 1
@@ -1041,53 +1099,287 @@ private fun ExploreFilterChip(
 @Composable
 private fun ExploreFilterAndMoodDock(
     selectedFilter: String,
-    selectedMood: String?,
-    onFilterClick: (String) -> Unit,
-    onMoodClick: (String) -> Unit
+    onFilterClick: (String) -> Unit
 ) {
     val categories = remember {
         listOf("All", "For You", "New Releases", "Charts", "Moods & Genres")
     }
 
-    Column(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 2.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+            .padding(horizontal = 16.dp, vertical = 2.dp)
+            .horizontalScroll(rememberScrollState())
+            .animateContentSize(spring(dampingRatio = 0.72f, stiffness = 380f)),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .animateContentSize(spring(dampingRatio = 0.72f, stiffness = 380f)),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            categories.forEach { category ->
-                val isSelected = selectedFilter == category && selectedMood == null
-                ExploreFilterChip(
-                    text = category,
-                    isSelected = isSelected,
-                    onClick = { onFilterClick(category) }
-                )
-            }
+        categories.forEach { category ->
+            val isSelected = selectedFilter == category
+            ExploreFilterChip(
+                text = category,
+                isSelected = isSelected,
+                onClick = { onFilterClick(category) }
+            )
         }
+    }
+}
+
+@Composable
+private fun InlineMoodsAndVibesSection(
+    selectedMood: String,
+    isLoading: Boolean,
+    moodSections: List<HomePage.Section>,
+    onMoodClick: (String) -> Unit,
+    onSeeAllClick: () -> Unit,
+    navController: NavController,
+    playerViewModel: PlayerViewModel,
+    onSongMoreOptions: (Song) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .animateContentSize(spring(dampingRatio = 0.78f, stiffness = 320f)),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        SectionHeader(
+            title = "Moods & Vibes • $selectedMood",
+            actionLabel = "See All",
+            onActionClick = onSeeAllClick
+        )
 
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState())
-                .animateContentSize(spring(dampingRatio = 0.72f, stiffness = 380f)),
+                .padding(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             MOOD_CHIPS.forEach { mood ->
-                val isSelected = selectedMood == mood
                 ExploreFilterChip(
                     text = mood,
-                    isSelected = isSelected,
+                    isSelected = selectedMood == mood,
                     onClick = { onMoodClick(mood) }
                 )
+            }
+        }
+
+        AnimatedContent(
+            targetState = Triple(selectedMood, isLoading, moodSections.firstOrNull()),
+            transitionSpec = {
+                (fadeIn(tween(260, easing = FastOutSlowInEasing)) +
+                    slideInVertically(tween(260, easing = FastOutSlowInEasing)) { it / 14 }) togetherWith
+                    fadeOut(tween(180)) using SizeTransform(clip = false)
+            },
+            label = "inlineMoodContent"
+        ) { (_, loading, primarySection) ->
+            when {
+                loading -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(168.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        ContainedLoadingIndicator(modifier = Modifier.size(38.dp))
+                    }
+                }
+                primarySection != null && primarySection.items.isNotEmpty() -> {
+                    RenderExpressiveExploreShelf(
+                        section = primarySection,
+                        shelfIndex = 0,
+                        navController = navController,
+                        playerViewModel = playerViewModel,
+                        onSongMoreOptions = onSongMoreOptions
+                    )
+                }
+                else -> {
+                    ExploreEmptyState(
+                        message = "No tracks for \"$selectedMood\"",
+                        subMessage = "Tap another vibe above."
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SocialTrendingSection(
+    selectedPlatform: TrendingPlatform,
+    regionLabel: String,
+    tracks: List<TrendingTrackItem>,
+    isLoading: Boolean,
+    onPlatformClick: (TrendingPlatform) -> Unit,
+    onTrackClick: (TrendingTrackItem) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .animateContentSize(spring(dampingRatio = 0.78f, stiffness = 320f)),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        SectionHeader(
+            title = "Trending • $regionLabel"
+        )
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TrendingPlatform.entries.forEach { platform ->
+                ExploreFilterChip(
+                    text = platform.label,
+                    isSelected = selectedPlatform == platform,
+                    onClick = { onPlatformClick(platform) }
+                )
+            }
+        }
+
+        AnimatedContent(
+            targetState = Triple(selectedPlatform, isLoading, tracks),
+            transitionSpec = {
+                (fadeIn(tween(260, easing = FastOutSlowInEasing)) +
+                    slideInHorizontally(tween(280, easing = FastOutSlowInEasing)) { it / 10 }) togetherWith
+                    (fadeOut(tween(180)) + slideOutHorizontally(tween(180)) { -it / 12 }) using
+                    SizeTransform(clip = false)
+            },
+            label = "socialTrendingSwap"
+        ) { (platform, loading, itemsList) ->
+            when {
+                loading && itemsList.isEmpty() -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(176.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        ContainedLoadingIndicator(modifier = Modifier.size(38.dp))
+                    }
+                }
+                itemsList.isEmpty() -> {
+                    ExploreEmptyState(
+                        message = "Trending unavailable",
+                        subMessage = "Try switching platform or refreshing."
+                    )
+                }
+                else -> {
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        items(
+                            items = itemsList,
+                            key = { t -> "trend_${t.platform.name}_${t.rank}_${t.title}" }
+                        ) { track ->
+                            val interactionSource = remember { MutableInteractionSource() }
+                            val isPressed by interactionSource.collectIsPressedAsState()
+                            val scale by animateFloatAsState(
+                                targetValue = if (isPressed) 0.95f else 1f,
+                                animationSpec = spring(
+                                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                                    stiffness = Spring.StiffnessMedium
+                                ),
+                                label = "trendCardScale"
+                            )
+                            Card(
+                                onClick = { onTrackClick(track) },
+                                interactionSource = interactionSource,
+                                shape = AbsoluteSmoothCornerShape(20.dp, 60),
+                                colors = CardDefaults.cardColors(
+                                    containerColor = colorScheme.surfaceContainerLow
+                                ),
+                                modifier = Modifier
+                                    .width(156.dp)
+                                    .animateItem(
+                                        fadeInSpec = tween(240),
+                                        fadeOutSpec = tween(160),
+                                        placementSpec = spring(stiffness = Spring.StiffnessMediumLow)
+                                    )
+                                    .graphicsLayer {
+                                        scaleX = scale
+                                        scaleY = scale
+                                    }
+                            ) {
+                                Column(modifier = Modifier.padding(10.dp)) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(136.dp)
+                                    ) {
+                                        SmartImage(
+                                            crossfadeDurationMillis = 0,
+                                            model = track.artworkUrl.ifBlank { null },
+                                            contentDescription = track.title,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .clip(AbsoluteSmoothCornerShape(14.dp, 60))
+                                        )
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = colorScheme.primary,
+                                            modifier = Modifier
+                                                .padding(6.dp)
+                                                .align(Alignment.TopStart)
+                                        ) {
+                                            Text(
+                                                text = "#${track.rank}",
+                                                fontFamily = GoogleSansRounded,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = colorScheme.onPrimary,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                            )
+                                        }
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = colorScheme.surfaceContainerHighest.copy(alpha = 0.92f),
+                                            modifier = Modifier
+                                                .padding(6.dp)
+                                                .align(Alignment.BottomEnd)
+                                        ) {
+                                            Text(
+                                                text = platform.label,
+                                                fontFamily = GoogleSansRounded,
+                                                fontWeight = FontWeight.SemiBold,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = colorScheme.onSurface,
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                    }
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    Text(
+                                        text = track.title,
+                                        fontFamily = GoogleSansRounded,
+                                        fontWeight = FontWeight.Bold,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        color = colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = track.artist,
+                                        fontFamily = GoogleSansRounded,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        color = colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -1326,21 +1618,11 @@ private fun ChartRegionSelectorRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         EXPLORE_CHART_REGIONS.forEach { (name, code) ->
-            val selected = selectedCountryName == name
-            Surface(
-                onClick = { onSelectRegion(name, code) },
-                shape = RoundedCornerShape(50),
-                color = if (selected) colorScheme.primary else colorScheme.surfaceContainerHigh
-            ) {
-                Text(
-                    text = name,
-                    fontFamily = GoogleSansRounded,
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = if (selected) colorScheme.onPrimary else colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-                )
-            }
+            ExploreFilterChip(
+                text = name,
+                isSelected = selectedCountryName == name,
+                onClick = { onSelectRegion(name, code) }
+            )
         }
     }
 }

@@ -5,7 +5,16 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.saurav.pixelmusic.data.database.toSong
 import com.saurav.pixelmusic.data.model.Playlist
+import com.saurav.pixelmusic.data.model.Song
 import com.saurav.pixelmusic.data.preferences.PlaylistPreferencesRepository
+import com.saurav.pixelmusic.data.remote.spotify.SpotifyPlaylistClient
+import com.saurav.pixelmusic.data.remote.youtube.toNativeSong
+import com.saurav.pixelmusic.data.remote.youtube.upgradeThumbnailUrlToHighQuality
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONObject
+import java.util.Locale
+import java.util.concurrent.TimeUnit
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -46,7 +55,7 @@ data class ExploreUiState(
     val recentMixes: List<Playlist> = emptyList(),
 
     // ── Mood chips & Moods/Genres catalog ──────────────────────────────
-    val selectedMood: String? = null,
+    val selectedMood: String? = "Feel good",
     val moodSections: List<HomePage.Section> = emptyList(),
     val isMoodLoading: Boolean = false,
     val moodsAndGenresSections: List<YouTube.MoodsAndGenresSection> = emptyList(),
@@ -56,9 +65,31 @@ data class ExploreUiState(
     val selectedChartCountryName: String = "India",
     val selectedChartCountryCode: String? = "IN",
 
+    // ── Location-aware Social Trending (Apple Music / Spotify / Instagram) ──
+    val selectedTrendingPlatform: TrendingPlatform = TrendingPlatform.APPLE_MUSIC,
+    val trendingTracks: List<TrendingTrackItem> = emptyList(),
+    val isTrendingLoading: Boolean = false,
+    val trendingRegionLabel: String = Locale.getDefault().displayCountry.ifBlank { "India" },
+
     // ── Extra Curated Showcase Shelves ─────────────────────────────────
     val videoSpotlightItems: List<SongItem> = emptyList(),
     val podcastPlaylists: List<PlaylistItem> = emptyList()
+)
+
+enum class TrendingPlatform(val label: String) {
+    APPLE_MUSIC("Apple Music"),
+    SPOTIFY("Spotify"),
+    INSTAGRAM("Instagram")
+}
+
+data class TrendingTrackItem(
+    val rank: Int,
+    val title: String,
+    val artist: String,
+    val artworkUrl: String,
+    val platform: TrendingPlatform,
+    val regionLabel: String,
+    val resolvedSong: Song? = null
 )
 
 @HiltViewModel
@@ -79,7 +110,14 @@ class ExploreViewModel @Inject constructor(
     /** Simple in-memory cache so re-tapping a mood or chart region doesn't refetch. */
     private val moodCache = java.util.concurrent.ConcurrentHashMap<String, List<HomePage.Section>>()
     private val chartsCache = java.util.concurrent.ConcurrentHashMap<String, ChartsPage>()
+    private val trendingCache = java.util.concurrent.ConcurrentHashMap<String, List<TrendingTrackItem>>()
     private var cachedMoodsAndGenres: List<YouTube.MoodsAndGenresSection>? = null
+    private val trendingHttp by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(12, TimeUnit.SECONDS)
+            .readTimeout(15, TimeUnit.SECONDS)
+            .build()
+    }
     private var lastCacheTimestamp: Long = 0L
 
     private val gson by lazy {
@@ -362,6 +400,17 @@ class ExploreViewModel @Inject constructor(
                     } catch (e: Exception) {
                         Timber.e(e, "Failed to load moods and genres in Stage 1")
                     }
+                }
+
+                // 6. Preload default inline Moods & Vibes section + location-aware Trending
+                launch(Dispatchers.IO) {
+                    val activeMood = _uiState.value.selectedMood ?: "Feel good"
+                    if (_uiState.value.moodSections.isEmpty()) {
+                        loadMoodInternal(activeMood)
+                    }
+                }
+                launch(Dispatchers.IO) {
+                    loadTrendingForPlatform(_uiState.value.selectedTrendingPlatform, force = false)
                 }
             }
 
@@ -692,7 +741,7 @@ class ExploreViewModel @Inject constructor(
     }
 
     fun setSelectedFilter(filter: String) {
-        _uiState.update { it.copy(selectedFilter = filter, selectedMood = null, moodSections = emptyList()) }
+        _uiState.update { it.copy(selectedFilter = filter) }
         if (filter == "Charts" && _uiState.value.chartsPage?.sections.isNullOrEmpty()) {
             retryCharts()
         }
@@ -710,6 +759,7 @@ class ExploreViewModel @Inject constructor(
                     isChartsLoading = false
                 )
             }
+            loadTrendingForPlatform(_uiState.value.selectedTrendingPlatform, force = false)
             return
         }
 
@@ -744,20 +794,13 @@ class ExploreViewModel @Inject constructor(
     // ─────────────────────────────────────────────────────────────────────
 
     fun setSelectedMood(mood: String?) {
-        if (mood == null) {
-            _uiState.update { it.copy(selectedMood = null, moodSections = emptyList(), isMoodLoading = false) }
-            return
-        }
-        if (_uiState.value.selectedMood == mood) {
-            setSelectedMood(null)
-            return
-        }
-        val cached = moodCache[mood]
+        val targetMood = mood ?: "Feel good"
+        val cached = moodCache[targetMood]
         if (cached != null && cached.isNotEmpty()) {
-            _uiState.update { it.copy(selectedMood = mood, moodSections = cached, isMoodLoading = false) }
+            _uiState.update { it.copy(selectedMood = targetMood, moodSections = cached, isMoodLoading = false) }
             return
         }
-        loadMoodInternal(mood)
+        loadMoodInternal(targetMood)
     }
 
     private fun loadMoodInternal(mood: String) {
@@ -886,6 +929,208 @@ class ExploreViewModel @Inject constructor(
                 Timber.e(e, "Charts retry failed")
                 _uiState.update { it.copy(isChartsLoading = false) }
             }
+        }
+    }
+
+    // ─────────────────────────────────────────────────────────────────────
+    // LOCATION-AWARE TRENDING (Apple Music / Spotify / Instagram)
+    // ─────────────────────────────────────────────────────────────────────
+
+    fun setTrendingPlatform(platform: TrendingPlatform) {
+        loadTrendingForPlatform(platform, force = false)
+    }
+
+    private fun resolveTrendingRegion(): Pair<String, String> {
+        val selectedCode = _uiState.value.selectedChartCountryCode
+        val selectedName = _uiState.value.selectedChartCountryName
+        if (!selectedCode.isNullOrBlank()) {
+            return selectedCode.uppercase(Locale.US) to selectedName
+        }
+        val deviceCode = Locale.getDefault().country.uppercase(Locale.US).ifBlank { "IN" }
+        val deviceName = Locale.getDefault().displayCountry.ifBlank { "India" }
+        return deviceCode to deviceName
+    }
+
+    fun loadTrendingForPlatform(platform: TrendingPlatform, force: Boolean = false) {
+        val (regionCode, regionName) = resolveTrendingRegion()
+        val cacheKey = "${platform.name}_$regionCode"
+        val cached = trendingCache[cacheKey]
+        if (!force && !cached.isNullOrEmpty()) {
+            _uiState.update {
+                it.copy(
+                    selectedTrendingPlatform = platform,
+                    trendingTracks = cached,
+                    isTrendingLoading = false,
+                    trendingRegionLabel = regionName
+                )
+            }
+            return
+        }
+
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    selectedTrendingPlatform = platform,
+                    isTrendingLoading = true,
+                    trendingRegionLabel = regionName
+                )
+            }
+            val tracks = withContext(Dispatchers.IO) {
+                runCatching {
+                    when (platform) {
+                        TrendingPlatform.APPLE_MUSIC -> fetchAppleMusicTrending(regionCode, regionName)
+                        TrendingPlatform.SPOTIFY -> fetchSpotifyTrending(regionCode, regionName)
+                        TrendingPlatform.INSTAGRAM -> fetchInstagramTrending(regionName)
+                    }
+                }.getOrDefault(emptyList())
+            }
+            if (tracks.isNotEmpty()) {
+                trendingCache[cacheKey] = tracks
+            }
+            _uiState.update {
+                it.copy(
+                    isTrendingLoading = false,
+                    trendingTracks = if (tracks.isNotEmpty()) tracks else it.trendingTracks
+                )
+            }
+        }
+    }
+
+    private fun fetchAppleMusicTrending(countryCode: String, regionName: String): List<TrendingTrackItem> {
+        val codeLower = countryCode.lowercase(Locale.US)
+        val urlsToTry = listOf(
+            "https://rss.applemarketingtools.com/api/v2/$codeLower/music/most-played/15/songs.json",
+            "https://rss.applemarketingtools.com/api/v2/us/music/most-played/15/songs.json"
+        )
+        for (url in urlsToTry) {
+            val body = runCatching {
+                val req = Request.Builder()
+                    .url(url)
+                    .header("Accept", "application/json")
+                    .build()
+                trendingHttp.newCall(req).execute().use { resp ->
+                    if (resp.isSuccessful) resp.body.string() else null
+                }
+            }.getOrNull() ?: continue
+
+            val results = JSONObject(body).optJSONObject("feed")?.optJSONArray("results") ?: continue
+            val items = buildList {
+                for (i in 0 until minOf(results.length(), 15)) {
+                    val obj = results.optJSONObject(i) ?: continue
+                    val title = obj.optString("name").trim()
+                    val artist = obj.optString("artistName").trim()
+                    val rawArt = obj.optString("artworkUrl100")
+                    val hqArt = rawArt.replace("100x100bb", "600x600bb")
+                    if (title.isNotBlank()) {
+                        add(
+                            TrendingTrackItem(
+                                rank = i + 1,
+                                title = title,
+                                artist = artist.ifBlank { "Apple Music" },
+                                artworkUrl = hqArt,
+                                platform = TrendingPlatform.APPLE_MUSIC,
+                                regionLabel = regionName
+                            )
+                        )
+                    }
+                }
+            }
+            if (items.isNotEmpty()) return items
+        }
+        return emptyList()
+    }
+
+    private suspend fun fetchSpotifyTrending(countryCode: String, regionName: String): List<TrendingTrackItem> {
+        val playlistId = when (countryCode.uppercase(Locale.US)) {
+            "IN" -> "37i9dQZEVXbLZ52XmnySJg"
+            "US" -> "37i9dQZEVXbLRQDuF5jeBp"
+            "GB" -> "37i9dQZEVXbLnolsZ8PSNw"
+            "KR" -> "37i9dQZEVXbNxXF4SkHj9F"
+            "JP" -> "37i9dQZEVXbKXQ4mDTEBXq"
+            else -> "37i9dQZEVXbMDoHDwVN2tF"
+        }
+
+        val scraped = runCatching {
+            val client = SpotifyPlaylistClient(trendingHttp)
+            client.fetchPlaylist(playlistId, isAlbum = false, isTrack = false).second.take(12)
+        }.getOrDefault(emptyList())
+
+        if (scraped.isNotEmpty()) {
+            return coroutineScope {
+                scraped.mapIndexed { idx, track ->
+                    async {
+                        val ytMatch = runCatching {
+                            YouTube.search("${track.title} ${track.artist}", YouTube.SearchFilter.FILTER_SONG)
+                                .getOrNull()?.items?.filterIsInstance<SongItem>()?.firstOrNull()
+                        }.getOrNull()
+                        TrendingTrackItem(
+                            rank = idx + 1,
+                            title = track.title,
+                            artist = track.artist.ifBlank { ytMatch?.artists?.joinToString { it.name }.orEmpty() },
+                            artworkUrl = ytMatch?.thumbnail?.let { upgradeThumbnailUrlToHighQuality(it) }.orEmpty(),
+                            platform = TrendingPlatform.SPOTIFY,
+                            regionLabel = regionName,
+                            resolvedSong = ytMatch?.toNativeSong()
+                        )
+                    }
+                }.map { it.await() }
+            }
+        }
+
+        val fallback = YouTube.search("Spotify Top 50 $regionName", YouTube.SearchFilter.FILTER_SONG)
+            .getOrNull()?.items?.filterIsInstance<SongItem>().orEmpty().take(12)
+        return fallback.mapIndexed { idx, item ->
+            TrendingTrackItem(
+                rank = idx + 1,
+                title = item.title,
+                artist = item.artists.joinToString { it.name },
+                artworkUrl = upgradeThumbnailUrlToHighQuality(item.thumbnail) ?: item.thumbnail,
+                platform = TrendingPlatform.SPOTIFY,
+                regionLabel = regionName,
+                resolvedSong = item.toNativeSong()
+            )
+        }
+    }
+
+    private suspend fun fetchInstagramTrending(regionName: String): List<TrendingTrackItem> {
+        val queries = listOf(
+            "Instagram Reels trending songs $regionName",
+            "viral reels audio $regionName"
+        )
+        val combined = mutableListOf<SongItem>()
+        for (q in queries) {
+            val results = YouTube.search(q, YouTube.SearchFilter.FILTER_SONG)
+                .getOrNull()?.items?.filterIsInstance<SongItem>().orEmpty()
+            combined += results
+            if (combined.size >= 12) break
+        }
+        return combined.distinctBy { it.id }.take(12).mapIndexed { idx, item ->
+            TrendingTrackItem(
+                rank = idx + 1,
+                title = item.title,
+                artist = item.artists.joinToString { it.name },
+                artworkUrl = upgradeThumbnailUrlToHighQuality(item.thumbnail) ?: item.thumbnail,
+                platform = TrendingPlatform.INSTAGRAM,
+                regionLabel = regionName,
+                resolvedSong = item.toNativeSong()
+            )
+        }
+    }
+
+    fun playTrendingTrack(
+        item: TrendingTrackItem,
+        onResolved: (Song, List<Song>) -> Unit
+    ) {
+        viewModelScope.launch {
+            val resolved = item.resolvedSong ?: withContext(Dispatchers.IO) {
+                YouTube.search("${item.title} ${item.artist}", YouTube.SearchFilter.FILTER_SONG)
+                    .getOrNull()?.items?.filterIsInstance<SongItem>()?.firstOrNull()?.toNativeSong()
+            } ?: return@launch
+
+            val queue = _uiState.value.trendingTracks.mapNotNull { t ->
+                if (t.rank == item.rank && t.title == item.title) resolved else t.resolvedSong
+            }.ifEmpty { listOf(resolved) }
+            onResolved(resolved, queue)
         }
     }
 }
