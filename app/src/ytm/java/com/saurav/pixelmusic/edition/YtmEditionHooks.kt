@@ -60,7 +60,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -2568,7 +2571,7 @@ class YtmEditionHooks @Inject constructor(
         localSongs: List<Song>,
         localArtists: List<Artist>,
         localEventCount: Int
-    ): YoutubeWrappedDataResult = kotlinx.coroutines.coroutineScope {
+    ): YoutubeWrappedDataResult = coroutineScope {
         val zoneId = java.time.ZoneId.systemDefault()
         val now = java.time.Instant.now()
         val nowMillis = now.toEpochMilli()
@@ -2600,17 +2603,17 @@ class YtmEditionHooks @Inject constructor(
             )
         }
 
-        val historyDeferred = this@coroutineScope.async {
-            kotlinx.coroutines.withTimeoutOrNull(6_000L) { runCatching { YouTube.musicHistory().getOrNull() }.getOrNull() }
+        val historyDeferred = async {
+            withTimeoutOrNull(6_000L) { runCatching { YouTube.musicHistory().getOrNull() }.getOrNull() }
         }
-        val recentActivityDeferred = this@coroutineScope.async {
-            kotlinx.coroutines.withTimeoutOrNull(5_500L) { runCatching { YouTube.libraryRecentActivity().getOrNull() }.getOrNull() }
+        val recentActivityDeferred = async {
+            withTimeoutOrNull(5_500L) { runCatching { YouTube.libraryRecentActivity().getOrNull() }.getOrNull() }
         }
-        val likedMusicDeferred = this@coroutineScope.async {
-            kotlinx.coroutines.withTimeoutOrNull(6_000L) { runCatching { YouTube.playlist("LM").getOrNull() }.getOrNull() }
+        val likedMusicDeferred = async {
+            withTimeoutOrNull(6_000L) { runCatching { YouTube.playlist("LM").getOrNull() }.getOrNull() }
         }
-        val libraryArtistsDeferred = this@coroutineScope.async {
-            kotlinx.coroutines.withTimeoutOrNull(5_500L) {
+        val libraryArtistsDeferred = async {
+            withTimeoutOrNull(5_500L) {
                 runCatching { YouTube.library("FEmusic_library_corpus_track_artists").getOrNull() }.getOrNull()
             }
         }

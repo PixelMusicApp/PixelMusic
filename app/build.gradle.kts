@@ -33,6 +33,15 @@ val enableComposeCompilerReports = providers.gradleProperty("pixelmusic.enableCo
     .getOrElse("false")
     .toBoolean()
 
+val rootWhatsNewText = rootProject.file("changelog.txt")
+    .takeIf { it.exists() }
+    ?.readText(Charsets.UTF_8)
+    ?.replace("\\", "\\\\")
+    ?.replace("\"", "\\\"")
+    ?.replace("\r", "")
+    ?.replace("\n", "\\n")
+    .orEmpty()
+
 @Suppress("DEPRECATION")
 android {
     namespace = "com.saurav.pixelmusic"
@@ -99,6 +108,7 @@ android {
         targetSdk = 37
         // Frozen at 33 (matches live v4.4.8) for GitHub-only distribution so users can upgrade or downgrade in-place without uninstalling
         versionCode = 33
+        buildConfigField("String", "LOCAL_WHATS_NEW", "\"$rootWhatsNewText\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

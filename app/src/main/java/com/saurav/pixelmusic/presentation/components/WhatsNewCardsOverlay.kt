@@ -31,13 +31,14 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.Palette
-import androidx.compose.material.icons.rounded.RocketLaunch
-import androidx.compose.material.icons.rounded.Swipe
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.ButtonDefaults
@@ -114,7 +115,10 @@ object WhatsNewOverlayController {
     val state: StateFlow<WhatsNewOverlayState> = _state.asStateFlow()
 
     fun show(versionName: String, rawChangelog: String?) {
-        val cards = buildWhatsNewCards(versionName, rawChangelog)
+        val effectiveChangelog = rawChangelog
+            ?.takeIf { it.isNotBlank() && !it.startsWith("Welcome to the latest version", ignoreCase = true) }
+            ?: BuildConfig.LOCAL_WHATS_NEW
+        val cards = buildWhatsNewCards(versionName, effectiveChangelog)
         _state.value = WhatsNewOverlayState(
             isVisible = true,
             versionName = versionName,
@@ -230,12 +234,16 @@ private fun parseChangelogToCards(versionName: String, rawChangelog: String?): L
             .trim()
         if (cleaned.length < 6) continue
 
-        // Split "Title: Description" or "**Title** - Description"
-        val boldSplit = Regex("""^\*\*(.+?)\*\*\s*[:\-–—]\s*(.+)$""").find(cleaned)
-        val colonSplit = Regex("""^([^:]{3,36}):\s+(.+)$""").find(cleaned.replace("**", ""))
+        // Split "**Title:** Description" or "Title: Description"
+        val boldColonSplit = Regex("""^(?:[^\p{L}\p{N}]+\s*)?\*\*(.+?)\*\*\s*(.+)$""").find(cleaned)
+        val colonSplit = Regex("""^([^:]{3,44}):\s+(.+)$""").find(cleaned.replace("**", ""))
 
-        val (title, desc) = when {
-            boldSplit != null -> boldSplit.groupValues[1].trim() to boldSplit.groupValues[2].trim()
+        val (rawTitle, rawDesc) = when {
+            boldColonSplit != null -> {
+                val t = boldColonSplit.groupValues[1].trim().trimEnd(':', '-', '–', '—')
+                val d = boldColonSplit.groupValues[2].trim().trimStart(':', '-', '–', '—', ' ')
+                t to d
+            }
             colonSplit != null -> colonSplit.groupValues[1].trim() to colonSplit.groupValues[2].trim()
             else -> {
                 val plain = cleaned.replace("**", "")
@@ -253,15 +261,15 @@ private fun parseChangelogToCards(versionName: String, rawChangelog: String?): L
             WhatsNewFeatureCard(
                 id = "changelog_$idx",
                 pillLabel = if (idx == 0) "NEW IN $versionName" else "WHAT'S NEW",
-                title = title,
-                description = desc,
+                title = rawTitle,
+                description = rawDesc,
                 imageUrl = pendingImageUrl,
                 iconType = iconCycle[idx % iconCycle.size],
                 accentIndex = idx
             )
         )
         pendingImageUrl = null
-        if (cards.size >= 8) break
+        if (cards.size >= 12) break
     }
     return cards
 }
@@ -699,7 +707,7 @@ private fun WhatsNewExpressiveCard(
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Swipe,
+                    imageVector = Icons.Rounded.PlayArrow,
                     contentDescription = null,
                     tint = onContainerColor.copy(alpha = 0.55f),
                     modifier = Modifier.size(16.dp)
@@ -717,10 +725,10 @@ private fun WhatsNewExpressiveCard(
 }
 
 private fun iconForWhatsNewType(type: WhatsNewIconType): ImageVector = when (type) {
-    WhatsNewIconType.WRAPPED -> Icons.Rounded.AutoAwesome
-    WhatsNewIconType.SPARKLES -> Icons.Rounded.AutoAwesome
-    WhatsNewIconType.MUSIC_NOTE -> Icons.Rounded.MusicNote
-    WhatsNewIconType.WAVEFORM -> Icons.Rounded.GraphicEq
-    WhatsNewIconType.PALETTE -> Icons.Rounded.Palette
-    WhatsNewIconType.ROCKET -> Icons.Rounded.RocketLaunch
+    WhatsNewIconType.WRAPPED -> Icons.Rounded.Star
+    WhatsNewIconType.SPARKLES -> Icons.Rounded.Star
+    WhatsNewIconType.MUSIC_NOTE -> Icons.Rounded.PlayArrow
+    WhatsNewIconType.WAVEFORM -> Icons.Rounded.Favorite
+    WhatsNewIconType.PALETTE -> Icons.Rounded.Refresh
+    WhatsNewIconType.ROCKET -> Icons.Rounded.Share
 }
