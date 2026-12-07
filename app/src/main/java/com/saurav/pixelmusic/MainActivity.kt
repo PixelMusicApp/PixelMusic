@@ -1641,7 +1641,10 @@ class MainActivity : ComponentActivity() {
                     }
                 )
 
-                // 4. Global Material You Expressive Toast Pill & Top Source Sync Beacon overlays
+                // 4. Floating What's New Card Stack Overlay (triggered from HomeScreen PixelMusic pill)
+                com.saurav.pixelmusic.presentation.components.WhatsNewCardsOverlayHost()
+
+                // 5. Global Material You Expressive Toast Pill & Top Source Sync Beacon overlays
                 SourceSyncBeaconHost()
                 PixelToastHost()
                 }

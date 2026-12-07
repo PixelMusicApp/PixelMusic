@@ -2600,16 +2600,16 @@ class YtmEditionHooks @Inject constructor(
             )
         }
 
-        val historyDeferred = kotlinx.coroutines.async {
+        val historyDeferred = this@coroutineScope.async {
             kotlinx.coroutines.withTimeoutOrNull(6_000L) { runCatching { YouTube.musicHistory().getOrNull() }.getOrNull() }
         }
-        val recentActivityDeferred = kotlinx.coroutines.async {
+        val recentActivityDeferred = this@coroutineScope.async {
             kotlinx.coroutines.withTimeoutOrNull(5_500L) { runCatching { YouTube.libraryRecentActivity().getOrNull() }.getOrNull() }
         }
-        val likedMusicDeferred = kotlinx.coroutines.async {
+        val likedMusicDeferred = this@coroutineScope.async {
             kotlinx.coroutines.withTimeoutOrNull(6_000L) { runCatching { YouTube.playlist("LM").getOrNull() }.getOrNull() }
         }
-        val libraryArtistsDeferred = kotlinx.coroutines.async {
+        val libraryArtistsDeferred = this@coroutineScope.async {
             kotlinx.coroutines.withTimeoutOrNull(5_500L) {
                 runCatching { YouTube.library("FEmusic_library_corpus_track_artists").getOrNull() }.getOrNull()
             }

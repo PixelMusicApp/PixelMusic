@@ -464,6 +464,9 @@ fun HomeScreen(
     var sheetDownloadUrl by remember { mutableStateOf<String?>(null) }
     var sheetApkName by remember { mutableStateOf<String?>(null) }
     var sheetApkSizeBytes by remember { mutableStateOf<Long?>(null) }
+    var hasUnseenWhatsNew by remember { mutableStateOf(false) }
+    var latestWhatsNewVersion by remember { mutableStateOf(com.saurav.pixelmusic.BuildConfig.VERSION_NAME) }
+    var latestWhatsNewChangelog by remember { mutableStateOf<String?>(null) }
 
     val openUpdateSheetEvent by com.saurav.pixelmusic.utils.InAppUpdater.openUpdateSheetEvent.collectAsStateWithLifecycle()
 
@@ -533,13 +536,11 @@ fun HomeScreen(
                 sheetDownloadUrl = updateState.downloadUrl
                 sheetApkName = updateState.apkName
                 sheetApkSizeBytes = updateState.apkSizeBytes
+                latestWhatsNewVersion = currentAppVersion
+                latestWhatsNewChangelog = updateState.changelog
                 if (lastVersionSeen.isNotEmpty() && lastVersionSeen != currentAppVersion) {
-                    isUpdateAvailableState = false
-                    sheetVersionName = currentAppVersion
-                    sheetChangelog = updateState.changelog ?: "Welcome to the latest version of PixelMusic! 🎉"
-                    delay(2500)
-                    showUpdateSheet = true
-                    userPrefs.setLastSeenChangelogVersion(currentAppVersion)
+                    // Show a subtle red indicator dot on the PixelMusic header pill instead of auto-opening a bottom sheet
+                    hasUnseenWhatsNew = true
                 } else if (lastVersionSeen.isEmpty()) {
                     userPrefs.setLastSeenChangelogVersion(currentAppVersion)
                 }
@@ -1012,29 +1013,37 @@ fun HomeScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Surface(
-                onClick = {
-                    if (homeTitleAlpha > 0.05f) {
-                        scope.launch {
-                            listState.animateScrollToItem(0)
-                        }
+            Box(
+                modifier = Modifier.graphicsLayer {
+                    if (com.saurav.pixelmusic.presentation.screens.SplashTransitionState.isSplashActive) {
+                        val p = com.saurav.pixelmusic.presentation.screens.SplashTransitionState.exitProgress
+                        val raw = ((p - 0.54f) / 0.38f).coerceIn(0f, 1f)
+                        val inv = 1f - raw
+                        alpha = 1f - inv * inv * inv
+                    } else {
+                        alpha = 1f
                     }
-                },
-                shape = CircleShape,
-                color = headerPillColor,
-                modifier = Modifier
-                    .height(48.dp)
-                    .graphicsLayer {
-                        if (com.saurav.pixelmusic.presentation.screens.SplashTransitionState.isSplashActive) {
-                            val p = com.saurav.pixelmusic.presentation.screens.SplashTransitionState.exitProgress
-                            val raw = ((p - 0.54f) / 0.38f).coerceIn(0f, 1f)
-                            val inv = 1f - raw
-                            alpha = 1f - inv * inv * inv
-                        } else {
-                            alpha = 1f
-                        }
-                    }
+                }
             ) {
+                Surface(
+                    onClick = {
+                        if (homeTitleAlpha > 0.05f) {
+                            if (hasUnseenWhatsNew) {
+                                hasUnseenWhatsNew = false
+                                scope.launch {
+                                    userPrefs.setLastSeenChangelogVersion(com.saurav.pixelmusic.BuildConfig.VERSION_NAME)
+                                }
+                            }
+                            com.saurav.pixelmusic.presentation.components.WhatsNewOverlayController.show(
+                                versionName = latestWhatsNewVersion,
+                                rawChangelog = latestWhatsNewChangelog
+                            )
+                        }
+                    },
+                    shape = CircleShape,
+                    color = headerPillColor,
+                    modifier = Modifier.height(48.dp)
+                ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 16.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -1098,6 +1107,23 @@ fun HomeScreen(
                         }
                     )
                 }
+            }
+
+            androidx.compose.animation.AnimatedVisibility(
+                visible = hasUnseenWhatsNew,
+                enter = androidx.compose.animation.scaleIn() + androidx.compose.animation.fadeIn(),
+                exit = androidx.compose.animation.scaleOut() + androidx.compose.animation.fadeOut(),
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 2.dp, end = 2.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(11.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.error)
+                )
+            }
             }
 
             val homeAvatarName = userName ?: settingsUiState.ytUsername.ifBlank { "Guest" }
