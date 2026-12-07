@@ -5,6 +5,8 @@ package com.saurav.pixelmusic.presentation.components
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -378,11 +380,12 @@ private fun WhatsNewCardsOverlay(
         val currentCard = cards.getOrNull(currentIndex)
         val remainingCount = (cards.size - currentIndex).coerceAtLeast(0)
 
-        // Centered stacked cards container
+        // Centered stacked cards container (unclipped so swiped cards glide cleanly off-screen)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .graphicsLayer {
+                    clip = false
                     translationY = cardDropOffsetY.value
                     scaleX = cardScale.value
                     scaleY = cardScale.value
@@ -390,61 +393,58 @@ private fun WhatsNewCardsOverlay(
                 },
             contentAlignment = Alignment.Center
         ) {
-            // Stack depth layer 2 (furthest back)
+            // Stack depth layer 2 (furthest back, peeking cleanly beneath layer 1 like stacked notifications)
             if (remainingCount > 2) {
                 Surface(
                     modifier = Modifier
-                        .width(308.dp)
+                        .width(268.dp)
                         .height(424.dp)
-                        .graphicsLayer {
-                            scaleX = 0.88f
-                            scaleY = 0.88f
-                            translationY = with(density) { 26.dp.toPx() }
-                            alpha = 0.72f
-                        },
+                        .offset(y = 34.dp),
                     shape = cardShape,
-                    color = cardContainerColor(cards[currentIndex + 2].accentIndex),
+                    color = cardContainerColor(cards[currentIndex + 2].accentIndex).copy(alpha = 0.78f),
                     tonalElevation = 0.dp,
                     shadowElevation = 0.dp
                 ) {}
             }
 
-            // Stack depth layer 1 (next card peeking behind)
+            // Stack depth layer 1 (next card peeking cleanly at the bottom edge)
             if (remainingCount > 1) {
                 Surface(
                     modifier = Modifier
-                        .width(308.dp)
+                        .width(288.dp)
                         .height(424.dp)
-                        .graphicsLayer {
-                            scaleX = 0.94f
-                            scaleY = 0.94f
-                            translationY = with(density) { 13.dp.toPx() }
-                            alpha = 0.90f
-                        },
+                        .offset(y = 18.dp),
                     shape = cardShape,
-                    color = cardContainerColor(cards[currentIndex + 1].accentIndex),
+                    color = cardContainerColor(cards[currentIndex + 1].accentIndex).copy(alpha = 0.92f),
                     tonalElevation = 0.dp,
                     shadowElevation = 0.dp
                 ) {}
             }
 
-            // Animated stack transition: outgoing card slides out on top, incoming card scales up smoothly from behind
+            // Animated stack transition: full-width unclipped container so outgoing card glides all the way off-screen
             AnimatedContent(
                 targetState = currentCard,
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.Center,
                 contentKey = { it?.id },
                 transitionSpec = {
                     val enter = fadeIn(animationSpec = tween(320, easing = FastOutSlowInEasing)) +
-                        scaleIn(initialScale = 0.92f, animationSpec = tween(320, easing = FastOutSlowInEasing))
+                        scaleIn(initialScale = 0.935f, animationSpec = tween(320, easing = FastOutSlowInEasing)) +
+                        slideInVertically(
+                            initialOffsetY = { with(density) { 18.dp.roundToPx() } },
+                            animationSpec = tween(320, easing = FastOutSlowInEasing)
+                        )
 
                     val exit = slideOutHorizontally(
                         targetOffsetX = { fullWidth -> lastSwipeDirection * fullWidth },
-                        animationSpec = tween(300, easing = FastOutSlowInEasing)
-                    ) + fadeOut(animationSpec = tween(260, easing = FastOutSlowInEasing))
+                        animationSpec = tween(290, easing = FastOutSlowInEasing)
+                    ) + fadeOut(animationSpec = tween(250, easing = FastOutSlowInEasing))
 
                     ContentTransform(
                         targetContentEnter = enter,
                         initialContentExit = exit,
-                        targetContentZIndex = -1f
+                        targetContentZIndex = -1f,
+                        sizeTransform = SizeTransform(clip = false)
                     )
                 },
                 label = "WhatsNewCardStackTransition"
@@ -453,62 +453,67 @@ private fun WhatsNewCardsOverlay(
                     val dragX = remember(card.id) { Animatable(0f) }
                     val dismissThresholdPx = with(density) { 68.dp.toPx() }
 
-                    WhatsNewExpressiveCard(
-                        card = card,
-                        index = currentIndex,
-                        totalCount = cards.size,
-                        cardShape = cardShape,
-                        modifier = Modifier
-                            .width(308.dp)
-                            .height(424.dp)
-                            .graphicsLayer {
-                                translationX = dragX.value
-                            }
-                            .pointerInput(card.id) {
-                                val velocityTracker = VelocityTracker()
-                                detectHorizontalDragGestures(
-                                    onDragEnd = {
-                                        val vx = velocityTracker.calculateVelocity().x
-                                        scope.launch {
-                                            val shouldDismiss = abs(dragX.value) > dismissThresholdPx || abs(vx) > 450f
-                                            if (shouldDismiss && !isClosing) {
-                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                lastSwipeDirection = when {
-                                                    abs(vx) > 200f -> if (vx > 0f) 1 else -1
-                                                    dragX.value >= 0f -> 1
-                                                    else -> -1
-                                                }
-                                                if (currentIndex + 1 >= cards.size) {
-                                                    triggerDismiss()
+                    Box(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        WhatsNewExpressiveCard(
+                            card = card,
+                            index = currentIndex,
+                            totalCount = cards.size,
+                            cardShape = cardShape,
+                            modifier = Modifier
+                                .width(308.dp)
+                                .height(424.dp)
+                                .graphicsLayer {
+                                    translationX = dragX.value
+                                }
+                                .pointerInput(card.id) {
+                                    val velocityTracker = VelocityTracker()
+                                    detectHorizontalDragGestures(
+                                        onDragEnd = {
+                                            val vx = velocityTracker.calculateVelocity().x
+                                            scope.launch {
+                                                val shouldDismiss = abs(dragX.value) > dismissThresholdPx || abs(vx) > 450f
+                                                if (shouldDismiss && !isClosing) {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    lastSwipeDirection = when {
+                                                        abs(vx) > 200f -> if (vx > 0f) 1 else -1
+                                                        dragX.value >= 0f -> 1
+                                                        else -> -1
+                                                    }
+                                                    if (currentIndex + 1 >= cards.size) {
+                                                        triggerDismiss()
+                                                    } else {
+                                                        currentIndex += 1
+                                                    }
                                                 } else {
-                                                    currentIndex += 1
+                                                    dragX.animateTo(
+                                                        targetValue = 0f,
+                                                        animationSpec = spring(dampingRatio = 0.92f, stiffness = 460f)
+                                                    )
                                                 }
-                                            } else {
+                                            }
+                                        },
+                                        onDragCancel = {
+                                            scope.launch {
                                                 dragX.animateTo(
                                                     targetValue = 0f,
                                                     animationSpec = spring(dampingRatio = 0.92f, stiffness = 460f)
                                                 )
                                             }
+                                        },
+                                        onHorizontalDrag = { change, dragAmount ->
+                                            change.consume()
+                                            velocityTracker.addPosition(change.uptimeMillis, change.position)
+                                            scope.launch {
+                                                dragX.snapTo(dragX.value + dragAmount)
+                                            }
                                         }
-                                    },
-                                    onDragCancel = {
-                                        scope.launch {
-                                            dragX.animateTo(
-                                                targetValue = 0f,
-                                                animationSpec = spring(dampingRatio = 0.92f, stiffness = 460f)
-                                            )
-                                        }
-                                    },
-                                    onHorizontalDrag = { change, dragAmount ->
-                                        change.consume()
-                                        velocityTracker.addPosition(change.uptimeMillis, change.position)
-                                        scope.launch {
-                                            dragX.snapTo(dragX.value + dragAmount)
-                                        }
-                                    }
-                                )
-                            }
-                    )
+                                    )
+                                }
+                        )
+                    }
                 }
             }
         }
