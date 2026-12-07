@@ -517,7 +517,19 @@ interface EditionHooks {
     suspend fun clearJamHistory() {}
 
     suspend fun removeJamHistoryItem(videoId: String) {}
+
+    suspend fun fetchYoutubeWrappedData(
+        localSongs: List<Song>,
+        localArtists: List<Artist>,
+        localEventCount: Int
+    ): YoutubeWrappedDataResult = YoutubeWrappedDataResult()
 }
+
+data class YoutubeWrappedDataResult(
+    val songs: List<Song> = emptyList(),
+    val events: List<com.saurav.pixelmusic.data.stats.PlaybackStatsRepository.PlaybackEvent> = emptyList(),
+    val artistArtUrls: Map<String, String> = emptyMap()
+)
 
 object EditionHooksRegistry {
     @Volatile

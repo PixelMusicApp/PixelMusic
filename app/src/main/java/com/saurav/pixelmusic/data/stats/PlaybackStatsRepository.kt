@@ -625,6 +625,10 @@ class PlaybackStatsRepository @Inject constructor(
         return if (filteredExtras.isEmpty()) localEvents else localEvents + filteredExtras
     }
 
+    suspend fun getLocalEventCount(): Int = withContext(Dispatchers.IO) {
+        readEvents().size
+    }
+
     suspend fun getAvailableWrappedYears(
         extraEvents: List<PlaybackEvent> = emptyList()
     ): List<Int> = withContext(Dispatchers.IO) {

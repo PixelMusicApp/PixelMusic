@@ -894,7 +894,7 @@ fun HomeScreen(
                         }
                     }
 
-                    if (!com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION && homeStatsOverview != null) {
+                    if (homeStatsOverview != null) {
                         item(
                             key = "wrapped_home_banner",
                             contentType = "wrapped_home_banner"

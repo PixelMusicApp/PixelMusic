@@ -11,21 +11,14 @@ import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import com.saurav.pixelmusic.data.model.Song
 import com.saurav.pixelmusic.data.preferences.PlaylistPreferencesRepository
-import com.saurav.pixelmusic.data.remote.youtube.toNativeSong
 import com.saurav.pixelmusic.data.repository.MusicRepository
 import com.saurav.pixelmusic.data.stats.PlaybackStatsRepository
-import com.saurav.pixelmusic.data.stats.PlaybackStatsRepository.PlaybackEvent
 import com.saurav.pixelmusic.data.stats.PlaybackStatsRepository.SongPlaybackSummary
 import com.saurav.pixelmusic.data.stats.PlaybackStatsRepository.WrappedSummary
 import com.saurav.pixelmusic.edition.EditionHooks
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
-import saurav.shru.pixelmusic.innertube.YouTube
-import java.time.Instant
 import java.time.LocalDate
-import java.time.Month
-import java.time.ZoneId
-import java.time.temporal.ChronoUnit
 import javax.inject.Inject
 import kotlin.math.PI
 import kotlin.math.cos
@@ -33,8 +26,6 @@ import kotlin.math.sin
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -106,10 +97,20 @@ class WrappedViewModel @Inject constructor(
                 withContext(Dispatchers.IO) {
                     val localSongs = runCatching { musicRepository.getAllSongsOnce() }.getOrDefault(emptyList())
                     val localArtists = runCatching { musicRepository.getAllArtistsOnce() }.getOrDefault(emptyList())
-                    val (ytSongs, ytHistoryEvents, artistArtMap) = fetchYoutubeWrappedData(localSongs, localArtists)
+                    val localEventCount = runCatching { playbackStatsRepository.getLocalEventCount() }.getOrDefault(0)
+                    val ytData = editionHooks.fetchYoutubeWrappedData(localSongs, localArtists, localEventCount)
+                    val ytSongs = ytData.songs
+                    val ytHistoryEvents = ytData.events
                     if (ytSongs.isNotEmpty()) {
                         runCatching { musicRepository.insertYoutubeSongs(ytSongs) }
                     }
+                    val localArtistArtMap = buildMap<String, String> {
+                        localArtists.forEach { artist ->
+                            val url = artist.effectiveImageUrl?.takeIf { it.isNotBlank() } ?: return@forEach
+                            put(artist.name.trim().lowercase(), url)
+                        }
+                    }
+                    val artistArtMap = localArtistArtMap + ytData.artistArtUrls
                     val mergedSongs = (localSongs + ytSongs)
                         .distinctBy { it.id }
                         .also { cachedSongs = it }
@@ -148,234 +149,7 @@ class WrappedViewModel @Inject constructor(
         load(initialYear = year)
     }
 
-    private suspend fun fetchYoutubeWrappedData(
-        localSongs: List<Song>,
-        localArtists: List<com.saurav.pixelmusic.data.model.Artist>
-    ): Triple<List<Song>, List<PlaybackEvent>, Map<String, String>> = coroutineScope {
-        val zoneId = ZoneId.systemDefault()
-        val now = Instant.now()
-        val nowMillis = now.toEpochMilli()
-        val currentYear = LocalDate.now(zoneId).year
-        val yearStartMillis = LocalDate.of(currentYear, 1, 1)
-            .atStartOfDay(zoneId)
-            .toInstant()
-            .toEpochMilli()
 
-        val localByCleanId = HashMap<String, Song>(localSongs.size * 2).apply {
-            localSongs.forEach { song ->
-                put(song.id, song)
-                song.youtubeId?.takeIf { it.isNotBlank() }?.let { put(it, song) }
-                put(song.id.removePrefix("youtube_"), song)
-            }
-        }
-
-        fun enrichWithLocal(song: Song): Song {
-            val match = localByCleanId[song.id]
-                ?: song.youtubeId?.let { localByCleanId[it] }
-                ?: localByCleanId[song.id.removePrefix("youtube_")]
-                ?: return song
-            return song.copy(
-                album = song.album.takeIf { it.isNotBlank() && !it.equals("YouTube Music", ignoreCase = true) }
-                    ?: match.album,
-                genre = song.genre?.takeIf { it.isNotBlank() } ?: match.genre,
-                duration = song.duration.takeIf { it >= 30_000L } ?: match.duration,
-                albumArtUriString = song.albumArtUriString?.takeIf { it.isNotBlank() } ?: match.albumArtUriString
-            )
-        }
-
-        val historyDeferred = async {
-            withTimeoutOrNull(6_000L) { runCatching { YouTube.musicHistory().getOrNull() }.getOrNull() }
-        }
-        val recentActivityDeferred = async {
-            withTimeoutOrNull(5_500L) { runCatching { YouTube.libraryRecentActivity().getOrNull() }.getOrNull() }
-        }
-        val likedMusicDeferred = async {
-            withTimeoutOrNull(6_000L) { runCatching { YouTube.playlist("LM").getOrNull() }.getOrNull() }
-        }
-        val libraryArtistsDeferred = async {
-            withTimeoutOrNull(5_500L) {
-                runCatching { YouTube.library("FEmusic_library_corpus_track_artists").getOrNull() }.getOrNull()
-            }
-        }
-
-        val historyPage = historyDeferred.await()
-        val recentActivityPage = recentActivityDeferred.await()
-        val likedMusicPage = likedMusicDeferred.await()
-        val libraryArtistsPage = libraryArtistsDeferred.await()
-
-        val artistArtMap = HashMap<String, String>()
-        localArtists.forEach { artist ->
-            val url = artist.effectiveImageUrl?.takeIf { it.isNotBlank() } ?: return@forEach
-            artistArtMap[artist.name.trim().lowercase()] = url
-        }
-        libraryArtistsPage?.items
-            ?.filterIsInstance<saurav.shru.pixelmusic.innertube.models.ArtistItem>()
-            ?.forEach { artistItem ->
-                val thumb = artistItem.thumbnail?.takeIf { it.isNotBlank() } ?: return@forEach
-                artistArtMap.putIfAbsent(artistItem.title.trim().lowercase(), thumb)
-            }
-
-        val songs = mutableListOf<Song>()
-        val events = mutableListOf<PlaybackEvent>()
-        val seenHistorySongIds = HashSet<String>()
-
-        val sections = historyPage?.sections.orEmpty()
-        if (sections.isNotEmpty()) {
-            sections.forEachIndexed { sectionIndex, section ->
-                val baseInstant = resolveHistorySectionBaseInstant(
-                    sectionTitle = section.title,
-                    sectionIndex = sectionIndex,
-                    now = now,
-                    zoneId = zoneId
-                )
-                section.songs.forEachIndexed { itemIndex, songItem ->
-                    val native = enrichWithLocal(songItem.toNativeSong())
-                    songs.add(native)
-                    seenHistorySongIds.add(native.id)
-                    val durMs = native.duration.takeIf { it >= 30_000L } ?: 195_000L
-                    val rawEndMs = baseInstant.minus(itemIndex * 4L, ChronoUnit.MINUTES).toEpochMilli()
-                    val endMs = rawEndMs.coerceIn(yearStartMillis.coerceAtMost(nowMillis), nowMillis)
-                    val startMs = (endMs - durMs).coerceAtLeast(0L)
-                    events.add(
-                        PlaybackEvent(
-                            songId = native.id,
-                            timestamp = endMs,
-                            durationMs = durMs,
-                            startTimestamp = startMs,
-                            endTimestamp = endMs,
-                            title = native.title,
-                            artist = native.artist,
-                            thumbnail = native.albumArtUriString,
-                            genre = native.genre,
-                            album = native.album
-                        )
-                    )
-                }
-            }
-        } else {
-            val fallbackSongs = withTimeoutOrNull(5_000L) {
-                runCatching { editionHooks.fetchYoutubeHistory() }.getOrDefault(emptyList())
-            }.orEmpty()
-            fallbackSongs.forEachIndexed { idx, rawNative ->
-                val native = enrichWithLocal(rawNative)
-                songs.add(native)
-                seenHistorySongIds.add(native.id)
-                val durMs = native.duration.takeIf { it >= 30_000L } ?: 195_000L
-                val rawEndMs = now.minus(idx * 3L, ChronoUnit.HOURS).toEpochMilli()
-                val endMs = rawEndMs.coerceIn(yearStartMillis.coerceAtMost(nowMillis), nowMillis)
-                val startMs = (endMs - durMs).coerceAtLeast(0L)
-                events.add(
-                    PlaybackEvent(
-                        songId = native.id,
-                        timestamp = endMs,
-                        durationMs = durMs,
-                        startTimestamp = startMs,
-                        endTimestamp = endMs,
-                        title = native.title,
-                        artist = native.artist,
-                        thumbnail = native.albumArtUriString,
-                        genre = native.genre,
-                        album = native.album
-                    )
-                )
-            }
-        }
-
-        // Merge recent YouTube Music activity items not already captured in musicHistory
-        recentActivityPage?.items
-            ?.filterIsInstance<saurav.shru.pixelmusic.innertube.models.SongItem>()
-            ?.forEachIndexed { idx, songItem ->
-                val native = enrichWithLocal(songItem.toNativeSong())
-                songs.add(native)
-                if (seenHistorySongIds.add(native.id)) {
-                    val durMs = native.duration.takeIf { it >= 30_000L } ?: 195_000L
-                    val rawEndMs = now.minus((idx + 1) * 6L, ChronoUnit.HOURS).toEpochMilli()
-                    val endMs = rawEndMs.coerceIn(yearStartMillis.coerceAtMost(nowMillis), nowMillis)
-                    val startMs = (endMs - durMs).coerceAtLeast(0L)
-                    events.add(
-                        PlaybackEvent(
-                            songId = native.id,
-                            timestamp = endMs,
-                            durationMs = durMs,
-                            startTimestamp = startMs,
-                            endTimestamp = endMs,
-                            title = native.title,
-                            artist = native.artist,
-                            thumbnail = native.albumArtUriString,
-                            genre = native.genre,
-                            album = native.album
-                        )
-                    )
-                }
-            }
-
-        // Supplement with Liked Music ("LM") when YouTube history is sparse or paused
-        if (events.size < 20) {
-            likedMusicPage?.songs
-                ?.take(40)
-                ?.forEachIndexed { idx, songItem ->
-                    val native = enrichWithLocal(songItem.toNativeSong())
-                    songs.add(native)
-                    if (seenHistorySongIds.add(native.id)) {
-                        val durMs = native.duration.takeIf { it >= 30_000L } ?: 195_000L
-                        val rawEndMs = now.minus((idx + 1) * 18L, ChronoUnit.HOURS).toEpochMilli()
-                        val endMs = rawEndMs.coerceIn(yearStartMillis.coerceAtMost(nowMillis), nowMillis)
-                        val startMs = (endMs - durMs).coerceAtLeast(0L)
-                        events.add(
-                            PlaybackEvent(
-                                songId = native.id,
-                                timestamp = endMs,
-                                durationMs = durMs,
-                                startTimestamp = startMs,
-                                endTimestamp = endMs,
-                                title = native.title,
-                                artist = native.artist,
-                                thumbnail = native.albumArtUriString,
-                                genre = native.genre,
-                                album = native.album
-                            )
-                        )
-                    }
-                }
-        }
-
-        Triple(songs.distinctBy { it.id }, events, artistArtMap)
-    }
-
-    private fun resolveHistorySectionBaseInstant(
-        sectionTitle: String,
-        sectionIndex: Int,
-        now: Instant,
-        zoneId: ZoneId
-    ): Instant {
-        val lower = sectionTitle.trim().lowercase()
-        val today = LocalDate.now(zoneId)
-        return when {
-            lower.contains("today") -> now
-            lower.contains("yesterday") -> now.minus(1, ChronoUnit.DAYS)
-            lower.contains("this week") -> now.minus(3, ChronoUnit.DAYS)
-            lower.contains("last week") -> now.minus(9, ChronoUnit.DAYS)
-            lower.contains("this month") -> now.minus(16, ChronoUnit.DAYS)
-            lower.contains("last month") -> now.minus(35, ChronoUnit.DAYS)
-            else -> {
-                val matchedMonth = Month.entries.firstOrNull { month ->
-                    val full = month.name.lowercase()
-                    lower.contains(full) || lower.contains(full.take(3))
-                }
-                if (matchedMonth != null) {
-                    val year = if (matchedMonth.value <= today.monthValue) today.year else today.year - 1
-                    LocalDate.of(year, matchedMonth, 15).atTime(18, 0).atZone(zoneId).toInstant()
-                } else {
-                    val yearMatch = Regex("(20\\d{2})").find(lower)?.groupValues?.getOrNull(1)?.toIntOrNull()
-                    if (yearMatch != null) {
-                        LocalDate.of(yearMatch, 6, 15).atTime(18, 0).atZone(zoneId).toInstant()
-                    } else {
-                        now.minus((sectionIndex * 5L).coerceAtLeast(0L), ChronoUnit.DAYS)
-                    }
-                }
-            }
-        }
-    }
 
     fun saveWrappedPlaylist(onResult: (String?) -> Unit) {
         val currentSummary = _uiState.value.summary ?: return

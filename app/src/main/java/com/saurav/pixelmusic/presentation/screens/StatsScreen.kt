@@ -335,13 +335,11 @@ fun StatsScreen(
                     ),
                     verticalArrangement = Arrangement.spacedBy(24.dp)
                 ) {
-                    if (!BuildConfig.IS_OFFLINE_EDITION) {
-                        item(key = "wrapped_banner", contentType = "banner") {
-                            WrappedEntryBannerCard(
-                                onClick = { navController.navigateSafely(Screen.Wrapped.createRoute()) },
-                                modifier = Modifier.padding(horizontal = 20.dp)
-                            )
-                        }
+                    item(key = "wrapped_banner", contentType = "banner") {
+                        WrappedEntryBannerCard(
+                            onClick = { navController.navigateSafely(Screen.Wrapped.createRoute()) },
+                            modifier = Modifier.padding(horizontal = 20.dp)
+                        )
                     }
                     item(key = "hero_section", contentType = "hero") {
                         StatsHeroSection(

@@ -41,7 +41,11 @@ class PlaybackHistoryModuleHandler @Inject constructor(
 
     override suspend fun snapshot(): String = export()
 
-    override suspend fun restore(payload: String) = withContext(Dispatchers.IO) {
+    override suspend fun restore(payload: String) = restoreInternal(payload, clearExisting = false)
+
+    override suspend fun rollback(snapshot: String) = restoreInternal(snapshot, clearExisting = true)
+
+    private suspend fun restoreInternal(payload: String, clearExisting: Boolean) = withContext(Dispatchers.IO) {
         val type = TypeToken.getParameterized(List::class.java, PlaybackHistoryBackupEntry::class.java).type
         val entries: List<PlaybackHistoryBackupEntry> = gson.fromJson(payload, type)
         playbackStatsRepository.importEventsFromBackup(
@@ -57,9 +61,7 @@ class PlaybackHistoryModuleHandler @Inject constructor(
                     thumbnail = entry.thumbnail
                 )
             },
-            clearExisting = true
+            clearExisting = clearExisting
         )
     }
-
-    override suspend fun rollback(snapshot: String) = restore(snapshot)
 }

@@ -508,6 +508,38 @@ fun AppNavigation(
                 }
             }
             composable(
+                route = Screen.Wrapped.route,
+                arguments = listOf(
+                    navArgument("year") {
+                        type = NavType.IntType
+                        defaultValue = -1
+                    }
+                ),
+                enterTransition = {
+                    fadeIn(tween(650, easing = androidx.compose.animation.core.FastOutSlowInEasing)) +
+                        androidx.compose.animation.scaleIn(
+                            initialScale = 0.94f,
+                            animationSpec = tween(700, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+                        )
+                },
+                exitTransition = {
+                    fadeOut(tween(500, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+                },
+                popEnterTransition = {
+                    fadeIn(tween(650, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+                },
+                popExitTransition = {
+                    fadeOut(tween(550, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+                }
+            ) { backStackEntry ->
+                val yearArg = backStackEntry.arguments?.getInt("year")?.takeIf { it > 2000 }
+                com.saurav.pixelmusic.presentation.screens.WrappedScreen(
+                    navController = navController,
+                    playerViewModel = playerViewModel,
+                    initialYear = yearArg
+                )
+            }
+            composable(
                 route = Screen.PlaylistDetail.route,
                 arguments = listOf(navArgument("playlistId") { type = NavType.StringType }),
                 enterTransition = {
