@@ -541,6 +541,14 @@ class YtmEditionHooks @Inject constructor(
         val heardSec = String.format(java.util.Locale.US, "%.1fs", heardMs / 1000.0)
         val timeStr = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date())
         YoutubeHelper.lastHistoryReportStatus.value = "$step $outcome ($source • heard $heardSec • $visitorStatus • $videoId @ $timeStr)"
+        if (outcome.startsWith("HTTP 2") && (step == "playback" || step.startsWith("watchtime"))) {
+            SourceSyncBeacon.emit(
+                source = SyncSourceType.YOUTUBE,
+                title = "Playback History Synced",
+                subtitle = "$heardSec · $videoId",
+                isUpload = true
+            )
+        }
     }
 
     override fun onServiceDestroy(player: Player) {
@@ -679,7 +687,14 @@ class YtmEditionHooks @Inject constructor(
 
     override suspend fun likeYoutubeVideo(youtubeId: String, isFavorite: Boolean) {
         withContext(Dispatchers.IO) {
-            runCatching { YouTube.likeVideo(youtubeId, isFavorite) }
+            val result = runCatching { YouTube.likeVideo(youtubeId, isFavorite) }.getOrNull()
+            if (result?.isSuccess == true) {
+                SourceSyncBeacon.emit(
+                    source = SyncSourceType.YOUTUBE,
+                    title = if (isFavorite) "Liked on YouTube" else "Unliked on YouTube",
+                    isUpload = true
+                )
+            }
         }
     }
 
@@ -703,7 +718,15 @@ class YtmEditionHooks @Inject constructor(
                 val repo = AppDatabase.getInstance(context).playlistRepository()
                 val existing = repo.getPlaylistById(cleanPlId) ?: repo.getPlaylistById(playlistId)
                 if (existing != null && existing.info.title != name && name.isNotBlank()) {
-                    runCatching { YouTube.renamePlaylist(cleanPlId, name) }
+                    val renamed = runCatching { YouTube.renamePlaylist(cleanPlId, name) }.getOrNull()
+                    if (renamed?.isSuccess == true) {
+                        SourceSyncBeacon.emit(
+                            source = SyncSourceType.YOUTUBE,
+                            title = "Renamed YouTube Playlist",
+                            subtitle = name,
+                            isUpload = true
+                        )
+                    }
                 }
                 if (existing != null) {
                     repo.insertPlaylist(
@@ -1666,7 +1689,14 @@ class YtmEditionHooks @Inject constructor(
                 val cleanVid = songIdToRemove.removePrefix("youtube_")
                 val setIds = YouTube.playlistEntrySetVideoIds(cleanPl, cleanVid).getOrNull().orEmpty()
                 setIds.firstOrNull()?.let { setVid ->
-                    YouTube.removeFromPlaylist(cleanPl, cleanVid, setVid)
+                    val removed = YouTube.removeFromPlaylist(cleanPl, cleanVid, setVid)
+                    if (removed.isSuccess) {
+                        SourceSyncBeacon.emit(
+                            source = SyncSourceType.YOUTUBE,
+                            title = "Removed from YouTube Playlist",
+                            isUpload = true
+                        )
+                    }
                 }
                 AppDatabase.getInstance(context).playlistRepository().deleteCrossRef(cleanPl, cleanVid)
             }
@@ -1810,7 +1840,15 @@ class YtmEditionHooks @Inject constructor(
                 } else {
                     YouTube.getChannelId(browseId).takeIf { it.isNotBlank() } ?: browseId
                 }
-                YouTube.subscribeChannel(channelId, subscribe).isSuccess
+                val ok = YouTube.subscribeChannel(channelId, subscribe).isSuccess
+                if (ok) {
+                    SourceSyncBeacon.emit(
+                        source = SyncSourceType.YOUTUBE,
+                        title = if (subscribe) "Subscribed on YouTube" else "Unsubscribed on YouTube",
+                        isUpload = true
+                    )
+                }
+                ok
             }.getOrDefault(false)
         }
 
@@ -2104,7 +2142,14 @@ class YtmEditionHooks @Inject constructor(
     override suspend fun deleteYoutubePlaylist(playlistId: String) {
         withContext(Dispatchers.IO) {
             val cleanId = playlistId.removePrefix("yt_").removePrefix("youtube_").removePrefix("VL")
-            runCatching { YouTube.deletePlaylist(cleanId) }
+            val deleted = runCatching { YouTube.deletePlaylist(cleanId) }.getOrNull()
+            if (deleted?.isSuccess == true) {
+                SourceSyncBeacon.emit(
+                    source = SyncSourceType.YOUTUBE,
+                    title = "Deleted YouTube Playlist",
+                    isUpload = true
+                )
+            }
             runCatching { AppDatabase.getInstance(appContext).playlistRepository().deleteFullPlaylist(cleanId) }
         }
     }
@@ -2112,7 +2157,15 @@ class YtmEditionHooks @Inject constructor(
     override suspend fun renameYoutubePlaylist(playlistId: String, newName: String) {
         withContext(Dispatchers.IO) {
             val cleanId = playlistId.removePrefix("yt_").removePrefix("youtube_").removePrefix("VL")
-            runCatching { YouTube.renamePlaylist(cleanId, newName) }
+            val renamed = runCatching { YouTube.renamePlaylist(cleanId, newName) }.getOrNull()
+            if (renamed?.isSuccess == true) {
+                SourceSyncBeacon.emit(
+                    source = SyncSourceType.YOUTUBE,
+                    title = "Renamed YouTube Playlist",
+                    subtitle = newName,
+                    isUpload = true
+                )
+            }
             runCatching {
                 val repo = AppDatabase.getInstance(appContext).playlistRepository()
                 val existing = repo.getPlaylistById(cleanId)
@@ -2127,7 +2180,14 @@ class YtmEditionHooks @Inject constructor(
         withContext(Dispatchers.IO) {
             val cleanPl = playlistId.removePrefix("yt_").removePrefix("youtube_").removePrefix("VL")
             val cleanVid = videoId.removePrefix("youtube_")
-            runCatching { YouTube.addToPlaylist(cleanPl, cleanVid) }
+            val added = runCatching { YouTube.addToPlaylist(cleanPl, cleanVid) }.getOrNull()
+            if (added?.isSuccess == true) {
+                SourceSyncBeacon.emit(
+                    source = SyncSourceType.YOUTUBE,
+                    title = "Added to YouTube Playlist",
+                    isUpload = true
+                )
+            }
         }
     }
 
@@ -2137,7 +2197,16 @@ class YtmEditionHooks @Inject constructor(
             val cleanVid = videoId.removePrefix("youtube_")
             runCatching {
                 val setIds = YouTube.playlistEntrySetVideoIds(cleanPl, cleanVid).getOrNull().orEmpty()
-                setIds.firstOrNull()?.let { YouTube.removeFromPlaylist(cleanPl, cleanVid, it) }
+                setIds.firstOrNull()?.let {
+                    val removed = YouTube.removeFromPlaylist(cleanPl, cleanVid, it)
+                    if (removed.isSuccess) {
+                        SourceSyncBeacon.emit(
+                            source = SyncSourceType.YOUTUBE,
+                            title = "Removed from YouTube Playlist",
+                            isUpload = true
+                        )
+                    }
+                }
                 AppDatabase.getInstance(appContext).playlistRepository().deleteCrossRef(cleanPl, cleanVid)
             }
         }
@@ -2151,8 +2220,15 @@ class YtmEditionHooks @Inject constructor(
     ) {
         withContext(Dispatchers.IO) {
             val cleanPl = playlistId.removePrefix("yt_").removePrefix("youtube_").removePrefix("VL")
-            runCatching {
+            val moved = runCatching {
                 YouTube.moveSongPlaylist(cleanPl, setVideoId, successorSetVideoId, predecessorSetVideoId)
+            }.getOrNull()
+            if (moved?.isSuccess == true) {
+                SourceSyncBeacon.emit(
+                    source = SyncSourceType.YOUTUBE,
+                    title = "Reordered YouTube Playlist",
+                    isUpload = true
+                )
             }
         }
     }
@@ -2451,23 +2527,55 @@ class YtmEditionHooks @Inject constructor(
 
     override suspend fun likeYoutubeVideoResult(youtubeId: String, isFavorite: Boolean): Boolean =
         withContext(Dispatchers.IO) {
-            YouTube.likeVideo(youtubeId, isFavorite).isSuccess
+            val ok = YouTube.likeVideo(youtubeId, isFavorite).isSuccess
+            if (ok) {
+                SourceSyncBeacon.emit(
+                    source = SyncSourceType.YOUTUBE,
+                    title = if (isFavorite) "Liked on YouTube" else "Unliked on YouTube",
+                    isUpload = true
+                )
+            }
+            ok
         }
 
     override suspend fun likeYoutubePlaylist(playlistId: String, like: Boolean): Boolean =
         withContext(Dispatchers.IO) {
             val cleanId = playlistId.removePrefix("yt_").removePrefix("youtube_")
-            YouTube.likePlaylist(cleanId, like).isSuccess
+            val ok = YouTube.likePlaylist(cleanId, like).isSuccess
+            if (ok) {
+                SourceSyncBeacon.emit(
+                    source = SyncSourceType.YOUTUBE,
+                    title = if (like) "Playlist Saved to YouTube" else "Playlist Removed from YouTube",
+                    isUpload = true
+                )
+            }
+            ok
         }
 
     override suspend fun sendYoutubeFeedback(feedbackTokens: List<String>): Boolean =
         withContext(Dispatchers.IO) {
-            YouTube.feedback(feedbackTokens).isSuccess
+            val ok = YouTube.feedback(feedbackTokens).isSuccess
+            if (ok) {
+                SourceSyncBeacon.emit(
+                    source = SyncSourceType.YOUTUBE,
+                    title = "Sent Feedback to YouTube",
+                    isUpload = true
+                )
+            }
+            ok
         }
 
     override suspend fun addToYoutubePlaylistResult(playlistId: String, videoId: String): String? =
         withContext(Dispatchers.IO) {
-            YouTube.addToPlaylist(playlistId, videoId).getOrNull()
+            val setId = YouTube.addToPlaylist(playlistId, videoId).getOrNull()
+            if (setId != null) {
+                SourceSyncBeacon.emit(
+                    source = SyncSourceType.YOUTUBE,
+                    title = "Added to YouTube Playlist",
+                    isUpload = true
+                )
+            }
+            setId
         }
 
     override suspend fun deleteYoutubeLocalPlaylist(context: Context, playlistId: String) {
@@ -2486,7 +2594,15 @@ class YtmEditionHooks @Inject constructor(
             runCatching {
                 val repo = AppDatabase.getInstance(context).playlistRepository()
                 val ytPlaylist = repo.getPlaylistById(cleanId) ?: return@withContext false
-                runCatching { YouTube.renamePlaylist(cleanId, newName) }
+                val renamed = runCatching { YouTube.renamePlaylist(cleanId, newName) }.getOrNull()
+                if (renamed?.isSuccess == true) {
+                    SourceSyncBeacon.emit(
+                        source = SyncSourceType.YOUTUBE,
+                        title = "Renamed YouTube Playlist",
+                        subtitle = newName,
+                        isUpload = true
+                    )
+                }
                 repo.insertPlaylist(ytPlaylist.info.copy(title = newName))
                 true
             }.getOrDefault(false)

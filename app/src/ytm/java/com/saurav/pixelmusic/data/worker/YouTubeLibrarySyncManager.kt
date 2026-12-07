@@ -12,6 +12,8 @@ import com.saurav.pixelmusic.data.preferences.UserPreferencesRepository
 import com.saurav.pixelmusic.data.remote.youtube.toNativeSong
 import com.saurav.pixelmusic.data.remote.youtube.upgradeThumbnailUrlToHighQuality
 import com.saurav.pixelmusic.data.repository.MusicRepository
+import com.saurav.pixelmusic.presentation.components.SourceSyncBeacon
+import com.saurav.pixelmusic.presentation.components.SyncSourceType
 import com.saurav.pixelmusic.presentation.viewmodel.SearchStateHolder
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -63,25 +65,37 @@ class YouTubeLibrarySyncManager @Inject constructor(
             Timber.tag(TAG).d("Skipping syncNow: no YouTube login cookie")
             return@withContext
         }
+        var anySynced = false
         try {
-            syncSubscribedArtists()
+            syncSubscribedArtists(emitBeacon = false)
+            anySynced = true
         } catch (e: Exception) {
             Timber.tag(TAG).w(e, "Failed to sync subscribed artists")
         }
         try {
-            syncSongsAndLikes()
+            syncSongsAndLikes(emitBeacon = false)
+            anySynced = true
         } catch (e: Exception) {
             Timber.tag(TAG).w(e, "Failed to sync songs & likes")
         }
         try {
-            syncSavedAlbums()
+            syncSavedAlbums(emitBeacon = false)
+            anySynced = true
         } catch (e: Exception) {
             Timber.tag(TAG).w(e, "Failed to sync saved albums")
         }
         try {
-            syncPlaylistsAndPodcasts()
+            syncPlaylistsAndPodcasts(emitBeacon = false)
+            anySynced = true
         } catch (e: Exception) {
             Timber.tag(TAG).w(e, "Failed to sync playlists & podcasts")
+        }
+        if (anySynced) {
+            SourceSyncBeacon.emit(
+                source = SyncSourceType.YOUTUBE,
+                title = "YouTube Library Synced",
+                isUpload = false
+            )
         }
     }
 
@@ -89,7 +103,7 @@ class YouTubeLibrarySyncManager @Inject constructor(
     // Subscribed artists (insert + update thumbnail + remove unsubscribed)
     // ---------------------------------------------------------------------------
 
-    suspend fun syncSubscribedArtists() = withContext(Dispatchers.IO) {
+    suspend fun syncSubscribedArtists(emitBeacon: Boolean = true) = withContext(Dispatchers.IO) {
         if (YouTube.cookie.isNullOrBlank()) return@withContext
         Timber.tag(TAG).d("Syncing subscribed & library artists from YouTube…")
         val allArtistItems = mutableListOf<ArtistItem>()
@@ -157,6 +171,14 @@ class YouTubeLibrarySyncManager @Inject constructor(
         }
 
         Timber.tag(TAG).d("Reconciled ${activeIds.size} subscribed artists in DB")
+        if (emitBeacon) {
+            SourceSyncBeacon.emit(
+                source = SyncSourceType.YOUTUBE,
+                title = "Synced YouTube Artists",
+                subtitle = "${activeIds.size} artists",
+                isUpload = false
+            )
+        }
     }
 
     // ---------------------------------------------------------------------------
@@ -165,7 +187,7 @@ class YouTubeLibrarySyncManager @Inject constructor(
 
     suspend fun syncLikedSongs() = syncSongsAndLikes()
 
-    suspend fun syncSongsAndLikes() = withContext(Dispatchers.IO) {
+    suspend fun syncSongsAndLikes(emitBeacon: Boolean = true) = withContext(Dispatchers.IO) {
         if (YouTube.cookie.isNullOrBlank()) return@withContext
         Timber.tag(TAG).d("Syncing liked songs (LM) and library songs (FEmusic_liked_videos)…")
 
@@ -251,13 +273,21 @@ class YouTubeLibrarySyncManager @Inject constructor(
             musicDao.markSongsInLibrary(chunk)
         }
         Timber.tag(TAG).d("Reconciled ${allAccountLibrarySongIds.size} total library songs (LM=${likedNumericIds.size}, Library=${libraryNumericIds.size})")
+        if (emitBeacon && (lmSucceeded || libSucceeded)) {
+            SourceSyncBeacon.emit(
+                source = SyncSourceType.YOUTUBE,
+                title = "Synced YouTube Liked Songs",
+                subtitle = "${allAccountLibrarySongIds.size} tracks",
+                isUpload = false
+            )
+        }
     }
 
     // ---------------------------------------------------------------------------
     // Saved albums (FEmusic_liked_albums)
     // ---------------------------------------------------------------------------
 
-    suspend fun syncSavedAlbums() = withContext(Dispatchers.IO) {
+    suspend fun syncSavedAlbums(emitBeacon: Boolean = true) = withContext(Dispatchers.IO) {
         if (YouTube.cookie.isNullOrBlank()) return@withContext
         val firstPage = YouTube.library(BROWSE_LIBRARY_ALBUMS).getOrNull() ?: return@withContext
         val items = mutableListOf<AlbumItem>()
@@ -302,13 +332,21 @@ class YouTubeLibrarySyncManager @Inject constructor(
             musicDao.markAlbumsInLibrary(chunk)
         }
         Timber.tag(TAG).d("Reconciled ${activeIds.size} saved albums in DB")
+        if (emitBeacon) {
+            SourceSyncBeacon.emit(
+                source = SyncSourceType.YOUTUBE,
+                title = "Synced YouTube Albums",
+                subtitle = "${activeIds.size} albums",
+                isUpload = false
+            )
+        }
     }
 
     // ---------------------------------------------------------------------------
     // Library playlists (FEmusic_liked_playlists) & Saved podcasts
     // ---------------------------------------------------------------------------
 
-    suspend fun syncPlaylistsAndPodcasts() = withContext(Dispatchers.IO) {
+    suspend fun syncPlaylistsAndPodcasts(emitBeacon: Boolean = true) = withContext(Dispatchers.IO) {
         if (YouTube.cookie.isNullOrBlank()) return@withContext
         val playlistsPage = YouTube.library(BROWSE_LIBRARY_PLAYLISTS).getOrNull()
         val podcastsPage = YouTube.library(BROWSE_SAVED_PODCASTS).getOrNull()
@@ -429,6 +467,14 @@ class YouTubeLibrarySyncManager @Inject constructor(
         }
 
         Timber.tag(TAG).d("Reconciled & hydrated ${activeCleanIds.size} library playlists & podcasts")
+        if (emitBeacon) {
+            SourceSyncBeacon.emit(
+                source = SyncSourceType.YOUTUBE,
+                title = "Synced YouTube Playlists",
+                subtitle = "${activeCleanIds.size} playlists",
+                isUpload = false
+            )
+        }
     }
 
     // ---------------------------------------------------------------------------

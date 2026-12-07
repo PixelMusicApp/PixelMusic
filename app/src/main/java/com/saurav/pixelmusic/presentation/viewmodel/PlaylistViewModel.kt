@@ -2131,6 +2131,12 @@ class PlaylistViewModel @Inject constructor(
                             )
                         )
                         
+                        com.saurav.pixelmusic.presentation.components.SourceSyncBeacon.emit(
+                            source = com.saurav.pixelmusic.presentation.components.SyncSourceType.YOUTUBE,
+                            title = "Synced YouTube Playlist",
+                            subtitle = resolvedTitle,
+                            isUpload = false
+                        )
                         withContext(Dispatchers.Main) {
                             Toast.makeText(context, "Playlist sync successful!", Toast.LENGTH_SHORT).show()
                         }
