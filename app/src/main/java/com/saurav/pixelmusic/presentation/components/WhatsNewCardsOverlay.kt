@@ -380,10 +380,11 @@ private fun WhatsNewCardsOverlay(
         val currentCard = cards.getOrNull(currentIndex)
         val remainingCount = (cards.size - currentIndex).coerceAtLeast(0)
 
-        // Centered stacked cards container (unclipped so swiped cards glide cleanly off-screen)
+        // Full-size centered container so alpha/scale layers NEVER clip peeking bottom cards or horizontal swipes
         Box(
             modifier = Modifier
-                .fillMaxWidth()
+                .fillMaxSize()
+                .padding(bottom = 44.dp)
                 .graphicsLayer {
                     clip = false
                     translationY = cardDropOffsetY.value
@@ -421,10 +422,12 @@ private fun WhatsNewCardsOverlay(
                 ) {}
             }
 
-            // Animated stack transition: full-width unclipped container so outgoing card glides all the way off-screen
+            // Animated stack transition inside a generously sized box so neither bottom peek nor horizontal exit ever clips
             AnimatedContent(
                 targetState = currentCard,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(500.dp),
                 contentAlignment = Alignment.Center,
                 contentKey = { it?.id },
                 transitionSpec = {
@@ -438,7 +441,7 @@ private fun WhatsNewCardsOverlay(
                     val exit = slideOutHorizontally(
                         targetOffsetX = { fullWidth -> lastSwipeDirection * fullWidth },
                         animationSpec = tween(290, easing = FastOutSlowInEasing)
-                    ) + fadeOut(animationSpec = tween(250, easing = FastOutSlowInEasing))
+                    ) + fadeOut(animationSpec = tween(240, easing = FastOutSlowInEasing))
 
                     ContentTransform(
                         targetContentEnter = enter,
@@ -451,10 +454,58 @@ private fun WhatsNewCardsOverlay(
             ) { card ->
                 if (card != null) {
                     val dragX = remember(card.id) { Animatable(0f) }
-                    val dismissThresholdPx = with(density) { 68.dp.toPx() }
+                    val dismissThresholdPx = with(density) { 64.dp.toPx() }
 
+                    // Put pointerInput on the stationary full-width wrapper so velocity is always in true screen space
                     Box(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .pointerInput(card.id) {
+                                val velocityTracker = VelocityTracker()
+                                detectHorizontalDragGestures(
+                                    onDragEnd = {
+                                        val vx = velocityTracker.calculateVelocity().x
+                                        val dx = dragX.value
+                                        scope.launch {
+                                            val shouldDismiss = abs(dx) > dismissThresholdPx || abs(vx) > 450f
+                                            if (shouldDismiss && !isClosing) {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                // Always follow the user's actual swipe direction
+                                                lastSwipeDirection = when {
+                                                    abs(dx) > 12f -> if (dx > 0f) 1 else -1
+                                                    vx >= 0f -> 1
+                                                    else -> -1
+                                                }
+                                                if (currentIndex + 1 >= cards.size) {
+                                                    triggerDismiss()
+                                                } else {
+                                                    currentIndex += 1
+                                                }
+                                            } else {
+                                                dragX.animateTo(
+                                                    targetValue = 0f,
+                                                    animationSpec = spring(dampingRatio = 0.92f, stiffness = 460f)
+                                                )
+                                            }
+                                        }
+                                    },
+                                    onDragCancel = {
+                                        scope.launch {
+                                            dragX.animateTo(
+                                                targetValue = 0f,
+                                                animationSpec = spring(dampingRatio = 0.92f, stiffness = 460f)
+                                            )
+                                        }
+                                    },
+                                    onHorizontalDrag = { change, dragAmount ->
+                                        change.consume()
+                                        velocityTracker.addPosition(change.uptimeMillis, change.position)
+                                        scope.launch {
+                                            dragX.snapTo(dragX.value + dragAmount)
+                                        }
+                                    }
+                                )
+                            },
                         contentAlignment = Alignment.Center
                     ) {
                         WhatsNewExpressiveCard(
@@ -467,50 +518,6 @@ private fun WhatsNewCardsOverlay(
                                 .height(424.dp)
                                 .graphicsLayer {
                                     translationX = dragX.value
-                                }
-                                .pointerInput(card.id) {
-                                    val velocityTracker = VelocityTracker()
-                                    detectHorizontalDragGestures(
-                                        onDragEnd = {
-                                            val vx = velocityTracker.calculateVelocity().x
-                                            scope.launch {
-                                                val shouldDismiss = abs(dragX.value) > dismissThresholdPx || abs(vx) > 450f
-                                                if (shouldDismiss && !isClosing) {
-                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                    lastSwipeDirection = when {
-                                                        abs(vx) > 200f -> if (vx > 0f) 1 else -1
-                                                        dragX.value >= 0f -> 1
-                                                        else -> -1
-                                                    }
-                                                    if (currentIndex + 1 >= cards.size) {
-                                                        triggerDismiss()
-                                                    } else {
-                                                        currentIndex += 1
-                                                    }
-                                                } else {
-                                                    dragX.animateTo(
-                                                        targetValue = 0f,
-                                                        animationSpec = spring(dampingRatio = 0.92f, stiffness = 460f)
-                                                    )
-                                                }
-                                            }
-                                        },
-                                        onDragCancel = {
-                                            scope.launch {
-                                                dragX.animateTo(
-                                                    targetValue = 0f,
-                                                    animationSpec = spring(dampingRatio = 0.92f, stiffness = 460f)
-                                                )
-                                            }
-                                        },
-                                        onHorizontalDrag = { change, dragAmount ->
-                                            change.consume()
-                                            velocityTracker.addPosition(change.uptimeMillis, change.position)
-                                            scope.launch {
-                                                dragX.snapTo(dragX.value + dragAmount)
-                                            }
-                                        }
-                                    )
                                 }
                         )
                     }
