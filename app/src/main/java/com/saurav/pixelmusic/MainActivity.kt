@@ -1500,7 +1500,6 @@ class MainActivity : ComponentActivity() {
                         val fabLibraryRoutes = remember {
                             setOf(
                                 Screen.Library.route,
-                                Screen.PlaylistDetail.route,
                                 Screen.AlbumDetail.route,
                                 Screen.ArtistDetail.route,
                                 Screen.ArtistAlbumsAll.route,

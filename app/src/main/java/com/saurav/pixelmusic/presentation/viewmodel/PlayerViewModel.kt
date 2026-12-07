@@ -5856,6 +5856,15 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
+    val isPlaylistsGridViewFlow: Flow<Boolean>
+        get() = userPreferencesRepository.isPlaylistsGridViewFlow
+
+    fun setPlaylistsGridView(isGrid: Boolean) {
+        viewModelScope.launch {
+            userPreferencesRepository.setPlaylistsGridView(isGrid)
+        }
+    }
+
     val isSearchLoading: StateFlow<Boolean>
         get() = searchStateHolder.isSearching
 

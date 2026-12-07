@@ -2,6 +2,7 @@ package com.saurav.pixelmusic.presentation.components
 
 import com.saurav.pixelmusic.presentation.navigation.navigateSafely
 
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -322,160 +323,165 @@ fun PlaylistItems(
     else
         bottomBarHeight + 16.dp
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        if (isGridView && !isAddingToPlaylist) {
-            LazyVerticalGrid(
-                modifier = Modifier
-                    .padding(start = 14.dp, end = if (gridState.canScrollForward || gridState.canScrollBackward) 24.dp else 14.dp, bottom = 6.dp)
-                    .fillMaxSize()
-                    .clip(
-                        RoundedCornerShape(
-                            topStart = 16.dp,
-                            topEnd = 16.dp,
-                            bottomStart = PlayerSheetCollapsedCornerRadius,
-                            bottomEnd = PlayerSheetCollapsedCornerRadius
+    Crossfade(
+        targetState = isGridView && !isAddingToPlaylist,
+        animationSpec = tween(durationMillis = 180),
+        label = "playlistsViewModeCrossfade",
+        modifier = Modifier.fillMaxSize()
+    ) { showGrid ->
+        Box(modifier = Modifier.fillMaxSize()) {
+            if (showGrid) {
+                LazyVerticalGrid(
+                    modifier = Modifier
+                        .padding(start = 14.dp, end = if (gridState.canScrollForward || gridState.canScrollBackward) 24.dp else 14.dp, bottom = 6.dp)
+                        .fillMaxSize()
+                        .clip(
+                            RoundedCornerShape(
+                                topStart = 16.dp,
+                                topEnd = 16.dp,
+                                bottomStart = PlayerSheetCollapsedCornerRadius,
+                                bottomEnd = PlayerSheetCollapsedCornerRadius
+                            )
                         )
-                    )
-                    .scrollMotionBlur(gridState, enabled = isMotionBlurEnabled),
-                state = gridState,
-                columns = GridCells.Fixed(2),
-                contentPadding = PaddingValues(bottom = bottomBarHeight + MiniPlayerHeight + 30.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                if (playlistUiState.cloudUploadTasks.isNotEmpty()) {
-                    item(
-                        key = "cloud_upload_progress_banner",
-                        span = { GridItemSpan(maxLineSpan) }
-                    ) {
-                        CloudPlaylistUploadCard(
-                            tasks = playlistUiState.cloudUploadTasks,
-                            onCancelTask = onCancelCloudUploadTask,
-                            onCancelAll = onCancelAllCloudUploads
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
+                        .scrollMotionBlur(gridState, enabled = isMotionBlurEnabled),
+                    state = gridState,
+                    columns = GridCells.Fixed(2),
+                    contentPadding = PaddingValues(bottom = bottomBarHeight + MiniPlayerHeight + 30.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (playlistUiState.cloudUploadTasks.isNotEmpty()) {
+                        item(
+                            key = "cloud_upload_progress_banner",
+                            span = { GridItemSpan(maxLineSpan) }
+                        ) {
+                            CloudPlaylistUploadCard(
+                                tasks = playlistUiState.cloudUploadTasks,
+                                onCancelTask = onCancelCloudUploadTask,
+                                onCancelAll = onCancelAllCloudUploads
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                        }
                     }
-                }
 
-                items(
-                    count = filteredPlaylists.size,
-                    key = { filteredPlaylists[it].id }
-                ) { index ->
-                    val playlist = filteredPlaylists[index]
-                    val rememberedOnClick = remember(playlist.id) {
-                        {
-                            if (isSelectionMode) {
-                                onPlaylistSelectionToggle(playlist)
-                            } else {
-                                navController?.navigateSafely(Screen.PlaylistDetail.createRoute(playlist.id))
+                    items(
+                        count = filteredPlaylists.size,
+                        key = { filteredPlaylists[it].id }
+                    ) { index ->
+                        val playlist = filteredPlaylists[index]
+                        val rememberedOnClick = remember(playlist.id, isSelectionMode, navController) {
+                            {
+                                if (isSelectionMode) {
+                                    onPlaylistSelectionToggle(playlist)
+                                } else {
+                                    navController?.navigateSafely(Screen.PlaylistDetail.createRoute(playlist.id))
+                                }
                             }
                         }
-                    }
-                    val selectionIndex = remember(playlist.id, selectedPlaylistIds) {
-                        if (selectedPlaylistIds.contains(playlist.id)) {
-                            selectedPlaylistIds.toList().indexOf(playlist.id)
-                        } else {
-                            -1
-                        }
-                    }
-                    PlaylistGridItem(
-                        playlist = playlist,
-                        playerViewModel = playerViewModel,
-                        onClick = { rememberedOnClick() },
-                        modifier = Modifier.animateItem(),
-                        isSelectionMode = isSelectionMode,
-                        isSelected = selectedPlaylistIds.contains(playlist.id),
-                        selectionIndex = selectionIndex,
-                        onLongPress = { onPlaylistLongPress(playlist) },
-                        onPlaylistSelectionToggle = { onPlaylistSelectionToggle(playlist) }
-                    )
-                }
-            }
-
-            ExpressiveScrollBar(
-                modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .padding(end = 4.dp, top = 16.dp, bottom = bottomPadding),
-                gridState = gridState,
-                dragLabelProvider = playlistFastScrollLabelProvider
-            )
-        } else {
-            LazyColumn(
-                modifier = Modifier
-                    .padding(start = 12.dp, end = if (listState.canScrollForward || listState.canScrollBackward) 22.dp else 12.dp, bottom = 6.dp)
-                    .fillMaxSize()
-                    .clip(
-                        RoundedCornerShape(
-                            topStart = 12.dp,
-                            topEnd = 12.dp,
-                            bottomStart = PlayerSheetCollapsedCornerRadius,
-                            bottomEnd = PlayerSheetCollapsedCornerRadius
-                        )
-                    )
-                    .scrollMotionBlur(listState, enabled = isMotionBlurEnabled),
-                state = listState,
-                verticalArrangement = Arrangement.spacedBy(ExpressiveGroupedCardSpacing),
-                contentPadding = PaddingValues(bottom = bottomBarHeight + MiniPlayerHeight + 30.dp)
-            ) {
-                if (!isAddingToPlaylist && playlistUiState.cloudUploadTasks.isNotEmpty()) {
-                    item(key = "cloud_upload_progress_banner") {
-                        CloudPlaylistUploadCard(
-                            tasks = playlistUiState.cloudUploadTasks,
-                            onCancelTask = onCancelCloudUploadTask,
-                            onCancelAll = onCancelAllCloudUploads
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                    }
-                }
-
-                items(
-                    count = filteredPlaylists.size,
-                    key = { filteredPlaylists[it].id }
-                ) { index ->
-                    val playlist = filteredPlaylists[index]
-                    val rememberedOnClick = remember(playlist.id) {
-                        {
-                            if (isAddingToPlaylist && currentSong != null && selectedPlaylists != null) {
-                                val currentSelection = selectedPlaylists[playlist.id] ?: false
-                                selectedPlaylists[playlist.id] = !currentSelection
-                            } else if (isSelectionMode) {
-                                onPlaylistSelectionToggle(playlist)
+                        val selectionIndex = remember(playlist.id, selectedPlaylistIds) {
+                            if (selectedPlaylistIds.contains(playlist.id)) {
+                                selectedPlaylistIds.toList().indexOf(playlist.id)
                             } else {
-                                navController?.navigateSafely(Screen.PlaylistDetail.createRoute(playlist.id))
+                                -1
                             }
                         }
+                        PlaylistGridItem(
+                            playlist = playlist,
+                            playerViewModel = playerViewModel,
+                            onClick = rememberedOnClick,
+                            isSelectionMode = isSelectionMode,
+                            isSelected = selectedPlaylistIds.contains(playlist.id),
+                            selectionIndex = selectionIndex,
+                            onLongPress = { onPlaylistLongPress(playlist) },
+                            onPlaylistSelectionToggle = { onPlaylistSelectionToggle(playlist) }
+                        )
                     }
-                    val selectionIndex = remember(playlist.id, selectedPlaylistIds) {
-                        if (selectedPlaylistIds.contains(playlist.id)) {
-                            selectedPlaylistIds.toList().indexOf(playlist.id)
-                        } else {
-                            -1
+                }
+
+                ExpressiveScrollBar(
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .padding(end = 4.dp, top = 16.dp, bottom = bottomPadding),
+                    gridState = gridState,
+                    dragLabelProvider = playlistFastScrollLabelProvider
+                )
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .padding(start = 12.dp, end = if (listState.canScrollForward || listState.canScrollBackward) 22.dp else 12.dp, bottom = 6.dp)
+                        .fillMaxSize()
+                        .clip(
+                            RoundedCornerShape(
+                                topStart = 12.dp,
+                                topEnd = 12.dp,
+                                bottomStart = PlayerSheetCollapsedCornerRadius,
+                                bottomEnd = PlayerSheetCollapsedCornerRadius
+                            )
+                        )
+                        .scrollMotionBlur(listState, enabled = isMotionBlurEnabled),
+                    state = listState,
+                    verticalArrangement = Arrangement.spacedBy(ExpressiveGroupedCardSpacing),
+                    contentPadding = PaddingValues(bottom = bottomBarHeight + MiniPlayerHeight + 30.dp)
+                ) {
+                    if (!isAddingToPlaylist && playlistUiState.cloudUploadTasks.isNotEmpty()) {
+                        item(key = "cloud_upload_progress_banner") {
+                            CloudPlaylistUploadCard(
+                                tasks = playlistUiState.cloudUploadTasks,
+                                onCancelTask = onCancelCloudUploadTask,
+                                onCancelAll = onCancelAllCloudUploads
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
                         }
                     }
-                    PlaylistItem(
-                        playlist = playlist,
-                        playerViewModel = playerViewModel,
-                        onClick = { rememberedOnClick() },
-                        modifier = Modifier.animateItem().expressiveListItemScrollAnimation(listState),
-                        customShape = expressiveGroupedCardShape(index, filteredPlaylists.size),
-                        isAddingToPlaylist = isAddingToPlaylist,
-                        selectedPlaylists = selectedPlaylists,
-                        isSelectionMode = isSelectionMode,
-                        isSelected = selectedPlaylistIds.contains(playlist.id),
-                        selectionIndex = selectionIndex,
-                        onLongPress = { onPlaylistLongPress(playlist) },
-                        onPlaylistSelectionToggle = { onPlaylistSelectionToggle(playlist) }
-                    )
-                }
-            }
 
-            ExpressiveScrollBar(
-                modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .padding(end = 4.dp, top = 16.dp, bottom = bottomPadding),
-                listState = listState,
-                dragLabelProvider = playlistFastScrollLabelProvider
-            )
+                    items(
+                        count = filteredPlaylists.size,
+                        key = { filteredPlaylists[it].id }
+                    ) { index ->
+                        val playlist = filteredPlaylists[index]
+                        val rememberedOnClick = remember(playlist.id, isSelectionMode, isAddingToPlaylist, navController) {
+                            {
+                                if (isAddingToPlaylist && currentSong != null && selectedPlaylists != null) {
+                                    val currentSelection = selectedPlaylists[playlist.id] ?: false
+                                    selectedPlaylists[playlist.id] = !currentSelection
+                                } else if (isSelectionMode) {
+                                    onPlaylistSelectionToggle(playlist)
+                                } else {
+                                    navController?.navigateSafely(Screen.PlaylistDetail.createRoute(playlist.id))
+                                }
+                            }
+                        }
+                        val selectionIndex = remember(playlist.id, selectedPlaylistIds) {
+                            if (selectedPlaylistIds.contains(playlist.id)) {
+                                selectedPlaylistIds.toList().indexOf(playlist.id)
+                            } else {
+                                -1
+                            }
+                        }
+                        PlaylistItem(
+                            playlist = playlist,
+                            playerViewModel = playerViewModel,
+                            onClick = rememberedOnClick,
+                            customShape = expressiveGroupedCardShape(index, filteredPlaylists.size),
+                            isAddingToPlaylist = isAddingToPlaylist,
+                            selectedPlaylists = selectedPlaylists,
+                            isSelectionMode = isSelectionMode,
+                            isSelected = selectedPlaylistIds.contains(playlist.id),
+                            selectionIndex = selectionIndex,
+                            onLongPress = { onPlaylistLongPress(playlist) },
+                            onPlaylistSelectionToggle = { onPlaylistSelectionToggle(playlist) }
+                        )
+                    }
+                }
+
+                ExpressiveScrollBar(
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .padding(end = 4.dp, top = 16.dp, bottom = bottomPadding),
+                    listState = listState,
+                    dragLabelProvider = playlistFastScrollLabelProvider
+                )
+            }
         }
     }
 }
@@ -565,7 +571,7 @@ fun PlaylistGridItem(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .aspectRatio(3f / 2f)
+                        .aspectRatio(1f)
                         .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                     contentAlignment = Alignment.Center
                 ) {
@@ -580,7 +586,7 @@ fun PlaylistGridItem(
                         PlaylistCover(
                             playlist = playlist,
                             playlistSongs = playlistSongs ?: emptyList(),
-                            size = 96.dp
+                            size = 180.dp
                         )
                     }
                     Box(
@@ -706,7 +712,6 @@ fun PlaylistItem(
     onLongPress: () -> Unit = {},
     onPlaylistSelectionToggle: () -> Unit = {}
 ) {
-    val playlistViewModel: PlaylistViewModel = hiltViewModel()
     val playlistPreviewSongIds = remember(playlist.songIds) {
         playlist.songIds.take(4)
     }

@@ -236,7 +236,7 @@ fun LibraryActionRow(
                                     Icon(
                                         painter = painterResource(iconRes),
                                         contentDescription = contentDesc,
-                                        modifier = Modifier.size(20.dp).rotate(iconRotation)
+                                        modifier = Modifier.size(20.dp).rotate(if (isPlaylist) 0f else iconRotation)
                                     )
                                     Text(
                                         text = text,

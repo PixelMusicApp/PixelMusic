@@ -182,7 +182,7 @@ fun HomeShuffleFab(
 
     val targetContainerColor = when {
         isThresholdReached -> MaterialTheme.colorScheme.primaryContainer
-        fabMode == FabMode.LIBRARY_NEW && isLibraryMenuExpanded -> MaterialTheme.colorScheme.secondaryContainer
+        fabMode == FabMode.LIBRARY_NEW && isLibraryMenuExpanded -> MaterialTheme.colorScheme.primary
         else -> MaterialTheme.colorScheme.primary
     }
     val animatedContainerColor by animateColorAsState(
@@ -193,7 +193,7 @@ fun HomeShuffleFab(
 
     val targetContentColor = when {
         isThresholdReached -> MaterialTheme.colorScheme.onPrimaryContainer
-        fabMode == FabMode.LIBRARY_NEW && isLibraryMenuExpanded -> MaterialTheme.colorScheme.onSecondaryContainer
+        fabMode == FabMode.LIBRARY_NEW && isLibraryMenuExpanded -> MaterialTheme.colorScheme.onPrimary
         else -> MaterialTheme.colorScheme.onPrimary
     }
     val animatedContentColor by animateColorAsState(
@@ -306,15 +306,14 @@ fun HomeShuffleFab(
             modifier = Modifier
                 .padding(bottom = animatedBottomOffset.coerceAtLeast(0.dp), end = dynamicEndPadding)
         ) {
-            // Staggered springing circle buttons above + New pill
+            // Staggered springing Material You Expressive pill menu above + New pill
             if (fabMode == FabMode.LIBRARY_NEW && libraryActions.isNotEmpty()) {
-                val actionCircleSize = if (navBarCompactMode) 48.dp else 52.dp
-                val circleCenterInset = ((circleSize - actionCircleSize) / 2).coerceAtLeast(0.dp)
+                val pillHeight = if (navBarCompactMode) 48.dp else 54.dp
 
                 Column(
                     horizontalAlignment = Alignment.End,
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.padding(bottom = 14.dp)
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(bottom = 12.dp)
                 ) {
                     libraryActions.forEachIndexed { index, action ->
                         val reverseIndex = (libraryActions.lastIndex - index).coerceAtLeast(0)
@@ -340,20 +339,21 @@ fun HomeShuffleFab(
                         }
 
                         if (revealProgress.value > 0.01f || isLibraryMenuExpanded) {
-                            val rowInteraction = remember { MutableInteractionSource() }
-                            val isRowPressed by rowInteraction.collectIsPressedAsState()
+                            val pillInteraction = remember { MutableInteractionSource() }
+                            val isPillPressed by pillInteraction.collectIsPressedAsState()
                             val pressScale by animateFloatAsState(
-                                targetValue = if (isRowPressed) 0.94f else 1f,
-                                animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+                                targetValue = if (isPillPressed) 0.96f else 1f,
+                                animationSpec = spring(
+                                    dampingRatio = Spring.DampingRatioNoBouncy,
+                                    stiffness = Spring.StiffnessMedium
+                                ),
                                 label = "actionPressScale_${action.id}"
                             )
 
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            Box(
                                 modifier = Modifier
-                                    .padding(end = circleCenterInset)
                                     .graphicsLayer {
+                                        clip = false
                                         val p = revealProgress.value.coerceIn(0f, 1.15f)
                                         alpha = p.coerceIn(0f, 1f)
                                         val s = (0.45f + 0.55f * p) * pressScale
@@ -361,39 +361,30 @@ fun HomeShuffleFab(
                                         scaleY = s
                                         translationY = (1f - p) * 34.dp.toPx()
                                     }
-                                    .clickable(
-                                        interactionSource = rowInteraction,
-                                        indication = null,
-                                        enabled = isLibraryMenuExpanded
-                                    ) {
-                                        hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        isLibraryMenuExpanded = false
-                                        action.onClick()
-                                    }
+                                    .padding(horizontal = 4.dp, vertical = 2.dp)
                             ) {
                                 Surface(
-                                    shape = AbsoluteSmoothCornerShape(14.dp, 60),
-                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                    shadowElevation = 4.dp
-                                ) {
-                                    Text(
-                                        text = action.label,
-                                        fontFamily = GoogleSansRounded,
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 13.sp,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
-                                    )
-                                }
-
-                                Surface(
+                                    onClick = {
+                                        if (isLibraryMenuExpanded) {
+                                            hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            isLibraryMenuExpanded = false
+                                            action.onClick()
+                                        }
+                                    },
+                                    enabled = isLibraryMenuExpanded,
+                                    interactionSource = pillInteraction,
                                     shape = CircleShape,
                                     color = MaterialTheme.colorScheme.primaryContainer,
                                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    shadowElevation = 4.dp,
-                                    modifier = Modifier.size(actionCircleSize)
+                                    tonalElevation = 2.dp,
+                                    shadowElevation = 2.dp,
+                                    modifier = Modifier.height(pillHeight)
                                 ) {
-                                    Box(contentAlignment = Alignment.Center) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        modifier = Modifier.padding(horizontal = 20.dp)
+                                    ) {
                                         when {
                                             action.iconRes != null -> {
                                                 Icon(
@@ -412,6 +403,15 @@ fun HomeShuffleFab(
                                                 )
                                             }
                                         }
+                                        Text(
+                                            text = action.label,
+                                            fontFamily = GoogleSansRounded,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 15.sp,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
                                     }
                                 }
                             }
@@ -423,7 +423,6 @@ fun HomeShuffleFab(
             // ── Primary Morphing FAB (Circle on Home/Explore <-> + New Pill on Library) ──
             val coroutineScope = rememberCoroutineScope()
             val pressAnim = remember { Animatable(0f) }
-            val jiggleAnim = remember { Animatable(0f) }
 
             Box(
                 modifier = Modifier
@@ -431,21 +430,20 @@ fun HomeShuffleFab(
                     .width(animatedMorphWidth)
                     .height(circleSize)
                     .graphicsLayer {
-                        scaleX = 1f + (pressAnim.value * 0.08f) + (jiggleAnim.value * 0.12f)
-                        scaleY = 1f - (pressAnim.value * 0.06f) - (jiggleAnim.value * 0.10f)
+                        val s = 1f - (pressAnim.value * 0.05f)
+                        scaleX = s
+                        scaleY = s
                     }
                     .clip(CircleShape)
                     .background(animatedContainerColor)
                     .then(fabDragModifier)
                     .pointerInput(fabMode, onClick, onLongClick, isLibraryMenuExpanded) {
-                        val pressSpec = spring<Float>(dampingRatio = 0.5f, stiffness = 450f)
-                        val jiggleSpec = spring<Float>(dampingRatio = 0.32f, stiffness = 280f)
+                        val pressSpec = spring<Float>(
+                            dampingRatio = Spring.DampingRatioNoBouncy,
+                            stiffness = Spring.StiffnessMedium
+                        )
                         awaitEachGesture {
                             awaitFirstDown(requireUnconsumed = false)
-                            coroutineScope.launch {
-                                jiggleAnim.snapTo(1f)
-                                jiggleAnim.animateTo(0f, jiggleSpec)
-                            }
                             coroutineScope.launch { pressAnim.animateTo(1f, pressSpec) }
                             var isLongPress = false
                             val up = try {

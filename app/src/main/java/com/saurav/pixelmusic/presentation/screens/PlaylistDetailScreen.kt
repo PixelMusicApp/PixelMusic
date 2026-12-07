@@ -233,6 +233,11 @@ fun PlaylistDetailScreen(
 
     var isReorderModeEnabled by remember { mutableStateOf(false) }
     var isRemoveModeEnabled by remember { mutableStateOf(false) }
+
+    androidx.activity.compose.BackHandler(enabled = isReorderModeEnabled || isRemoveModeEnabled) {
+        isReorderModeEnabled = false
+        isRemoveModeEnabled = false
+    }
     var showSongInfoBottomSheet by remember { mutableStateOf(false) }
     var showPlaylistOptionsSheet by remember { mutableStateOf(false) }
     var showEditPlaylistDialog by remember { mutableStateOf(false) }
