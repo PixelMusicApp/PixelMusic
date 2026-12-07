@@ -46,6 +46,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import com.saurav.pixelmusic.presentation.screens.SmartMixScreen
+import com.saurav.pixelmusic.presentation.screens.YtmMixScreen
 
 import com.saurav.pixelmusic.presentation.screens.youtube.AuthScreen
 import com.saurav.pixelmusic.presentation.viewmodel.FavoriteArtistReleasesViewModel
@@ -147,6 +148,12 @@ class YtmEditionUiBridge @Inject constructor() : EditionUiBridge {
             }
             composable(Screen.SmartMix.route) {
                 SmartMixScreen(
+                    navController = navController,
+                    playerViewModel = playerViewModel
+                )
+            }
+            composable(Screen.YtmMix.route) {
+                YtmMixScreen(
                     navController = navController,
                     playerViewModel = playerViewModel
                 )
@@ -394,6 +401,10 @@ class YtmEditionUiBridge @Inject constructor() : EditionUiBridge {
             onLoadTopTracks = { smartMixViewModel.loadTopTracksForSeed() },
             onLoadTopArtists = { smartMixViewModel.loadTopArtistsForSeed() }
         )
+    }
+
+    override fun openYtmMixScreen(navController: NavController) {
+        navController.navigateSafely(Screen.YtmMix.route)
     }
 
     @Composable

@@ -62,6 +62,8 @@ interface EditionUiBridge {
         onDismiss: () -> Unit
     )
 
+    fun openYtmMixScreen(navController: NavController)
+
     @Composable
     fun HomeQuickPicksHost(
         navController: NavController,

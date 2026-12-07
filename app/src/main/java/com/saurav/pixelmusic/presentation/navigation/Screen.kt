@@ -51,6 +51,7 @@ sealed class Screen(val route: String) {
     }
 
     object SmartMix : Screen("smart_mix")
+    object YtmMix : Screen("ytm_mix")
 
     object DailyMixScreen : Screen("daily_mix")
     object RecentlyPlayed : Screen("recently_played")

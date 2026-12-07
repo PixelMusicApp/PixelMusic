@@ -281,6 +281,8 @@ class OfflineEditionUiBridge @Inject constructor(
         )
     }
 
+    override fun openYtmMixScreen(navController: NavController) = Unit
+
     @Composable
     override fun HomeQuickPicksHost(
         navController: NavController,
