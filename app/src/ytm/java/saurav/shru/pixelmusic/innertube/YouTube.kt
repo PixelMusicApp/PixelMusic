@@ -19,6 +19,7 @@ import saurav.shru.pixelmusic.innertube.models.ArtistItem
 import saurav.shru.pixelmusic.innertube.models.BrowseEndpoint
 import saurav.shru.pixelmusic.innertube.models.GridRenderer
 import saurav.shru.pixelmusic.innertube.models.MediaInfo
+import saurav.shru.pixelmusic.innertube.models.MusicMultiRowListItemRenderer
 import saurav.shru.pixelmusic.innertube.models.MusicResponsiveListItemRenderer
 import saurav.shru.pixelmusic.innertube.models.MusicTwoRowItemRenderer
 import saurav.shru.pixelmusic.innertube.models.MusicCarouselShelfRenderer
@@ -966,7 +967,7 @@ suspend fun artist(browseId: String): Result<ArtistPage> = runCatching {
                 ?: return null
             val videoId = renderer.onTap?.watchEndpoint?.videoId
                 ?: renderer.overlay?.musicItemThumbnailOverlayRenderer?.content?.musicPlayButtonRenderer?.playNavigationEndpoint?.watchEndpoint?.videoId
-                ?: renderer.title.runs?.firstNotNullOfOrNull { it.navigationEndpoint?.watchEndpoint?.videoId }
+                ?: renderer.title?.runs?.firstNotNullOfOrNull { it.navigationEndpoint?.watchEndpoint?.videoId }
                 ?: return null
             val thumbnail = renderer.thumbnail?.musicThumbnailRenderer?.getThumbnailUrl().orEmpty()
             val subtitleText = renderer.subtitle?.runs?.joinToString("") { it.text }?.trim().orEmpty()

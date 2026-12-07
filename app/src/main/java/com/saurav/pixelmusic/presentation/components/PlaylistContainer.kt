@@ -369,7 +369,7 @@ fun PlaylistItems(
                         key = { filteredPlaylists[it].id }
                     ) { index ->
                         val playlist = filteredPlaylists[index]
-                        val rememberedOnClick = remember(playlist.id, isSelectionMode, navController) {
+                        val rememberedOnClick: () -> Unit = remember(playlist.id, isSelectionMode, navController) {
                             {
                                 if (isSelectionMode) {
                                     onPlaylistSelectionToggle(playlist)
@@ -439,7 +439,7 @@ fun PlaylistItems(
                         key = { filteredPlaylists[it].id }
                     ) { index ->
                         val playlist = filteredPlaylists[index]
-                        val rememberedOnClick = remember(playlist.id, isSelectionMode, isAddingToPlaylist, navController) {
+                        val rememberedOnClick: () -> Unit = remember(playlist.id, isSelectionMode, isAddingToPlaylist, navController) {
                             {
                                 if (isAddingToPlaylist && currentSong != null && selectedPlaylists != null) {
                                     val currentSelection = selectedPlaylists[playlist.id] ?: false
