@@ -332,8 +332,12 @@ object YouTube {
         )
     }
 
-    suspend fun search(query: String, filter: SearchFilter): Result<SearchResult> = runCatching {
-        val response = innerTube.search(WEB_REMIX, query, filter.value).body<SearchResponse>()
+    suspend fun search(
+        query: String,
+        filter: SearchFilter,
+        setLogin: Boolean = hasLoginCookie()
+    ): Result<SearchResult> = runCatching {
+        val response = innerTube.search(WEB_REMIX, query, filter.value, setLogin = setLogin).body<SearchResponse>()
         val contents =
             response.contents
                 ?.tabbedSearchResultsRenderer
@@ -375,8 +379,11 @@ object YouTube {
         )
     }
 
-    suspend fun searchContinuation(continuation: String): Result<SearchResult> = runCatching {
-        val response = innerTube.search(WEB_REMIX, continuation = continuation).body<SearchResponse>()
+    suspend fun searchContinuation(
+        continuation: String,
+        setLogin: Boolean = hasLoginCookie()
+    ): Result<SearchResult> = runCatching {
+        val response = innerTube.search(WEB_REMIX, continuation = continuation, setLogin = setLogin).body<SearchResponse>()
         val continuationPage = response.continuationContents?.musicShelfContinuation
         val items =
             continuationPage
@@ -734,9 +741,10 @@ suspend fun artist(browseId: String): Result<ArtistPage> = runCatching {
                 ?: singleColContents?.firstNotNullOfOrNull { it.musicShelfRenderer?.contents }
                 ?: emptyList()
 
-            val songs = shelfContents
-                .mapNotNull { it.musicResponsiveListItemRenderer }
-                .mapNotNull { PlaylistPage.fromMusicResponsiveListItemRenderer(it) }
+            val songs = shelfContents.mapNotNull { item ->
+                item.musicResponsiveListItemRenderer?.let { PlaylistPage.fromMusicResponsiveListItemRenderer(it) }
+                    ?: item.musicMultiRowListItemRenderer?.let { convertMultiRowPodcastItem(it) }
+            }
 
             val continuation = singleColContents
                 ?.firstNotNullOfOrNull { it.musicPlaylistShelfRenderer?.continuations?.getContinuation() }
@@ -801,11 +809,12 @@ suspend fun artist(browseId: String): Result<ArtistPage> = runCatching {
             ),
             songs = (
                 response.contents?.twoColumnBrowseResultsRenderer?.secondaryContents?.sectionListRenderer
-                    ?.contents?.firstNotNullOfOrNull { it.musicPlaylistShelfRenderer }?.contents?.getItems()
+                    ?.contents?.firstNotNullOfOrNull { it.musicPlaylistShelfRenderer }?.contents
                     ?: response.contents?.twoColumnBrowseResultsRenderer?.secondaryContents?.sectionListRenderer
-                        ?.contents?.firstNotNullOfOrNull { it.musicShelfRenderer }?.contents?.getItems()
-                )?.mapNotNull {
-                    PlaylistPage.fromMusicResponsiveListItemRenderer(it)
+                        ?.contents?.firstNotNullOfOrNull { it.musicShelfRenderer }?.contents
+                )?.mapNotNull { item ->
+                    item.musicResponsiveListItemRenderer?.let { PlaylistPage.fromMusicResponsiveListItemRenderer(it) }
+                        ?: item.musicMultiRowListItemRenderer?.let { convertMultiRowPodcastItem(it) }
                 } ?: emptyList(),
             songsContinuation = response.contents?.twoColumnBrowseResultsRenderer?.secondaryContents?.sectionListRenderer
                 ?.contents?.firstNotNullOfOrNull { it.musicPlaylistShelfRenderer }?.let { shelf ->
@@ -911,13 +920,79 @@ suspend fun artist(browseId: String): Result<ArtistPage> = runCatching {
     }
 
 
+    data class PodcastSection(
+        val title: String,
+        val items: List<YTItem>,
+        val moreBrowseId: String? = null,
+        val moreParams: String? = null,
+        val isEpisodeShelf: Boolean = false,
+    )
+
     data class PodcastsPage(
         val savedShows: List<PlaylistItem>,
         val savedEpisodes: List<SongItem>,
         val channels: List<ArtistItem>,
         val browseSections: List<BrowseResult.Item>,
         val categories: List<MoodCategoryItem>,
+        val sections: List<PodcastSection> = emptyList(),
     )
+
+    private fun parsePodcastDurationToSeconds(text: String?): Int? {
+        if (text.isNullOrBlank()) return null
+        val cleaned = text.trim()
+        // Format: HH:MM:SS or MM:SS
+        if (cleaned.contains(":")) {
+            val parts = cleaned.split(":").mapNotNull { it.trim().toIntOrNull() }
+            return when (parts.size) {
+                3 -> parts[0] * 3600 + parts[1] * 60 + parts[2]
+                2 -> parts[0] * 60 + parts[1]
+                else -> null
+            }
+        }
+        // Format: "1 hr 58 min", "45 min", "32 sec"
+        var total = 0
+        val hrMatch = Regex("(\\d+)\\s*(?:hr|hour|h)\\b", RegexOption.IGNORE_CASE).find(cleaned)
+        val minMatch = Regex("(\\d+)\\s*(?:min|minute|m)\\b", RegexOption.IGNORE_CASE).find(cleaned)
+        val secMatch = Regex("(\\d+)\\s*(?:sec|second|s)\\b", RegexOption.IGNORE_CASE).find(cleaned)
+        hrMatch?.groupValues?.getOrNull(1)?.toIntOrNull()?.let { total += it * 3600 }
+        minMatch?.groupValues?.getOrNull(1)?.toIntOrNull()?.let { total += it * 60 }
+        secMatch?.groupValues?.getOrNull(1)?.toIntOrNull()?.let { total += it }
+        return total.takeIf { it > 0 }
+    }
+
+    private fun convertMultiRowPodcastItem(renderer: MusicMultiRowListItemRenderer): SongItem? {
+        return try {
+            val title = renderer.title?.runs?.joinToString("") { it.text }?.trim()?.takeIf { it.isNotBlank() }
+                ?: return null
+            val videoId = renderer.onTap?.watchEndpoint?.videoId
+                ?: renderer.overlay?.musicItemThumbnailOverlayRenderer?.content?.musicPlayButtonRenderer?.playNavigationEndpoint?.watchEndpoint?.videoId
+                ?: renderer.title.runs?.firstNotNullOfOrNull { it.navigationEndpoint?.watchEndpoint?.videoId }
+                ?: return null
+            val thumbnail = renderer.thumbnail?.musicThumbnailRenderer?.getThumbnailUrl().orEmpty()
+            val subtitleText = renderer.subtitle?.runs?.joinToString("") { it.text }?.trim().orEmpty()
+            val durationText = renderer.playbackProgress?.musicPlaybackProgressRenderer?.durationText?.runs
+                ?.joinToString("") { it.text }?.trim()
+                ?: renderer.subtitle?.runs?.lastOrNull()?.text
+            val durationSec = parsePodcastDurationToSeconds(durationText)
+            val artistId = renderer.subtitle?.runs?.firstNotNullOfOrNull { it.navigationEndpoint?.browseEndpoint?.browseId }
+            val artists = if (subtitleText.isNotBlank()) {
+                listOf(Artist(name = subtitleText, id = artistId))
+            } else {
+                emptyList()
+            }
+            SongItem(
+                id = videoId,
+                title = title,
+                artists = artists,
+                duration = durationSec,
+                thumbnail = thumbnail,
+                explicit = false
+            )
+        } catch (e: Exception) {
+            android.util.Log.e("YouTube", "Error converting multi-row podcast item", e)
+            null
+        }
+    }
 
     suspend fun podcasts(): Result<PodcastsPage> = runCatching {
         val loggedIn = hasLoginCookie()
@@ -932,6 +1007,7 @@ suspend fun artist(browseId: String): Result<ArtistPage> = runCatching {
             ?.tabRenderer?.content?.sectionListRenderer?.contents.orEmpty()
 
         val browseSections = mutableListOf<BrowseResult.Item>()
+        val podcastSections = mutableListOf<PodcastSection>()
         val categories = mutableListOf<MoodCategoryItem>()
         val channels = mutableListOf<ArtistItem>()
 
@@ -954,10 +1030,21 @@ suspend fun artist(browseId: String): Result<ArtistPage> = runCatching {
                 val items = grid.items.mapNotNull { it.musicTwoRowItemRenderer?.let { r -> convertMusicTwoRowItem(r) } }
                 if (items.isNotEmpty()) {
                     browseSections.add(BrowseResult.Item(title = title, items = items))
+                    podcastSections.add(
+                        PodcastSection(
+                            title = title ?: "Podcasts",
+                            items = items,
+                            isEpisodeShelf = items.count { it is SongItem } > items.count { it is PlaylistItem }
+                        )
+                    )
                 }
             }
             content.musicCarouselShelfRenderer?.let { shelf ->
-                val title = shelf.header?.musicCarouselShelfBasicHeaderRenderer?.title?.runs?.firstOrNull()?.text
+                val header = shelf.header?.musicCarouselShelfBasicHeaderRenderer
+                val title = header?.title?.runs?.firstOrNull()?.text
+                val moreEndpoint = header?.moreContentButton?.buttonRenderer?.navigationEndpoint?.browseEndpoint
+                    ?: header?.moreContentButton?.buttonRenderer?.command?.browseEndpoint
+                    ?: header?.title?.runs?.firstOrNull()?.navigationEndpoint?.browseEndpoint
                 shelf.contents.mapNotNull { it.musicNavigationButtonRenderer }.forEach { navBtn ->
                     val catTitle = navBtn.buttonText.runs?.firstOrNull()?.text?.trim() ?: return@forEach
                     val endpoint = navBtn.clickCommand.browseEndpoint ?: return@forEach
@@ -971,19 +1058,42 @@ suspend fun artist(browseId: String): Result<ArtistPage> = runCatching {
                     )
                 }
                 val items = shelf.contents.mapNotNull { item ->
-                    item.musicTwoRowItemRenderer?.let { convertMusicTwoRowItem(it) }
+                    item.musicMultiRowListItemRenderer?.let { convertMultiRowPodcastItem(it) }
+                        ?: item.musicTwoRowItemRenderer?.let { convertMusicTwoRowItem(it) }
                         ?: item.musicResponsiveListItemRenderer?.let { convertToChartItem(it) }
                 }
                 if (items.isNotEmpty()) {
                     browseSections.add(BrowseResult.Item(title = title, items = items))
+                    podcastSections.add(
+                        PodcastSection(
+                            title = title ?: "Podcasts",
+                            items = items,
+                            moreBrowseId = moreEndpoint?.browseId,
+                            moreParams = moreEndpoint?.params,
+                            isEpisodeShelf = items.count { it is SongItem } >= items.count { it is PlaylistItem } && items.any { it is SongItem }
+                        )
+                    )
                 }
             }
             content.musicShelfRenderer?.let { shelf ->
                 val title = shelf.title?.runs?.firstOrNull()?.text
-                val items = shelf.contents?.mapNotNull { it.musicResponsiveListItemRenderer }
-                    ?.mapNotNull { convertToChartItem(it) }.orEmpty()
+                val moreEndpoint = shelf.moreContentButton?.buttonRenderer?.navigationEndpoint?.browseEndpoint
+                    ?: shelf.bottomEndpoint?.browseEndpoint
+                val items = shelf.contents?.mapNotNull { item ->
+                    item.musicMultiRowListItemRenderer?.let { convertMultiRowPodcastItem(it) }
+                        ?: item.musicResponsiveListItemRenderer?.let { convertToChartItem(it) }
+                }.orEmpty()
                 if (items.isNotEmpty()) {
                     browseSections.add(BrowseResult.Item(title = title, items = items))
+                    podcastSections.add(
+                        PodcastSection(
+                            title = title ?: "Podcasts",
+                            items = items,
+                            moreBrowseId = moreEndpoint?.browseId,
+                            moreParams = moreEndpoint?.params,
+                            isEpisodeShelf = items.any { it is SongItem }
+                        )
+                    )
                 }
             }
         }
@@ -996,10 +1106,13 @@ suspend fun artist(browseId: String): Result<ArtistPage> = runCatching {
         val savedShows = mutableListOf<PlaylistItem>()
         val savedEpisodes = mutableListOf<SongItem>()
         if (loggedIn) {
-            val libItems = runCatching {
+            val libListItems = runCatching {
+                library("FEmusic_library_non_music_audio_list").getOrNull()?.items.orEmpty()
+            }.getOrDefault(emptyList())
+            val libAudioItems = runCatching {
                 library("FEmusic_library_non_music_audio").getOrNull()?.items.orEmpty()
             }.getOrDefault(emptyList())
-            libItems.forEach { item ->
+            (libListItems + libAudioItems).forEach { item ->
                 when (item) {
                     is PlaylistItem -> if (savedShows.none { it.id == item.id }) savedShows.add(item)
                     is ArtistItem -> if (channels.none { it.id == item.id }) channels.add(item)
@@ -1033,17 +1146,19 @@ suspend fun artist(browseId: String): Result<ArtistPage> = runCatching {
             }
         }
 
-        // Fallback to real FILTER_PODCAST / FILTER_EPISODE only if FEmusic_podcasts returned empty
+        // Fallback to authenticated FILTER_PODCAST / FILTER_EPISODE only if FEmusic_podcasts returned empty
         if (browseSections.isEmpty() && savedShows.isEmpty()) {
-            val showsFallback = search("podcast", SearchFilter.FILTER_PODCAST).getOrNull()
+            val showsFallback = search("podcast", SearchFilter.FILTER_PODCAST, setLogin = loggedIn).getOrNull()
                 ?.items?.filterIsInstance<PlaylistItem>().orEmpty()
-            val episodesFallback = search("podcast", SearchFilter.FILTER_EPISODE).getOrNull()
+            val episodesFallback = search("podcast", SearchFilter.FILTER_EPISODE, setLogin = loggedIn).getOrNull()
                 ?.items?.filterIsInstance<SongItem>().orEmpty()
             if (showsFallback.isNotEmpty()) {
                 browseSections.add(BrowseResult.Item("Popular shows", showsFallback))
+                podcastSections.add(PodcastSection("Popular shows", showsFallback, isEpisodeShelf = false))
             }
             if (episodesFallback.isNotEmpty()) {
                 browseSections.add(BrowseResult.Item("Popular episodes", episodesFallback))
+                podcastSections.add(PodcastSection("Popular episodes", episodesFallback, isEpisodeShelf = true))
             }
         }
 
@@ -1053,6 +1168,7 @@ suspend fun artist(browseId: String): Result<ArtistPage> = runCatching {
             channels = channels.distinctBy { it.id },
             browseSections = browseSections,
             categories = categories.distinctBy { "${it.browseId}_${it.params}" },
+            sections = podcastSections,
         )
     }
 
@@ -1081,7 +1197,8 @@ suspend fun artist(browseId: String): Result<ArtistPage> = runCatching {
                         title = content.musicCarouselShelfRenderer.header?.musicCarouselShelfBasicHeaderRenderer?.title?.runs?.firstOrNull()?.text,
                         items = content.musicCarouselShelfRenderer.contents
                             .mapNotNull { item ->
-                                item.musicTwoRowItemRenderer?.let { convertMusicTwoRowItem(it) }
+                                item.musicMultiRowListItemRenderer?.let { convertMultiRowPodcastItem(it) }
+                                    ?: item.musicTwoRowItemRenderer?.let { convertMusicTwoRowItem(it) }
                                     ?: item.musicResponsiveListItemRenderer?.let { convertToChartItem(it) }
                             }
                     )
@@ -1091,8 +1208,10 @@ suspend fun artist(browseId: String): Result<ArtistPage> = runCatching {
                     BrowseResult.Item(
                         title = content.musicShelfRenderer.title?.runs?.firstOrNull()?.text,
                         items = content.musicShelfRenderer.contents
-                            ?.mapNotNull { it.musicResponsiveListItemRenderer }
-                            ?.mapNotNull { convertToChartItem(it) }
+                            ?.mapNotNull { item ->
+                                item.musicMultiRowListItemRenderer?.let { convertMultiRowPodcastItem(it) }
+                                    ?: item.musicResponsiveListItemRenderer?.let { convertToChartItem(it) }
+                            }
                             .orEmpty()
                     )
                 }
@@ -1583,17 +1702,24 @@ suspend fun artist(browseId: String): Result<ArtistPage> = runCatching {
             val title = renderer.title.runs?.firstOrNull()?.text ?: return null
             val thumbnail = renderer.thumbnailRenderer.musicThumbnailRenderer?.getThumbnailUrl() ?: ""
             when {
-                renderer.isSong -> {
+                renderer.isSong || renderer.navigationEndpoint.browseEndpoint?.browseId?.startsWith("MPED") == true -> {
                     val videoId = renderer.navigationEndpoint.watchEndpoint?.videoId
                         ?: renderer.thumbnailOverlay?.musicItemThumbnailOverlayRenderer?.content
                             ?.musicPlayButtonRenderer?.playNavigationEndpoint?.watchEndpoint?.videoId
+                        ?: renderer.navigationEndpoint.browseEndpoint?.browseId?.removePrefix("MPED")?.takeIf { it.isNotBlank() }
                         ?: return null
                     val subtitleRuns = renderer.subtitle?.runs
-                    val artists = subtitleRuns?.mapNotNull {
+                    val linkedArtists = subtitleRuns?.mapNotNull {
                         it.navigationEndpoint?.browseEndpoint?.browseId?.let { id ->
                             Artist(name = it.text, id = id)
                         }
-                    } ?: emptyList()
+                    }.orEmpty()
+                    val fullSubtitle = subtitleRuns?.joinToString("") { it.text }?.trim().orEmpty()
+                    val artists = when {
+                        linkedArtists.isNotEmpty() -> linkedArtists
+                        fullSubtitle.isNotBlank() -> listOf(Artist(name = fullSubtitle, id = null))
+                        else -> emptyList()
+                    }
                     SongItem(
                         id = videoId,
                         title = title,

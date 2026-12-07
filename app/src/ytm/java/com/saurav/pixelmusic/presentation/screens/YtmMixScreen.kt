@@ -45,8 +45,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -293,6 +296,13 @@ fun YtmMixScreen(
                         onToggleSeed = { seed ->
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             viewModel.toggleSeed(seed)
+                        },
+                        onLoadMore = {
+                            if (uiState.searchQuery.isNotBlank()) {
+                                viewModel.loadMoreSearchResults()
+                            } else {
+                                viewModel.loadMoreSeeds()
+                            }
                         }
                     )
                 } else {
@@ -345,10 +355,25 @@ private fun PickMusicStep(
     uiState: YtmMixUiState,
     showSearchField: Boolean,
     onQueryChange: (String) -> Unit,
-    onToggleSeed: (YtmMixSeedItem) -> Unit
+    onToggleSeed: (YtmMixSeedItem) -> Unit,
+    onLoadMore: () -> Unit
 ) {
     val activeItems = if (uiState.searchQuery.isNotBlank()) uiState.searchResults else uiState.seedGridItems
     val selectedKeys = remember(uiState.selectedSeeds) { uiState.selectedSeeds.map { it.seedKey }.toSet() }
+    val gridState = rememberLazyGridState()
+    val isLoadingMore = if (uiState.searchQuery.isNotBlank()) uiState.isLoadingMoreSearch else uiState.isLoadingMoreSeeds
+
+    LaunchedEffect(gridState, activeItems.size, uiState.searchQuery) {
+        snapshotFlow {
+            val lastVisible = gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+            val total = gridState.layoutInfo.totalItemsCount
+            total > 0 && lastVisible >= total - 6
+        }.collect { nearEnd ->
+            if (nearEnd) {
+                onLoadMore()
+            }
+        }
+    }
 
     Column(modifier = Modifier.fillMaxSize()) {
         AnimatedVisibility(
@@ -388,6 +413,7 @@ private fun PickMusicStep(
             }
         } else {
             LazyVerticalGrid(
+                state = gridState,
                 columns = GridCells.Fixed(3),
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -401,6 +427,22 @@ private fun PickMusicStep(
                         isSelected = isSelected,
                         onClick = { onToggleSeed(item) }
                     )
+                }
+                if (isLoadingMore) {
+                    item(span = { GridItemSpan(maxLineSpan) }, key = "load_more_seeds_spinner") {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 16.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(26.dp),
+                                strokeWidth = 2.5.dp,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
                 }
             }
         }

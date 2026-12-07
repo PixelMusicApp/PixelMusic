@@ -23,8 +23,9 @@ data class MusicShelfRenderer(
 ) {
     @Serializable
     data class Content(
-        val musicResponsiveListItemRenderer: MusicResponsiveListItemRenderer?,
-        val continuationItemRenderer: ContinuationItemRenderer?,
+        val musicResponsiveListItemRenderer: MusicResponsiveListItemRenderer? = null,
+        val musicMultiRowListItemRenderer: MusicMultiRowListItemRenderer? = null,
+        val continuationItemRenderer: ContinuationItemRenderer? = null,
     )
 }
 

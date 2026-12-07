@@ -35,8 +35,9 @@ data class MusicCarouselShelfRenderer(
 
     @Serializable
     data class Content(
-        val musicTwoRowItemRenderer: MusicTwoRowItemRenderer?,
-        val musicResponsiveListItemRenderer: MusicResponsiveListItemRenderer?,
-        val musicNavigationButtonRenderer: MusicNavigationButtonRenderer?, // navigation button in explore tab
+        val musicTwoRowItemRenderer: MusicTwoRowItemRenderer? = null,
+        val musicResponsiveListItemRenderer: MusicResponsiveListItemRenderer? = null,
+        val musicMultiRowListItemRenderer: MusicMultiRowListItemRenderer? = null,
+        val musicNavigationButtonRenderer: MusicNavigationButtonRenderer? = null, // navigation button in explore tab
     )
 }
