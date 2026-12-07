@@ -148,23 +148,24 @@ class YtmMixViewModel @Inject constructor(
             _uiState.update { it.copy(isLoadingSeeds = true) }
             val items = withContext(Dispatchers.IO) {
                 val artists = runCatching {
-                    musicDao.getArtistsByPlayCount()
+                    musicRepository.getAllArtistsOnce()
                         .asSequence()
                         .filter { it.name.isNotBlank() && !it.name.equals("<unknown>", ignoreCase = true) }
+                        .sortedByDescending { it.songCount }
                         .distinctBy { it.name.lowercase() }
                         .take(10)
                         .map { row ->
                             YtmMixSeedItem.ArtistSeed(
-                                id = row.channelId.ifBlank { row.name },
+                                id = row.channelId?.takeIf { it.isNotBlank() } ?: row.name,
                                 name = row.name,
-                                imageUrl = row.imageUrl
+                                imageUrl = row.effectiveImageUrl
                             )
                         }
                         .toList()
                 }.getOrDefault(emptyList()).toMutableList()
 
                 val songs = runCatching {
-                    musicDao.getRandomSongs(limit = 20)
+                    musicRepository.getRandomSongs(limit = 20)
                         .asSequence()
                         .filter { !it.youtubeId.isNullOrBlank() }
                         .distinctBy { it.youtubeId }
@@ -173,7 +174,7 @@ class YtmMixViewModel @Inject constructor(
                             YtmMixSeedItem.SongSeed(
                                 videoId = row.youtubeId!!,
                                 title = row.title,
-                                artist = row.artistName,
+                                artist = row.artist,
                                 imageUrl = row.albumArtUriString
                             )
                         }
@@ -407,7 +408,7 @@ class YtmMixViewModel @Inject constructor(
                                     }
                                     is YtmMixSeedItem.SongSeed -> {
                                         val radio = YouTube.next(WatchEndpoint(videoId = seed.videoId), followAutomixPreview = true).getOrNull()
-                                        val radioSongs = radio?.items?.filterVideo(true).orEmpty().map { it.toNativeSong() }
+                                        val radioSongs = radio?.items.orEmpty().filterVideo(true).map { it.toNativeSong() }
                                         seedSongs.addAll(radioSongs.take(12))
                                     }
                                     is YtmMixSeedItem.GenreSeed -> {

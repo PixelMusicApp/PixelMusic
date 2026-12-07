@@ -178,6 +178,7 @@ import saurav.shru.pixelmusic.innertube.YouTube
 import saurav.shru.pixelmusic.innertube.models.AlbumItem
 import saurav.shru.pixelmusic.innertube.models.ArtistItem
 import saurav.shru.pixelmusic.innertube.models.PlaylistItem
+import saurav.shru.pixelmusic.innertube.pages.HomePage
 import saurav.shru.pixelmusic.innertube.models.SongItem
 import saurav.shru.pixelmusic.innertube.models.YTItem
 import kotlin.math.PI
@@ -642,8 +643,7 @@ fun ExploreScreen(
                                         SectionHeader(
                                             title = "Top Charts • ${uiState.selectedChartCountryName}",
                                             actionLabel = "See All",
-                                            onActionClick = { navController.navigateSafely(Screen.Charts.route) },
-                                            modifier = Modifier.animateItem()
+                                            onActionClick = { navController.navigateSafely(Screen.Charts.route) }
                                         )
                                     }
                                     item(key = "inline_charts_region_bar") {
