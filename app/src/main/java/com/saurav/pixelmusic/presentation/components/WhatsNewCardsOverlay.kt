@@ -3,6 +3,8 @@
 package com.saurav.pixelmusic.presentation.components
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -12,8 +14,14 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,24 +32,17 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
@@ -51,7 +52,6 @@ import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -63,13 +63,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -84,7 +82,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
 import kotlin.math.abs
-import kotlin.math.hypot
 
 enum class WhatsNewIconType {
     WRAPPED,
@@ -140,7 +137,7 @@ private fun buildWhatsNewCards(versionName: String, rawChangelog: String?): List
         listOf(
             WhatsNewFeatureCard(
                 id = "offline_wrapped",
-                pillLabel = "NEW IN v$versionName",
+                pillLabel = "NEW",
                 title = "Pixel Wrapped",
                 description = "Relive your top tracks, favorite artists, and listening persona right inside the Offline edition.",
                 iconType = WhatsNewIconType.WRAPPED,
@@ -167,7 +164,7 @@ private fun buildWhatsNewCards(versionName: String, rawChangelog: String?): List
         listOf(
             WhatsNewFeatureCard(
                 id = "ytm_wrapped",
-                pillLabel = "NEW IN v$versionName",
+                pillLabel = "NEW",
                 title = "Pixel Wrapped",
                 description = "Your offline and YouTube Music plays come together in a rich, animated year-in-review story.",
                 iconType = WhatsNewIconType.WRAPPED,
@@ -222,7 +219,6 @@ private fun parseChangelogToCards(versionName: String, rawChangelog: String?): L
             continue
         }
 
-        // Skip header lines like "**What's New in PixelMusic**" or "## v4.5.4"
         val plainHeaderCheck = line.replace("*", "").replace("#", "").trim().lowercase()
         if (plainHeaderCheck.startsWith("what's new") ||
             (line.startsWith("#") && line.length < 40 && line.contains("v", ignoreCase = true))
@@ -238,7 +234,6 @@ private fun parseChangelogToCards(versionName: String, rawChangelog: String?): L
             .trim()
         if (cleaned.length < 6) continue
 
-        // Split "**Title:** Description" or "Title: Description"
         val boldColonSplit = Regex("""^(?:[^\p{L}\p{N}]+\s*)?\*\*(.+?)\*\*\s*(.+)$""").find(cleaned)
         val colonSplit = Regex("""^([^:]{3,44}):\s+(.+)$""").find(cleaned.replace("**", ""))
 
@@ -299,12 +294,12 @@ private fun WhatsNewCardsOverlay(
     val scope = rememberCoroutineScope()
 
     var currentIndex by remember(cards) { mutableIntStateOf(0) }
+    var lastSwipeDirection by remember(cards) { mutableIntStateOf(1) }
     var isClosing by remember { mutableStateOf(false) }
 
-    // Confident, critically-damped entrance & exit (no wobble)
-    val startOffsetY = with(density) { 48.dp.toPx() }
+    val startOffsetY = with(density) { 40.dp.toPx() }
     val cardDropOffsetY = remember { Animatable(startOffsetY) }
-    val cardScale = remember { Animatable(0.88f) }
+    val cardScale = remember { Animatable(0.90f) }
     val cardAlpha = remember { Animatable(0f) }
     val rootAlpha = remember { Animatable(0f) }
 
@@ -320,24 +315,20 @@ private fun WhatsNewCardsOverlay(
 
     LaunchedEffect(Unit) {
         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-        launch {
-            rootAlpha.animateTo(1f, animationSpec = tween(durationMillis = 240))
-        }
+        launch { rootAlpha.animateTo(1f, animationSpec = tween(durationMillis = 260)) }
         launch {
             cardDropOffsetY.animateTo(
                 targetValue = 0f,
-                animationSpec = spring(dampingRatio = 0.94f, stiffness = 380f)
+                animationSpec = spring(dampingRatio = 0.94f, stiffness = 360f)
             )
         }
         launch {
             cardScale.animateTo(
                 targetValue = 1f,
-                animationSpec = spring(dampingRatio = 0.94f, stiffness = 380f)
+                animationSpec = spring(dampingRatio = 0.94f, stiffness = 360f)
             )
         }
-        launch {
-            cardAlpha.animateTo(1f, animationSpec = tween(durationMillis = 240))
-        }
+        launch { cardAlpha.animateTo(1f, animationSpec = tween(durationMillis = 260)) }
     }
 
     LaunchedEffect(isClosing) {
@@ -357,19 +348,40 @@ private fun WhatsNewCardsOverlay(
         }
     }
 
+    val cardShape = remember {
+        AbsoluteSmoothCornerShape(
+            cornerRadiusTL = 32.dp,
+            smoothnessAsPercentTR = 60,
+            cornerRadiusTR = 32.dp,
+            smoothnessAsPercentTL = 60,
+            cornerRadiusBL = 32.dp,
+            smoothnessAsPercentBR = 60,
+            cornerRadiusBR = 32.dp,
+            smoothnessAsPercentBL = 60
+        )
+    }
+
+    // Full-screen scrim that blocks all background touches (mini player, nav bar, home screen)
     Box(
         modifier = Modifier
             .fillMaxSize()
             .zIndex(50f)
             .graphicsLayer { alpha = rootAlpha.value }
-            .background(Color.Black.copy(alpha = 0.60f)),
+            .background(Color.Black.copy(alpha = 0.64f))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {}
+            ),
         contentAlignment = Alignment.Center
     ) {
-        // Card stack centered on screen
+        val currentCard = cards.getOrNull(currentIndex)
+        val remainingCount = (cards.size - currentIndex).coerceAtLeast(0)
+
+        // Centered stacked cards container
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 24.dp)
                 .graphicsLayer {
                     translationY = cardDropOffsetY.value
                     scaleX = cardScale.value
@@ -378,111 +390,130 @@ private fun WhatsNewCardsOverlay(
                 },
             contentAlignment = Alignment.Center
         ) {
-            val visibleCards = cards.drop(currentIndex).take(3)
-            visibleCards.asReversed().forEachIndexed { reversedIdx, card ->
-                val stackPos = visibleCards.size - 1 - reversedIdx
-                key(card.id) {
-                    val dragX = remember { Animatable(0f) }
-                    var isDismissingCard by remember { mutableStateOf(false) }
-
-                    val dismissThresholdPx = with(density) { 78.dp.toPx() }
-                    val dragFraction = (abs(dragX.value) / dismissThresholdPx).coerceIn(0f, 1f)
-
-                    val targetScale = when (stackPos) {
-                        0 -> 1f - (0.04f * dragFraction)
-                        1 -> 0.94f + (0.06f * dragFraction)
-                        else -> 0.88f + (0.06f * dragFraction)
-                    }
-                    val targetOffsetY = with(density) {
-                        when (stackPos) {
-                            0 -> 0.dp.toPx()
-                            1 -> 12.dp.toPx() * (1f - dragFraction)
-                            else -> 24.dp.toPx() * (1f - dragFraction * 0.5f)
-                        }
-                    }
-                    val targetAlpha = when (stackPos) {
-                        0 -> 1f - (dragFraction * 0.28f)
-                        1 -> 0.96f
-                        else -> 0.86f
-                    }
-
-                    val cardModifier = Modifier
+            // Stack depth layer 2 (furthest back)
+            if (remainingCount > 2) {
+                Surface(
+                    modifier = Modifier
                         .width(308.dp)
                         .height(424.dp)
-                        .zIndex((10 - stackPos).toFloat())
                         .graphicsLayer {
-                            translationX = if (stackPos == 0) dragX.value else 0f
-                            translationY = targetOffsetY
-                            scaleX = targetScale
-                            scaleY = targetScale
-                            alpha = targetAlpha
-                        }
-                        .then(
-                            if (stackPos == 0 && !isDismissingCard && !isClosing) {
-                                Modifier.pointerInput(card.id) {
-                                    val velocityTracker = VelocityTracker()
-                                    detectHorizontalDragGestures(
-                                        onDragEnd = {
-                                            val vx = velocityTracker.calculateVelocity().x
-                                            scope.launch {
-                                                val shouldDismiss = abs(dragX.value) > dismissThresholdPx || abs(vx) > 550f
-                                                if (shouldDismiss) {
-                                                    isDismissingCard = true
-                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                    val dir = when {
-                                                        abs(vx) > 250f -> if (vx > 0f) 1f else -1f
-                                                        dragX.value >= 0f -> 1f
-                                                        else -> -1f
-                                                    }
-                                                    dragX.animateTo(
-                                                        targetValue = dir * 1150f,
-                                                        animationSpec = tween(durationMillis = 190, easing = FastOutSlowInEasing)
-                                                    )
-                                                    if (currentIndex + 1 >= cards.size) {
-                                                        triggerDismiss()
-                                                    } else {
-                                                        currentIndex += 1
-                                                    }
-                                                } else {
-                                                    dragX.animateTo(
-                                                        targetValue = 0f,
-                                                        animationSpec = spring(dampingRatio = 0.92f, stiffness = 460f)
-                                                    )
+                            scaleX = 0.88f
+                            scaleY = 0.88f
+                            translationY = with(density) { 26.dp.toPx() }
+                            alpha = 0.72f
+                        },
+                    shape = cardShape,
+                    color = cardContainerColor(cards[currentIndex + 2].accentIndex),
+                    tonalElevation = 0.dp,
+                    shadowElevation = 0.dp
+                ) {}
+            }
+
+            // Stack depth layer 1 (next card peeking behind)
+            if (remainingCount > 1) {
+                Surface(
+                    modifier = Modifier
+                        .width(308.dp)
+                        .height(424.dp)
+                        .graphicsLayer {
+                            scaleX = 0.94f
+                            scaleY = 0.94f
+                            translationY = with(density) { 13.dp.toPx() }
+                            alpha = 0.90f
+                        },
+                    shape = cardShape,
+                    color = cardContainerColor(cards[currentIndex + 1].accentIndex),
+                    tonalElevation = 0.dp,
+                    shadowElevation = 0.dp
+                ) {}
+            }
+
+            // Animated stack transition: outgoing card slides out on top, incoming card scales up smoothly from behind
+            AnimatedContent(
+                targetState = currentCard,
+                contentKey = { it?.id },
+                transitionSpec = {
+                    val enter = fadeIn(animationSpec = tween(320, easing = FastOutSlowInEasing)) +
+                        scaleIn(initialScale = 0.92f, animationSpec = tween(320, easing = FastOutSlowInEasing))
+
+                    val exit = slideOutHorizontally(
+                        targetOffsetX = { fullWidth -> lastSwipeDirection * fullWidth },
+                        animationSpec = tween(300, easing = FastOutSlowInEasing)
+                    ) + fadeOut(animationSpec = tween(260, easing = FastOutSlowInEasing))
+
+                    ContentTransform(
+                        targetContentEnter = enter,
+                        initialContentExit = exit,
+                        targetContentZIndex = -1f
+                    )
+                },
+                label = "WhatsNewCardStackTransition"
+            ) { card ->
+                if (card != null) {
+                    val dragX = remember(card.id) { Animatable(0f) }
+                    val dismissThresholdPx = with(density) { 68.dp.toPx() }
+
+                    WhatsNewExpressiveCard(
+                        card = card,
+                        index = currentIndex,
+                        totalCount = cards.size,
+                        cardShape = cardShape,
+                        modifier = Modifier
+                            .width(308.dp)
+                            .height(424.dp)
+                            .graphicsLayer {
+                                translationX = dragX.value
+                            }
+                            .pointerInput(card.id) {
+                                val velocityTracker = VelocityTracker()
+                                detectHorizontalDragGestures(
+                                    onDragEnd = {
+                                        val vx = velocityTracker.calculateVelocity().x
+                                        scope.launch {
+                                            val shouldDismiss = abs(dragX.value) > dismissThresholdPx || abs(vx) > 450f
+                                            if (shouldDismiss && !isClosing) {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                lastSwipeDirection = when {
+                                                    abs(vx) > 200f -> if (vx > 0f) 1 else -1
+                                                    dragX.value >= 0f -> 1
+                                                    else -> -1
                                                 }
-                                            }
-                                        },
-                                        onDragCancel = {
-                                            scope.launch {
+                                                if (currentIndex + 1 >= cards.size) {
+                                                    triggerDismiss()
+                                                } else {
+                                                    currentIndex += 1
+                                                }
+                                            } else {
                                                 dragX.animateTo(
                                                     targetValue = 0f,
                                                     animationSpec = spring(dampingRatio = 0.92f, stiffness = 460f)
                                                 )
                                             }
-                                        },
-                                        onHorizontalDrag = { change, dragAmount ->
-                                            change.consume()
-                                            velocityTracker.addPosition(change.uptimeMillis, change.position)
-                                            scope.launch {
-                                                dragX.snapTo(dragX.value + dragAmount)
-                                            }
                                         }
-                                    )
-                                }
-                            } else Modifier
-                        )
-
-                    WhatsNewExpressiveCard(
-                        card = card,
-                        index = currentIndex + stackPos,
-                        totalCount = cards.size,
-                        showSwipeHint = stackPos == 0,
-                        modifier = cardModifier
+                                    },
+                                    onDragCancel = {
+                                        scope.launch {
+                                            dragX.animateTo(
+                                                targetValue = 0f,
+                                                animationSpec = spring(dampingRatio = 0.92f, stiffness = 460f)
+                                            )
+                                        }
+                                    },
+                                    onHorizontalDrag = { change, dragAmount ->
+                                        change.consume()
+                                        velocityTracker.addPosition(change.uptimeMillis, change.position)
+                                        scope.launch {
+                                            dragX.snapTo(dragX.value + dragAmount)
+                                        }
+                                    }
+                                )
+                            }
                     )
                 }
             }
         }
 
-        // Bottom Skip All pill + card counter
+        // Bottom Skip pill + progress dots
         Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -538,18 +569,26 @@ private fun WhatsNewCardsOverlay(
 }
 
 @Composable
+private fun cardContainerColor(accentIndex: Int): Color = when (accentIndex % 3) {
+    0 -> MaterialTheme.colorScheme.primaryContainer
+    1 -> MaterialTheme.colorScheme.tertiaryContainer
+    else -> MaterialTheme.colorScheme.secondaryContainer
+}
+
+@Composable
 private fun WhatsNewExpressiveCard(
     card: WhatsNewFeatureCard,
     index: Int,
     totalCount: Int,
-    showSwipeHint: Boolean,
+    cardShape: Shape,
     modifier: Modifier = Modifier
 ) {
     val containerColor: Color
     val onContainerColor: Color
     val pillBgColor: Color
     val pillTextColor: Color
-    val heroShape: Shape
+    val cornerShapeTopRight: Shape
+    val cornerShapeBottomLeft: Shape
 
     when (card.accentIndex % 3) {
         0 -> {
@@ -557,44 +596,45 @@ private fun WhatsNewExpressiveCard(
             onContainerColor = MaterialTheme.colorScheme.onPrimaryContainer
             pillBgColor = MaterialTheme.colorScheme.primary
             pillTextColor = MaterialTheme.colorScheme.onPrimary
-            heroShape = MaterialShapes.Cookie9Sided.toShape()
+            cornerShapeTopRight = MaterialShapes.Cookie9Sided.toShape()
+            cornerShapeBottomLeft = MaterialShapes.Sunny.toShape()
         }
         1 -> {
             containerColor = MaterialTheme.colorScheme.tertiaryContainer
             onContainerColor = MaterialTheme.colorScheme.onTertiaryContainer
             pillBgColor = MaterialTheme.colorScheme.tertiary
             pillTextColor = MaterialTheme.colorScheme.onTertiary
-            heroShape = MaterialShapes.Sunny.toShape()
+            cornerShapeTopRight = MaterialShapes.Sunny.toShape()
+            cornerShapeBottomLeft = MaterialShapes.Clover4Leaf.toShape()
         }
         else -> {
             containerColor = MaterialTheme.colorScheme.secondaryContainer
             onContainerColor = MaterialTheme.colorScheme.onSecondaryContainer
             pillBgColor = MaterialTheme.colorScheme.secondary
             pillTextColor = MaterialTheme.colorScheme.onSecondary
-            heroShape = MaterialShapes.Clover4Leaf.toShape()
+            cornerShapeTopRight = MaterialShapes.Clover4Leaf.toShape()
+            cornerShapeBottomLeft = MaterialShapes.Cookie9Sided.toShape()
         }
     }
 
-    val infiniteTransition = rememberInfiniteTransition(label = "whats_new_hero_spin")
-    val slowRotate by infiniteTransition.animateFloat(
+    val infiniteTransition = rememberInfiniteTransition(label = "whats_new_bg_shapes")
+    val cwRotate by infiniteTransition.animateFloat(
         initialValue = 0f,
         targetValue = 360f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 22000, easing = LinearEasing),
+            animation = tween(durationMillis = 28000, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
-        label = "whats_new_shape_rotate"
+        label = "whats_new_cw_rotate"
     )
-
-    val cardShape = AbsoluteSmoothCornerShape(
-        cornerRadiusTL = 32.dp,
-        smoothnessAsPercentTR = 60,
-        cornerRadiusTR = 32.dp,
-        smoothnessAsPercentTL = 60,
-        cornerRadiusBL = 32.dp,
-        smoothnessAsPercentBR = 60,
-        cornerRadiusBR = 32.dp,
-        smoothnessAsPercentBL = 60
+    val ccwRotate by infiniteTransition.animateFloat(
+        initialValue = 360f,
+        targetValue = 0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 34000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "whats_new_ccw_rotate"
     )
 
     Surface(
@@ -604,147 +644,126 @@ private fun WhatsNewExpressiveCard(
         tonalElevation = 0.dp,
         shadowElevation = 0.dp
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(22.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            // Top row: Feature Pill + Card Index Pill
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Surface(
-                    shape = CircleShape,
-                    color = pillBgColor
-                ) {
-                    Text(
-                        text = card.pillLabel.uppercase(),
-                        fontFamily = GoogleSansRounded,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 11.sp,
-                        letterSpacing = 0.8.sp,
-                        maxLines = 1,
-                        softWrap = false,
-                        color = pillTextColor,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                    )
-                }
-
-                Surface(
-                    shape = CircleShape,
-                    color = onContainerColor.copy(alpha = 0.12f)
-                ) {
-                    Text(
-                        text = "${index + 1} / $totalCount",
-                        fontFamily = GoogleSansRounded,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 12.sp,
-                        color = onContainerColor,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                    )
-                }
-            }
-
-            // Expressive Hero Media or Material Shape Artwork
+        Box(modifier = Modifier.fillMaxSize()) {
+            // Top-right expressive Material shape in the background
             Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .height(150.dp)
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(onContainerColor.copy(alpha = 0.08f)),
-                contentAlignment = Alignment.Center
+                    .align(Alignment.TopEnd)
+                    .offset(x = 46.dp, y = (-42).dp)
+                    .size(164.dp)
+                    .graphicsLayer { rotationZ = cwRotate }
+                    .clip(cornerShapeTopRight)
+                    .background(pillBgColor.copy(alpha = 0.14f))
+            )
+
+            // Bottom-left expressive Material shape in the background
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .offset(x = (-52).dp, y = 52.dp)
+                    .size(180.dp)
+                    .graphicsLayer { rotationZ = ccwRotate }
+                    .clip(cornerShapeBottomLeft)
+                    .background(pillBgColor.copy(alpha = 0.12f))
+            )
+
+            // Foreground content
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(24.dp),
+                verticalArrangement = Arrangement.SpaceBetween
             ) {
-                if (!card.imageUrl.isNullOrBlank()) {
-                    SmartImage(
-                        model = card.imageUrl,
-                        contentDescription = card.title,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .size(104.dp)
-                            .graphicsLayer { rotationZ = slowRotate }
-                            .clip(heroShape)
-                            .background(pillBgColor.copy(alpha = 0.22f))
-                    )
-                    Box(
-                        modifier = Modifier
-                            .size(64.dp)
-                            .clip(CircleShape)
-                            .background(pillBgColor),
-                        contentAlignment = Alignment.Center
+                // Top row: Feature Pill + Card Index Pill
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = pillBgColor
                     ) {
-                        Icon(
-                            imageVector = iconForWhatsNewType(card.iconType),
-                            contentDescription = null,
-                            tint = pillTextColor,
-                            modifier = Modifier.size(32.dp)
+                        Text(
+                            text = card.pillLabel.uppercase(),
+                            fontFamily = GoogleSansRounded,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 11.sp,
+                            letterSpacing = 0.8.sp,
+                            maxLines = 1,
+                            softWrap = false,
+                            color = pillTextColor,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        )
+                    }
+
+                    Surface(
+                        shape = CircleShape,
+                        color = onContainerColor.copy(alpha = 0.12f)
+                    ) {
+                        Text(
+                            text = "${index + 1} / $totalCount",
+                            fontFamily = GoogleSansRounded,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            softWrap = false,
+                            color = onContainerColor,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                         )
                     }
                 }
-            }
 
-            // Big Expressive Header + Description
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    text = card.title,
-                    fontFamily = GoogleSansRounded,
-                    fontWeight = FontWeight.ExtraBold,
-                    fontSize = 23.sp,
-                    lineHeight = 27.sp,
-                    color = onContainerColor,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = card.description,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontSize = 14.5.sp,
-                    lineHeight = 21.sp,
-                    color = onContainerColor.copy(alpha = 0.86f),
-                    maxLines = 5,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+                // Big Expressive Header + Description centered cleanly
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Text(
+                        text = card.title,
+                        fontFamily = GoogleSansRounded,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 27.sp,
+                        lineHeight = 32.sp,
+                        color = onContainerColor,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(modifier = Modifier.height(14.dp))
+                    Text(
+                        text = card.description,
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontSize = 15.5.sp,
+                        lineHeight = 23.sp,
+                        color = onContainerColor.copy(alpha = 0.88f),
+                        maxLines = 7,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
 
-            // Subtle swipe hint pill (only on top card so nothing peeks through)
-            Row(
-                modifier = Modifier.graphicsLayer { alpha = if (showSwipeHint) 1f else 0f },
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.PlayArrow,
-                    contentDescription = null,
-                    tint = onContainerColor.copy(alpha = 0.55f),
-                    modifier = Modifier.size(15.dp)
-                )
-                Text(
-                    text = "Swipe to continue",
-                    fontFamily = GoogleSansRounded,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    color = onContainerColor.copy(alpha = 0.58f)
-                )
+                // Bottom swipe hint
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PlayArrow,
+                        contentDescription = null,
+                        tint = onContainerColor.copy(alpha = 0.55f),
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Text(
+                        text = "Swipe to continue",
+                        fontFamily = GoogleSansRounded,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        color = onContainerColor.copy(alpha = 0.58f)
+                    )
+                }
             }
         }
     }
-}
-
-private fun iconForWhatsNewType(type: WhatsNewIconType): ImageVector = when (type) {
-    WhatsNewIconType.WRAPPED -> Icons.Rounded.Star
-    WhatsNewIconType.SPARKLES -> Icons.Rounded.Star
-    WhatsNewIconType.MUSIC_NOTE -> Icons.Rounded.PlayArrow
-    WhatsNewIconType.WAVEFORM -> Icons.Rounded.Favorite
-    WhatsNewIconType.PALETTE -> Icons.Rounded.Refresh
-    WhatsNewIconType.ROCKET -> Icons.Rounded.Share
 }
