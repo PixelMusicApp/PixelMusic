@@ -101,6 +101,7 @@ fun LibraryActionRow(
     showLocateButton: Boolean = false,
     showImportButton: Boolean = true,
     isPlaylistTab: Boolean,
+    isPlaylistsGridView: Boolean = false,
     onImportM3uClick: () -> Unit = {},
     isFoldersTab: Boolean,
     modifier: Modifier = Modifier,
@@ -205,23 +206,27 @@ fun LibraryActionRow(
                             modifier = Modifier.height(genHeight)
                         ) {
                             AnimatedContent(
-                                targetState = isPlaylistTab,
+                                targetState = isPlaylistTab to isPlaylistsGridView,
                                 transitionSpec = {
                                     (fadeIn(animationSpec = tween(180, delayMillis = 40)) + scaleIn(initialScale = 0.88f, animationSpec = tween(180, delayMillis = 40)))
                                         .togetherWith(fadeOut(animationSpec = tween(120)) + scaleOut(targetScale = 0.88f, animationSpec = tween(120)))
                                 },
                                 label = "mainActionLabel"
-                            ) { isPlaylist ->
-                                val iconRes = if (isPlaylist) R.drawable.rounded_playlist_add_24 else R.drawable.rounded_shuffle_24
-                                val text = if (isPlaylist) {
-                                    stringResource(R.string.library_action_new)
-                                } else {
-                                    stringResource(R.string.shortcut_shuffle_short)
+                            ) { (isPlaylist, isGrid) ->
+                                val iconRes = when {
+                                    isPlaylist && isGrid -> R.drawable.rounded_view_list_24
+                                    isPlaylist -> R.drawable.rounded_view_module_24
+                                    else -> R.drawable.rounded_shuffle_24
                                 }
-                                val contentDesc = if (isPlaylist) {
-                                    stringResource(R.string.cd_create_new_playlist)
-                                } else {
-                                    stringResource(R.string.cd_shuffle_play)
+                                val text = when {
+                                    isPlaylist && isGrid -> "Card view"
+                                    isPlaylist -> "Grid view"
+                                    else -> stringResource(R.string.shortcut_shuffle_short)
+                                }
+                                val contentDesc = when {
+                                    isPlaylist && isGrid -> "Switch playlists to card view"
+                                    isPlaylist -> "Switch playlists to grid view"
+                                    else -> stringResource(R.string.cd_shuffle_play)
                                 }
 
                                 Row(

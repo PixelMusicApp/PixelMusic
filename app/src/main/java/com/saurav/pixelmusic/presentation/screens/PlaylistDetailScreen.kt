@@ -54,7 +54,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.filled.Clear
-import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Add
@@ -808,35 +807,6 @@ fun PlaylistDetailScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        val isRemoteYtmPlaylist = !com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION &&
-                            !isFolderPlaylist &&
-                            (currentPlaylist.id.startsWith("yt_") ||
-                                currentPlaylist.id.startsWith("VL") ||
-                                currentPlaylist.id.startsWith("PL") ||
-                                currentPlaylist.id.startsWith("RD") ||
-                                currentPlaylist.source == "YOUTUBE")
-                        if (isRemoteYtmPlaylist) {
-                            FilledTonalIconButton(
-                                modifier = Modifier.size(42.dp),
-                                colors = IconButtonDefaults.filledIconButtonColors(
-                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.82f),
-                                    contentColor = MaterialTheme.colorScheme.onSurface
-                                ),
-                                onClick = { playlistViewModel.toggleSavePlaylistToYtmLibrary(currentPlaylist.id) }
-                            ) {
-                                if (uiState.isCurrentPlaylistSavedToYtm) {
-                                    Icon(
-                                        painter = painterResource(R.drawable.round_favorite_24),
-                                        contentDescription = "Remove playlist from YouTube Music library"
-                                    )
-                                } else {
-                                    Icon(
-                                        imageVector = Icons.Filled.FavoriteBorder,
-                                        contentDescription = "Save playlist to YouTube Music library"
-                                    )
-                                }
-                            }
-                        }
                         FilledTonalIconButton(
                             modifier = Modifier.size(42.dp),
                             colors = IconButtonDefaults.filledIconButtonColors(
