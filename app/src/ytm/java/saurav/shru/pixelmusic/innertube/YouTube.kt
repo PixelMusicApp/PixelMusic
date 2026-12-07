@@ -704,7 +704,7 @@ suspend fun artist(browseId: String): Result<ArtistPage> = runCatching {
     }
 
     suspend fun playlist(playlistId: String): Result<PlaylistPage> = runCatching {
-        val browseId = if (playlistId.startsWith("VL")) playlistId else "VL$playlistId"
+        val browseId = if (playlistId.startsWith("VL") || playlistId.startsWith("MPSP")) playlistId else "VL$playlistId"
         val response = innerTube.browse(
             client = WEB_REMIX,
             browseId = browseId,
@@ -911,8 +911,159 @@ suspend fun artist(browseId: String): Result<ArtistPage> = runCatching {
     }
 
 
-    suspend fun browse(browseId: String, params: String? = null): Result<BrowseResult> = runCatching {
-        val response = innerTube.browse(WEB_REMIX, browseId = browseId, params = params, forceAnonymous = true).body<BrowseResponse>()
+    data class PodcastsPage(
+        val savedShows: List<PlaylistItem>,
+        val savedEpisodes: List<SongItem>,
+        val channels: List<ArtistItem>,
+        val browseSections: List<BrowseResult.Item>,
+        val categories: List<MoodCategoryItem>,
+    )
+
+    suspend fun podcasts(): Result<PodcastsPage> = runCatching {
+        val loggedIn = hasLoginCookie()
+        val response = innerTube.browse(
+            client = WEB_REMIX,
+            browseId = "FEmusic_podcasts",
+            setLogin = loggedIn,
+            forceAnonymous = !loggedIn
+        ).body<BrowseResponse>()
+
+        val sectionContents = response.contents?.singleColumnBrowseResultsRenderer?.tabs?.firstOrNull()
+            ?.tabRenderer?.content?.sectionListRenderer?.contents.orEmpty()
+
+        val browseSections = mutableListOf<BrowseResult.Item>()
+        val categories = mutableListOf<MoodCategoryItem>()
+        val channels = mutableListOf<ArtistItem>()
+
+        sectionContents.forEach { content ->
+            content.gridRenderer?.let { grid ->
+                val title = grid.header?.gridHeaderRenderer?.title?.runs?.firstOrNull()?.text
+                val navButtons = grid.items.mapNotNull { it.musicNavigationButtonRenderer }
+                navButtons.forEach { navBtn ->
+                    val catTitle = navBtn.buttonText.runs?.firstOrNull()?.text?.trim() ?: return@forEach
+                    val endpoint = navBtn.clickCommand.browseEndpoint ?: return@forEach
+                    categories.add(
+                        MoodCategoryItem(
+                            title = catTitle,
+                            stripeColor = navBtn.solid?.leftStripeColor,
+                            browseId = endpoint.browseId,
+                            params = endpoint.params
+                        )
+                    )
+                }
+                val items = grid.items.mapNotNull { it.musicTwoRowItemRenderer?.let { r -> convertMusicTwoRowItem(r) } }
+                if (items.isNotEmpty()) {
+                    browseSections.add(BrowseResult.Item(title = title, items = items))
+                }
+            }
+            content.musicCarouselShelfRenderer?.let { shelf ->
+                val title = shelf.header?.musicCarouselShelfBasicHeaderRenderer?.title?.runs?.firstOrNull()?.text
+                shelf.contents.mapNotNull { it.musicNavigationButtonRenderer }.forEach { navBtn ->
+                    val catTitle = navBtn.buttonText.runs?.firstOrNull()?.text?.trim() ?: return@forEach
+                    val endpoint = navBtn.clickCommand.browseEndpoint ?: return@forEach
+                    categories.add(
+                        MoodCategoryItem(
+                            title = catTitle,
+                            stripeColor = navBtn.solid?.leftStripeColor,
+                            browseId = endpoint.browseId,
+                            params = endpoint.params
+                        )
+                    )
+                }
+                val items = shelf.contents.mapNotNull { item ->
+                    item.musicTwoRowItemRenderer?.let { convertMusicTwoRowItem(it) }
+                        ?: item.musicResponsiveListItemRenderer?.let { convertToChartItem(it) }
+                }
+                if (items.isNotEmpty()) {
+                    browseSections.add(BrowseResult.Item(title = title, items = items))
+                }
+            }
+            content.musicShelfRenderer?.let { shelf ->
+                val title = shelf.title?.runs?.firstOrNull()?.text
+                val items = shelf.contents?.mapNotNull { it.musicResponsiveListItemRenderer }
+                    ?.mapNotNull { convertToChartItem(it) }.orEmpty()
+                if (items.isNotEmpty()) {
+                    browseSections.add(BrowseResult.Item(title = title, items = items))
+                }
+            }
+        }
+
+        // Extract any channels present in browse sections
+        browseSections.flatMap { it.items }.filterIsInstance<ArtistItem>().forEach { artist ->
+            if (channels.none { it.id == artist.id }) channels.add(artist)
+        }
+
+        val savedShows = mutableListOf<PlaylistItem>()
+        val savedEpisodes = mutableListOf<SongItem>()
+        if (loggedIn) {
+            val libItems = runCatching {
+                library("FEmusic_library_non_music_audio").getOrNull()?.items.orEmpty()
+            }.getOrDefault(emptyList())
+            libItems.forEach { item ->
+                when (item) {
+                    is PlaylistItem -> if (savedShows.none { it.id == item.id }) savedShows.add(item)
+                    is ArtistItem -> if (channels.none { it.id == item.id }) channels.add(item)
+                    is SongItem -> if (savedEpisodes.none { it.id == item.id }) savedEpisodes.add(item)
+                    else -> Unit
+                }
+            }
+            val episodesForLater = runCatching {
+                playlist("SE").getOrNull()?.songs.orEmpty()
+            }.getOrDefault(emptyList())
+            episodesForLater.forEach { ep ->
+                if (savedEpisodes.none { it.id == ep.id }) savedEpisodes.add(ep)
+            }
+        }
+
+        // Also surface podcast channel links from show authors if they have UC browseIds
+        (savedShows + browseSections.flatMap { it.items }.filterIsInstance<PlaylistItem>()).forEach { show ->
+            val author = show.author
+            if (author != null && !author.id.isNullOrBlank() && author.id.startsWith("UC")) {
+                if (channels.none { it.id == author.id }) {
+                    channels.add(
+                        ArtistItem(
+                            id = author.id,
+                            title = author.name,
+                            thumbnail = show.thumbnail,
+                            shuffleEndpoint = null,
+                            radioEndpoint = null
+                        )
+                    )
+                }
+            }
+        }
+
+        // Fallback to real FILTER_PODCAST / FILTER_EPISODE only if FEmusic_podcasts returned empty
+        if (browseSections.isEmpty() && savedShows.isEmpty()) {
+            val showsFallback = search("podcast", SearchFilter.FILTER_PODCAST).getOrNull()
+                ?.items?.filterIsInstance<PlaylistItem>().orEmpty()
+            val episodesFallback = search("podcast", SearchFilter.FILTER_EPISODE).getOrNull()
+                ?.items?.filterIsInstance<SongItem>().orEmpty()
+            if (showsFallback.isNotEmpty()) {
+                browseSections.add(BrowseResult.Item("Popular shows", showsFallback))
+            }
+            if (episodesFallback.isNotEmpty()) {
+                browseSections.add(BrowseResult.Item("Popular episodes", episodesFallback))
+            }
+        }
+
+        PodcastsPage(
+            savedShows = savedShows,
+            savedEpisodes = savedEpisodes,
+            channels = channels.distinctBy { it.id },
+            browseSections = browseSections,
+            categories = categories.distinctBy { "${it.browseId}_${it.params}" },
+        )
+    }
+
+    suspend fun browse(browseId: String, params: String? = null, setLogin: Boolean = false): Result<BrowseResult> = runCatching {
+        val response = innerTube.browse(
+            WEB_REMIX,
+            browseId = browseId,
+            params = params,
+            setLogin = setLogin,
+            forceAnonymous = !setLogin
+        ).body<BrowseResponse>()
         val browseItems = response.contents?.singleColumnBrowseResultsRenderer?.tabs?.firstOrNull()?.tabRenderer?.content?.sectionListRenderer?.contents?.mapNotNull { content ->
             when {
                 content.gridRenderer != null -> {
@@ -1478,16 +1629,19 @@ suspend fun artist(browseId: String): Result<ArtistPage> = runCatching {
                     )
                 }
                 renderer.isPlaylist || renderer.navigationEndpoint.browseEndpoint?.browseId?.let {
-                    it.startsWith("VL") || it.startsWith("PL") || it.startsWith("RD")
+                    it.startsWith("VL") || it.startsWith("PL") || it.startsWith("RD") || it.startsWith("MPSP")
                 } == true -> {
-                    val playlistId = renderer.navigationEndpoint.browseEndpoint?.browseId?.removePrefix("VL") ?: return null
-                    val authorName = renderer.subtitle?.runs?.firstOrNull()?.text
+                    val rawId = renderer.navigationEndpoint.browseEndpoint?.browseId ?: return null
+                    val playlistId = if (rawId.startsWith("VL")) rawId.removePrefix("VL") else rawId
+                    val authorRun = renderer.subtitle?.runs?.firstOrNull()
+                    val authorName = authorRun?.text
+                    val authorId = authorRun?.navigationEndpoint?.browseEndpoint?.browseId
                     val playEndpoint = renderer.thumbnailOverlay?.musicItemThumbnailOverlayRenderer?.content
                         ?.musicPlayButtonRenderer?.playNavigationEndpoint?.watchPlaylistEndpoint
                     PlaylistItem(
                         id = playlistId,
                         title = title,
-                        author = authorName?.let { Artist(name = it, id = null) },
+                        author = authorName?.let { Artist(name = it, id = authorId) },
                         songCountText = renderer.subtitle?.runs?.lastOrNull()?.text,
                         thumbnail = thumbnail,
                         playEndpoint = playEndpoint,
@@ -1495,7 +1649,7 @@ suspend fun artist(browseId: String): Result<ArtistPage> = runCatching {
                         radioEndpoint = null
                     )
                 }
-                renderer.isArtist -> {
+                renderer.isArtist || renderer.navigationEndpoint.browseEndpoint?.browseId?.startsWith("UC") == true -> {
                     val browseId = renderer.navigationEndpoint.browseEndpoint?.browseId ?: return null
                     ArtistItem(
                         id = browseId,

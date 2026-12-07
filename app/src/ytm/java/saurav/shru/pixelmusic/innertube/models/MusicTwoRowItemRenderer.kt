@@ -35,12 +35,16 @@ data class MusicTwoRowItemRenderer(
     val isSong: Boolean
         get() = navigationEndpoint.endpoint is WatchEndpoint
     val isPlaylist: Boolean
-        get() =
-            navigationEndpoint.browseEndpoint
+        get() {
+            val browseId = navigationEndpoint.browseEndpoint?.browseId
+            val pageType = navigationEndpoint.browseEndpoint
                 ?.browseEndpointContextSupportedConfigs
                 ?.browseEndpointContextMusicConfig
-                ?.pageType ==
-                MUSIC_PAGE_TYPE_PLAYLIST
+                ?.pageType
+            return pageType == MUSIC_PAGE_TYPE_PLAYLIST ||
+                pageType == "MUSIC_PAGE_TYPE_PODCAST_SHOW_DETAIL_PAGE" ||
+                browseId?.startsWith("MPSP") == true
+        }
     val isAlbum: Boolean
         get() =
             navigationEndpoint.browseEndpoint
@@ -54,10 +58,13 @@ data class MusicTwoRowItemRenderer(
                     ?.pageType ==
                 MUSIC_PAGE_TYPE_AUDIOBOOK
     val isArtist: Boolean
-        get() =
-            navigationEndpoint.browseEndpoint
+        get() {
+            val pageType = navigationEndpoint.browseEndpoint
                 ?.browseEndpointContextSupportedConfigs
                 ?.browseEndpointContextMusicConfig
-                ?.pageType ==
-                MUSIC_PAGE_TYPE_ARTIST
+                ?.pageType
+            return pageType == MUSIC_PAGE_TYPE_ARTIST ||
+                pageType == "MUSIC_PAGE_TYPE_USER_CHANNEL" ||
+                pageType == "MUSIC_PAGE_TYPE_NON_MUSIC_AUDIO_CHANNEL"
+        }
 }

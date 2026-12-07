@@ -465,10 +465,11 @@ class ExploreViewModel @Inject constructor(
                         }
 
                         val podcastsDeferred = async {
-                            YouTube.browse("FEmusic_podcasts").getOrNull()
-                                ?.items?.flatMap { it.items }
-                                ?.filterIsInstance<PlaylistItem>()
-                                .orEmpty()
+                            val page = YouTube.podcasts().getOrNull()
+                            val combined = (page?.savedShows.orEmpty() +
+                                page?.browseSections.orEmpty().flatMap { it.items }.filterIsInstance<PlaylistItem>())
+                                .distinctBy { it.id }
+                            combined
                         }
 
                         val deepCutsDeferred = async {
@@ -809,26 +810,31 @@ class ExploreViewModel @Inject constructor(
             try {
                 val sections = withContext(Dispatchers.IO) {
                     if (mood.equals("Podcasts", ignoreCase = true)) {
-                        coroutineScope {
-                            val showsDef = async {
-                                YouTube.search("podcast", YouTube.SearchFilter.FILTER_FEATURED_PLAYLIST)
-                                    .getOrNull()?.items?.filterIsInstance<PlaylistItem>().orEmpty()
-                            }
-                            val episodesDef = async {
-                                YouTube.search("podcast episode", YouTube.SearchFilter.FILTER_VIDEO)
-                                    .getOrNull()?.items?.filterIsInstance<SongItem>().orEmpty()
-                            }
-                            val communityDef = async {
-                                YouTube.search("top podcasts", YouTube.SearchFilter.FILTER_COMMUNITY_PLAYLIST)
-                                    .getOrNull()?.items?.filterIsInstance<PlaylistItem>().orEmpty()
-                            }
-                            val shows = showsDef.await()
-                            val episodes = episodesDef.await()
-                            val comm = communityDef.await()
-                            buildList {
-                                if (shows.isNotEmpty()) add(HomePage.Section("Featured Podcast Shows", null, null, null, shows))
-                                if (episodes.isNotEmpty()) add(HomePage.Section("Latest Podcast Episodes", null, null, null, episodes))
-                                if (comm.isNotEmpty()) add(HomePage.Section("Community Audio Series", null, null, null, comm))
+                        val page = YouTube.podcasts().getOrNull()
+                        buildList {
+                            if (page != null) {
+                                if (page.savedShows.isNotEmpty()) {
+                                    add(HomePage.Section("Your Podcast Shows", "From your YouTube Music Account", null, null, page.savedShows))
+                                }
+                                if (page.savedEpisodes.isNotEmpty()) {
+                                    add(HomePage.Section("Episodes for Later", "From your YouTube Music Account", null, null, page.savedEpisodes))
+                                }
+                                if (page.channels.isNotEmpty()) {
+                                    add(HomePage.Section("Podcast Channels", null, null, null, page.channels))
+                                }
+                                page.browseSections.forEach { sec ->
+                                    if (sec.items.isNotEmpty()) {
+                                        add(
+                                            HomePage.Section(
+                                                title = sec.title ?: "Podcasts",
+                                                label = null,
+                                                thumbnail = null,
+                                                endpoint = null,
+                                                items = sec.items
+                                            )
+                                        )
+                                    }
+                                }
                             }
                         }
                     } else {
