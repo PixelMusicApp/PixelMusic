@@ -73,9 +73,15 @@ class ArtworkSingleFlightInterceptor(
             return chain.proceed(originalRequest)
         }
 
-        val effectiveQuality = SmartImageCache.getEffectiveQuality()
-        var optimizedUrl = ThumbnailUrlUtils.optimizeArtworkUrl(rawUrl, effectiveQuality) ?: rawUrl
-        var canonicalKey = ThumbnailUrlUtils.getCanonicalArtworkDiskCacheKey(optimizedUrl, effectiveQuality)
+        // Respect explicit quality tier encoded by showcase/browse (360p LOW) vs Now Playing/Notification (user preference).
+        val requestedQuality = when {
+            originalRequest.diskCacheKey?.endsWith("_q${AlbumArtQuality.LOW.maxSize}") == true -> AlbumArtQuality.LOW
+            originalRequest.diskCacheKey?.endsWith("_q${AlbumArtQuality.HIGH.maxSize}") == true -> AlbumArtQuality.HIGH
+            rawUrl.contains("=w360") || rawUrl.contains("=s360") || rawUrl.contains("/w360") || rawUrl.contains("hqdefault") -> AlbumArtQuality.LOW
+            else -> SmartImageCache.getEffectiveQuality()
+        }
+        var optimizedUrl = ThumbnailUrlUtils.optimizeArtworkUrl(rawUrl, requestedQuality) ?: rawUrl
+        var canonicalKey = ThumbnailUrlUtils.getCanonicalArtworkDiskCacheKey(optimizedUrl, requestedQuality)
             ?: optimizedUrl
 
         // Fast path on canonical memory key before touching DiskCache or acquiring a per-key Mutex.
@@ -90,20 +96,18 @@ class ArtworkSingleFlightInterceptor(
             return chain.proceed(fastRequest)
         }
 
-        // If the requested quality tier isn't cached on disk yet, reuse any already-cached tier
-        // (e.g. reuse 720p on mobile data or 360p on Wi-Fi) to avoid re-downloading the same artwork.
+        // For LOW-tier showcase requests, reuse an already-cached HIGH-tier file on disk if available
+        // to avoid a redundant download. Never downgrade an explicit HIGH request to a cached LOW file.
         val diskCache = loader?.diskCache
-        if (diskCache != null && !hasDiskSnapshot(diskCache, canonicalKey)) {
-            val fallbackQualities = listOf(AlbumArtQuality.HIGH, AlbumArtQuality.LOW)
-                .filter { it != effectiveQuality }
-            for (altQuality in fallbackQualities) {
-                val altUrl = ThumbnailUrlUtils.optimizeArtworkUrl(rawUrl, altQuality) ?: rawUrl
-                val altKey = ThumbnailUrlUtils.getCanonicalArtworkDiskCacheKey(altUrl, altQuality) ?: altUrl
-                if (hasDiskSnapshot(diskCache, altKey)) {
-                    optimizedUrl = altUrl
-                    canonicalKey = altKey
-                    break
-                }
+        if (diskCache != null &&
+            requestedQuality == AlbumArtQuality.LOW &&
+            !hasDiskSnapshot(diskCache, canonicalKey)
+        ) {
+            val highUrl = ThumbnailUrlUtils.optimizeArtworkUrl(rawUrl, AlbumArtQuality.HIGH) ?: rawUrl
+            val highKey = ThumbnailUrlUtils.getCanonicalArtworkDiskCacheKey(highUrl, AlbumArtQuality.HIGH) ?: highUrl
+            if (hasDiskSnapshot(diskCache, highKey)) {
+                optimizedUrl = highUrl
+                canonicalKey = highKey
             }
         }
 

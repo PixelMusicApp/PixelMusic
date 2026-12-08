@@ -29,6 +29,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.Alignment
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.unit.dp
+import coil.imageLoader
 import coil.compose.AsyncImage
 import coil.compose.AsyncImagePainter
 import coil.request.CachePolicy
@@ -82,6 +83,7 @@ fun SmartImage(
     placeholderModel: Any? = null,
     placeHolderBackgroundColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
     isThumbnail: Boolean = false,
+    usePreferredQuality: Boolean = (targetSize == Size.ORIGINAL),
     onState: ((AsyncImagePainter.State) -> Unit)? = null
 ) {
     val context = LocalContext.current
@@ -132,8 +134,11 @@ fun SmartImage(
         else -> null
     }
 
-    // Snapshot effective quality per model so async preference updates never trigger mass thumbnail reloads
-    val effectiveQuality = remember(rawModelString) { SmartImageCache.getEffectiveQuality() }
+    // Two-tier artwork quality: browse/showcase/list/mini-player surfaces default to fast 360p (LOW),
+    // while full-resolution Now Playing / AOD surfaces opt into the user's preferred quality tier.
+    val effectiveQuality = remember(rawModelString, usePreferredQuality) {
+        if (usePreferredQuality) SmartImageCache.getEffectiveQuality() else AlbumArtQuality.LOW
+    }
 
     // When callers omit targetSize (DefaultSmartImageSize), let Coil's ConstraintsSizeResolver decode
     // at the actual Composable layout bounds instead of forcing 720p/1280p LOS bitmaps for every small card.
@@ -184,9 +189,16 @@ fun SmartImage(
             val diskKey = optimizedModel.diskCacheKey
                 ?: ThumbnailUrlUtils.getCanonicalArtworkDiskCacheKey(optimizedModel.data.toString(), effectiveQuality)
                 ?: optimizedModel.data.toString()
+            val placeholderKey = if (effectiveQuality != AlbumArtQuality.LOW && rawModelString != null &&
+                context.imageLoader.memoryCache?.get(coil.memory.MemoryCache.Key(diskKey)) == null
+            ) {
+                ThumbnailUrlUtils.getCanonicalArtworkDiskCacheKey(rawModelString, AlbumArtQuality.LOW) ?: diskKey
+            } else {
+                diskKey
+            }
             optimizedModel.newBuilder(context)
                 .diskCacheKey(diskKey)
-                .placeholderMemoryCacheKey(diskKey)
+                .placeholderMemoryCacheKey(placeholderKey)
                 .precision(coil.size.Precision.INEXACT)
                 .apply {
                     if (requestTargetSize != null) {
@@ -199,10 +211,17 @@ fun SmartImage(
         } else {
             val modelStr = optimizedModel.toString()
             val canonicalDiskKey = ThumbnailUrlUtils.getCanonicalArtworkDiskCacheKey(modelStr, effectiveQuality) ?: modelStr
+            val placeholderKey = if (effectiveQuality != AlbumArtQuality.LOW && rawModelString != null &&
+                context.imageLoader.memoryCache?.get(coil.memory.MemoryCache.Key(canonicalDiskKey)) == null
+            ) {
+                ThumbnailUrlUtils.getCanonicalArtworkDiskCacheKey(rawModelString, AlbumArtQuality.LOW) ?: canonicalDiskKey
+            } else {
+                canonicalDiskKey
+            }
             ImageRequest.Builder(context)
                 .data(optimizedModel)
                 .diskCacheKey(canonicalDiskKey)
-                .placeholderMemoryCacheKey(canonicalDiskKey)
+                .placeholderMemoryCacheKey(placeholderKey)
                 .precision(coil.size.Precision.INEXACT)
                 .crossfade(crossfadeDurationMillis > 0)
                 .diskCachePolicy(if (useDiskCache) CachePolicy.ENABLED else CachePolicy.DISABLED)

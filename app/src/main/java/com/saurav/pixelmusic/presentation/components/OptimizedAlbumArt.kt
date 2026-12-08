@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import coil.annotation.ExperimentalCoilApi
+import coil.imageLoader
 import coil.compose.SubcomposeAsyncImage
 import coil.compose.SubcomposeAsyncImageContent
 import coil.memory.MemoryCache
@@ -113,12 +114,21 @@ fun OptimizedAlbumArt(
         )
     }
 
-    val placeholderMemoryCacheKey = remember(canonicalDiskKey, memoryCacheKey, optimizedUri) {
+    val placeholderMemoryCacheKey = remember(canonicalDiskKey, memoryCacheKey, optimizedUri, uri, effectiveQuality) {
         when (optimizedUri) {
             is ImageRequest -> optimizedUri.placeholderMemoryCacheKey
                 ?: optimizedUri.memoryCacheKey
                 ?: MemoryCache.Key(canonicalDiskKey)
-            else -> MemoryCache.Key(canonicalDiskKey)
+            else -> {
+                val highKey = MemoryCache.Key(canonicalDiskKey)
+                val hasHighInRam = context.imageLoader.memoryCache?.get(highKey) != null
+                if (!hasHighInRam && effectiveQuality != AlbumArtQuality.LOW && uri is String) {
+                    val lowKey = com.saurav.pixelmusic.utils.ThumbnailUrlUtils.getCanonicalArtworkDiskCacheKey(uri, AlbumArtQuality.LOW)
+                    if (!lowKey.isNullOrBlank()) MemoryCache.Key(lowKey) else highKey
+                } else {
+                    highKey
+                }
+            }
         }
     }
     

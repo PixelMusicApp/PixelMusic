@@ -8,7 +8,7 @@ import coil.request.CachePolicy
 import coil.request.ImageRequest
 import coil.size.Precision
 import coil.size.Size
-import com.saurav.pixelmusic.presentation.components.SmartImageCache
+import com.saurav.pixelmusic.data.preferences.AlbumArtQuality
 import com.saurav.pixelmusic.utils.LocalArtworkUri
 import com.saurav.pixelmusic.utils.ThumbnailUrlUtils
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -33,9 +33,10 @@ class ThumbnailPrefetcher @Inject constructor(
     fun prefetchUrls(
         urls: Iterable<String?>,
         maxCount: Int = DEFAULT_MAX_PREFETCH_COUNT,
-        sizePx: Int = DEFAULT_THUMBNAIL_PREFETCH_PX
+        sizePx: Int = DEFAULT_THUMBNAIL_PREFETCH_PX,
+        quality: AlbumArtQuality = AlbumArtQuality.LOW
     ) {
-        enqueuePrefetch(context, imageLoader, urls, maxCount, sizePx)
+        enqueuePrefetch(context, imageLoader, urls, maxCount, sizePx, quality)
     }
 
     companion object {
@@ -51,10 +52,11 @@ class ThumbnailPrefetcher @Inject constructor(
             context: Context,
             urls: Iterable<String?>,
             maxCount: Int = DEFAULT_MAX_PREFETCH_COUNT,
-            sizePx: Int = DEFAULT_THUMBNAIL_PREFETCH_PX
+            sizePx: Int = DEFAULT_THUMBNAIL_PREFETCH_PX,
+            quality: AlbumArtQuality = AlbumArtQuality.LOW
         ) {
             val appContext = context.applicationContext
-            enqueuePrefetch(appContext, appContext.imageLoader, urls, maxCount, sizePx)
+            enqueuePrefetch(appContext, appContext.imageLoader, urls, maxCount, sizePx, quality)
         }
 
         private fun enqueuePrefetch(
@@ -62,7 +64,8 @@ class ThumbnailPrefetcher @Inject constructor(
             loader: ImageLoader,
             urls: Iterable<String?>,
             maxCount: Int,
-            sizePx: Int
+            sizePx: Int,
+            quality: AlbumArtQuality
         ) {
             val candidates = urls.asSequence()
                 .mapNotNull { it?.trim()?.takeIf(String::isNotBlank) }
@@ -78,7 +81,7 @@ class ThumbnailPrefetcher @Inject constructor(
                     recentPrefetchTimestamps.entries.removeIf { it.value < cutoff }
                 }
 
-                val effectiveQuality = SmartImageCache.getEffectiveQuality()
+                val effectiveQuality = quality
                 val clampedPx = sizePx.coerceAtMost(effectiveQuality.maxSize.coerceAtLeast(DEFAULT_THUMBNAIL_PREFETCH_PX))
                 val targetSize = Size(clampedPx, clampedPx)
                 val memoryCache = loader.memoryCache
