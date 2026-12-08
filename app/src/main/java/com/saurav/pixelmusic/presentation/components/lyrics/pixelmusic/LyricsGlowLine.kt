@@ -278,10 +278,9 @@ fun LyricsGlowLine(
         spec = animSpec,
     )
 
-    // Only lines without word timing move as a whole; word-synced ones rise word by word.
-    val wholeLineRise = wordMotion && entry.words.isNullOrEmpty()
+    // Smoothly lift every active line up from the blur across both line-by-line and word-by-word lyrics in all styles
     val drop by com.saurav.pixelmusic.presentation.components.lyrics.pixelmusic.animateFloatOnChange(
-        target = if (state == LyricsLineState.ACTIVE || !wholeLineRise) 0f else 1f,
+        target = if (state == LyricsLineState.ACTIVE) 0f else 1f,
         spec = androidx.compose.animation.core.spring(
             dampingRatio = androidx.compose.animation.core.Spring.DampingRatioNoBouncy,
             stiffness = androidx.compose.animation.core.Spring.StiffnessLow,
@@ -381,7 +380,7 @@ fun LyricsGlowLine(
                     pivotFractionY = 0.5f,
                 )
 
-                if (blend == null) renderEffect = if (suppressEffects) null else blurEffectForRadius(blurRadius)
+                if (blend == null) renderEffect = blurEffectForRadius(blurRadius)
             }
             .then(
                 if (blend != null) {
@@ -402,7 +401,7 @@ fun LyricsGlowLine(
                                 else -> 1f + (SweepSoftBoost - 1f) * waveAmplitude
                             }
                         },
-                        blur = { if (suppressEffects) null else blurEffectForRadius(blurRadius) },
+                        blur = { blurEffectForRadius(blurRadius) },
                         moving = { scale; drop },
                     )
                 } else {

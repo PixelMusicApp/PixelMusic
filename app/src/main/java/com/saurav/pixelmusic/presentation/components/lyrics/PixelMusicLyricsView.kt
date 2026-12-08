@@ -500,7 +500,8 @@ fun PixelMusicSyncedLyricsView(
             followPlayback = true
         }
     }
-    val suppressEffects by remember { derivedStateOf { listState.isScrollInProgress } }
+    // Only suppress depth blur when the user manually scrolls, NOT during automatic playback recentering
+    val suppressEffects by remember { derivedStateOf { userScrolling } }
 
     var placed by remember(entries) { mutableStateOf(false) }
 
@@ -538,7 +539,7 @@ fun PixelMusicSyncedLyricsView(
                         ) { value, _ ->
                             val consumed = scrollBy(value - previous)
                             previous += consumed
-                            if (cascade && consumed != 0f) {
+                            if (consumed != 0f) {
                                 for (item in listState.layoutInfo.visibleItemsInfo) {
                                     if (item.index > targetRow) stagger.holdBack(item.index, consumed)
                                 }

@@ -43,6 +43,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -53,6 +54,9 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -66,19 +70,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -86,15 +83,20 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -102,8 +104,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.saurav.pixelmusic.presentation.components.AiPlaylistGeneratingFullScreenPage
 import com.saurav.pixelmusic.presentation.components.AiSmoothMorphEasing
+import com.saurav.pixelmusic.presentation.components.MiniPlayerHeight
 import com.saurav.pixelmusic.presentation.components.PixelToast as Toast
 import com.saurav.pixelmusic.presentation.components.SmartImage
+import com.saurav.pixelmusic.presentation.components.expressiveTapColorWave
 import com.saurav.pixelmusic.presentation.navigation.Screen
 import com.saurav.pixelmusic.presentation.navigation.navigateSafelyReplacing
 import com.saurav.pixelmusic.presentation.viewmodel.PlayerViewModel
@@ -113,7 +117,11 @@ import com.saurav.pixelmusic.presentation.viewmodel.YtmMixSeedItem
 import com.saurav.pixelmusic.presentation.viewmodel.YtmMixUiState
 import com.saurav.pixelmusic.presentation.viewmodel.YtmMixViewModel
 import com.saurav.pixelmusic.presentation.viewmodel.YtmMusicDiscovery
+import com.saurav.pixelmusic.ui.blur.ProgressiveHeaderBackdrop
+import com.saurav.pixelmusic.ui.blur.glassRoot
+import com.saurav.pixelmusic.ui.blur.rememberGlassState
 import com.saurav.pixelmusic.ui.theme.GoogleSansRounded
+import com.saurav.pixelmusic.ui.theme.LocalPixelMusicDarkTheme
 import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
 
 @Composable
@@ -123,9 +131,31 @@ fun YtmMixScreen(
     viewModel: YtmMixViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val stablePlayerState by playerViewModel.stablePlayerState.collectAsStateWithLifecycle()
+    val isMiniPlayerVisible = stablePlayerState.currentSong != null
     val context = androidx.compose.ui.platform.LocalContext.current
     val haptic = LocalHapticFeedback.current
-    var showSearchField by remember { mutableStateOf(false) }
+    val colorScheme = MaterialTheme.colorScheme
+    val isDark = LocalPixelMusicDarkTheme.current
+    val mixGlassState = rememberGlassState()
+
+    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val navBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val headerPillColor = if (isDark) {
+        lerp(colorScheme.surfaceContainerHigh, colorScheme.primary, 0.08f).copy(alpha = 0.88f)
+    } else {
+        colorScheme.surfaceContainerLowest.copy(alpha = 0.92f)
+    }
+    val miniPlayerLift by animateDpAsState(
+        targetValue = if (isMiniPlayerVisible) MiniPlayerHeight + 16.dp else 0.dp,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "ytm_mix_cta_lift"
+    )
+    val contentTopPadding = statusBarTop + 74.dp
+    val contentBottomPadding = navBarInset + 96.dp + miniPlayerLift
 
     LaunchedEffect(uiState.generatedPlaylistId) {
         uiState.generatedPlaylistId?.let { playlistId ->
@@ -148,15 +178,117 @@ fun YtmMixScreen(
         viewModel.goToPickMusicStep()
     }
 
-    val navBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-
-    Box(modifier = Modifier.fillMaxSize()) {
-        Scaffold(
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(colorScheme.surface)
+            .glassRoot(mixGlassState)
+    ) {
+        AnimatedContent(
+            targetState = uiState.step,
+            transitionSpec = {
+                val forward = targetState > initialState
+                (slideInHorizontally(tween(340, easing = AiSmoothMorphEasing)) {
+                    if (forward) it / 3 else -it / 3
+                } + fadeIn(tween(280))) togetherWith (slideOutHorizontally(tween(260)) {
+                    if (forward) -it / 4 else it / 4
+                } + fadeOut(tween(200)))
+            },
             modifier = Modifier.fillMaxSize(),
-            containerColor = MaterialTheme.colorScheme.surface,
-            topBar = {
-                TopAppBar(
-                    title = {
+            label = "ytm_mix_steps"
+        ) { step ->
+            if (step == 0) {
+                PickMusicStep(
+                    uiState = uiState,
+                    topPadding = contentTopPadding,
+                    bottomPadding = contentBottomPadding,
+                    onQueryChange = viewModel::updateSearchQuery,
+                    onToggleSeed = { seed ->
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        viewModel.toggleSeed(seed)
+                    },
+                    onLoadMore = {
+                        if (uiState.searchQuery.isNotBlank()) {
+                            viewModel.loadMoreSearchResults()
+                        } else {
+                            viewModel.loadMoreSeeds()
+                        }
+                    }
+                )
+            } else {
+                AdjustMixStep(
+                    uiState = uiState,
+                    topPadding = contentTopPadding,
+                    bottomPadding = contentBottomPadding,
+                    onSelectVariety = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        viewModel.setArtistVariety(it)
+                    },
+                    onSelectDiscovery = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        viewModel.setMusicDiscovery(it)
+                    },
+                    onToggleFilter = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        viewModel.toggleFilter(it)
+                    }
+                )
+            }
+        }
+
+        // Home / Explore style progressive blur header backdrop
+        ProgressiveHeaderBackdrop(
+            scrimColor = colorScheme.surface,
+            glassState = mixGlassState,
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.TopCenter)
+                .height(statusBarTop + 72.dp)
+        )
+
+        // Floating Home / Explore style header pills
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.TopCenter)
+                .padding(start = 20.dp, end = 20.dp, top = statusBarTop + 12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                AnimatedVisibility(
+                    visible = uiState.step == 1,
+                    enter = fadeIn(tween(180)) + scaleIn(tween(180)),
+                    exit = fadeOut(tween(140)) + scaleOut(tween(140))
+                ) {
+                    Surface(
+                        onClick = { viewModel.goToPickMusicStep() },
+                        shape = CircleShape,
+                        color = headerPillColor,
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = "Back",
+                                tint = colorScheme.onSurface
+                            )
+                        }
+                    }
+                }
+
+                Surface(
+                    shape = CircleShape,
+                    color = headerPillColor,
+                    modifier = Modifier.height(48.dp)
+                ) {
+                    Box(
+                        modifier = Modifier.padding(horizontal = 18.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
                         AnimatedContent(
                             targetState = uiState.step,
                             transitionSpec = {
@@ -167,159 +299,97 @@ fun YtmMixScreen(
                             Text(
                                 text = if (step == 0) "Pick music" else "Adjust",
                                 fontFamily = GoogleSansRounded,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 24.sp
+                                fontWeight = FontWeight.ExtraBold,
+                                color = colorScheme.primary,
+                                fontSize = 24.sp,
+                                letterSpacing = 0.3.sp
                             )
-                        }
-                    },
-                    navigationIcon = {
-                        if (uiState.step == 1) {
-                            IconButton(onClick = { viewModel.goToPickMusicStep() }) {
-                                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
-                            }
-                        }
-                    },
-                    actions = {
-                        if (uiState.step == 0) {
-                            IconButton(onClick = {
-                                showSearchField = !showSearchField
-                                if (!showSearchField) viewModel.updateSearchQuery("")
-                            }) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Search,
-                                    contentDescription = "Search artists or songs"
-                                )
-                            }
-                        }
-                        IconButton(onClick = { navController.popBackStack() }) {
-                            Icon(Icons.Rounded.Close, contentDescription = "Close")
-                        }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.surface
-                    )
-                )
-            },
-            bottomBar = {
-                Surface(
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
-                    shadowElevation = 0.dp
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 14.dp)
-                            .padding(bottom = navBarInset),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        if (uiState.step == 1) {
-                            FilledTonalIconButton(
-                                onClick = { viewModel.goToPickMusicStep() },
-                                modifier = Modifier.size(54.dp),
-                                colors = IconButtonDefaults.filledTonalIconButtonColors(
-                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                                    contentColor = MaterialTheme.colorScheme.onSurface
-                                )
-                            ) {
-                                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Pick music")
-                            }
-                        }
-
-                        val canProceed = uiState.selectedSeeds.isNotEmpty()
-                        val ctaInteraction = remember { MutableInteractionSource() }
-                        val isCtaPressed by ctaInteraction.collectIsPressedAsState()
-                        val ctaScale by animateFloatAsState(
-                            targetValue = if (isCtaPressed) 0.97f else 1f,
-                            animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
-                            label = "ytm_mix_cta_scale"
-                        )
-                        Surface(
-                            onClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                if (uiState.step == 0) {
-                                    if (canProceed) viewModel.goToAdjustStep()
-                                    else Toast.makeText(context, "Select at least 1 artist, song, or genre", Toast.LENGTH_SHORT).show()
-                                } else {
-                                    viewModel.generateMix()
-                                }
-                            },
-                            interactionSource = ctaInteraction,
-                            shape = CircleShape,
-                            color = if (canProceed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest,
-                            contentColor = if (canProceed) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(54.dp)
-                                .graphicsLayer {
-                                    scaleX = ctaScale
-                                    scaleY = ctaScale
-                                }
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Text(
-                                    text = if (uiState.step == 0) {
-                                        if (uiState.selectedSeeds.isEmpty()) "Next" else "Next (${uiState.selectedSeeds.size})"
-                                    } else {
-                                        "Done"
-                                    },
-                                    fontFamily = GoogleSansRounded,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 16.sp
-                                )
-                            }
                         }
                     }
                 }
             }
-        ) { innerPadding ->
-            AnimatedContent(
-                targetState = uiState.step,
-                transitionSpec = {
-                    val forward = targetState > initialState
-                    (slideInHorizontally(tween(340, easing = AiSmoothMorphEasing)) {
-                        if (forward) it / 3 else -it / 3
-                    } + fadeIn(tween(280))) togetherWith (slideOutHorizontally(tween(260)) {
-                        if (forward) -it / 4 else it / 4
-                    } + fadeOut(tween(200)))
-                },
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding),
-                label = "ytm_mix_steps"
-            ) { step ->
-                if (step == 0) {
-                    PickMusicStep(
-                        uiState = uiState,
-                        showSearchField = showSearchField,
-                        onQueryChange = viewModel::updateSearchQuery,
-                        onToggleSeed = { seed ->
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            viewModel.toggleSeed(seed)
-                        },
-                        onLoadMore = {
-                            if (uiState.searchQuery.isNotBlank()) {
-                                viewModel.loadMoreSearchResults()
-                            } else {
-                                viewModel.loadMoreSeeds()
-                            }
-                        }
+
+            Surface(
+                onClick = { navController.popBackStack() },
+                shape = CircleShape,
+                color = headerPillColor,
+                modifier = Modifier.size(48.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Close",
+                        tint = colorScheme.onSurface
                     )
-                } else {
-                    AdjustMixStep(
-                        uiState = uiState,
-                        onSelectVariety = {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            viewModel.setArtistVariety(it)
+                }
+            }
+        }
+
+        // Dynamic floating CTA pill (no sharp bottom bar; lifts smoothly above MiniPlayer when music is playing)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.BottomCenter)
+                .padding(horizontal = 20.dp)
+                .padding(bottom = navBarInset + 16.dp + miniPlayerLift),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (uiState.step == 1) {
+                FilledTonalIconButton(
+                    onClick = { viewModel.goToPickMusicStep() },
+                    modifier = Modifier.size(54.dp),
+                    colors = IconButtonDefaults.filledTonalIconButtonColors(
+                        containerColor = colorScheme.surfaceContainerHighest,
+                        contentColor = colorScheme.onSurface
+                    )
+                ) {
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Pick music")
+                }
+            }
+
+            val canProceed = uiState.selectedSeeds.isNotEmpty()
+            val ctaInteraction = remember { MutableInteractionSource() }
+            val isCtaPressed by ctaInteraction.collectIsPressedAsState()
+            val ctaScale by animateFloatAsState(
+                targetValue = if (isCtaPressed) 0.97f else 1f,
+                animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+                label = "ytm_mix_cta_scale"
+            )
+            Surface(
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    if (uiState.step == 0) {
+                        if (canProceed) viewModel.goToAdjustStep()
+                        else Toast.makeText(context, "Select at least 1 artist, song, or genre", Toast.LENGTH_SHORT).show()
+                    } else {
+                        viewModel.generateMix()
+                    }
+                },
+                interactionSource = ctaInteraction,
+                shape = CircleShape,
+                color = if (canProceed) colorScheme.primary else colorScheme.surfaceContainerHighest,
+                contentColor = if (canProceed) colorScheme.onPrimary else colorScheme.onSurfaceVariant,
+                shadowElevation = 6.dp,
+                tonalElevation = 3.dp,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(54.dp)
+                    .graphicsLayer {
+                        scaleX = ctaScale
+                        scaleY = ctaScale
+                    }
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text(
+                        text = if (uiState.step == 0) {
+                            if (uiState.selectedSeeds.isEmpty()) "Next" else "Next (${uiState.selectedSeeds.size})"
+                        } else {
+                            "Done"
                         },
-                        onSelectDiscovery = {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            viewModel.setMusicDiscovery(it)
-                        },
-                        onToggleFilter = {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            viewModel.toggleFilter(it)
-                        }
+                        fontFamily = GoogleSansRounded,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 16.sp
                     )
                 }
             }
@@ -353,7 +423,8 @@ fun YtmMixScreen(
 @Composable
 private fun PickMusicStep(
     uiState: YtmMixUiState,
-    showSearchField: Boolean,
+    topPadding: Dp,
+    bottomPadding: Dp,
     onQueryChange: (String) -> Unit,
     onToggleSeed: (YtmMixSeedItem) -> Unit,
     onLoadMore: () -> Unit
@@ -362,6 +433,8 @@ private fun PickMusicStep(
     val selectedKeys = remember(uiState.selectedSeeds) { uiState.selectedSeeds.map { it.seedKey }.toSet() }
     val gridState = rememberLazyGridState()
     val isLoadingMore = if (uiState.searchQuery.isNotBlank()) uiState.isLoadingMoreSearch else uiState.isLoadingMoreSeeds
+    val colorScheme = MaterialTheme.colorScheme
+    val keyboardController = LocalSoftwareKeyboardController.current
 
     LaunchedEffect(gridState, activeItems.size, uiState.searchQuery) {
         snapshotFlow {
@@ -375,73 +448,127 @@ private fun PickMusicStep(
         }
     }
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        AnimatedVisibility(
-            visible = showSearchField,
-            enter = expandVertically(tween(240)) + fadeIn(tween(200)),
-            exit = shrinkVertically(tween(200)) + fadeOut(tween(150))
-        ) {
-            OutlinedTextField(
-                value = uiState.searchQuery,
-                onValueChange = onQueryChange,
-                placeholder = { Text("Search artists, songs, or genres…") },
-                singleLine = true,
-                shape = CircleShape,
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    focusedBorderColor = MaterialTheme.colorScheme.primary,
-                    unfocusedBorderColor = Color.Transparent
-                ),
-                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                trailingIcon = {
-                    if (uiState.searchQuery.isNotEmpty()) {
-                        IconButton(onClick = { onQueryChange("") }) {
-                            Icon(Icons.Rounded.Close, contentDescription = "Clear")
-                        }
-                    }
-                },
+    LazyVerticalGrid(
+        state = gridState,
+        columns = GridCells.Fixed(3),
+        contentPadding = PaddingValues(
+            start = 16.dp,
+            end = 16.dp,
+            top = topPadding,
+            bottom = bottomPadding
+        ),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
+        modifier = Modifier.fillMaxSize()
+    ) {
+        // Main Search Page style pill search bar
+        item(span = { GridItemSpan(maxLineSpan) }, key = "ytm_mix_search_bar") {
+            Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
-            )
+                    .height(54.dp)
+                    .expressiveTapColorWave(
+                        waveColor = colorScheme.primary.copy(alpha = 0.16f),
+                        shape = RoundedCornerShape(28.dp)
+                    ),
+                shape = RoundedCornerShape(28.dp),
+                color = colorScheme.surfaceContainerHigh,
+                tonalElevation = 2.dp
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(start = 16.dp, end = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Search,
+                        contentDescription = "Search artists, songs, or genres",
+                        tint = colorScheme.primary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Box(
+                        modifier = Modifier.weight(1f),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        if (uiState.searchQuery.isEmpty()) {
+                            Text(
+                                text = "Search artists, songs, or genres…",
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        BasicTextField(
+                            value = uiState.searchQuery,
+                            onValueChange = onQueryChange,
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodyLarge.copy(
+                                color = colorScheme.onSurface
+                            ),
+                            cursorBrush = SolidColor(colorScheme.primary),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(
+                                onSearch = { keyboardController?.hide() }
+                            )
+                        )
+                    }
+                    AnimatedVisibility(
+                        visible = uiState.searchQuery.isNotBlank(),
+                        enter = fadeIn(tween(150)) + scaleIn(tween(150)),
+                        exit = fadeOut(tween(150)) + scaleOut(tween(150))
+                    ) {
+                        IconButton(
+                            onClick = { onQueryChange("") },
+                            modifier = Modifier.size(38.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Clear",
+                                tint = colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
         }
 
         if (uiState.isLoadingSeeds || uiState.isSearching) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+            item(span = { GridItemSpan(maxLineSpan) }, key = "ytm_mix_loading") {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 80.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator(color = colorScheme.primary)
+                }
             }
         } else {
-            LazyVerticalGrid(
-                state = gridState,
-                columns = GridCells.Fixed(3),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(18.dp),
-                modifier = Modifier.fillMaxSize()
-            ) {
-                items(items = activeItems, key = { it.seedKey }) { item ->
-                    val isSelected = item.seedKey in selectedKeys
-                    SeedGridCard(
-                        item = item,
-                        isSelected = isSelected,
-                        onClick = { onToggleSeed(item) }
-                    )
-                }
-                if (isLoadingMore) {
-                    item(span = { GridItemSpan(maxLineSpan) }, key = "load_more_seeds_spinner") {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 16.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(26.dp),
-                                strokeWidth = 2.5.dp,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
+            items(items = activeItems, key = { it.seedKey }) { item ->
+                val isSelected = item.seedKey in selectedKeys
+                SeedGridCard(
+                    item = item,
+                    isSelected = isSelected,
+                    onClick = { onToggleSeed(item) }
+                )
+            }
+            if (isLoadingMore) {
+                item(span = { GridItemSpan(maxLineSpan) }, key = "load_more_seeds_spinner") {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 16.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(26.dp),
+                            strokeWidth = 2.5.dp,
+                            color = colorScheme.primary
+                        )
                     }
                 }
             }
@@ -606,6 +733,8 @@ private fun GenreWaveformGraphic(
 @Composable
 private fun AdjustMixStep(
     uiState: YtmMixUiState,
+    topPadding: Dp,
+    bottomPadding: Dp,
     onSelectVariety: (YtmArtistVariety) -> Unit,
     onSelectDiscovery: (YtmMusicDiscovery) -> Unit,
     onToggleFilter: (YtmMixFilter) -> Unit
@@ -614,7 +743,12 @@ private fun AdjustMixStep(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 12.dp),
+            .padding(
+                start = 20.dp,
+                end = 20.dp,
+                top = topPadding,
+                bottom = bottomPadding
+            ),
         verticalArrangement = Arrangement.spacedBy(24.dp)
     ) {
         // 1. Artist variety segmented pill
