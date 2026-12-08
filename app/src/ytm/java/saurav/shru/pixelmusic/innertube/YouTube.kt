@@ -916,7 +916,6 @@ suspend fun artist(browseId: String): Result<ArtistPage> = runCatching {
         }
 
         val title = header.title?.runs?.firstOrNull()?.text
-            ?: response.microformat?.microformatDataRenderer?.title?.takeIf { it.isNotBlank() }
             ?: return (parsePlaylistPageFromRawJson(playlistId, rawText)
                 ?: throw IllegalStateException("PLAYLIST_PRIVATE"))
         val thumbnail = header.thumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails?.lastOrNull()?.normalizedUrl
@@ -954,7 +953,7 @@ suspend fun artist(browseId: String): Result<ArtistPage> = runCatching {
                 return rawFallback.copy(
                     playlist = rawFallback.playlist.copy(
                         title = title.ifBlank { rawFallback.playlist.title },
-                        thumbnail = thumbnail.ifBlank { rawFallback.playlist.thumbnail }
+                        thumbnail = thumbnail.ifBlank { rawFallback.playlist.thumbnail.orEmpty() }
                     )
                 )
             }
