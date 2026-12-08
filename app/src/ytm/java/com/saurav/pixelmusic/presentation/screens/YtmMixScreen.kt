@@ -297,7 +297,7 @@ fun YtmMixScreen(
                             label = "ytm_mix_title"
                         ) { step ->
                             Text(
-                                text = if (step == 0) "Pick music" else "Adjust",
+                                text = if (step == 0) "Create Mix" else "Adjust",
                                 fontFamily = GoogleSansRounded,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = colorScheme.primary,

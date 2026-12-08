@@ -47,13 +47,21 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FloatingActionButtonMenu
+import androidx.compose.material3.FloatingActionButtonMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.ToggleFloatingActionButton
+import androidx.compose.material3.ToggleFloatingActionButtonDefaults
+import androidx.compose.material3.ToggleFloatingActionButtonDefaults.animateIcon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -67,6 +75,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
@@ -106,6 +115,7 @@ data class LibraryFabAction(
     val onClick: () -> Unit
 )
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun HomeShuffleFab(
     isShuffleEnabled: Boolean,
@@ -302,250 +312,184 @@ fun HomeShuffleFab(
             )
         }
 
-        Column(
-            horizontalAlignment = Alignment.End,
-            modifier = Modifier
-                .padding(bottom = animatedBottomOffset.coerceAtLeast(0.dp), end = dynamicEndPadding)
-        ) {
-            // Staggered springing Material You Expressive pill menu above + New pill
-            if (fabMode == FabMode.LIBRARY_NEW && libraryActions.isNotEmpty()) {
-                val pillHeight = if (navBarCompactMode) 48.dp else 54.dp
-
-                Column(
-                    horizontalAlignment = Alignment.End,
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.padding(bottom = 12.dp)
-                ) {
-                    libraryActions.forEachIndexed { index, action ->
-                        val reverseIndex = (libraryActions.lastIndex - index).coerceAtLeast(0)
-                        val revealProgress = remember { Animatable(0f) }
-
-                        LaunchedEffect(isLibraryMenuExpanded) {
-                            if (isLibraryMenuExpanded) {
-                                delay(reverseIndex * 45L)
-                                revealProgress.animateTo(
-                                    targetValue = 1f,
-                                    animationSpec = spring(
-                                        dampingRatio = 0.76f,
-                                        stiffness = 220f
-                                    )
-                                )
-                            } else {
-                                delay(index * 22L)
-                                revealProgress.animateTo(
-                                    targetValue = 0f,
-                                    animationSpec = tween(durationMillis = 170, easing = FastOutSlowInEasing)
-                                )
+        if (fabMode == FabMode.LIBRARY_NEW && libraryActions.isNotEmpty()) {
+            // Official Material 3 Expressive FloatingActionButtonMenu + ToggleFloatingActionButton
+            FloatingActionButtonMenu(
+                expanded = isLibraryMenuExpanded,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(
+                        bottom = (animatedBottomOffset - 16.dp).coerceAtLeast(0.dp),
+                        end = (dynamicEndPadding - 16.dp).coerceAtLeast(0.dp)
+                    ),
+                button = {
+                    ToggleFloatingActionButton(
+                        checked = isLibraryMenuExpanded,
+                        onCheckedChange = { checked ->
+                            if (isVisible) {
+                                hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                isLibraryMenuExpanded = checked
+                            }
+                        },
+                        containerColor = ToggleFloatingActionButtonDefaults.containerColor(),
+                        containerSize = if (navBarCompactMode) {
+                            ToggleFloatingActionButtonDefaults.containerSize()
+                        } else {
+                            ToggleFloatingActionButtonDefaults.containerSizeMedium()
+                        }
+                    ) {
+                        val iconVector by remember {
+                            derivedStateOf {
+                                if (checkedProgress > 0.5f) Icons.Rounded.Close else Icons.Rounded.Add
                             }
                         }
-
-                        if (revealProgress.value > 0.01f || isLibraryMenuExpanded) {
-                            val pillInteraction = remember { MutableInteractionSource() }
-                            val isPillPressed by pillInteraction.collectIsPressedAsState()
-                            val pressScale by animateFloatAsState(
-                                targetValue = if (isPillPressed) 0.96f else 1f,
-                                animationSpec = spring(
-                                    dampingRatio = Spring.DampingRatioNoBouncy,
-                                    stiffness = Spring.StiffnessMedium
-                                ),
-                                label = "actionPressScale_${action.id}"
-                            )
-
-                            Box(
-                                modifier = Modifier
-                                    .graphicsLayer {
-                                        clip = false
-                                        val p = revealProgress.value.coerceIn(0f, 1.15f)
-                                        alpha = p.coerceIn(0f, 1f)
-                                        val s = (0.45f + 0.55f * p) * pressScale
-                                        scaleX = s
-                                        scaleY = s
-                                        translationY = (1f - p) * 34.dp.toPx()
-                                    }
-                                    .padding(horizontal = 4.dp, vertical = 2.dp)
-                            ) {
-                                Surface(
-                                    onClick = {
-                                        if (isLibraryMenuExpanded) {
-                                            hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            isLibraryMenuExpanded = false
-                                            action.onClick()
-                                        }
-                                    },
-                                    enabled = isLibraryMenuExpanded,
-                                    interactionSource = pillInteraction,
-                                    shape = CircleShape,
-                                    color = MaterialTheme.colorScheme.primaryContainer,
-                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    tonalElevation = 2.dp,
-                                    shadowElevation = 2.dp,
-                                    modifier = Modifier.height(pillHeight)
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                        modifier = Modifier.padding(horizontal = 20.dp)
-                                    ) {
-                                        when {
-                                            action.iconRes != null -> {
-                                                Icon(
-                                                    painter = painterResource(action.iconRes),
-                                                    contentDescription = action.label,
-                                                    tint = action.tintColor ?: MaterialTheme.colorScheme.onPrimaryContainer,
-                                                    modifier = Modifier.size(22.dp)
-                                                )
-                                            }
-                                            action.imageVector != null -> {
-                                                Icon(
-                                                    imageVector = action.imageVector,
-                                                    contentDescription = action.label,
-                                                    tint = action.tintColor ?: MaterialTheme.colorScheme.onPrimaryContainer,
-                                                    modifier = Modifier.size(22.dp)
-                                                )
-                                            }
-                                        }
-                                        Text(
-                                            text = action.label,
-                                            fontFamily = GoogleSansRounded,
-                                            fontWeight = FontWeight.SemiBold,
-                                            fontSize = 15.sp,
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                            maxLines = 1,
-                                            softWrap = false
-                                        )
-                                    }
-                                }
-                            }
-                        }
+                        Icon(
+                            painter = rememberVectorPainter(iconVector),
+                            contentDescription = if (isLibraryMenuExpanded) "Close" else "New",
+                            modifier = Modifier.animateIcon({ checkedProgress })
+                        )
                     }
                 }
+            ) {
+                libraryActions.forEach { action ->
+                    FloatingActionButtonMenuItem(
+                        onClick = {
+                            hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            isLibraryMenuExpanded = false
+                            action.onClick()
+                        },
+                        icon = {
+                            when {
+                                action.iconRes != null -> {
+                                    Icon(
+                                        painter = painterResource(action.iconRes),
+                                        contentDescription = null,
+                                        tint = action.tintColor ?: LocalContentColor.current,
+                                        modifier = Modifier.size(24.dp)
+                                    )
+                                }
+                                action.imageVector != null -> {
+                                    Icon(
+                                        imageVector = action.imageVector,
+                                        contentDescription = null,
+                                        tint = action.tintColor ?: LocalContentColor.current,
+                                        modifier = Modifier.size(24.dp)
+                                    )
+                                }
+                            }
+                        },
+                        text = {
+                            Text(
+                                text = action.label,
+                                fontFamily = GoogleSansRounded,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
+                            )
+                        }
+                    )
+                }
             }
-
-            // ── Primary Morphing FAB (Circle on Home/Explore <-> + New Pill on Library) ──
-            val coroutineScope = rememberCoroutineScope()
-            val pressAnim = remember { Animatable(0f) }
-
-            Box(
+        } else {
+            Column(
+                horizontalAlignment = Alignment.End,
                 modifier = Modifier
-                    .offset { IntOffset(0, animatedOffsetY.roundToInt()) }
-                    .width(animatedMorphWidth)
-                    .height(circleSize)
-                    .graphicsLayer {
-                        val s = 1f - (pressAnim.value * 0.05f)
-                        scaleX = s
-                        scaleY = s
-                    }
-                    .clip(CircleShape)
-                    .background(animatedContainerColor)
-                    .then(fabDragModifier)
-                    .then(
-                        if (!isVisible) Modifier else Modifier.pointerInput(fabMode, onClick, onLongClick, isLibraryMenuExpanded) {
-                        val pressSpec = spring<Float>(
-                            dampingRatio = Spring.DampingRatioNoBouncy,
-                            stiffness = Spring.StiffnessMedium
-                        )
-                        awaitEachGesture {
-                            awaitFirstDown(requireUnconsumed = false)
-                            coroutineScope.launch { pressAnim.animateTo(1f, pressSpec) }
-                            var isLongPress = false
-                            val up = try {
-                                withTimeout(viewConfiguration.longPressTimeoutMillis) {
+                    .padding(bottom = animatedBottomOffset.coerceAtLeast(0.dp), end = dynamicEndPadding)
+            ) {
+                // ── Primary Morphing FAB (Circle on Home/Explore) ──
+                val coroutineScope = rememberCoroutineScope()
+                val pressAnim = remember { Animatable(0f) }
+
+                Box(
+                    modifier = Modifier
+                        .offset { IntOffset(0, animatedOffsetY.roundToInt()) }
+                        .width(animatedMorphWidth)
+                        .height(circleSize)
+                        .graphicsLayer {
+                            val s = 1f - (pressAnim.value * 0.05f)
+                            scaleX = s
+                            scaleY = s
+                        }
+                        .clip(CircleShape)
+                        .background(animatedContainerColor)
+                        .then(fabDragModifier)
+                        .then(
+                            if (!isVisible) Modifier else Modifier.pointerInput(fabMode, onClick, onLongClick, isLibraryMenuExpanded) {
+                            val pressSpec = spring<Float>(
+                                dampingRatio = Spring.DampingRatioNoBouncy,
+                                stiffness = Spring.StiffnessMedium
+                            )
+                            awaitEachGesture {
+                                awaitFirstDown(requireUnconsumed = false)
+                                coroutineScope.launch { pressAnim.animateTo(1f, pressSpec) }
+                                var isLongPress = false
+                                val up = try {
+                                    withTimeout(viewConfiguration.longPressTimeoutMillis) {
+                                        waitForUpOrCancellation()
+                                    }
+                                } catch (e: TimeoutCancellationException) {
+                                    isLongPress = true
+                                    null
+                                }
+                                coroutineScope.launch { pressAnim.animateTo(0f, pressSpec) }
+                                if (up != null && !isDragging) {
+                                    hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onClick()
+                                } else if (isLongPress && !isDragging && onLongClick != null) {
+                                    hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    onLongClick.invoke()
                                     waitForUpOrCancellation()
                                 }
-                            } catch (e: TimeoutCancellationException) {
-                                isLongPress = true
-                                null
-                            }
-                            coroutineScope.launch { pressAnim.animateTo(0f, pressSpec) }
-                            if (up != null && !isDragging) {
-                                hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                if (fabMode == FabMode.LIBRARY_NEW) {
-                                    isLibraryMenuExpanded = !isLibraryMenuExpanded
-                                } else {
-                                    onClick()
-                                }
-                            } else if (isLongPress && !isDragging && fabMode != FabMode.LIBRARY_NEW && onLongClick != null) {
-                                hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
-                                onLongClick.invoke()
-                                waitForUpOrCancellation()
                             }
                         }
-                    }
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                AnimatedContent(
-                    targetState = Triple(isDragging, fabMode, isLibraryMenuExpanded),
-                    transitionSpec = {
-                        (fadeIn(tween(200)) + scaleIn(
-                            initialScale = 0.85f,
-                            animationSpec = tween(240, easing = FastOutSlowInEasing)
-                        )) togetherWith (fadeOut(tween(140)) + scaleOut(
-                            targetScale = 0.85f,
-                            animationSpec = tween(160)
-                        ))
-                    },
-                    label = "fabContentMorph"
-                ) { (dragging, mode, menuExpanded) ->
-                    when {
-                        dragging -> {
-                            FabRecognitionWave(
-                                color = animatedContentColor,
-                                isThresholdReached = isThresholdReached,
-                                modifier = Modifier.size(34.dp)
-                            )
-                        }
-                        mode == FabMode.HOME_SHUFFLE -> {
-                            Icon(
-                                painter = painterResource(R.drawable.rounded_shuffle_24),
-                                contentDescription = stringResource(R.string.cd_shuffle_play),
-                                tint = animatedContentColor,
-                                modifier = Modifier.size(if (navBarCompactMode) 26.dp else 30.dp)
-                            )
-                        }
-                        mode == FabMode.EXPLORE_PIXELJAM -> {
-                            if (isSessionActive) {
-                                FabEqualizerBars(
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    AnimatedContent(
+                        targetState = Triple(isDragging, fabMode, isLibraryMenuExpanded),
+                        transitionSpec = {
+                            (fadeIn(tween(200)) + scaleIn(
+                                initialScale = 0.85f,
+                                animationSpec = tween(240, easing = FastOutSlowInEasing)
+                            )) togetherWith (fadeOut(tween(140)) + scaleOut(
+                                targetScale = 0.85f,
+                                animationSpec = tween(160)
+                            ))
+                        },
+                        label = "fabContentMorph"
+                    ) { (dragging, mode, _) ->
+                        when {
+                            dragging -> {
+                                FabRecognitionWave(
                                     color = animatedContentColor,
-                                    isActive = isVisible,
-                                    modifier = Modifier.size(28.dp)
+                                    isThresholdReached = isThresholdReached,
+                                    modifier = Modifier.size(34.dp)
                                 )
-                            } else {
+                            }
+                            mode == FabMode.HOME_SHUFFLE -> {
                                 Icon(
-                                    painter = painterResource(R.drawable.rounded_group_24),
-                                    contentDescription = stringResource(R.string.listen_together),
+                                    painter = painterResource(R.drawable.rounded_shuffle_24),
+                                    contentDescription = stringResource(R.string.cd_shuffle_play),
                                     tint = animatedContentColor,
                                     modifier = Modifier.size(if (navBarCompactMode) 26.dp else 30.dp)
                                 )
                             }
-                        }
-                        mode == FabMode.LIBRARY_NEW -> {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center,
-                                modifier = Modifier.padding(horizontal = if (menuExpanded) 0.dp else 14.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Add,
-                                    contentDescription = if (menuExpanded) "Close" else "New",
-                                    tint = animatedContentColor,
-                                    modifier = Modifier
-                                        .size(24.dp)
-                                        .graphicsLayer { rotationZ = plusRotation }
-                                )
-                                if (!menuExpanded) {
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = "New",
-                                        fontFamily = GoogleSansRounded,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 15.sp,
+                            mode == FabMode.EXPLORE_PIXELJAM -> {
+                                if (isSessionActive) {
+                                    FabEqualizerBars(
                                         color = animatedContentColor,
-                                        maxLines = 1,
-                                        softWrap = false
+                                        isActive = isVisible,
+                                        modifier = Modifier.size(28.dp)
+                                    )
+                                } else {
+                                    Icon(
+                                        painter = painterResource(R.drawable.rounded_group_24),
+                                        contentDescription = stringResource(R.string.listen_together),
+                                        tint = animatedContentColor,
+                                        modifier = Modifier.size(if (navBarCompactMode) 26.dp else 30.dp)
                                     )
                                 }
                             }
+                            else -> Unit
                         }
                     }
                 }
