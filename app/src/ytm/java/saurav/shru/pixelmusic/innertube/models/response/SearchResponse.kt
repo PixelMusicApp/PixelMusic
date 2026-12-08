@@ -13,6 +13,7 @@ package saurav.shru.pixelmusic.innertube.models.response
 
 import saurav.shru.pixelmusic.innertube.models.Continuation
 import saurav.shru.pixelmusic.innertube.models.ContinuationItemRenderer
+import saurav.shru.pixelmusic.innertube.models.MusicMultiRowListItemRenderer
 import saurav.shru.pixelmusic.innertube.models.MusicResponsiveListItemRenderer
 import saurav.shru.pixelmusic.innertube.models.SectionListRenderer
 import saurav.shru.pixelmusic.innertube.models.Tabs
@@ -41,6 +42,7 @@ data class SearchResponse(
             @Serializable
             data class Content(
                 val musicResponsiveListItemRenderer: MusicResponsiveListItemRenderer? = null,
+                val musicMultiRowListItemRenderer: MusicMultiRowListItemRenderer? = null,
                 val continuationItemRenderer: ContinuationItemRenderer? = null,
             )
         }
