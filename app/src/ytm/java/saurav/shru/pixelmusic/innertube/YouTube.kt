@@ -1617,7 +1617,7 @@ suspend fun artist(browseId: String): Result<ArtistPage> = runCatching {
     suspend fun getChartsPage(countryCode: String? = null, continuation: String? = null): Result<ChartsPage> = runCatching {
         val effectiveRegion = countryCode?.takeIf { it.isNotBlank() } ?: "ZZ"
         val chartLocale = innerTube.locale.copy(gl = countryCode?.takeIf { it.isNotBlank() })
-        run {
+        try {
             val chartFormData = saurav.shru.pixelmusic.innertube.models.body.BrowseBody.FormData(
                 selectedValues = listOf(effectiveRegion)
             )

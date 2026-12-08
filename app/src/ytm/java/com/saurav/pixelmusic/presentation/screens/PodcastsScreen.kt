@@ -26,8 +26,9 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -135,12 +136,16 @@ fun PodcastsScreen(
         )
         if (!moreBrowseId.isNullOrBlank()) {
             scope.launch {
-                val fetched = withContext(Dispatchers.IO) {
-                    YouTube.browse(
-                        browseId = moreBrowseId,
-                        params = moreParams,
-                        setLogin = YouTube.hasLoginCookie()
-                    ).getOrNull()?.items?.flatMap { it.items }.orEmpty()
+                val fetched = try {
+                    withContext(Dispatchers.IO) {
+                        YouTube.browse(
+                            browseId = moreBrowseId,
+                            params = moreParams,
+                            setLogin = YouTube.hasLoginCookie()
+                        ).getOrNull()?.items?.flatMap { it.items }.orEmpty()
+                    }
+                } catch (_: Exception) {
+                    emptyList()
                 }
                 expandedSection = expandedSection?.let { current ->
                     if (current.sectionKey == key) {
@@ -289,7 +294,7 @@ fun PodcastsScreen(
                                 )
                             }
                         }
-                        items(episodes, key = { "exp_ep_${it.id}" }) { episode ->
+                        itemsIndexed(episodes, key = { idx, ep -> "exp_ep_${idx}_${ep.id}" }) { _, episode ->
                             PodcastEpisodeFullWidthCard(
                                 episode = episode,
                                 contextEpisodes = episodes,
@@ -319,7 +324,7 @@ fun PodcastsScreen(
                                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                             }
                         }
-                        items(shows, key = { "exp_show_${it.id}" }) { show ->
+                        itemsIndexed(shows, key = { idx, show -> "exp_show_${idx}_${show.id}" }) { _, show ->
                             PodcastShowGridCard(show = show, navController = navController)
                         }
                     }
@@ -507,7 +512,7 @@ fun PodcastsScreen(
                                         onSeeAllClick = { openExpandedSection("Episodes", searchedEpisodes, isEpisodeList = true) }
                                     )
                                 }
-                                items(searchedEpisodes, key = { "search_ep_${it.id}" }) { episode ->
+                                itemsIndexed(searchedEpisodes, key = { idx, ep -> "search_ep_${idx}_${ep.id}" }) { _, episode ->
                                     PodcastEpisodeFullWidthCard(
                                         episode = episode,
                                         contextEpisodes = searchedEpisodes,
@@ -553,7 +558,7 @@ fun PodcastsScreen(
                                 )
                             }
                             if (selectedTab == PodcastHubTab.YOUR_LIBRARY) {
-                                items(page.savedEpisodes.take(40), key = { "saved_ep_${it.id}" }) { episode ->
+                                itemsIndexed(page.savedEpisodes.take(40), key = { idx, ep -> "saved_ep_${idx}_${ep.id}" }) { _, episode ->
                                     PodcastEpisodeFullWidthCard(
                                         episode = episode,
                                         contextEpisodes = page.savedEpisodes,
@@ -706,7 +711,7 @@ fun PodcastsScreen(
                                     contentPadding = PaddingValues(horizontal = 16.dp),
                                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
-                                    items(page.categories, key = { "cat_${it.browseId}_${it.params}" }) { cat ->
+                                    itemsIndexed(page.categories, key = { idx, cat -> "cat_${idx}_${cat.browseId}_${cat.params}" }) { _, cat ->
                                         val stripe = cat.stripeColor?.let { Color(it) } ?: MaterialTheme.colorScheme.primary
                                         Surface(
                                             onClick = {
@@ -832,12 +837,14 @@ private fun PodcastShowsCarousel(
         contentPadding = PaddingValues(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        items(shows, key = { "show_${it.id}" }) { show ->
+        itemsIndexed(shows, key = { idx, show -> "show_${idx}_${show.id}" }) { _, show ->
             Column(
                 modifier = Modifier
                     .width(156.dp)
                     .clickable {
-                        navController.navigateSafely(Screen.PlaylistDetail.createRoute(show.id))
+                        if (show.id.isNotBlank()) {
+                            navController.navigateSafely(Screen.PlaylistDetail.createRoute(show.id))
+                        }
                     }
             ) {
                 SmartImage(
@@ -878,7 +885,9 @@ private fun PodcastShowGridCard(
         modifier = Modifier
             .fillMaxWidth()
             .clickable {
-                navController.navigateSafely(Screen.PlaylistDetail.createRoute(show.id))
+                if (show.id.isNotBlank()) {
+                    navController.navigateSafely(Screen.PlaylistDetail.createRoute(show.id))
+                }
             }
     ) {
         SmartImage(
@@ -920,12 +929,12 @@ private fun PodcastEpisodesCarousel(
         contentPadding = PaddingValues(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        items(episodes, key = { "ep_row_${it.id}" }) { episode ->
-            val songNative = episode.toNativeSong()
+        itemsIndexed(episodes, key = { idx, ep -> "ep_row_${idx}_${ep.id}" }) { _, episode ->
             Column(
                 modifier = Modifier
                     .width(296.dp)
                     .clickable {
+                        val songNative = episode.toNativeSong()
                         playerViewModel.showAndPlaySong(
                             song = songNative,
                             contextSongs = episodes.map { it.toNativeSong() },
@@ -963,12 +972,12 @@ private fun PodcastEpisodeFullWidthCard(
     queueName: String,
     playerViewModel: PlayerViewModel
 ) {
-    val songNative = episode.toNativeSong()
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
             .clickable {
+                val songNative = episode.toNativeSong()
                 playerViewModel.showAndPlaySong(
                     song = songNative,
                     contextSongs = contextEpisodes.map { it.toNativeSong() },
@@ -1049,13 +1058,15 @@ private fun PodcastChannelsCarousel(
         contentPadding = PaddingValues(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        items(channels, key = { "channel_${it.id}" }) { channel ->
+        itemsIndexed(channels, key = { idx, ch -> "channel_${idx}_${ch.id}" }) { _, channel ->
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
                     .width(104.dp)
                     .clickable {
-                        navController.navigateSafely(Screen.ArtistDetail.createRoute(channel.id))
+                        if (channel.id.isNotBlank()) {
+                            navController.navigateSafely(Screen.ArtistDetail.createRoute(channel.id))
+                        }
                     }
             ) {
                 SmartImage(
