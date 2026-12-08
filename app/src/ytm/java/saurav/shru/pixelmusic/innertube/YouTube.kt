@@ -85,9 +85,13 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import java.net.Proxy
 import okhttp3.Dns
@@ -721,6 +725,14 @@ suspend fun artist(browseId: String): Result<ArtistPage> = runCatching {
         }
     }
 
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    private val playlistLenientJson = Json {
+        ignoreUnknownKeys = true
+        explicitNulls = false
+        isLenient = true
+        coerceInputValues = true
+    }
+
     suspend fun playlist(playlistId: String): Result<PlaylistPage> = runCatching {
         restoreAccountAuthSnapshotIfNeeded()
         val primaryBrowseId = if (playlistId.startsWith("VL") || playlistId.startsWith("MPSP")) {
@@ -728,21 +740,33 @@ suspend fun artist(browseId: String): Result<ArtistPage> = runCatching {
         } else {
             "VL$playlistId"
         }
-        val primaryResult = runCatching { fetchPlaylistByBrowseId(playlistId, primaryBrowseId) }
+        val primaryResult = runCatching { fetchPlaylistByBrowseId(playlistId, primaryBrowseId, setLogin = true) }
         val primaryPage = primaryResult.getOrNull()
         if (primaryPage != null && primaryPage.songs.isNotEmpty()) {
             return@runCatching primaryPage
         }
 
         // Podcast shows use MPSPPL... browse IDs whose underlying YouTube playlist is VLPL...
-        // If MPSP browse fails or yields no episodes, retry with the VL-prefixed playlist ID.
+        // Retry with VL-prefixed playlist ID and logged-out fallback if needed.
         if (playlistId.startsWith("MPSP")) {
             val underlyingId = playlistId.removePrefix("MPSP").removePrefix("VL")
-            if (underlyingId.isNotBlank()) {
+            val candidates = buildList {
+                if (underlyingId.isNotBlank()) {
+                    add("VL$underlyingId" to true)
+                }
+                add(primaryBrowseId to false)
+                if (underlyingId.isNotBlank()) {
+                    add("VL$underlyingId" to false)
+                }
+            }
+            for ((candidateBrowseId, useLogin) in candidates) {
                 val fallbackPage = runCatching {
-                    fetchPlaylistByBrowseId(playlistId, "VL$underlyingId")
+                    fetchPlaylistByBrowseId(playlistId, candidateBrowseId, setLogin = useLogin)
                 }.getOrNull()
-                if (fallbackPage != null && (fallbackPage.songs.isNotEmpty() || primaryPage == null)) {
+                if (fallbackPage != null && fallbackPage.songs.isNotEmpty()) {
+                    return@runCatching fallbackPage
+                }
+                if (fallbackPage != null && primaryPage == null) {
                     return@runCatching fallbackPage
                 }
             }
@@ -751,12 +775,30 @@ suspend fun artist(browseId: String): Result<ArtistPage> = runCatching {
         primaryPage ?: throw (primaryResult.exceptionOrNull() ?: IllegalStateException("PLAYLIST_PRIVATE"))
     }
 
-    private suspend fun fetchPlaylistByBrowseId(playlistId: String, browseId: String): PlaylistPage {
-        val response = innerTube.browse(
+    private suspend fun fetchPlaylistByBrowseId(
+        playlistId: String,
+        browseId: String,
+        setLogin: Boolean = true
+    ): PlaylistPage {
+        val rawText = innerTube.browse(
             client = WEB_REMIX,
             browseId = browseId,
-            setLogin = true
-        ).body<BrowseResponse>()
+            setLogin = setLogin
+        ).bodyAsText()
+
+        val decodedResult = runCatching {
+            playlistLenientJson.decodeFromString<BrowseResponse>(rawText)
+        }
+        val response = decodedResult.getOrNull()
+        if (response == null) {
+            android.util.Log.w(
+                "YouTube",
+                "BrowseResponse decode failed for $browseId; falling back to raw JSON parser",
+                decodedResult.exceptionOrNull()
+            )
+            return parsePlaylistPageFromRawJson(playlistId, rawText)
+                ?: throw (decodedResult.exceptionOrNull() ?: IllegalStateException("PLAYLIST_PRIVATE"))
+        }
 
         fun extractSongsFromSectionContents(
             sectionContents: List<SectionListRenderer.Content>?
@@ -873,7 +915,10 @@ suspend fun artist(browseId: String): Result<ArtistPage> = runCatching {
             )
         }
 
-        val title = header.title.runs?.firstOrNull()?.text ?: throw IllegalStateException("PLAYLIST_PRIVATE")
+        val title = header.title?.runs?.firstOrNull()?.text
+            ?: response.microformat?.microformatDataRenderer?.title?.takeIf { it.isNotBlank() }
+            ?: return (parsePlaylistPageFromRawJson(playlistId, rawText)
+                ?: throw IllegalStateException("PLAYLIST_PRIVATE"))
         val thumbnail = header.thumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails?.lastOrNull()?.normalizedUrl
             ?: header.thumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails?.firstOrNull()?.normalizedUrl
             ?: ""
@@ -903,6 +948,18 @@ suspend fun artist(browseId: String): Result<ArtistPage> = runCatching {
                 shelf.contents?.getContinuation() ?: shelf.continuations?.getContinuation()
             }
 
+        if (songs.isEmpty()) {
+            val rawFallback = parsePlaylistPageFromRawJson(playlistId, rawText)
+            if (rawFallback != null && rawFallback.songs.isNotEmpty()) {
+                return rawFallback.copy(
+                    playlist = rawFallback.playlist.copy(
+                        title = title.ifBlank { rawFallback.playlist.title },
+                        thumbnail = thumbnail.ifBlank { rawFallback.playlist.thumbnail }
+                    )
+                )
+            }
+        }
+
         return PlaylistPage(
             playlist = PlaylistItem(
                 id = playlistId,
@@ -928,6 +985,246 @@ suspend fun artist(browseId: String): Result<ArtistPage> = runCatching {
             continuation = response.contents?.twoColumnBrowseResultsRenderer?.secondaryContents?.sectionListRenderer
                 ?.continuations?.getContinuation()
         )
+    }
+
+    /**
+     * Schema-tolerant raw JSON fallback for podcast show detail pages (MPSP...) and playlists
+     * whose InnerTube response omits fields or introduces new wrapper renderers.
+     */
+    private fun parsePlaylistPageFromRawJson(playlistId: String, rawText: String): PlaylistPage? {
+        return runCatching {
+            val root = playlistLenientJson.parseToJsonElement(rawText) as? JsonObject ?: return null
+
+            fun runsText(obj: JsonObject?): String? {
+                val runs = obj?.get("runs") as? JsonArray ?: return null
+                val text = runs.mapNotNull { (it as? JsonObject)?.get("text")?.jsonPrimitive?.contentOrNull }
+                    .joinToString("")
+                    .trim()
+                return text.takeIf { it.isNotBlank() }
+            }
+
+            fun bestThumbnailUrl(obj: JsonElement?): String? {
+                var best: String? = null
+                fun walk(el: JsonElement?) {
+                    when (el) {
+                        is JsonObject -> {
+                            val thumbnails = el["thumbnails"] as? JsonArray
+                            if (thumbnails != null && thumbnails.isNotEmpty()) {
+                                val lastUrl = (thumbnails.lastOrNull() as? JsonObject)
+                                    ?.get("url")?.jsonPrimitive?.contentOrNull
+                                if (!lastUrl.isNullOrBlank()) {
+                                    best = if (lastUrl.startsWith("//")) "https:$lastUrl" else lastUrl
+                                }
+                            }
+                            el.values.forEach { walk(it) }
+                        }
+                        is JsonArray -> el.forEach { walk(it) }
+                        else -> Unit
+                    }
+                }
+                walk(obj)
+                return best
+            }
+
+            fun findVideoId(el: JsonElement?): String? {
+                when (el) {
+                    is JsonObject -> {
+                        val watchVid = (el["watchEndpoint"] as? JsonObject)
+                            ?.get("videoId")?.jsonPrimitive?.contentOrNull
+                        if (!watchVid.isNullOrBlank()) return watchVid
+                        val directVid = el["videoId"]?.jsonPrimitive?.contentOrNull
+                        if (!directVid.isNullOrBlank()) return directVid
+                        val browseId = (el["browseEndpoint"] as? JsonObject)
+                            ?.get("browseId")?.jsonPrimitive?.contentOrNull
+                        if (browseId != null && browseId.startsWith("MPED") && browseId.length > 4) {
+                            return browseId.removePrefix("MPED")
+                        }
+                        for (v in el.values) {
+                            val found = findVideoId(v)
+                            if (found != null) return found
+                        }
+                    }
+                    is JsonArray -> {
+                        for (v in el) {
+                            val found = findVideoId(v)
+                            if (found != null) return found
+                        }
+                    }
+                    else -> Unit
+                }
+                return null
+            }
+
+            var headerTitle: String? = null
+            var headerThumb: String? = null
+            var headerAuthor: Artist? = null
+            var headerDescription: String? = null
+            var continuationToken: String? = null
+            val songs = mutableListOf<SongItem>()
+            val seenVideoIds = mutableSetOf<String>()
+
+            fun walk(el: JsonElement?) {
+                when (el) {
+                    is JsonObject -> {
+                        // Extract header metadata from any known header renderer
+                        for (headerKey in listOf(
+                            "musicResponsiveHeaderRenderer",
+                            "musicDetailHeaderRenderer",
+                            "musicVisualHeaderRenderer",
+                            "musicImmersiveHeaderRenderer"
+                        )) {
+                            val hdr = el[headerKey] as? JsonObject ?: continue
+                            if (headerTitle.isNullOrBlank()) {
+                                headerTitle = runsText(hdr["title"] as? JsonObject)
+                            }
+                            if (headerThumb.isNullOrBlank()) {
+                                headerThumb = bestThumbnailUrl(hdr["thumbnail"] ?: hdr["foregroundThumbnail"])
+                            }
+                            if (headerAuthor == null) {
+                                val strapRuns = (hdr["straplineTextOne"] as? JsonObject)?.get("runs") as? JsonArray
+                                val firstRun = strapRuns?.firstOrNull() as? JsonObject
+                                val authorName = firstRun?.get("text")?.jsonPrimitive?.contentOrNull?.trim()
+                                val authorId = (firstRun?.get("navigationEndpoint") as? JsonObject)
+                                    ?.get("browseEndpoint")?.let { it as? JsonObject }
+                                    ?.get("browseId")?.jsonPrimitive?.contentOrNull
+                                if (!authorName.isNullOrBlank()) {
+                                    headerAuthor = Artist(name = authorName, id = authorId)
+                                }
+                            }
+                            if (headerDescription.isNullOrBlank()) {
+                                headerDescription = runsText(hdr["description"] as? JsonObject)
+                                    ?: runsText(
+                                        (hdr["description"] as? JsonObject)
+                                            ?.get("musicDescriptionShelfRenderer")?.let { it as? JsonObject }
+                                            ?.get("description") as? JsonObject
+                                    )
+                            }
+                        }
+
+                        // Extract podcast episode from musicMultiRowListItemRenderer
+                        val multiRow = el["musicMultiRowListItemRenderer"] as? JsonObject
+                        if (multiRow != null) {
+                            val vid = findVideoId(multiRow["onTap"])
+                                ?: findVideoId(multiRow["overlay"])
+                                ?: findVideoId(multiRow["title"])
+                                ?: findVideoId(multiRow["menu"])
+                            val epTitle = runsText(multiRow["title"] as? JsonObject)
+                            if (!vid.isNullOrBlank() && !epTitle.isNullOrBlank() && seenVideoIds.add(vid)) {
+                                val sub = runsText(multiRow["subtitle"] as? JsonObject).orEmpty()
+                                val durText = runsText(
+                                    (multiRow["playbackProgress"] as? JsonObject)
+                                        ?.get("musicPlaybackProgressRenderer")?.let { it as? JsonObject }
+                                        ?.get("durationText") as? JsonObject
+                                ) ?: sub
+                                val thumb = bestThumbnailUrl(multiRow["thumbnail"]).orEmpty()
+                                val artists = when {
+                                    headerAuthor != null -> listOf(headerAuthor!!)
+                                    sub.isNotBlank() -> listOf(Artist(name = sub, id = null))
+                                    else -> emptyList()
+                                }
+                                songs.add(
+                                    SongItem(
+                                        id = vid,
+                                        title = epTitle,
+                                        artists = artists,
+                                        duration = parsePodcastDurationToSeconds(durText),
+                                        thumbnail = thumb,
+                                        explicit = false
+                                    )
+                                )
+                            }
+                        }
+
+                        // Extract track/episode from musicResponsiveListItemRenderer
+                        val respItem = el["musicResponsiveListItemRenderer"] as? JsonObject
+                        if (respItem != null) {
+                            val vid = findVideoId(respItem["playlistItemData"])
+                                ?: findVideoId(respItem["overlay"])
+                                ?: findVideoId(respItem["flexColumns"])
+                            val flexCols = respItem["flexColumns"] as? JsonArray
+                            val itemTitle = (flexCols?.getOrNull(0) as? JsonObject)
+                                ?.get("musicResponsiveListItemFlexColumnRenderer")?.let { it as? JsonObject }
+                                ?.get("text")?.let { it as? JsonObject }
+                                ?.let { runsText(it) }
+                            if (!vid.isNullOrBlank() && !itemTitle.isNullOrBlank() && seenVideoIds.add(vid)) {
+                                val sub = (flexCols?.getOrNull(1) as? JsonObject)
+                                    ?.get("musicResponsiveListItemFlexColumnRenderer")?.let { it as? JsonObject }
+                                    ?.get("text")?.let { it as? JsonObject }
+                                    ?.let { runsText(it) }
+                                    .orEmpty()
+                                val fixedCols = respItem["fixedColumns"] as? JsonArray
+                                val durText = (fixedCols?.getOrNull(0) as? JsonObject)
+                                    ?.get("musicResponsiveListItemFixedColumnRenderer")?.let { it as? JsonObject }
+                                    ?.get("text")?.let { it as? JsonObject }
+                                    ?.let { runsText(it) }
+                                val thumb = bestThumbnailUrl(respItem["thumbnail"]).orEmpty()
+                                val artists = when {
+                                    sub.isNotBlank() -> listOf(Artist(name = sub, id = null))
+                                    headerAuthor != null -> listOf(headerAuthor!!)
+                                    else -> emptyList()
+                                }
+                                songs.add(
+                                    SongItem(
+                                        id = vid,
+                                        title = itemTitle,
+                                        artists = artists,
+                                        duration = parsePodcastDurationToSeconds(durText),
+                                        thumbnail = thumb,
+                                        explicit = false
+                                    )
+                                )
+                            }
+                        }
+
+                        // Extract continuation token
+                        if (continuationToken == null) {
+                            val nextCont = (el["nextContinuationData"] as? JsonObject)
+                                ?.get("continuation")?.jsonPrimitive?.contentOrNull
+                            val cmdCont = (el["continuationCommand"] as? JsonObject)
+                                ?.get("token")?.jsonPrimitive?.contentOrNull
+                            continuationToken = nextCont?.takeIf { it.isNotBlank() }
+                                ?: cmdCont?.takeIf { it.isNotBlank() }
+                        }
+
+                        el.values.forEach { walk(it) }
+                    }
+                    is JsonArray -> el.forEach { walk(it) }
+                    else -> Unit
+                }
+            }
+
+            walk(root)
+
+            val microformat = (root["microformat"] as? JsonObject)
+                ?.get("microformatDataRenderer") as? JsonObject
+            val resolvedTitle = headerTitle
+                ?: microformat?.get("title")?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+                ?: if (songs.isNotEmpty()) "Podcast" else return null
+            val resolvedThumb = headerThumb
+                ?: bestThumbnailUrl(microformat?.get("thumbnail"))
+                ?: songs.firstOrNull()?.thumbnail
+                ?: ""
+
+            if (songs.isEmpty() && headerTitle.isNullOrBlank()) return null
+
+            PlaylistPage(
+                playlist = PlaylistItem(
+                    id = playlistId,
+                    title = resolvedTitle,
+                    author = headerAuthor,
+                    songCountText = if (songs.isNotEmpty()) "${songs.size} episodes" else null,
+                    thumbnail = resolvedThumb,
+                    description = headerDescription,
+                    playEndpoint = null,
+                    shuffleEndpoint = null,
+                    radioEndpoint = null,
+                    isEditable = false
+                ),
+                songs = songs,
+                songsContinuation = continuationToken,
+                continuation = continuationToken
+            )
+        }.getOrNull()
     }
 
     suspend fun playlistContinuation(continuation: String): Result<PlaylistContinuationPage> = runCatching {
@@ -1072,7 +1369,14 @@ suspend fun artist(browseId: String): Result<ArtistPage> = runCatching {
                 ?: return null
             val videoId = renderer.onTap?.watchEndpoint?.videoId
                 ?: renderer.overlay?.musicItemThumbnailOverlayRenderer?.content?.musicPlayButtonRenderer?.playNavigationEndpoint?.watchEndpoint?.videoId
-                ?: renderer.title.runs?.firstNotNullOfOrNull { it.navigationEndpoint?.watchEndpoint?.videoId }
+                ?: renderer.onTap?.browseEndpoint?.browseId?.takeIf { it.startsWith("MPED") }?.removePrefix("MPED")?.takeIf { it.isNotBlank() }
+                ?: renderer.title.runs?.firstNotNullOfOrNull {
+                    it.navigationEndpoint?.watchEndpoint?.videoId
+                        ?: it.navigationEndpoint?.browseEndpoint?.browseId?.takeIf { id -> id.startsWith("MPED") }?.removePrefix("MPED")?.takeIf { id -> id.isNotBlank() }
+                }
+                ?: renderer.menu?.menuRenderer?.items?.firstNotNullOfOrNull {
+                    it.menuNavigationItemRenderer?.navigationEndpoint?.watchEndpoint?.videoId
+                }
                 ?: return null
             val thumbnail = renderer.thumbnail?.musicThumbnailRenderer?.getThumbnailUrl().orEmpty()
             val subtitleText = renderer.subtitle?.runs?.joinToString("") { it.text }?.trim().orEmpty()

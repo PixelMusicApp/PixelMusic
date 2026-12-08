@@ -37,10 +37,11 @@ data class HomePage(
     ) {
         companion object {
             fun fromChipCloudChipRenderer(renderer: SectionListRenderer.Header.ChipCloudRenderer.Chip): Chip? {
+                val chip = renderer.chipCloudChipRenderer ?: return null
                 return Chip(
-                    title = renderer.chipCloudChipRenderer.text?.runs?.firstOrNull()?.text ?: return null,
-                    endpoint = renderer.chipCloudChipRenderer.navigationEndpoint.browseEndpoint,
-                    deselectEndPoint = renderer.chipCloudChipRenderer.onDeselectedCommand?.browseEndpoint,
+                    title = chip.text?.runs?.firstOrNull()?.text ?: return null,
+                    endpoint = chip.navigationEndpoint?.browseEndpoint,
+                    deselectEndPoint = chip.onDeselectedCommand?.browseEndpoint,
                 )
             }
         }
