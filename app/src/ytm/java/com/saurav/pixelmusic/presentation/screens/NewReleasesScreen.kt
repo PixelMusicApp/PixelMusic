@@ -59,16 +59,27 @@ fun NewReleasesScreen(
     playerViewModel: PlayerViewModel,
     onBackClick: () -> Unit
 ) {
-    var isLoading by remember { mutableStateOf(true) }
+    var albums by remember {
+        mutableStateOf(com.saurav.pixelmusic.data.cache.BrowseScreenCache.peekNewReleases().orEmpty())
+    }
+    var isLoading by remember { mutableStateOf(albums.isEmpty()) }
     var isRefreshing by remember { mutableStateOf(false) }
-    var albums by remember { mutableStateOf<List<AlbumItem>>(emptyList()) }
     var error by remember { mutableStateOf<String?>(null) }
+    val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     val pullRefreshState = rememberPullToRefreshState()
 
     fun loadReleases(refresh: Boolean = false) {
         scope.launch {
+            if (!refresh) {
+                val cached = com.saurav.pixelmusic.data.cache.BrowseScreenCache.getNewReleases(context)
+                if (!cached.isNullOrEmpty()) {
+                    albums = cached
+                    isLoading = false
+                    return@launch
+                }
+            }
             if (refresh) isRefreshing = true else isLoading = true
             error = null
             val result = withContext(Dispatchers.IO) {
@@ -76,6 +87,7 @@ fun NewReleasesScreen(
             }
             if (result != null) {
                 albums = result
+                com.saurav.pixelmusic.data.cache.BrowseScreenCache.putNewReleases(context, result)
             } else {
                 error = "Failed to load new releases"
             }

@@ -78,16 +78,30 @@ fun MoodDetailScreen(
     playerViewModel: PlayerViewModel,
     onBackClick: () -> Unit
 ) {
-    var isLoading by remember { mutableStateOf(true) }
+    val cacheKey = remember(title, browseId, params) {
+        "${title}_${browseId}_${params.orEmpty()}"
+    }
+    var sections by remember(cacheKey) {
+        mutableStateOf(com.saurav.pixelmusic.data.cache.BrowseScreenCache.peekMoodDetail(cacheKey).orEmpty())
+    }
+    var isLoading by remember(cacheKey) { mutableStateOf(sections.isEmpty()) }
     var isRefreshing by remember { mutableStateOf(false) }
-    var sections by remember { mutableStateOf<List<MoodSectionData>>(emptyList()) }
     var error by remember { mutableStateOf<String?>(null) }
+    val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     val pullRefreshState = rememberPullToRefreshState()
 
     fun loadMoodData(refresh: Boolean = false) {
         scope.launch {
+            if (!refresh) {
+                val cached = com.saurav.pixelmusic.data.cache.BrowseScreenCache.getMoodDetail(context, cacheKey)
+                if (!cached.isNullOrEmpty()) {
+                    sections = cached
+                    isLoading = false
+                    return@launch
+                }
+            }
             if (refresh) isRefreshing = true else isLoading = true
             error = null
             try {
@@ -116,7 +130,9 @@ fun MoodDetailScreen(
                     }
                 }
                 sections = data
-                if (data.isEmpty()) {
+                if (data.isNotEmpty()) {
+                    com.saurav.pixelmusic.data.cache.BrowseScreenCache.putMoodDetail(context, cacheKey, data)
+                } else {
                     error = "No content available for $title"
                 }
             } catch (e: Exception) {

@@ -100,9 +100,11 @@ fun PodcastsScreen(
     playerViewModel: PlayerViewModel,
     onBackClick: () -> Unit
 ) {
-    var isLoading by remember { mutableStateOf(true) }
+    var podcastsPage by remember {
+        mutableStateOf(com.saurav.pixelmusic.data.cache.BrowseScreenCache.peekPodcasts())
+    }
+    var isLoading by remember { mutableStateOf(podcastsPage == null) }
     var isRefreshing by remember { mutableStateOf(false) }
-    var podcastsPage by remember { mutableStateOf<YouTube.PodcastsPage?>(null) }
     var selectedTab by remember { mutableStateOf(PodcastHubTab.ALL) }
     var showSearch by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
@@ -162,6 +164,14 @@ fun PodcastsScreen(
 
     fun loadPodcasts(refresh: Boolean = false) {
         scope.launch {
+            if (!refresh) {
+                val cached = com.saurav.pixelmusic.data.cache.BrowseScreenCache.getPodcasts(context)
+                if (cached != null) {
+                    podcastsPage = cached
+                    isLoading = false
+                    return@launch
+                }
+            }
             if (refresh) isRefreshing = true else isLoading = true
             error = null
             try {
@@ -170,6 +180,7 @@ fun PodcastsScreen(
                 }
                 if (page != null) {
                     podcastsPage = page
+                    com.saurav.pixelmusic.data.cache.BrowseScreenCache.putPodcasts(context, page)
                     com.saurav.pixelmusic.data.image.ThumbnailPrefetcher.prefetch(
                         context = context,
                         urls = buildList {

@@ -108,11 +108,14 @@ fun ChartsScreen(
 ) {
     var isLoading by remember { mutableStateOf(true) }
     var isRefreshing by remember { mutableStateOf(false) }
-    var chartsPage by remember { mutableStateOf<ChartsPage?>(null) }
     var selectedCountryName by remember { mutableStateOf("India") }
     var selectedCountryCode by remember { mutableStateOf<String?>("IN") }
+    var chartsPage by remember {
+        mutableStateOf(com.saurav.pixelmusic.data.cache.BrowseScreenCache.peekCharts(selectedCountryCode))
+    }
     var showCountryMenu by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    val context = androidx.compose.ui.platform.LocalContext.current
     val stablePlayerState by playerViewModel.stablePlayerState.collectAsStateWithLifecycle(initialValue = null)
     val isPlaying = stablePlayerState?.isPlaying == true
     val currentSongId = stablePlayerState?.currentSong?.id
@@ -126,6 +129,14 @@ fun ChartsScreen(
 
     fun loadCharts(countryCode: String?, refresh: Boolean = false) {
         scope.launch {
+            if (!refresh) {
+                val cached = com.saurav.pixelmusic.data.cache.BrowseScreenCache.getCharts(context, countryCode)
+                if (cached != null && cached.sections.isNotEmpty()) {
+                    chartsPage = cached
+                    isLoading = false
+                    return@launch
+                }
+            }
             if (refresh) isRefreshing = true else isLoading = true
             error = null
             val result = withContext(Dispatchers.IO) {
@@ -133,6 +144,7 @@ fun ChartsScreen(
             }
             if (result != null && result.sections.isNotEmpty()) {
                 chartsPage = result
+                com.saurav.pixelmusic.data.cache.BrowseScreenCache.putCharts(context, countryCode, result)
             } else if (result != null && result.sections.isEmpty()) {
                 chartsPage = result
                 error = "No charts available for this region"

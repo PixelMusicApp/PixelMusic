@@ -19,16 +19,13 @@ enum class FluidBlobType {
 class FluidBlobShape(private val type: FluidBlobType) : Shape {
     private var cachedWidth: Float = -1f
     private var cachedHeight: Float = -1f
+    private var cachedPath: Path? = null
     private var cachedOutline: Outline? = null
 
-    override fun createOutline(
-        size: Size,
-        layoutDirection: LayoutDirection,
-        density: Density
-    ): Outline {
-        val currentOutline = cachedOutline
-        if (size.width == cachedWidth && size.height == cachedHeight && currentOutline != null) {
-            return currentOutline
+    fun getCachedPath(size: Size): Path {
+        val currentPath = cachedPath
+        if (size.width == cachedWidth && size.height == cachedHeight && currentPath != null) {
+            return currentPath
         }
 
         val w = size.width
@@ -233,10 +230,23 @@ class FluidBlobShape(private val type: FluidBlobType) : Shape {
             }
         }
 
-        val outline = Outline.Generic(path)
         cachedWidth = size.width
         cachedHeight = size.height
-        cachedOutline = outline
-        return outline
+        cachedPath = path
+        cachedOutline = Outline.Generic(path)
+        return path
+    }
+
+    override fun createOutline(
+        size: Size,
+        layoutDirection: LayoutDirection,
+        density: Density
+    ): Outline {
+        val currentOutline = cachedOutline
+        if (size.width == cachedWidth && size.height == cachedHeight && currentOutline != null) {
+            return currentOutline
+        }
+        val path = getCachedPath(size)
+        return cachedOutline ?: Outline.Generic(path).also { cachedOutline = it }
     }
 }

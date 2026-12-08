@@ -15,13 +15,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
+import coil.size.Size as CoilSize
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -35,6 +37,13 @@ import com.saurav.pixelmusic.utils.shapes.FluidBlobShape
 import com.saurav.pixelmusic.utils.shapes.FluidBlobType
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.toImmutableList
+
+private val BlobTopLeftShape = FluidBlobShape(FluidBlobType.BLOB_TOP_LEFT)
+private val BlobTopRightShape = FluidBlobShape(FluidBlobType.BLOB_TOP_RIGHT)
+private val BlobCenterShape = FluidBlobShape(FluidBlobType.BLOB_CENTER)
+private val BlobRightCircleShape = FluidBlobShape(FluidBlobType.BLOB_RIGHT_CIRCLE)
+private val BlobBottomLeftShape = FluidBlobShape(FluidBlobType.BLOB_BOTTOM_LEFT)
+private val CookieBottomRightShape = FluidBlobShape(FluidBlobType.COOKIE_BOTTOM_RIGHT)
 
 @Composable
 fun AlbumArtCollage(
@@ -95,22 +104,24 @@ fun FluidBlobCollage(
         return
     }
 
-    BoxWithConstraints(
+    val screenWidthDp = LocalConfiguration.current.screenWidthDp.dp
+    val maxWidth = (screenWidthDp - 8.dp).coerceAtLeast(240.dp)
+    val totalHeight = height
+    val isWide = maxWidth > totalHeight * 1.05f
+    // Keep each individual blob's natural ~0.90 aspect ratio while spreading positions across the wider landscape canvas
+    val canvasWidth = if (isWide) minOf(maxWidth, totalHeight * 1.32f) else maxWidth
+    val blobRefWidth = if (isWide) totalHeight * 0.90f else canvasWidth
+    val largeHalo = (totalHeight * 0.018f).coerceIn(5.dp, 8.dp)
+    val mediumHalo = (totalHeight * 0.015f).coerceIn(4.dp, 7.dp)
+    val smallHalo = (totalHeight * 0.013f).coerceIn(4.dp, 6.dp)
+
+    Box(
         modifier = modifier
             .fillMaxWidth()
             .height(height)
             .padding(horizontal = 4.dp),
         contentAlignment = Alignment.Center
     ) {
-        val totalHeight = maxHeight
-        val isWide = maxWidth > totalHeight * 1.05f
-        // Keep each individual blob's natural ~0.90 aspect ratio while spreading positions across the wider landscape canvas
-        val canvasWidth = if (isWide) minOf(maxWidth, totalHeight * 1.32f) else maxWidth
-        val blobRefWidth = if (isWide) totalHeight * 0.90f else canvasWidth
-        val largeHalo = (totalHeight * 0.018f).coerceIn(5.dp, 8.dp)
-        val mediumHalo = (totalHeight * 0.015f).coerceIn(4.dp, 7.dp)
-        val smallHalo = (totalHeight * 0.013f).coerceIn(4.dp, 6.dp)
-
         Box(modifier = Modifier.size(canvasWidth, totalHeight)) {
 
         // 1. Top-Left Blob (Shape 1)
@@ -118,7 +129,7 @@ fun FluidBlobCollage(
         val tlHeight = totalHeight * if (isWide) 0.340f else 0.350f
         FluidBlobItem(
             song = songsToShow.getOrNull(0),
-            shape = remember { FluidBlobShape(FluidBlobType.BLOB_TOP_LEFT) },
+            shape = BlobTopLeftShape,
             width = tlWidth,
             height = tlHeight,
             haloPadding = largeHalo,
@@ -136,7 +147,7 @@ fun FluidBlobCollage(
         val trHeight = totalHeight * if (isWide) 0.310f else 0.318f
         FluidBlobItem(
             song = songsToShow.getOrNull(1),
-            shape = remember { FluidBlobShape(FluidBlobType.BLOB_TOP_RIGHT) },
+            shape = BlobTopRightShape,
             width = trWidth,
             height = trHeight,
             haloPadding = mediumHalo,
@@ -154,7 +165,7 @@ fun FluidBlobCollage(
         val centerHeight = totalHeight * if (isWide) 0.320f else 0.318f
         FluidBlobItem(
             song = songsToShow.getOrNull(2),
-            shape = remember { FluidBlobShape(FluidBlobType.BLOB_CENTER) },
+            shape = BlobCenterShape,
             width = centerWidth,
             height = centerHeight,
             haloPadding = mediumHalo,
@@ -172,7 +183,7 @@ fun FluidBlobCollage(
         val circleHeight = totalHeight * if (isWide) 0.200f else 0.192f
         FluidBlobItem(
             song = songsToShow.getOrNull(3),
-            shape = remember { FluidBlobShape(FluidBlobType.BLOB_RIGHT_CIRCLE) },
+            shape = BlobRightCircleShape,
             width = circleWidth,
             height = circleHeight,
             haloPadding = smallHalo,
@@ -190,7 +201,7 @@ fun FluidBlobCollage(
         val blHeight = totalHeight * if (isWide) 0.330f else 0.335f
         FluidBlobItem(
             song = songsToShow.getOrNull(4),
-            shape = remember { FluidBlobShape(FluidBlobType.BLOB_BOTTOM_LEFT) },
+            shape = BlobBottomLeftShape,
             width = blWidth,
             height = blHeight,
             haloPadding = largeHalo,
@@ -208,7 +219,7 @@ fun FluidBlobCollage(
         val cookieHeight = totalHeight * if (isWide) 0.270f else 0.270f
         FluidBlobItem(
             song = songsToShow.getOrNull(5),
-            shape = remember { FluidBlobShape(FluidBlobType.COOKIE_BOTTOM_RIGHT) },
+            shape = CookieBottomRightShape,
             width = cookieWidth,
             height = cookieHeight,
             haloPadding = smallHalo,
@@ -256,18 +267,21 @@ fun FluidBlobCollage(
 @Composable
 private fun FluidBlobItem(
     song: Song?,
-    shape: Shape,
+    shape: FluidBlobShape,
     width: Dp,
     height: Dp,
     modifier: Modifier = Modifier,
     haloPadding: Dp = 8.dp,
     onClick: () -> Unit
 ) {
-    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val haloColor = if (isDark) {
-        MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.55f)
-    } else {
-        Color(0xFFE5D4C6).copy(alpha = 0.88f)
+    val surfaceColor = MaterialTheme.colorScheme.surface
+    val surfaceContainerHighest = MaterialTheme.colorScheme.surfaceContainerHighest
+    val haloColor = remember(surfaceColor, surfaceContainerHighest) {
+        if (surfaceColor.luminance() < 0.5f) {
+            surfaceContainerHighest.copy(alpha = 0.55f)
+        } else {
+            Color(0xFFE5D4C6).copy(alpha = 0.88f)
+        }
     }
 
     val interactionSource = remember { MutableInteractionSource() }
@@ -276,15 +290,16 @@ private fun FluidBlobItem(
         modifier = modifier.wrapContentSize(),
         contentAlignment = Alignment.Center
     ) {
-        // Organic Halo Layer
-        Box(
+        // Organic Halo Layer — drawn directly on canvas to eliminate 6 offscreen stencil-clipping layers per frame
+        Spacer(
             modifier = Modifier
                 .size(width + haloPadding * 2, height + haloPadding * 2)
-                .graphicsLayer {
-                    clip = true
-                    this.shape = shape
+                .drawWithCache {
+                    val cachedPath = shape.getCachedPath(size)
+                    onDrawBehind {
+                        drawPath(path = cachedPath, color = haloColor)
+                    }
                 }
-                .background(haloColor)
         )
 
         // Inner Artwork
@@ -307,6 +322,7 @@ private fun FluidBlobItem(
                     model = song.albumArtUriString,
                     contentDescription = song.title,
                     contentScale = ContentScale.Crop,
+                    targetSize = CoilSize(256, 256),
                     crossfadeDurationMillis = 0,
                     isThumbnail = true,
                     modifier = Modifier.fillMaxSize()
@@ -321,23 +337,27 @@ private fun FloatingOrb(
     size: Dp,
     modifier: Modifier = Modifier
 ) {
-    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val orbBrush = if (isDark) {
-        Brush.radialGradient(
-            colors = listOf(
-                MaterialTheme.colorScheme.tertiary.copy(alpha = 0.65f),
-                MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
-                Color.Transparent
+    val surfaceColor = MaterialTheme.colorScheme.surface
+    val tertiary = MaterialTheme.colorScheme.tertiary
+    val primary = MaterialTheme.colorScheme.primary
+    val orbBrush = remember(surfaceColor, tertiary, primary) {
+        if (surfaceColor.luminance() < 0.5f) {
+            Brush.radialGradient(
+                colors = listOf(
+                    tertiary.copy(alpha = 0.65f),
+                    primary.copy(alpha = 0.45f),
+                    Color.Transparent
+                )
             )
-        )
-    } else {
-        Brush.radialGradient(
-            colors = listOf(
-                Color(0xFFD6C6E8).copy(alpha = 0.9f),
-                Color(0xFFF8D2BA).copy(alpha = 0.85f),
-                Color(0xFFF3B89E).copy(alpha = 0.4f)
+        } else {
+            Brush.radialGradient(
+                colors = listOf(
+                    Color(0xFFD6C6E8).copy(alpha = 0.9f),
+                    Color(0xFFF8D2BA).copy(alpha = 0.85f),
+                    Color(0xFFF3B89E).copy(alpha = 0.4f)
+                )
             )
-        )
+        }
     }
 
     Box(

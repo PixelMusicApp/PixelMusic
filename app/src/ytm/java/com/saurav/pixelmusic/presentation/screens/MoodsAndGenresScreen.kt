@@ -16,6 +16,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -36,7 +39,8 @@ import androidx.navigation.NavController
 import com.saurav.pixelmusic.presentation.components.MiniPlayerHeight
 import com.saurav.pixelmusic.presentation.navigation.Screen
 import com.saurav.pixelmusic.presentation.navigation.navigateSafely
-import com.saurav.pixelmusic.ui.modifiers.scrollMotionBlur
+import androidx.compose.ui.platform.LocalContext
+import com.saurav.pixelmusic.data.cache.BrowseScreenCache
 import com.saurav.pixelmusic.ui.theme.GoogleSansRounded
 
 data class MoodCategoryItem(
@@ -93,30 +97,61 @@ fun MoodsAndGenresScreen(
 ) {
     val listState = rememberLazyListState()
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var remoteSections by remember { mutableStateOf<List<YouTube.MoodsAndGenresSection>?>(null) }
+    val pullRefreshState = rememberPullToRefreshState()
+    var isRefreshing by remember { mutableStateOf(false) }
+    var remoteSections by remember {
+        mutableStateOf(BrowseScreenCache.peekMoodsAndGenres())
+    }
 
-    LaunchedEffect(Unit) {
+    fun loadMoodsAndGenres(refresh: Boolean = false) {
         scope.launch {
+            if (!refresh) {
+                val cached = BrowseScreenCache.getMoodsAndGenres(context)
+                if (!cached.isNullOrEmpty()) {
+                    remoteSections = cached
+                    return@launch
+                }
+            }
+            if (refresh) isRefreshing = true
             val res = withContext(Dispatchers.IO) {
                 YouTube.moodsAndGenres().getOrNull()
             }
             if (!res.isNullOrEmpty()) {
                 remoteSections = res
+                BrowseScreenCache.putMoodsAndGenres(context, res)
             }
+            isRefreshing = false
         }
+    }
+
+    LaunchedEffect(Unit) {
+        loadMoodsAndGenres(refresh = false)
     }
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background
     ) { innerPadding ->
-        LazyColumn(
-            state = listState,
+        PullToRefreshBox(
+            isRefreshing = isRefreshing,
+            onRefresh = { loadMoodsAndGenres(refresh = true) },
+            state = pullRefreshState,
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding)
-                .scrollMotionBlur(listState, enabled = true),
+                .padding(innerPadding),
+            indicator = {
+                PullToRefreshDefaults.LoadingIndicator(
+                    state = pullRefreshState,
+                    isRefreshing = isRefreshing,
+                    modifier = Modifier.align(Alignment.TopCenter)
+                )
+            }
+        ) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
                 top = 8.dp,
                 bottom = navBarBottom + MiniPlayerHeight + 32.dp
@@ -274,6 +309,7 @@ fun MoodsAndGenresScreen(
                     )
                 }
             }
+        }
         }
     }
 }

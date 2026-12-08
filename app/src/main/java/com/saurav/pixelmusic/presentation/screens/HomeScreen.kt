@@ -189,6 +189,14 @@ private const val HomeLoadingPlaceholderMinDurationMillis = 1200L
 // Tracks cold launch in-memory across the app process lifetime
 private var isColdLaunchSweepPlayed = false
 
+// Caches YTM history on Home so it loads once and only refreshes on manual pull-down
+private object HomeYtmHistoryCache {
+    @Volatile
+    var hasLoaded: Boolean = false
+    @Volatile
+    var cachedSongs: List<com.saurav.pixelmusic.presentation.model.RecentlyPlayedSongUiModel> = emptyList()
+}
+
 @androidx.annotation.OptIn(UnstableApi::class)
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -293,22 +301,31 @@ fun HomeScreen(
         )
     }
 
-    var ytmHomeHistorySongs by remember { mutableStateOf<List<com.saurav.pixelmusic.presentation.model.RecentlyPlayedSongUiModel>>(emptyList()) }
-    LaunchedEffect(Unit) {
+    var ytmHomeHistorySongs by remember {
+        mutableStateOf(HomeYtmHistoryCache.cachedSongs)
+    }
+    suspend fun fetchYtmHomeHistory(force: Boolean = false) {
+        if (!force && HomeYtmHistoryCache.hasLoaded) return
         if (!com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION && playerViewModel.editionHooks.hasYoutubeLoginCookie()) {
             val ytHistory = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 playerViewModel.editionHooks.fetchYoutubeHistory()
             }
+            HomeYtmHistoryCache.hasLoaded = true
             if (ytHistory.isNotEmpty()) {
                 val now = System.currentTimeMillis()
-                ytmHomeHistorySongs = ytHistory.mapIndexed { idx, s ->
+                val mapped = ytHistory.mapIndexed { idx, s ->
                     com.saurav.pixelmusic.presentation.model.RecentlyPlayedSongUiModel(
                         song = s,
                         lastPlayedTimestamp = now - (idx * 60_000L)
                     )
                 }
+                HomeYtmHistoryCache.cachedSongs = mapped
+                ytmHomeHistorySongs = mapped
             }
         }
+    }
+    LaunchedEffect(Unit) {
+        fetchYtmHomeHistory(force = false)
     }
 
     val recentlyPlayedSongs = remember(latestRecentlyPlayedSongs, ytmHomeHistorySongs) {
@@ -632,6 +649,7 @@ fun HomeScreen(
                     playerViewModel.editionHooks.refreshQuickPicks()
                     playerViewModel.forceUpdateDailyMix()
                     scope.launch {
+                        fetchYtmHomeHistory(force = true)
                         delay(1200)
                         isRefreshing = false
                     }

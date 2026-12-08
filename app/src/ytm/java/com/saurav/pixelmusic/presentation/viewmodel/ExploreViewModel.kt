@@ -232,18 +232,14 @@ class ExploreViewModel @Inject constructor(
                 currentVal.newReleaseAlbums.isNotEmpty() ||
                 currentVal.chartsPage != null
 
-        val isCacheFresh = hasCachedData &&
-                (System.currentTimeMillis() - lastCacheTimestamp) < 10 * 60 * 1000L &&
-                currentVal.homePageSections.size >= 8 &&
-                currentVal.moodsAndGenresSections.isNotEmpty()
-
         if (forceRefresh) {
             _uiState.update { it.copy(isRefreshing = true, error = null) }
-        } else if (isCacheFresh) {
+        } else if (hasCachedData) {
+            // Load once and keep cached across navigations & app restarts; refresh only on manual pull-down
+            _uiState.update { it.copy(isLoading = false, error = null) }
             return
         } else {
-            // Stale-while-revalidate: keep existing cached UI visible while silently enriching in background
-            _uiState.update { it.copy(isLoading = !hasCachedData, error = null) }
+            _uiState.update { it.copy(isLoading = true, error = null) }
         }
 
         try {
