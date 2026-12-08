@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.animation.core.Animatable
@@ -289,10 +290,10 @@ fun ShareBottomSheet(
     val userPreferencesRepository = remember(entryPoint) {
         entryPoint.userPreferencesRepository()
     }
-    val albumColorSchemeState by themeStateHolder.getAlbumColorSchemeFlow(song.albumArtUriString.orEmpty()).collectAsState()
+    val albumColorSchemeState by themeStateHolder.getAlbumColorSchemeFlow(song.albumArtUriString.orEmpty()).collectAsStateWithLifecycle()
 
-    val isVideoEngineEnabled by userPreferencesRepository.videoSharingEngineEnabledFlow.collectAsState(initial = false)
-    val persistedFormat by userPreferencesRepository.shareCardFormatFlow.collectAsState(initial = com.saurav.pixelmusic.data.preferences.ShareCardFormat.PHOTO)
+    val isVideoEngineEnabled by userPreferencesRepository.videoSharingEngineEnabledFlow.collectAsStateWithLifecycle(initialValue = false)
+    val persistedFormat by userPreferencesRepository.shareCardFormatFlow.collectAsStateWithLifecycle(initialValue = com.saurav.pixelmusic.data.preferences.ShareCardFormat.PHOTO)
     var selectedFormat by remember { mutableStateOf(com.saurav.pixelmusic.data.preferences.ShareCardFormat.PHOTO) }
 
     LaunchedEffect(persistedFormat, isVideoEngineEnabled) {

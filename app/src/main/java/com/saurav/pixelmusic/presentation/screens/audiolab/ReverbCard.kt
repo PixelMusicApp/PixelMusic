@@ -8,7 +8,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -38,7 +38,7 @@ import kotlin.math.roundToInt
 
 @Composable
 internal fun ReverbCard(viewModel: AudioLabViewModel) {
-    val reverb by viewModel.reverb.collectAsState()
+    val reverb by viewModel.reverb.collectAsStateWithLifecycle()
     EffectCard(
         picture = { ReverbPicture(reverb) },
         header = {

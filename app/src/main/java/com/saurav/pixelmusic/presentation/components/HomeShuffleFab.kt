@@ -117,6 +117,7 @@ fun HomeShuffleFab(
     navBarCompactMode: Boolean = false,
     navBarHorizontalPadding: Dp = 0.dp,
     isSessionActive: Boolean = false,
+    isVisible: Boolean = true,
     onLongClick: (() -> Unit)? = null,
     onSwipeUp: (() -> Unit)? = null,
     libraryActions: List<LibraryFabAction> = emptyList()
@@ -504,6 +505,7 @@ fun HomeShuffleFab(
                             if (isSessionActive) {
                                 FabEqualizerBars(
                                     color = animatedContentColor,
+                                    isActive = isVisible,
                                     modifier = Modifier.size(28.dp)
                                 )
                             } else {
@@ -627,43 +629,49 @@ private fun FabRecognitionWave(
 @Composable
 private fun FabEqualizerBars(
     color: Color,
+    isActive: Boolean = true,
     modifier: Modifier = Modifier
 ) {
-    val infiniteTransition = rememberInfiniteTransition(label = "fabEq")
-    val h1 by infiniteTransition.animateFloat(
-        initialValue = 6f,
-        targetValue = 22f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1200, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "fabH1"
-    )
-    val h2 by infiniteTransition.animateFloat(
-        initialValue = 22f,
-        targetValue = 8f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1500, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "fabH2"
-    )
-    val h3 by infiniteTransition.animateFloat(
-        initialValue = 10f,
-        targetValue = 24f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1350, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "fabH3"
-    )
+    val heights = if (isActive) {
+        val infiniteTransition = rememberInfiniteTransition(label = "fabEq")
+        val h1 by infiniteTransition.animateFloat(
+            initialValue = 6f,
+            targetValue = 22f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(1200, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "fabH1"
+        )
+        val h2 by infiniteTransition.animateFloat(
+            initialValue = 22f,
+            targetValue = 8f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(1500, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "fabH2"
+        )
+        val h3 by infiniteTransition.animateFloat(
+            initialValue = 10f,
+            targetValue = 24f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(1350, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "fabH3"
+        )
+        listOf(h1, h2, h3)
+    } else {
+        listOf(10f, 18f, 13f)
+    }
 
     Row(
         modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(3.5.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        listOf(h1, h2, h3).forEach { h ->
+        heights.forEach { h ->
             Box(
                 modifier = Modifier
                     .width(4.dp)

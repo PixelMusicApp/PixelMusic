@@ -36,7 +36,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.res.painterResource
@@ -81,15 +80,15 @@ fun AudioLabScreen(
     viewModel: AudioLabViewModel = hiltViewModel(),
     settingsViewModel: SettingsViewModel = hiltViewModel(),
 ) {
-    val eq by viewModel.eq.collectAsState()
-    val presets by viewModel.presets.collectAsState()
-    val reverb by viewModel.reverb.collectAsState()
-    val loudness by viewModel.loudness.collectAsState()
-    val spatial by viewModel.spatial.collectAsState()
-    val eightD by viewModel.eightD.collectAsState()
-    val playback by viewModel.playback.collectAsState()
-    val volume by viewModel.volume.collectAsState()
-    val stage by viewModel.stage.collectAsState()
+    val eq by viewModel.eq.collectAsStateWithLifecycle()
+    val presets by viewModel.presets.collectAsStateWithLifecycle()
+    val reverb by viewModel.reverb.collectAsStateWithLifecycle()
+    val loudness by viewModel.loudness.collectAsStateWithLifecycle()
+    val spatial by viewModel.spatial.collectAsStateWithLifecycle()
+    val eightD by viewModel.eightD.collectAsStateWithLifecycle()
+    val playback by viewModel.playback.collectAsStateWithLifecycle()
+    val volume by viewModel.volume.collectAsStateWithLifecycle()
+    val stage by viewModel.stage.collectAsStateWithLifecycle()
     val effects = activeEffects(reverb, loudness, spatial, eightD, playback, volume, stage)
     val settingsUiState by settingsViewModel.uiState.collectAsStateWithLifecycle()
 

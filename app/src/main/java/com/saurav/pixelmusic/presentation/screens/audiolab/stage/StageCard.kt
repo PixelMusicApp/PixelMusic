@@ -9,7 +9,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -27,7 +27,7 @@ import kotlin.math.sin
 
 @Composable
 internal fun StageCard(viewModel: AudioLabViewModel, onOpen: () -> Unit) {
-    val stage by viewModel.stage.collectAsState()
+    val stage by viewModel.stage.collectAsStateWithLifecycle()
     EffectCard(
         picture = { Box(Modifier.fillMaxSize().clickable(onClick = onOpen)) { StagePicture(stage) } },
         header = {

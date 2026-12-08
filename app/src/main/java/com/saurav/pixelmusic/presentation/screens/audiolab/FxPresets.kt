@@ -18,7 +18,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -40,8 +40,8 @@ import com.saurav.pixelmusic.presentation.viewmodel.AudioLabViewModel
 
 @Composable
 internal fun FxPresetsSection(viewModel: AudioLabViewModel) {
-    val presets by viewModel.fxPresets.collectAsState()
-    val pickedId by viewModel.fxPresetId.collectAsState()
+    val presets by viewModel.fxPresets.collectAsStateWithLifecycle()
+    val pickedId by viewModel.fxPresetId.collectAsStateWithLifecycle()
     var creating by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<FxPreset?>(null) }
 

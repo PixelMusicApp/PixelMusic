@@ -110,7 +110,9 @@ class DualPlayerEngine @Inject constructor(
     private var preparedPlayerUsesWindowedQueue = false
 
     private lateinit var playerA: ExoPlayer
-    private lateinit var playerB: ExoPlayer
+    // Lazily allocated only when a crossfade transition is prepared, and released after 30s idle.
+    private var playerB: ExoPlayer? = null
+    private var playerBIdleReleaseJob: Job? = null
 
     private val onPlayerSwappedListeners = mutableListOf<(Player) -> Unit>()
     private val onTransitionDisplayPlayerListeners = mutableListOf<(Player) -> Unit>()
@@ -146,14 +148,14 @@ class DualPlayerEngine @Inject constructor(
                 isFocusLossPause = false
                 isDucked = false
                 playerA.playWhenReady = false
-                playerB.playWhenReady = false
+                playerB?.playWhenReady = false
                 abandonAudioFocus()
             }
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
                 Timber.tag("TransitionDebug").d("AudioFocus LOSS_TRANSIENT. Pausing.")
-                isFocusLossPause = playerA.playWhenReady || (transitionRunning && playerB.playWhenReady)
+                isFocusLossPause = playerA.playWhenReady || (transitionRunning && playerB?.playWhenReady == true)
                 playerA.playWhenReady = false
-                playerB.playWhenReady = false
+                playerB?.playWhenReady = false
             }
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
                 Timber.tag("TransitionDebug").d("AudioFocus LOSS_TRANSIENT_CAN_DUCK. Ducking volume.")
@@ -171,7 +173,7 @@ class DualPlayerEngine @Inject constructor(
                 if (isFocusLossPause) {
                     isFocusLossPause = false
                     playerA.playWhenReady = true
-                    if (transitionRunning) playerB.playWhenReady = true
+                    if (transitionRunning) playerB?.playWhenReady = true
                 }
             }
         }
@@ -654,7 +656,7 @@ class DualPlayerEngine @Inject constructor(
             audioLabStore.playback.collect { pb ->
                 val params = PlaybackParameters(pb.speed, pb.pitch)
                 if (::playerA.isInitialized) runCatching { playerA.playbackParameters = params }
-                if (::playerB.isInitialized) runCatching { playerB.playbackParameters = params }
+                playerB?.let { runCatching { it.playbackParameters = params } }
             }
         }
         scope.launch {
@@ -695,12 +697,9 @@ class DualPlayerEngine @Inject constructor(
             onPlayerAboutToBeReleasedListener?.invoke(playerA)
             try { playerA.release() } catch (e: Exception) { /* Ignore */ }
         }
-        if (::playerB.isInitialized) {
-            try { playerB.release() } catch (e: Exception) { /* Ignore */ }
-        }
+        releasePlayerBNow()
 
         playerA = buildPlayer(enableOffload = audioOffloadEnabled)
-        playerB = buildPlayer(enableOffload = false)
 
         playerA.addListener(masterPlayerListener)
         playerA.addAnalyticsListener(masterPlayerListener)
@@ -736,7 +735,7 @@ class DualPlayerEngine @Inject constructor(
                 audioFocusRequest = request
                 isFocusLossPause = true
                 playerA.playWhenReady = false
-                if (transitionRunning) playerB.playWhenReady = false
+                if (transitionRunning) playerB?.playWhenReady = false
             }
             else -> {
                 Timber.tag("TransitionDebug").w("AudioFocus Request Failed: $result")
@@ -800,9 +799,7 @@ class DualPlayerEngine @Inject constructor(
         
         try {
             playerA.setWakeMode(mode)
-            if (::playerB.isInitialized) {
-                playerB.setWakeMode(mode)
-            }
+            playerB?.setWakeMode(mode)
             currentWakeMode = mode
             Timber.tag("DualPlayerEngine").d("Wake mode updated to %d", mode)
         } catch (e: Exception) {
@@ -829,7 +826,7 @@ class DualPlayerEngine @Inject constructor(
             Timber.tag("DualPlayerEngine").w("Disabling offload via trackSelectionParameters during active transition. %s", reason)
             audioOffloadEnabled = false
             if (::playerA.isInitialized) setPlayerAudioOffload(playerA, false)
-            if (::playerB.isInitialized) setPlayerAudioOffload(playerB, false)
+            playerB?.let { setPlayerAudioOffload(it, false) }
             return
         }
 
@@ -876,10 +873,9 @@ class DualPlayerEngine @Inject constructor(
         onPlayerAboutToBeReleasedListener?.invoke(playerA)
         equalizerService.release()
         playerA.release()
-        playerB.release()
+        releasePlayerBNow()
 
         playerA = buildPlayer(enableOffload = audioOffloadEnabled)
-        playerB = buildPlayer(enableOffload = false)
 
         playerA.addListener(masterPlayerListener)
         playerA.addAnalyticsListener(masterPlayerListener)
@@ -1461,16 +1457,18 @@ private val inFlightResolutions = java.util.concurrent.ConcurrentHashMap<String,
             }
             val resolvedItem = resolveMediaItem(mediaItem)
 
+            val auxPlayer = ensurePlayerB()
+
             // Hardware compress offload DSP only allows a single active AudioTrack on Android.
             // Never allow playerA or playerB to use hardware offload when dual-player preparation/crossfade is active.
-            setPlayerAudioOffload(playerB, false)
+            setPlayerAudioOffload(auxPlayer, false)
             if (audioOffloadEnabled) {
                 audioOffloadEnabled = false
                 setPlayerAudioOffload(playerA, false)
             }
 
-            playerB.stop()
-            playerB.clearMediaItems()
+            auxPlayer.stop()
+            auxPlayer.clearMediaItems()
 
             if (targetIndex != C.INDEX_UNSET && snapshot.isNotEmpty()) {
                 val count = snapshot.size
@@ -1482,16 +1480,16 @@ private val inFlightResolutions = java.util.concurrent.ConcurrentHashMap<String,
                 }
                 preparedWindowStartIndex = start
                 preparedPlayerUsesWindowedQueue = count > MAX_AUXILIARY_TIMELINE_ITEMS
-                playerB.setMediaItems(windowItems, targetIndex - start, startPositionMs)
+                auxPlayer.setMediaItems(windowItems, targetIndex - start, startPositionMs)
             } else {
                 resetPreparedWindowState()
-                playerB.setMediaItem(resolvedItem)
-                playerB.seekTo(startPositionMs)
+                auxPlayer.setMediaItem(resolvedItem)
+                auxPlayer.seekTo(startPositionMs)
             }
 
-            playerB.prepare()
-            playerB.volume = 0f
-            playerB.pause()
+            auxPlayer.prepare()
+            auxPlayer.volume = 0f
+            auxPlayer.pause()
         } catch (e: Exception) {
             resetPreparedWindowState()
             if (e !is kotlinx.coroutines.CancellationException) {
@@ -1500,9 +1498,49 @@ private val inFlightResolutions = java.util.concurrent.ConcurrentHashMap<String,
         }
     }
 
+    private fun ensurePlayerB(): ExoPlayer {
+        playerBIdleReleaseJob?.cancel()
+        playerBIdleReleaseJob = null
+        playerB?.let { return it }
+        return buildPlayer(enableOffload = false).also { created ->
+            if (currentWakeMode != C.WAKE_MODE_NONE) {
+                runCatching { created.setWakeMode(currentWakeMode) }
+            }
+            if (::playerA.isInitialized) {
+                runCatching { created.playbackParameters = playerA.playbackParameters }
+            }
+            playerB = created
+        }
+    }
+
+    private fun schedulePlayerBIdleRelease() {
+        playerBIdleReleaseJob?.cancel()
+        playerBIdleReleaseJob = scope.launch {
+            delay(30_000L)
+            if (!transitionRunning) {
+                playerB?.let { idlePlayer ->
+                    if (idlePlayer.mediaItemCount == 0 && !idlePlayer.playWhenReady) {
+                        runCatching { idlePlayer.release() }
+                        playerB = null
+                    }
+                }
+            }
+        }
+    }
+
+    private fun releasePlayerBNow() {
+        playerBIdleReleaseJob?.cancel()
+        playerBIdleReleaseJob = null
+        playerB?.let { existing ->
+            try { existing.release() } catch (_: Exception) { /* Ignore */ }
+        }
+        playerB = null
+    }
+
     fun getPreparedNextMediaId(): String? {
-        if (::playerB.isInitialized && playerB.mediaItemCount > 0) {
-            return playerB.currentMediaItem?.mediaId
+        val aux = playerB
+        if (aux != null && aux.mediaItemCount > 0) {
+            return aux.currentMediaItem?.mediaId
         }
         return null
     }
@@ -1512,11 +1550,14 @@ private val inFlightResolutions = java.util.concurrent.ConcurrentHashMap<String,
         transitionJob?.cancel()
         transitionRunning = false
         resetPreparedWindowState()
-        if (::playerB.isInitialized && playerB.mediaItemCount > 0) {
-            try {
-                playerB.stop()
-                playerB.clearMediaItems()
-            } catch (e: Exception) { /* Ignore */ }
+        playerB?.let { aux ->
+            if (aux.mediaItemCount > 0) {
+                try {
+                    aux.stop()
+                    aux.clearMediaItems()
+                } catch (_: Exception) { /* Ignore */ }
+            }
+            schedulePlayerBIdleRelease()
         }
         if (::playerA.isInitialized) {
             playerA.volume = 1f
@@ -1540,7 +1581,7 @@ private val inFlightResolutions = java.util.concurrent.ConcurrentHashMap<String,
                 }
                 playerA.volume = 1f
                 setPauseAtEndOfMediaItems(false)
-                if (::playerB.isInitialized) playerB.stop()
+                playerB?.stop()
                 if (::playerA.isInitialized) {
                     onPlayerSwappedListeners.forEach { it(playerA) }
                 }
@@ -1552,21 +1593,25 @@ private val inFlightResolutions = java.util.concurrent.ConcurrentHashMap<String,
     }
 
     private suspend fun performOverlapTransition(settings: TransitionSettings) {
-        if (playerB.mediaItemCount == 0) {
+        val incomingPlayer = playerB
+        if (incomingPlayer == null || incomingPlayer.mediaItemCount == 0) {
             playerA.volume = 1f
             setPauseAtEndOfMediaItems(false)
             return
         }
 
-        if (playerB.playbackState == Player.STATE_IDLE) playerB.prepare()
-        if (playerB.playbackState != Player.STATE_READY) {
-            val isReady = if (playerB.playbackState == Player.STATE_BUFFERING) {
-                awaitPlayerReady(playerB, 3000L)
+        playerBIdleReleaseJob?.cancel()
+        playerBIdleReleaseJob = null
+
+        if (incomingPlayer.playbackState == Player.STATE_IDLE) incomingPlayer.prepare()
+        if (incomingPlayer.playbackState != Player.STATE_READY) {
+            val isReady = if (incomingPlayer.playbackState == Player.STATE_BUFFERING) {
+                awaitPlayerReady(incomingPlayer, 3000L)
             } else {
                 false
             }
             if (!isReady) {
-                Timber.tag("TransitionDebug").w("playerB not ready for transition (state=%d). Aborting and falling back to playerA.", playerB.playbackState)
+                Timber.tag("TransitionDebug").w("playerB not ready for transition (state=%d). Aborting and falling back to playerA.", incomingPlayer.playbackState)
                 playerA.volume = 1f
                 setPauseAtEndOfMediaItems(false)
                 
@@ -1585,13 +1630,12 @@ private val inFlightResolutions = java.util.concurrent.ConcurrentHashMap<String,
         }
 
         val outgoingStartVolume = playerA.volume.coerceIn(0f, 1f)
-        playerB.volume = 0f
+        incomingPlayer.volume = 0f
         if (!playerA.isPlaying && playerA.playbackState == Player.STATE_READY) playerA.play()
-        playerB.playWhenReady = true
-        playerB.play()
+        incomingPlayer.playWhenReady = true
+        incomingPlayer.play()
 
         val outgoingPlayer = playerA
-        val incomingPlayer = playerB
 
         incomingPlayer.repeatMode = outgoingPlayer.repeatMode
         incomingPlayer.shuffleModeEnabled = outgoingPlayer.shuffleModeEnabled
@@ -1631,7 +1675,7 @@ private val inFlightResolutions = java.util.concurrent.ConcurrentHashMap<String,
         resetPreparedWindowState()
 
         playerA.pauseAtEndOfMediaItems = false
-        playerB.pauseAtEndOfMediaItems = false
+        outgoingPlayer.pauseAtEndOfMediaItems = false
         playerA.addListener(masterPlayerListener)
         playerA.addAnalyticsListener(masterPlayerListener)
         if (playerA.playWhenReady) requestAudioFocus()
@@ -1639,10 +1683,11 @@ private val inFlightResolutions = java.util.concurrent.ConcurrentHashMap<String,
         onPlayerSwappedListeners.forEach { it(playerA) }
         _activeAudioSessionId.value = playerA.audioSessionId
 
-        setPlayerAudioOffload(playerB, false)
-        playerB.pause()
-        playerB.stop()
-        playerB.clearMediaItems()
+        setPlayerAudioOffload(outgoingPlayer, false)
+        outgoingPlayer.pause()
+        outgoingPlayer.stop()
+        outgoingPlayer.clearMediaItems()
+        schedulePlayerBIdleRelease()
 
         setPauseAtEndOfMediaItems(false)
     }
@@ -1757,7 +1802,7 @@ private val inFlightResolutions = java.util.concurrent.ConcurrentHashMap<String,
             onPlayerAboutToBeReleasedListener?.invoke(playerA)
             playerA.release()
         }
-        if (::playerB.isInitialized) playerB.release()
+        releasePlayerBNow()
         isReleased = true
     }
 }

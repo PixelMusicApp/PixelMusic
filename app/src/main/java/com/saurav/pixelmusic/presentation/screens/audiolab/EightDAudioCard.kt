@@ -18,7 +18,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
@@ -44,7 +44,7 @@ import kotlin.math.sin
 
 @Composable
 internal fun EightDAudioCard(viewModel: AudioLabViewModel) {
-    val settings by viewModel.eightD.collectAsState()
+    val settings by viewModel.eightD.collectAsStateWithLifecycle()
     val enabled = settings.enabled
     val space = when {
         settings.reverbLevel < 0.4f -> stringResource(R.string.eight_d_room_small)

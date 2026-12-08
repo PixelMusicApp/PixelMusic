@@ -1599,6 +1599,7 @@ class MainActivity : ComponentActivity() {
                                 navBarCompactMode = navBarCompactMode,
                                 navBarHorizontalPadding = horizontalPadding,
                                 isSessionActive = isLtActive,
+                                isVisible = isFabVisible && !isExpandedOrExpanding,
                                 libraryActions = libraryFabActions,
                                 onClick = {
                                     when (activeFabMode) {

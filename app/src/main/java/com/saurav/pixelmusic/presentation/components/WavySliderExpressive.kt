@@ -130,9 +130,9 @@ fun WavySliderExpressive(
     // This preserves smooth visuals while avoiding high-frequency recompositions.
     val renderedNormalizedProgress = remember { mutableFloatStateOf(normalizedValue) }
     var lastProgressUpdateNanos by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(normalizedValue, isInteracting, enabled) {
+    LaunchedEffect(normalizedValue, isInteracting, enabled, isPlaying) {
         val target = normalizedValue.coerceIn(0f, 1f)
-        if (!enabled || isInteracting) {
+        if (!enabled || isInteracting || !isPlaying) {
             renderedNormalizedProgress.floatValue = target
             lastProgressUpdateNanos = System.nanoTime()
             return@LaunchedEffect
