@@ -791,7 +791,20 @@ suspend fun artist(browseId: String): Result<ArtistPage> = runCatching {
                     if (song != null) collected.add(song)
                 }
                 content.itemSectionRenderer?.contents?.forEach { inner ->
-                    collectContent(inner)
+                    inner.musicShelfRenderer?.contents?.forEach { item ->
+                        val song = item.musicResponsiveListItemRenderer?.let {
+                            PlaylistPage.fromMusicResponsiveListItemRenderer(it)
+                        } ?: item.musicMultiRowListItemRenderer?.let {
+                            convertMultiRowPodcastItem(it)
+                        }
+                        if (song != null) collected.add(song)
+                    }
+                    inner.gridRenderer?.items?.forEach { item ->
+                        val song = item.musicTwoRowItemRenderer?.let {
+                            convertMusicTwoRowItem(it) as? SongItem
+                        }
+                        if (song != null) collected.add(song)
+                    }
                 }
             }
             sectionContents.forEach { collectContent(it) }
