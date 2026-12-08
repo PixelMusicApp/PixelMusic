@@ -249,7 +249,9 @@ object AppModule {
         localArtworkCoilFetcherFactory: com.saurav.pixelmusic.data.image.LocalArtworkCoilFetcher.Factory
     ): ImageLoader {
         return ImageLoader.Builder(context)
-            .dispatcher(Dispatchers.Default) // Use CPU-bound dispatcher for decoding
+            .fetcherDispatcher(Dispatchers.IO) // Keep network/disk I/O off the CPU pool
+            .decoderDispatcher(Dispatchers.Default) // Use CPU-bound dispatcher for bitmap decoding
+            .transformationDispatcher(Dispatchers.Default)
             .allowHardware(true) // Re-enable hardware bitmaps for better performance
             .components {
                 add(com.saurav.pixelmusic.data.image.ArtworkSingleFlightInterceptor(context))
@@ -262,7 +264,7 @@ object AppModule {
             }
             .memoryCache {
                 MemoryCache.Builder(context)
-                    .maxSizePercent(0.15)
+                    .maxSizePercent(0.25)
                     .build()
             }
             .diskCache {

@@ -61,6 +61,7 @@ interface SmartImageEntryPoint {
 val SmartImageCompactListTargetSize = Size(96, 96)
 val SmartImageListTargetSize = Size(128, 128)
 private val DefaultSmartImageSize = SafeOriginalAlbumArtSize
+private val DefaultThumbnailCapSize = Size(360, 360)
 
 @Composable
 fun SmartImage(
@@ -84,15 +85,16 @@ fun SmartImage(
     onState: ((AsyncImagePainter.State) -> Unit)? = null
 ) {
     val context = LocalContext.current
-    val appContext = context.applicationContext
-    val entryPoint = remember(appContext) {
-        EntryPointAccessors.fromApplication(appContext, SmartImageEntryPoint::class.java)
+    if (!SmartImageCache.isInitialized) {
+        val appContext = context.applicationContext
+        val entryPoint = remember(appContext) {
+            EntryPointAccessors.fromApplication(appContext, SmartImageEntryPoint::class.java)
+        }
+        SmartImageCache.initialize(
+            entryPoint.connectivityStateHolder(),
+            entryPoint.userPreferencesRepository()
+        )
     }
-    val connectivityStateHolder = entryPoint.connectivityStateHolder()
-    val userPreferencesRepository = entryPoint.userPreferencesRepository()
-
-    // Initialize the shared Compose State-backed cache once
-    SmartImageCache.initialize(connectivityStateHolder, userPreferencesRepository)
 
     val effectiveColorFilter = colorFilter
 
@@ -130,20 +132,27 @@ fun SmartImage(
         else -> null
     }
 
-    // Quality follows user preferences on fresh load / refresh without triggering global mass re-downloads
-    val effectiveQuality = SmartImageCache.getEffectiveQuality()
+    // Snapshot effective quality per model so async preference updates never trigger mass thumbnail reloads
+    val effectiveQuality = remember(rawModelString) { SmartImageCache.getEffectiveQuality() }
 
-    val requestTargetSize = remember(targetSize, effectiveQuality) {
-        val baseSize = safeAlbumArtTargetSize(targetSize)
-        val maxSize = effectiveQuality.maxSize
-        if (maxSize > 0) {
-            val widthPx = (baseSize.width as? coil.size.Dimension.Pixels)?.px ?: maxSize
-            val heightPx = (baseSize.height as? coil.size.Dimension.Pixels)?.px ?: maxSize
-            val clampedW = if (widthPx > maxSize) maxSize else widthPx
-            val clampedH = if (heightPx > maxSize) maxSize else heightPx
-            Size(clampedW, clampedH)
-        } else {
-            baseSize
+    // When callers omit targetSize (DefaultSmartImageSize), let Coil's ConstraintsSizeResolver decode
+    // at the actual Composable layout bounds instead of forcing 720p/1280p LOS bitmaps for every small card.
+    val hasExplicitTargetSize = targetSize != DefaultSmartImageSize
+    val requestTargetSize: Size? = remember(targetSize, isThumbnail, effectiveQuality) {
+        when {
+            hasExplicitTargetSize -> {
+                val baseSize = safeAlbumArtTargetSize(targetSize)
+                val maxSize = effectiveQuality.maxSize
+                if (maxSize > 0) {
+                    val widthPx = (baseSize.width as? coil.size.Dimension.Pixels)?.px ?: maxSize
+                    val heightPx = (baseSize.height as? coil.size.Dimension.Pixels)?.px ?: maxSize
+                    Size(minOf(widthPx, maxSize), minOf(heightPx, maxSize))
+                } else {
+                    baseSize
+                }
+            }
+            isThumbnail -> DefaultThumbnailCapSize
+            else -> null
         }
     }
 
@@ -175,27 +184,37 @@ fun SmartImage(
             val diskKey = optimizedModel.diskCacheKey
                 ?: ThumbnailUrlUtils.getCanonicalArtworkDiskCacheKey(optimizedModel.data.toString(), effectiveQuality)
                 ?: optimizedModel.data.toString()
-            val memKey = ThumbnailUrlUtils.getCanonicalMemoryCacheKey(diskKey, requestTargetSize, effectiveQuality)
             optimizedModel.newBuilder(context)
                 .diskCacheKey(diskKey)
-                .memoryCacheKey(memKey)
                 .placeholderMemoryCacheKey(diskKey)
-                .size(requestTargetSize)
+                .precision(coil.size.Precision.INEXACT)
+                .apply {
+                    if (requestTargetSize != null) {
+                        val memKey = ThumbnailUrlUtils.getCanonicalMemoryCacheKey(diskKey, requestTargetSize, effectiveQuality)
+                        memoryCacheKey(memKey)
+                        size(requestTargetSize)
+                    }
+                }
                 .build()
         } else {
             val modelStr = optimizedModel.toString()
             val canonicalDiskKey = ThumbnailUrlUtils.getCanonicalArtworkDiskCacheKey(modelStr, effectiveQuality) ?: modelStr
-            val canonicalMemKey = ThumbnailUrlUtils.getCanonicalMemoryCacheKey(canonicalDiskKey, requestTargetSize, effectiveQuality)
             ImageRequest.Builder(context)
                 .data(optimizedModel)
                 .diskCacheKey(canonicalDiskKey)
-                .memoryCacheKey(canonicalMemKey)
                 .placeholderMemoryCacheKey(canonicalDiskKey)
+                .precision(coil.size.Precision.INEXACT)
                 .crossfade(crossfadeDurationMillis > 0)
                 .diskCachePolicy(if (useDiskCache) CachePolicy.ENABLED else CachePolicy.DISABLED)
                 .memoryCachePolicy(if (useMemoryCache) CachePolicy.ENABLED else CachePolicy.DISABLED)
                 .allowHardware(allowHardware)
-                .size(requestTargetSize)
+                .apply {
+                    if (requestTargetSize != null) {
+                        val canonicalMemKey = ThumbnailUrlUtils.getCanonicalMemoryCacheKey(canonicalDiskKey, requestTargetSize, effectiveQuality)
+                        memoryCacheKey(canonicalMemKey)
+                        size(requestTargetSize)
+                    }
+                }
                 .build()
         }
     }
@@ -349,17 +368,22 @@ private fun Placeholder(
 }
 
 object SmartImageCache {
-    var isMeteredNetwork: Boolean by androidx.compose.runtime.mutableStateOf(false)
+    @Volatile
+    var isMeteredNetwork: Boolean = false
         private set
-    var albumArtQualityWifi: AlbumArtQuality by androidx.compose.runtime.mutableStateOf(AlbumArtQuality.HIGH)
+    @Volatile
+    var albumArtQualityWifi: AlbumArtQuality = AlbumArtQuality.HIGH
         private set
-    var albumArtQualityMobile: AlbumArtQuality by androidx.compose.runtime.mutableStateOf(AlbumArtQuality.HIGH)
+    @Volatile
+    var albumArtQualityMobile: AlbumArtQuality = AlbumArtQuality.HIGH
         private set
-    var performanceModeEnabled: Boolean by androidx.compose.runtime.mutableStateOf(false)
+    @Volatile
+    var performanceModeEnabled: Boolean = false
         private set
 
     @Volatile
-    private var isInitialized = false
+    var isInitialized: Boolean = false
+        private set
     private val cacheScope = kotlinx.coroutines.CoroutineScope(
         kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO
     )

@@ -133,20 +133,22 @@ startupScope.launch {
     MediaItemBuilder.initialize(this)
 
     com.saurav.pixelmusic.data.service.wallpaper.MusicLiveWallpaperStateHolder.initialize(this)
-    // Music Live Wallpaper needs Android 12+; hide its live wallpaper entry on older versions.
-    runCatching {
-        packageManager.setComponentEnabledSetting(
-            android.content.ComponentName(
-                this,
-                com.saurav.pixelmusic.data.service.wallpaper.MusicLiveWallpaperService::class.java
-            ),
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-                android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
-            } else {
-                android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED
-            },
-            android.content.pm.PackageManager.DONT_KILL_APP
-        )
+    // Music Live Wallpaper needs Android 12+; defer PackageManager IPC off the main startup thread.
+    startupScope.launch {
+        runCatching {
+            packageManager.setComponentEnabledSetting(
+                android.content.ComponentName(
+                    this@PixelMusicApplication,
+                    com.saurav.pixelmusic.data.service.wallpaper.MusicLiveWallpaperService::class.java
+                ),
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                    android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
+                } else {
+                    android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+                },
+                android.content.pm.PackageManager.DONT_KILL_APP
+            )
+        }
     }
 
     val smartImageEntryPoint = dagger.hilt.android.EntryPointAccessors.fromApplication(
@@ -204,20 +206,24 @@ startupScope.launch {
             }
         }
 
-        // Schedule the daily update checker
-        val constraints = Constraints.Builder()
-            .setRequiredNetworkType(NetworkType.CONNECTED)
-            .build()
+        // Schedule the daily update checker off the main thread to avoid WorkManager SQLite init on cold start
+        startupScope.launch {
+            runCatching {
+                val constraints = Constraints.Builder()
+                    .setRequiredNetworkType(NetworkType.CONNECTED)
+                    .build()
 
-        val updateRequest = PeriodicWorkRequestBuilder<UpdateWorker>(1, TimeUnit.DAYS)
-            .setConstraints(constraints)
-            .build()
+                val updateRequest = PeriodicWorkRequestBuilder<UpdateWorker>(1, TimeUnit.DAYS)
+                    .setConstraints(constraints)
+                    .build()
 
-        WorkManager.getInstance(this).enqueueUniquePeriodicWork(
-            "PixelMusicUpdateCheck",
-            ExistingPeriodicWorkPolicy.KEEP,
-            updateRequest
-        )
+                WorkManager.getInstance(this@PixelMusicApplication).enqueueUniquePeriodicWork(
+                    "PixelMusicUpdateCheck",
+                    ExistingPeriodicWorkPolicy.KEEP,
+                    updateRequest
+                )
+            }
+        }
     }
 
     override fun newImageLoader(): ImageLoader {
@@ -237,9 +243,11 @@ startupScope.launch {
      */
     @Suppress("DEPRECATION")
     private fun trimUiMemory(level: Int) {
-        imageLoader.get().memoryCache?.trimMemory(level)
-
         val isUiHidden = level == ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN
+        // Keep Coil's RAM thumbnail cache warm across brief app switches; only trim under real memory pressure.
+        if (!isUiHidden) {
+            imageLoader.get().memoryCache?.trimMemory(level)
+        }
         val isModerateOrHigher = level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE ||
             level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND ||
             isUiHidden

@@ -111,6 +111,7 @@ fun PodcastsScreen(
     var searchedEpisodes by remember { mutableStateOf<List<SongItem>>(emptyList()) }
     var expandedSection by remember { mutableStateOf<ExpandedPodcastSectionState?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
+    val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     val pullRefreshState = rememberPullToRefreshState()
@@ -169,6 +170,16 @@ fun PodcastsScreen(
                 }
                 if (page != null) {
                     podcastsPage = page
+                    com.saurav.pixelmusic.data.image.ThumbnailPrefetcher.prefetch(
+                        context = context,
+                        urls = buildList {
+                            page.savedShows.take(10).forEach { add(it.thumbnail) }
+                            page.sections.take(3).forEach { section ->
+                                section.items.take(8).forEach { add(it.thumbnail) }
+                            }
+                        },
+                        maxCount = 24
+                    )
                     if (YouTube.hasLoginCookie()) {
                         SourceSyncBeacon.emit(
                             source = SyncSourceType.YOUTUBE,

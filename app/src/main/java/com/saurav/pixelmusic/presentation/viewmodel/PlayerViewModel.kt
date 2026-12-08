@@ -2058,11 +2058,14 @@ class PlayerViewModel @Inject constructor(
         dualPlayerEngine.addTransitionFinishedListener(dualEngineFinishedListener)
         startProgressUpdates()
 
-        // Cast initialization if already connected
-        val currentSession = sessionManager?.currentCastSession
-        if (currentSession != null) {
-            castStateHolder.setCastPlayer(CastPlayer(currentSession, context.contentResolver))
-            castStateHolder.setRemotePlaybackActive(true)
+        // Defer CastContext / CastDynamiteModule loading past cold-start first frames
+        viewModelScope.launch {
+            kotlinx.coroutines.delay(1_500L)
+            val currentSession = sessionManager?.currentCastSession
+            if (currentSession != null) {
+                castStateHolder.setCastPlayer(CastPlayer(currentSession, context.contentResolver))
+                castStateHolder.setRemotePlaybackActive(true)
+            }
         }
 
 

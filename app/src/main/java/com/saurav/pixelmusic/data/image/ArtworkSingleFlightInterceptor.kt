@@ -61,15 +61,38 @@ class ArtworkSingleFlightInterceptor(
             return chain.proceed(originalRequest)
         }
 
+        // Fast path: if this request is already warm in MemoryCache, skip disk I/O and Mutex locking.
+        val loader = context?.imageLoader
+        val memoryCache = loader?.memoryCache
+        val requestedMemKey = originalRequest.memoryCacheKey
+        if (memoryCache != null &&
+            originalRequest.memoryCachePolicy.readEnabled &&
+            requestedMemKey != null &&
+            memoryCache[requestedMemKey] != null
+        ) {
+            return chain.proceed(originalRequest)
+        }
+
         val effectiveQuality = SmartImageCache.getEffectiveQuality()
-        var resolvedQuality = effectiveQuality
         var optimizedUrl = ThumbnailUrlUtils.optimizeArtworkUrl(rawUrl, effectiveQuality) ?: rawUrl
         var canonicalKey = ThumbnailUrlUtils.getCanonicalArtworkDiskCacheKey(optimizedUrl, effectiveQuality)
             ?: optimizedUrl
 
+        // Fast path on canonical memory key before touching DiskCache or acquiring a per-key Mutex.
+        if (memoryCache != null &&
+            originalRequest.memoryCachePolicy.readEnabled &&
+            memoryCache[coil.memory.MemoryCache.Key(canonicalKey)] != null
+        ) {
+            val fastRequest = originalRequest.newBuilder()
+                .data(optimizedUrl)
+                .diskCacheKey(canonicalKey)
+                .build()
+            return chain.proceed(fastRequest)
+        }
+
         // If the requested quality tier isn't cached on disk yet, reuse any already-cached tier
         // (e.g. reuse 720p on mobile data or 360p on Wi-Fi) to avoid re-downloading the same artwork.
-        val diskCache = context?.imageLoader?.diskCache
+        val diskCache = loader?.diskCache
         if (diskCache != null && !hasDiskSnapshot(diskCache, canonicalKey)) {
             val fallbackQualities = listOf(AlbumArtQuality.HIGH, AlbumArtQuality.LOW)
                 .filter { it != effectiveQuality }
@@ -77,7 +100,6 @@ class ArtworkSingleFlightInterceptor(
                 val altUrl = ThumbnailUrlUtils.optimizeArtworkUrl(rawUrl, altQuality) ?: rawUrl
                 val altKey = ThumbnailUrlUtils.getCanonicalArtworkDiskCacheKey(altUrl, altQuality) ?: altUrl
                 if (hasDiskSnapshot(diskCache, altKey)) {
-                    resolvedQuality = altQuality
                     optimizedUrl = altUrl
                     canonicalKey = altKey
                     break

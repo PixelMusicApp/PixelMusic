@@ -274,6 +274,11 @@ class YtmEditionHooks @Inject constructor(
                 val sk = userPreferencesRepository.lastfmSessionFlow.first()
                 if (sk.isNotBlank()) LastFM.sessionKey = sk
             }
+        }
+        // Defer WebView/BotGuard prewarming past initial cold-start rendering so libwebviewchromium
+        // does not contend with first-frame composition.
+        startupScope.launch(Dispatchers.IO) {
+            kotlinx.coroutines.delay(3_500L)
             runCatching { InnerTubeXPlayer.prewarm() }
         }
     }

@@ -54,7 +54,8 @@ class QuickPicksViewModel @Inject constructor(
     private val musicRepository: MusicRepository,
     private val engagementDao: com.saurav.pixelmusic.data.database.EngagementDao,
     private val playbackStatsRepository: PlaybackStatsRepository,
-    private val editionHooks: EditionHooks
+    private val editionHooks: EditionHooks,
+    private val thumbnailPrefetcher: com.saurav.pixelmusic.data.image.ThumbnailPrefetcher
 ) : ViewModel() {
 
     private val _quickPicks = MutableStateFlow<List<Song>>(emptyList())
@@ -74,9 +75,11 @@ class QuickPicksViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
-            loadFromCache()
+            val isCacheFresh = loadFromCache()
+            if (!isCacheFresh) {
+                loadQuickPicks("All", forceRefresh = _quickPicks.value.isNotEmpty())
+            }
         }
-        loadQuickPicks("All", forceRefresh = true)
         viewModelScope.launch {
             userPreferencesRepository.discoverFlow.collect { _ ->
                 if (_selectedCategory.value == "All") {
@@ -107,11 +110,12 @@ class QuickPicksViewModel @Inject constructor(
     // Cache helpers
     // ─────────────────────────────────────────────────────────────────────────
 
-    private suspend fun loadFromCache() {
-        try {
+    private suspend fun loadFromCache(): Boolean {
+        return try {
             val cached = withContext(Dispatchers.IO) {
                 val songsJson = prefs.getString(KEY_SONGS, null) ?: return@withContext null
                 val categoriesJson = prefs.getString(KEY_CATEGORIES, null)
+                val cachedAt = prefs.getLong(KEY_CACHE_TIMESTAMP, 0L)
 
                 val songsArray = JSONArray(songsJson)
                 val songs = ArrayList<Song>(songsArray.length())
@@ -128,13 +132,18 @@ class QuickPicksViewModel @Inject constructor(
                     emptyList()
                 }
 
-                songs to cats
-            } ?: return
+                Triple(songs, cats, cachedAt)
+            } ?: return false
 
-            if (cached.first.isNotEmpty()) _quickPicks.value = cached.first
+            if (cached.first.isNotEmpty()) {
+                _quickPicks.value = cached.first
+                thumbnailPrefetcher.prefetchUrls(cached.first.map { it.albumArtUriString }, maxCount = 20)
+            }
             if (cached.second.isNotEmpty()) _categories.value = cached.second
+            cached.first.isNotEmpty() && (System.currentTimeMillis() - cached.third) < CACHE_MAX_AGE_MS
         } catch (e: Exception) {
             Timber.tag("QuickPicks").w(e, "Failed to load cache")
+            false
         }
     }
 
@@ -219,6 +228,7 @@ class QuickPicksViewModel @Inject constructor(
                             if (songs.isNotEmpty()) {
                                 _quickPicks.value = songs
                                 saveToCache(songs, _categories.value)
+                                thumbnailPrefetcher.prefetchUrls(songs.map { it.albumArtUriString }, maxCount = 20)
                             }
                         }
                     }

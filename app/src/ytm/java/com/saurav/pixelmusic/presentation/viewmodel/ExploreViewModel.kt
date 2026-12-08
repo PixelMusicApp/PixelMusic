@@ -98,6 +98,7 @@ class ExploreViewModel @Inject constructor(
     private val userPreferencesRepository: com.saurav.pixelmusic.data.preferences.UserPreferencesRepository,
     private val playlistPreferencesRepository: PlaylistPreferencesRepository,
     private val musicDao: com.saurav.pixelmusic.data.database.MusicDao,
+    private val thumbnailPrefetcher: com.saurav.pixelmusic.data.image.ThumbnailPrefetcher,
     @ApplicationContext private val context: Context
 ) : ViewModel() {
 
@@ -172,6 +173,13 @@ class ExploreViewModel @Inject constructor(
                     isLoading = false
                 )
             }
+            val cachedThumbUrls = buildList {
+                safeSections.take(3).forEach { section ->
+                    section.items.take(8).forEach { add(it.thumbnail) }
+                }
+                safeAlbums.take(8).forEach { add(it.thumbnail) }
+            }
+            thumbnailPrefetcher.prefetchUrls(cachedThumbUrls, maxCount = 28)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -278,6 +286,10 @@ class ExploreViewModel @Inject constructor(
                                     homePageContinuation = nextToken
                                 )
                             }
+                            thumbnailPrefetcher.prefetchUrls(
+                                combinedSections.take(3).flatMap { it.items.take(8) }.map { it.thumbnail },
+                                maxCount = 24
+                            )
 
                             // Auto-preload up to 2 extra continuation pages so Explore is rich immediately
                             var preloadCount = 0
