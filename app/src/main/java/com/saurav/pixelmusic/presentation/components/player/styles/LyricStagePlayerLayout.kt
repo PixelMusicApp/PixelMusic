@@ -1,31 +1,20 @@
 package com.saurav.pixelmusic.presentation.components.player.styles
 
 import android.content.res.Configuration
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -45,7 +34,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -65,19 +53,23 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -96,8 +88,10 @@ import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
@@ -119,21 +113,39 @@ import com.saurav.pixelmusic.presentation.components.scoped.rememberSmoothProgre
 import com.saurav.pixelmusic.presentation.viewmodel.PlayerSheetState
 import com.saurav.pixelmusic.ui.theme.GoogleSansRounded
 import com.saurav.pixelmusic.utils.formatDuration
-import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToLong
+
+private class DynamicPillShape(
+    private val rxPx: Float,
+    private val ryPx: Float
+) : Shape {
+    override fun createOutline(
+        size: Size,
+        layoutDirection: LayoutDirection,
+        density: Density
+    ): Outline = Outline.Rounded(
+        RoundRect(
+            left = 0f,
+            top = 0f,
+            right = size.width,
+            bottom = size.height,
+            cornerRadius = CornerRadius(rxPx, ryPx)
+        )
+    )
+}
 
 /**
  * Isolated Now Playing Style: Lyric Stage
  *
  * Rich dynamic album-tinted full-bleed canvas with:
  * - Centered live synced lyrics stage (reusing PixelMusicSyncedLyricsView with soft vertical fades)
- *   toggleable to an expressive MaterialShapes.Cookie9Sided artwork showcase
+ *   where tapping opens the full Lyrics sheet, falling back to MaterialShapes.Cookie9Sided artwork
  * - Centered bold song title & artist morphing smoothly from the MiniPlayer
  * - Asymmetric 2-row Material 3 Expressive transport grid:
- *   Row 1: Giant pill Play/Pause text button + MaterialShapes.Cookie9Sided Next button
- *   Row 2: MaterialShapes.Cookie9Sided Previous button + interactive Expressive Dotted Seek Bar
- * - Bottom 5-button connected tonal pill dock (Lyrics toggle, Favorite, Audio Output/Cast, Queue, More)
+ *   Row 1: Giant pill Play/Pause text button (Material You corner morphing only) + Cookie9Sided Next
+ *   Row 2: Cookie9Sided Previous + interactive Expressive Dotted Seek Bar
+ * - Bottom 5-button connected tonal pill dock (Lyrics sheet, Favorite, Audio Output/Cast, Queue, More)
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalFoundationApi::class)
 @Composable
@@ -164,9 +176,15 @@ fun LyricStagePlayerLayout(
     }
     val canvasColor by animateColorAsState(
         targetValue = rawCanvasColor,
-        animationSpec = tween(durationMillis = 520, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 480, easing = FastOutSlowInEasing),
         label = "lyricStageCanvas"
     )
+    val miniSheetSurfaceColor = baseTheme.primaryContainer
+    val miniPlayBgColor = baseTheme.primary
+    val miniPlayContentColor = baseTheme.onPrimary
+    val miniSkipBgColor = baseTheme.onPrimary
+    val miniSkipContentColor = baseTheme.primary
+
     val onCanvasColor = Color.White
     val onCanvasMuted = Color.White.copy(alpha = 0.72f)
     val tonalSurfaceColor = Color.White.copy(alpha = 0.15f)
@@ -174,7 +192,7 @@ fun LyricStagePlayerLayout(
     val playPillBg = Color.White
     val playPillTextColor by animateColorAsState(
         targetValue = lerpColor(canvasColor, Color(0xFF1C1624), 0.25f),
-        animationSpec = tween(durationMillis = 420),
+        animationSpec = tween(durationMillis = 400),
         label = "lyricStagePlayText"
     )
 
@@ -202,16 +220,15 @@ fun LyricStagePlayerLayout(
     val lyrics = params.lyricsProvider()
     val hasSyncedLyrics = !lyrics?.synced.isNullOrEmpty()
     val hasPlainLyrics = !lyrics?.plain.isNullOrEmpty()
-    val hasAnyLyrics = hasSyncedLyrics || hasPlainLyrics
-
-    // Default to Lyrics Stage when lyrics exist; user can toggle between Lyrics & Expressive Cookie Artwork
-    var preferLyricsStage by remember { mutableStateOf(true) }
-    val showingLyrics = preferLyricsStage && hasAnyLyrics
+    val showingLyrics = hasSyncedLyrics || hasPlainLyrics
 
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(canvasColor)
+            .drawBehind {
+                val t = morphTracker.evaluate(params.expansionFractionProvider()).sizeT.coerceIn(0f, 1f)
+                drawRect(lerpColor(miniSheetSurfaceColor, canvasColor, t))
+            }
             .captureRootCoords(rootCoordsHolder)
     ) {
         if (isLandscape) {
@@ -225,7 +242,6 @@ fun LyricStagePlayerLayout(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 LyricStageHeroArea(
-                    songId = params.song.id,
                     optimizedArtUri = optimizedArtUri,
                     resolvedTitle = resolvedTitle,
                     lyrics = lyrics,
@@ -271,6 +287,10 @@ fun LyricStagePlayerLayout(
                         isPlaying = isPlaying,
                         playPillBg = playPillBg,
                         playPillTextColor = playPillTextColor,
+                        miniPlayBgColor = miniPlayBgColor,
+                        miniPlayContentColor = miniPlayContentColor,
+                        miniSkipBgColor = miniSkipBgColor,
+                        miniSkipContentColor = miniSkipContentColor,
                         tonalSurfaceColor = tonalSurfaceColor,
                         onCanvasColor = onCanvasColor,
                         onCanvasMuted = onCanvasMuted,
@@ -293,16 +313,8 @@ fun LyricStagePlayerLayout(
                         expansionFractionProvider = params.expansionFractionProvider,
                         aodTransitionProgressProvider = params.aodTransitionProgressProvider,
                         slideOffsetPx = slideOffsetPx,
-                        onLyricsToggle = {
+                        onLyricsClick = {
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            if (hasAnyLyrics) {
-                                preferLyricsStage = !preferLyricsStage
-                            } else {
-                                params.onLyricsClick()
-                            }
-                        },
-                        onLyricsLongPress = {
-                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                             params.onLyricsClick()
                         },
                         onFavoriteToggle = {
@@ -337,9 +349,8 @@ fun LyricStagePlayerLayout(
                     ),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                // TOP STAGE: Centered Live Synced Lyrics (or Expressive Cookie9Sided Album Art)
+                // TOP STAGE: Centered Live Synced Lyrics (tap opens full Lyrics sheet)
                 LyricStageHeroArea(
-                    songId = params.song.id,
                     optimizedArtUri = optimizedArtUri,
                     resolvedTitle = resolvedTitle,
                     lyrics = lyrics,
@@ -382,6 +393,10 @@ fun LyricStagePlayerLayout(
                     isPlaying = isPlaying,
                     playPillBg = playPillBg,
                     playPillTextColor = playPillTextColor,
+                    miniPlayBgColor = miniPlayBgColor,
+                    miniPlayContentColor = miniPlayContentColor,
+                    miniSkipBgColor = miniSkipBgColor,
+                    miniSkipContentColor = miniSkipContentColor,
                     tonalSurfaceColor = tonalSurfaceColor,
                     onCanvasColor = onCanvasColor,
                     onCanvasMuted = onCanvasMuted,
@@ -407,16 +422,8 @@ fun LyricStagePlayerLayout(
                     expansionFractionProvider = params.expansionFractionProvider,
                     aodTransitionProgressProvider = params.aodTransitionProgressProvider,
                     slideOffsetPx = slideOffsetPx,
-                    onLyricsToggle = {
+                    onLyricsClick = {
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        if (hasAnyLyrics) {
-                            preferLyricsStage = !preferLyricsStage
-                        } else {
-                            params.onLyricsClick()
-                        }
-                    },
-                    onLyricsLongPress = {
-                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         params.onLyricsClick()
                     },
                     onFavoriteToggle = {
@@ -443,7 +450,6 @@ fun LyricStagePlayerLayout(
 
 @Composable
 private fun LyricStageHeroArea(
-    songId: String,
     optimizedArtUri: String,
     resolvedTitle: String,
     lyrics: Lyrics?,
@@ -474,19 +480,17 @@ private fun LyricStageHeroArea(
         )
     }
 
-    val artBreathScale by animateFloatAsState(
-        targetValue = if (isPlaying) 1.03f else 0.96f,
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessLow),
-        label = "lyricStageArtBreath"
-    )
+    val showMorphingArt by remember(showingLyrics, params.expansionFractionProvider) {
+        derivedStateOf { !showingLyrics || params.expansionFractionProvider() < 0.7f }
+    }
 
     Box(
         modifier = modifier,
         contentAlignment = Alignment.Center
     ) {
         // Persistent MiniPlayer-to-Full-Screen morphing artwork layer:
-        // When showing artwork, it lands directly in the Cookie9Sided frame.
-        // When showing lyrics, it smoothly morphs out as the lyrics stage fades in.
+        // When no lyrics exist, it lands directly in the Cookie9Sided frame.
+        // When lyrics exist, it smoothly morphs out as the lyrics stage fades in.
         Box(
             modifier = Modifier
                 .fillMaxWidth(0.76f)
@@ -508,12 +512,11 @@ private fun LyricStageHeroArea(
                     } else {
                         1f
                     }
-                    val breath = if (!showingLyrics) lerp(1f, artBreathScale, s.sizeT) else 1f
                     val aodFade = if (params.aodTransitionProgressProvider() > 0.001f) 0f else 1f
 
                     transformOrigin = TransformOrigin(0f, 0f)
-                    scaleX = baseScaleX * breath
-                    scaleY = baseScaleY * breath
+                    scaleX = baseScaleX
+                    scaleY = baseScaleY
                     translationX = (miniArtOffsetPx - destX) * (1f - s.posT)
                     translationY = (miniArtOffsetPx - destY) * (1f - s.posT)
                     alpha = lyricsHideFactor * aodFade
@@ -525,7 +528,7 @@ private fun LyricStageHeroArea(
                     onEnterAodScreen = params.onEnterAodScreen
                 )
         ) {
-            if (!showingLyrics || params.expansionFractionProvider() < 0.7f) {
+            if (showMorphingArt) {
                 SmartImage(
                     model = optimizedArtUri,
                     contentDescription = resolvedTitle,
@@ -535,106 +538,101 @@ private fun LyricStageHeroArea(
             }
         }
 
-        // Centered Live Lyrics Stage with soft top/bottom fade
-        AnimatedContent(
-            targetState = showingLyrics,
-            transitionSpec = {
-                (fadeIn(tween(340, easing = FastOutSlowInEasing)) +
-                    scaleIn(initialScale = 0.96f, animationSpec = tween(340, easing = FastOutSlowInEasing))) togetherWith
-                    (fadeOut(tween(240, easing = FastOutSlowInEasing)) +
-                        scaleOut(targetScale = 0.96f, animationSpec = tween(240, easing = FastOutSlowInEasing)))
-            },
-            label = "lyricStageHeroSwitch",
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    val s = morphTracker.evaluate(params.expansionFractionProvider())
-                    val aodFade = (1f - params.aodTransitionProgressProvider() * 2.2f).coerceIn(0f, 1f)
-                    val enterAlpha = ((s.sizeT - 0.30f) / 0.55f).coerceIn(0f, 1f)
-                    alpha = enterAlpha * aodFade
-                    translationY = (1f - enterAlpha) * 20.dp.toPx()
-                }
-        ) { showLyrics ->
-            if (showLyrics) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            compositingStrategy = CompositingStrategy.Offscreen
-                        }
-                        .drawWithContent {
-                            drawContent()
-                            drawRect(
-                                brush = verticalFadeBrush,
-                                blendMode = BlendMode.DstIn
-                            )
-                        }
-                ) {
-                    if (syncedLines.isNotEmpty()) {
-                        PixelMusicSyncedLyricsView(
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(top = 56.dp, bottom = 56.dp),
-                            lines = syncedLines,
-                            listState = syncedListState,
-                            playbackPositionFlow = params.playbackPositionFlow,
-                            lyricsSyncOffset = params.lyricsSyncOffset,
-                            positionOverrideMs = null,
-                            accentColor = onCanvasColor,
-                            contentColor = onCanvasColor,
-                            providerName = lyrics?.providerName,
-                            lyricsAlignment = "center",
-                            showTranslationPref = true,
-                            showRomanizationPref = true,
-                            performanceModeEnabled = false,
-                            immersiveMode = false,
-                            isPlaying = isPlaying,
-                            blurStrength = 1.6f,
-                            onLineClick = { syncedLine ->
-                                params.onSeek(
-                                    (syncedLine.time.toLong() - params.lyricsSyncOffset.toLong())
-                                        .coerceAtLeast(0L)
-                                )
-                            }
+        // Centered Live Lyrics Stage with soft top/bottom fade — tapping opens full Lyrics sheet
+        if (showingLyrics) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val s = morphTracker.evaluate(params.expansionFractionProvider())
+                        val aodFade = (1f - params.aodTransitionProgressProvider() * 2.2f).coerceIn(0f, 1f)
+                        val enterAlpha = ((s.sizeT - 0.30f) / 0.55f).coerceIn(0f, 1f)
+                        alpha = enterAlpha * aodFade
+                        translationY = (1f - enterAlpha) * 20.dp.toPx()
+                        compositingStrategy = CompositingStrategy.Offscreen
+                    }
+                    .drawWithContent {
+                        drawContent()
+                        drawRect(
+                            brush = verticalFadeBrush,
+                            blendMode = BlendMode.DstIn
                         )
-                    } else if (plainLines.isNotEmpty()) {
-                        LazyColumn(
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(vertical = 48.dp, horizontal = 8.dp),
-                            verticalArrangement = Arrangement.spacedBy(16.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            items(plainLines) { line ->
-                                Text(
-                                    text = line,
-                                    style = MaterialTheme.typography.titleLarge.copy(
-                                        fontFamily = GoogleSansRounded,
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 21.sp,
-                                        lineHeight = 30.sp,
-                                        color = onCanvasColor.copy(alpha = 0.88f)
-                                    ),
-                                    textAlign = TextAlign.Center
-                                )
-                            }
+                    }
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = params.onLyricsClick
+                    )
+            ) {
+                if (syncedLines.isNotEmpty()) {
+                    PixelMusicSyncedLyricsView(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(top = 56.dp, bottom = 56.dp),
+                        lines = syncedLines,
+                        listState = syncedListState,
+                        playbackPositionFlow = params.playbackPositionFlow,
+                        lyricsSyncOffset = params.lyricsSyncOffset,
+                        positionOverrideMs = null,
+                        accentColor = onCanvasColor,
+                        contentColor = onCanvasColor,
+                        providerName = lyrics?.providerName,
+                        lyricsAlignment = "center",
+                        showTranslationPref = true,
+                        showRomanizationPref = true,
+                        performanceModeEnabled = false,
+                        immersiveMode = false,
+                        isPlaying = isPlaying,
+                        blurStrength = 1.6f,
+                        onLineClick = { _ ->
+                            params.onLyricsClick()
                         }
-                    } else {
-                        Box(
-                            modifier = Modifier.fillMaxSize(),
-                            contentAlignment = Alignment.Center
-                        ) {
+                    )
+                } else if (plainLines.isNotEmpty()) {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = params.onLyricsClick
+                            ),
+                        contentPadding = PaddingValues(vertical = 48.dp, horizontal = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        items(plainLines) { line ->
                             Text(
-                                text = "No lyrics available",
-                                style = MaterialTheme.typography.titleMedium.copy(
+                                text = line,
+                                style = MaterialTheme.typography.titleLarge.copy(
                                     fontFamily = GoogleSansRounded,
-                                    color = onCanvasMuted
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 21.sp,
+                                    lineHeight = 30.sp,
+                                    color = onCanvasColor.copy(alpha = 0.88f)
+                                ),
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    onClick = params.onLyricsClick
                                 )
                             )
                         }
                     }
+                } else {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "No lyrics available",
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontFamily = GoogleSansRounded,
+                                color = onCanvasMuted
+                            )
+                        )
+                    }
                 }
-            } else {
-                // Transparent spacer so the morphing Cookie9Sided artwork layer shines through unobstructed
-                Spacer(modifier = Modifier.fillMaxSize())
             }
         }
     }
@@ -660,8 +658,12 @@ private fun LyricStageCenteredSongInfo(
 
     val baseTitleMiniScale = remember(titleSizeSp) { (15f / titleSizeSp).coerceIn(0.42f, 0.72f) }
     val fallbackTitleMarquee = remember { MarqueeSyncState() }
-    val shouldRunMarquee = params.expansionFractionProvider() > 0.004f &&
-        params.aodTransitionProgressProvider() <= 0.001f
+    val shouldRunMarquee by remember(params.expansionFractionProvider, params.aodTransitionProgressProvider) {
+        derivedStateOf {
+            params.expansionFractionProvider() > 0.004f &&
+                params.aodTransitionProgressProvider() <= 0.001f
+        }
+    }
     val shouldRunMarqueeProvider = remember(params.expansionFractionProvider, params.aodTransitionProgressProvider) {
         { params.expansionFractionProvider() > 0.004f && params.aodTransitionProgressProvider() <= 0.001f }
     }
@@ -766,6 +768,10 @@ private fun LyricStageControlGrid(
     isPlaying: Boolean,
     playPillBg: Color,
     playPillTextColor: Color,
+    miniPlayBgColor: Color,
+    miniPlayContentColor: Color,
+    miniSkipBgColor: Color,
+    miniSkipContentColor: Color,
     tonalSurfaceColor: Color,
     onCanvasColor: Color,
     onCanvasMuted: Color,
@@ -777,19 +783,16 @@ private fun LyricStageControlGrid(
 ) {
     val density = LocalDensity.current
     val haptics = LocalHapticFeedback.current
-    val scope = rememberCoroutineScope()
 
     val miniBtnSizePx = remember(density) { with(density) { 36.dp.toPx() } }
     val miniBtnTopPx = remember(density) { with(density) { 14.dp.toPx() } }
     val miniEndPadPx = remember(density) { with(density) { 12.dp.toPx() } }
     val miniGapPx = remember(density) { with(density) { 8.dp.toPx() } }
+    val miniIconSizePx = remember(density) { with(density) { 22.dp.toPx() } }
 
     val playBounds = params.aodSourceBounds?.playBounds ?: remember { MorphElementBounds() }
     val nextBounds = params.aodSourceBounds?.nextBounds ?: remember { MorphElementBounds() }
     val prevBounds = params.aodSourceBounds?.prevBounds ?: remember { MorphElementBounds() }
-
-    val nextRotation = remember { Animatable(0f) }
-    val prevRotation = remember { Animatable(0f) }
 
     Column(
         modifier = Modifier
@@ -811,6 +814,8 @@ private fun LyricStageControlGrid(
                 isMuted = params.isMuted,
                 containerColor = playPillBg,
                 contentColor = playPillTextColor,
+                miniContainerColor = miniPlayBgColor,
+                miniContentColor = miniPlayContentColor,
                 height = buttonHeight,
                 elementBounds = playBounds,
                 rootCoordsHolder = rootCoordsHolder,
@@ -835,7 +840,8 @@ private fun LyricStageControlGrid(
                 size = buttonHeight,
                 containerColor = tonalSurfaceColor,
                 iconTint = onCanvasColor,
-                rotationDeg = nextRotation.value,
+                miniContainerColor = miniSkipBgColor,
+                miniIconTint = miniSkipContentColor,
                 slot = MiniTransportSlot.NEXT,
                 elementBounds = nextBounds,
                 rootCoordsHolder = rootCoordsHolder,
@@ -846,19 +852,9 @@ private fun LyricStageControlGrid(
                 miniBtnTopPx = miniBtnTopPx,
                 miniEndPadPx = miniEndPadPx,
                 miniGapPx = miniGapPx,
+                miniIconSizePx = miniIconSizePx,
                 onClick = {
                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    scope.launch {
-                        nextRotation.snapTo(0f)
-                        nextRotation.animateTo(
-                            22f,
-                            spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMedium)
-                        )
-                        nextRotation.animateTo(
-                            0f,
-                            spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessLow)
-                        )
-                    }
                     params.onNext()
                 }
             )
@@ -877,7 +873,8 @@ private fun LyricStageControlGrid(
                 size = buttonHeight,
                 containerColor = tonalSurfaceColor,
                 iconTint = onCanvasColor,
-                rotationDeg = prevRotation.value,
+                miniContainerColor = miniSkipBgColor,
+                miniIconTint = miniSkipContentColor,
                 slot = MiniTransportSlot.PREVIOUS,
                 elementBounds = prevBounds,
                 rootCoordsHolder = rootCoordsHolder,
@@ -888,19 +885,9 @@ private fun LyricStageControlGrid(
                 miniBtnTopPx = miniBtnTopPx,
                 miniEndPadPx = miniEndPadPx,
                 miniGapPx = miniGapPx,
+                miniIconSizePx = miniIconSizePx,
                 onClick = {
                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    scope.launch {
-                        prevRotation.snapTo(0f)
-                        prevRotation.animateTo(
-                            -22f,
-                            spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMedium)
-                        )
-                        prevRotation.animateTo(
-                            0f,
-                            spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessLow)
-                        )
-                    }
                     params.onPrevious()
                 }
             )
@@ -926,6 +913,8 @@ private fun LyricStagePlayPausePill(
     isMuted: Boolean,
     containerColor: Color,
     contentColor: Color,
+    miniContainerColor: Color,
+    miniContentColor: Color,
     height: Dp,
     elementBounds: MorphElementBounds,
     rootCoordsHolder: LayoutCoordsHolder,
@@ -939,17 +928,10 @@ private fun LyricStagePlayPausePill(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var isPressed by remember { mutableStateOf(false) }
-    val latestOnClick by rememberUpdatedState(onClick)
-
-    val pressScale by animateFloatAsState(
-        targetValue = if (isPressed) 0.95f else 1f,
-        animationSpec = spring(dampingRatio = 0.58f, stiffness = Spring.StiffnessMedium),
-        label = "lyricPlayPressScale"
-    )
+    // Material You corner morphing only (soft squircle when playing <-> full pill when paused)
     val cornerRadius by animateDpAsState(
-        targetValue = if (isPressed) 26.dp else 44.dp,
-        animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium),
+        targetValue = if (isPlaying) 22.dp else 44.dp,
+        animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
         label = "lyricPlayCorner"
     )
     val pillShape = RoundedCornerShape(cornerRadius)
@@ -969,54 +951,99 @@ private fun LyricStagePlayPausePill(
                 val curH = lerp(miniBtnSizePx, size.height, s.sizeT)
                 val sx = if (size.width > 0f) (curW / size.width).coerceAtLeast(0.01f) else 1f
                 val sy = if (size.height > 0f) (curH / size.height).coerceAtLeast(0.01f) else 1f
+                val miniCornerPx = if (isPlaying) 11.dp.toPx() else 18.dp.toPx()
+                val fullCornerPx = cornerRadius.toPx()
+                val visualRadiusPx = lerp(miniCornerPx, fullCornerPx, s.sizeT)
+
                 transformOrigin = TransformOrigin(0f, 0f)
-                scaleX = sx * pressScale
-                scaleY = sy * pressScale
+                scaleX = sx
+                scaleY = sy
                 translationX = (miniPlayLeftPx - destX) * (1f - s.posT)
                 translationY = (miniBtnTopPx - destY) * (1f - s.posT)
-                shape = pillShape
+                shape = DynamicPillShape(
+                    rxPx = visualRadiusPx / sx,
+                    ryPx = visualRadiusPx / sy
+                )
                 clip = true
             }
-            .background(containerColor, pillShape)
+            .drawBehind {
+                val t = morphTracker.evaluate(expansionFractionProvider()).sizeT.coerceIn(0f, 1f)
+                drawRect(lerpColor(miniContainerColor, containerColor, t))
+            }
             .expressiveTapColorWave(
                 waveColor = contentColor.copy(alpha = 0.18f),
                 shape = pillShape
             )
-            .pointerInput(Unit) {
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
-                    down.consume()
-                    isPressed = true
-                    val up = waitForUpOrCancellation()
-                    isPressed = false
-                    if (up != null) {
-                        up.consume()
-                        latestOnClick()
-                    }
-                }
-            },
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick
+            ),
         contentAlignment = Alignment.Center
     ) {
-        val label = when {
-            isMuteMode -> if (isMuted) "Unmute" else "Mute"
-            isPlaying -> "Pause"
-            else -> "Play"
-        }
-        Crossfade(
-            targetState = label,
-            animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
-            label = "lyricPlayPauseLabel"
-        ) { currentLabel ->
-            Text(
-                text = currentLabel,
-                style = MaterialTheme.typography.headlineSmall.copy(
-                    fontFamily = GoogleSansRounded,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 24.sp,
-                    color = contentColor
-                ),
-                maxLines = 1
+        // Counter-scaled content container so neither the MiniPlayer icon nor Play/Pause text distorts
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    val s = morphTracker.evaluate(expansionFractionProvider())
+                    val curW = lerp(miniBtnSizePx, size.width, s.sizeT)
+                    val curH = lerp(miniBtnSizePx, size.height, s.sizeT)
+                    val sx = if (size.width > 0f) (curW / size.width).coerceAtLeast(0.01f) else 1f
+                    val sy = if (size.height > 0f) (curH / size.height).coerceAtLeast(0.01f) else 1f
+                    scaleX = 1f / sx
+                    scaleY = 1f / sy
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            // MiniPlayer Play/Pause icon (fades out cleanly as pill expands)
+            val miniIconRes = when {
+                isMuteMode -> if (isMuted) R.drawable.rounded_volume_off_filled_24 else R.drawable.rounded_volume_up_filled_24
+                isPlaying -> R.drawable.rounded_pause_filled_24
+                else -> R.drawable.rounded_play_arrow_filled_24
+            }
+            Icon(
+                imageVector = ImageVector.vectorResource(miniIconRes),
+                contentDescription = null,
+                tint = miniContentColor,
+                modifier = Modifier
+                    .size(22.dp)
+                    .graphicsLayer {
+                        val t = morphTracker.evaluate(expansionFractionProvider()).sizeT
+                        alpha = ((0.42f - t) / 0.28f).coerceIn(0f, 1f)
+                    }
             )
+
+            // Full-screen Play/Pause text label (fades in cleanly once pill has room)
+            val label = when {
+                isMuteMode -> if (isMuted) "Unmute" else "Mute"
+                isPlaying -> "Pause"
+                else -> "Play"
+            }
+            Box(
+                modifier = Modifier.graphicsLayer {
+                    val t = morphTracker.evaluate(expansionFractionProvider()).sizeT
+                    alpha = ((t - 0.36f) / 0.34f).coerceIn(0f, 1f)
+                },
+                contentAlignment = Alignment.Center
+            ) {
+                Crossfade(
+                    targetState = label,
+                    animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
+                    label = "lyricPlayPauseLabel"
+                ) { currentLabel ->
+                    Text(
+                        text = currentLabel,
+                        style = MaterialTheme.typography.headlineSmall.copy(
+                            fontFamily = GoogleSansRounded,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 24.sp,
+                            color = contentColor
+                        ),
+                        maxLines = 1
+                    )
+                }
+            }
         }
     }
 }
@@ -1029,7 +1056,8 @@ private fun LyricStageCookieSkipButton(
     size: Dp,
     containerColor: Color,
     iconTint: Color,
-    rotationDeg: Float,
+    miniContainerColor: Color,
+    miniIconTint: Color,
     slot: MiniTransportSlot,
     elementBounds: MorphElementBounds,
     rootCoordsHolder: LayoutCoordsHolder,
@@ -1040,16 +1068,12 @@ private fun LyricStageCookieSkipButton(
     miniBtnTopPx: Float,
     miniEndPadPx: Float,
     miniGapPx: Float,
+    miniIconSizePx: Float,
     onClick: () -> Unit
 ) {
-    var isPressed by remember { mutableStateOf(false) }
-    val latestOnClick by rememberUpdatedState(onClick)
-
-    val pressScale by animateFloatAsState(
-        targetValue = if (isPressed) 0.88f else 1f,
-        animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMedium),
-        label = "cookiePressScale_${slot.name}"
-    )
+    val density = LocalDensity.current
+    val fullBtnPx = remember(density, size) { with(density) { size.toPx().coerceAtLeast(1f) } }
+    val fullIconPx = remember(density) { with(density) { 28.dp.toPx().coerceAtLeast(1f) } }
 
     Box(
         modifier = Modifier
@@ -1068,48 +1092,65 @@ private fun LyricStageCookieSkipButton(
                 val baseScale = if (this.size.width > 0f) (curSize / this.size.width).coerceAtLeast(0.01f) else 1f
 
                 transformOrigin = TransformOrigin(0f, 0f)
-                scaleX = baseScale * pressScale
-                scaleY = baseScale * pressScale
+                scaleX = baseScale
+                scaleY = baseScale
                 translationX = (miniLeftPx - destX) * (1f - s.posT)
                 translationY = (miniBtnTopPx - destY) * (1f - s.posT)
+                this.shape = if (s.sizeT < 0.22f) CircleShape else shape
+                clip = true
             }
-            .pointerInput(Unit) {
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
-                    down.consume()
-                    isPressed = true
-                    val up = waitForUpOrCancellation()
-                    isPressed = false
-                    if (up != null) {
-                        up.consume()
-                        latestOnClick()
-                    }
-                }
-            },
+            .drawBehind {
+                val t = morphTracker.evaluate(expansionFractionProvider()).sizeT.coerceIn(0f, 1f)
+                drawRect(lerpColor(miniContainerColor, containerColor, t))
+            }
+            .expressiveTapColorWave(
+                waveColor = iconTint.copy(alpha = 0.25f),
+                shape = shape
+            )
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick
+            ),
         contentAlignment = Alignment.Center
     ) {
-        // Real MaterialShapes.Cookie9Sided background rotates smoothly on tap while keeping the icon upright
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    rotationZ = rotationDeg
-                    this.shape = shape
-                    clip = true
-                }
-                .background(containerColor, shape)
-                .expressiveTapColorWave(
-                    waveColor = iconTint.copy(alpha = 0.25f),
-                    shape = shape
-                )
-        )
+        val iconVector = ImageVector.vectorResource(iconRes)
 
-        Icon(
-            imageVector = ImageVector.vectorResource(iconRes),
-            contentDescription = contentDescription,
-            tint = iconTint,
-            modifier = Modifier.size(28.dp)
-        )
+        // Counter-scaled icon smoothly morphing from MiniPlayer 22dp (miniIconTint) to 28dp (iconTint)
+        Box(
+            modifier = Modifier.graphicsLayer {
+                val s = morphTracker.evaluate(expansionFractionProvider())
+                val curSize = lerp(miniBtnSizePx, fullBtnPx, s.sizeT)
+                val baseScale = (curSize / fullBtnPx).coerceAtLeast(0.01f)
+                val visualIconScale = lerp(miniIconSizePx / fullIconPx, 1f, s.sizeT) / baseScale
+                scaleX = visualIconScale
+                scaleY = visualIconScale
+            },
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = iconVector,
+                contentDescription = null,
+                tint = miniIconTint,
+                modifier = Modifier
+                    .size(28.dp)
+                    .graphicsLayer {
+                        val t = morphTracker.evaluate(expansionFractionProvider()).sizeT.coerceIn(0f, 1f)
+                        alpha = 1f - t
+                    }
+            )
+            Icon(
+                imageVector = iconVector,
+                contentDescription = contentDescription,
+                tint = iconTint,
+                modifier = Modifier
+                    .size(28.dp)
+                    .graphicsLayer {
+                        val t = morphTracker.evaluate(expansionFractionProvider()).sizeT.coerceIn(0f, 1f)
+                        alpha = t
+                    }
+            )
+        }
     }
 }
 
@@ -1188,7 +1229,7 @@ private fun LyricStageDottedSeekBar(
     val progressBounds = params.aodSourceBounds?.progressBounds ?: remember { MorphElementBounds() }
     val thumbScale by animateFloatAsState(
         targetValue = if (sliderDragValue != null) 1.24f else 1f,
-        animationSpec = spring(dampingRatio = 0.58f, stiffness = Spring.StiffnessMedium),
+        animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
         label = "dottedThumbScale"
     )
     val haptics = LocalHapticFeedback.current
@@ -1261,7 +1302,6 @@ private fun LyricStageDottedSeekBar(
                     val dotFraction = i.toFloat() / (dotCount - 1).toFloat()
                     val dotX = startX + span * dotFraction
                     val distToThumb = abs(dotX - thumbX)
-                    // Avoid overlapping right under the big thumb circle
                     if (distToThumb < thumbRadius * 1.15f) continue
 
                     val isElapsed = dotX < thumbX
@@ -1272,7 +1312,6 @@ private fun LyricStageDottedSeekBar(
                     )
                 }
 
-                // Crisp circular thumb
                 drawCircle(
                     color = thumbColor,
                     radius = thumbRadius,
@@ -1313,7 +1352,6 @@ private fun LyricStageDottedSeekBar(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun LyricStageConnectedBottomDock(
     showingLyrics: Boolean,
@@ -1327,8 +1365,7 @@ private fun LyricStageConnectedBottomDock(
     expansionFractionProvider: () -> Float,
     aodTransitionProgressProvider: () -> Float,
     slideOffsetPx: Float,
-    onLyricsToggle: () -> Unit,
-    onLyricsLongPress: () -> Unit,
+    onLyricsClick: () -> Unit,
     onFavoriteToggle: () -> Unit,
     onCastClick: () -> Unit,
     onQueueClick: () -> Unit,
@@ -1362,8 +1399,7 @@ private fun LyricStageConnectedBottomDock(
             activeBg = tonalActiveColor,
             inactiveBg = tonalSurfaceColor,
             iconTint = onCanvasColor,
-            onClick = onLyricsToggle,
-            onLongClick = onLyricsLongPress,
+            onClick = onLyricsClick,
             modifier = Modifier
                 .weight(1f)
                 .fillMaxHeight()
@@ -1431,7 +1467,6 @@ private fun LyricStageConnectedBottomDock(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ConnectedDockSegment(
     iconRes: Int,
@@ -1443,7 +1478,6 @@ private fun ConnectedDockSegment(
     inactiveBg: Color,
     iconTint: Color,
     onClick: () -> Unit,
-    onLongClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val bgColor by animateColorAsState(
@@ -1458,7 +1492,7 @@ private fun ConnectedDockSegment(
     )
     val innerCorner by animateDpAsState(
         targetValue = if (isActive) 18.dp else 11.dp,
-        animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium),
+        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
         label = "dockSegCorner"
     )
     val startR = if (isFirst) 29.dp else innerCorner
@@ -1478,11 +1512,10 @@ private fun ConnectedDockSegment(
                 waveColor = iconTint.copy(alpha = 0.22f),
                 shape = shape
             )
-            .combinedClickable(
+            .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
-                onClick = onClick,
-                onLongClick = onLongClick
+                onClick = onClick
             ),
         contentAlignment = Alignment.Center
     ) {

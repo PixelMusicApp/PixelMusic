@@ -848,7 +848,6 @@ fun SettingsCategoryScreen(
                                             com.saurav.pixelmusic.data.preferences.PlayerDesignStyle.IMMERSIVE.name to stringResource(R.string.setcat_player_design_immersive),
                                             com.saurav.pixelmusic.data.preferences.PlayerDesignStyle.IMMERSIVE_EXTENDED.name to stringResource(R.string.setcat_player_design_immersive_extended),
                                             com.saurav.pixelmusic.data.preferences.PlayerDesignStyle.COMPLEX.name to stringResource(R.string.setcat_player_design_complex),
-                                            com.saurav.pixelmusic.data.preferences.PlayerDesignStyle.WAVE.name to stringResource(R.string.setcat_player_design_wave),
                                             com.saurav.pixelmusic.data.preferences.PlayerDesignStyle.PILLARS.name to stringResource(R.string.setcat_player_design_pillars),
                                             com.saurav.pixelmusic.data.preferences.PlayerDesignStyle.EXPRESSIVE.name to stringResource(R.string.setcat_player_design_expressive),
                                             com.saurav.pixelmusic.data.preferences.PlayerDesignStyle.LYRIC_STAGE.name to stringResource(R.string.setcat_player_design_lyric_stage)

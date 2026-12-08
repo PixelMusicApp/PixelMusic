@@ -4,7 +4,6 @@ import com.saurav.pixelmusic.presentation.components.player.styles.ExpressivePla
 import com.saurav.pixelmusic.presentation.components.player.styles.LyricStagePlayerLayout
 import com.saurav.pixelmusic.presentation.components.player.styles.PillarsPlayerLayout
 import com.saurav.pixelmusic.presentation.components.player.styles.PlayerStyleParams
-import com.saurav.pixelmusic.presentation.components.player.styles.WavePlayerLayout
 import android.annotation.SuppressLint
 import android.os.Build
 import androidx.compose.animation.core.Animatable
@@ -340,8 +339,7 @@ fun FullPlayerContent(
     val isImmersiveExtended = playerDesignStyle == com.saurav.pixelmusic.data.preferences.PlayerDesignStyle.IMMERSIVE_EXTENDED
     val isComplex = playerDesignStyle == com.saurav.pixelmusic.data.preferences.PlayerDesignStyle.COMPLEX
     val isLyricStage = playerDesignStyle == com.saurav.pixelmusic.data.preferences.PlayerDesignStyle.LYRIC_STAGE
-    val isCustomStyle = playerDesignStyle == com.saurav.pixelmusic.data.preferences.PlayerDesignStyle.WAVE ||
-                        playerDesignStyle == com.saurav.pixelmusic.data.preferences.PlayerDesignStyle.PILLARS ||
+    val isCustomStyle = playerDesignStyle == com.saurav.pixelmusic.data.preferences.PlayerDesignStyle.PILLARS ||
                         playerDesignStyle == com.saurav.pixelmusic.data.preferences.PlayerDesignStyle.EXPRESSIVE ||
                         isLyricStage
 
@@ -1497,11 +1495,10 @@ fun FullPlayerContent(
                     isBluetoothActive = isBluetoothEnabled && !bluetoothName.isNullOrEmpty() && !isRemotePlaybackActive && !isCastConnecting
                 )
                 when (playerDesignStyle) {
-                    com.saurav.pixelmusic.data.preferences.PlayerDesignStyle.WAVE -> WavePlayerLayout(params = styleParams)
                     com.saurav.pixelmusic.data.preferences.PlayerDesignStyle.PILLARS -> PillarsPlayerLayout(params = styleParams)
                     com.saurav.pixelmusic.data.preferences.PlayerDesignStyle.EXPRESSIVE -> ExpressivePlayerLayout(params = styleParams)
                     com.saurav.pixelmusic.data.preferences.PlayerDesignStyle.LYRIC_STAGE -> LyricStagePlayerLayout(params = styleParams)
-                    else -> WavePlayerLayout(params = styleParams)
+                    else -> ExpressivePlayerLayout(params = styleParams)
                 }
             } else {
                 if (isLandscape) {

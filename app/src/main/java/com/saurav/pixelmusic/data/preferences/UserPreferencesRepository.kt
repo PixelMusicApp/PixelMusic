@@ -227,7 +227,6 @@ enum class PlayerDesignStyle {
     IMMERSIVE, 
     IMMERSIVE_EXTENDED,
     COMPLEX,
-    WAVE,
     PILLARS,
     EXPRESSIVE,
     LYRIC_STAGE
