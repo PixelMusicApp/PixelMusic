@@ -1,7 +1,8 @@
 package com.saurav.pixelmusic.presentation.components.player.styles
 
 import android.content.res.Configuration
-import androidx.compose.animation.Crossfade
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
@@ -9,6 +10,11 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -678,17 +684,15 @@ private fun LyricStageCenteredSongInfo(
         fontWeight = FontWeight.Bold,
         fontSize = titleSizeSp.sp,
         lineHeight = (titleSizeSp + 6f).sp,
-        color = onCanvasColor
+        color = Color.White
     )
-    val miniTitleStyle = titleStyle.copy(color = miniTitleColor)
     val artistStyle = MaterialTheme.typography.titleMedium.copy(
         fontFamily = GoogleSansRounded,
         fontWeight = FontWeight.Medium,
         fontSize = artistSizeSp.sp,
         lineHeight = (artistSizeSp + 4f).sp,
-        color = onCanvasMuted
+        color = Color.White
     )
-    val miniArtistStyle = artistStyle.copy(color = miniArtistColor)
 
     val titleIntrinsicWidthPx = remember(title, titleSizeSp, density) {
         textMeasurer.measure(text = title, style = titleStyle, maxLines = 1, softWrap = false).size.width.toFloat()
@@ -757,9 +761,19 @@ private fun LyricStageCenteredSongInfo(
             },
         horizontalAlignment = Alignment.Start
     ) {
-        // Title: glides smoothly from left-aligned MiniPlayer (66.dp, 15.sp, onPrimaryContainer)
-        // to horizontally centered Lyric Stage (33.sp, white) with zero recompositions
-        Box(
+        // Title: single SharedPlayerMarqueeText (no duplicate marqueeState conflict for long names)
+        // gliding smoothly from left-aligned MiniPlayer to centered Lyric Stage with GPU color morph
+        SharedPlayerMarqueeText(
+            text = title,
+            style = titleStyle,
+            marqueeState = params.aodSourceBounds?.titleMarquee ?: fallbackTitleMarquee,
+            shouldRunMarquee = shouldRunMarquee,
+            shouldRunMarqueeProvider = shouldRunMarqueeProvider,
+            morphFractionProvider = morphFractionProvider,
+            miniAvailableWidthPxProvider = miniAvailableWidthPxProvider,
+            fullAvailableWidthPxProvider = fullAvailableWidthPxProvider,
+            localScaleProvider = titleScaleProvider,
+            baseMiniScale = baseTitleMiniScale,
             modifier = Modifier
                 .fillMaxWidth()
                 .graphicsLayer {
@@ -767,55 +781,37 @@ private fun LyricStageCenteredSongInfo(
                     val cw = containerWidthPx.takeIf { it > 0f } ?: size.width
                     val centerOffset = ((cw - titleIntrinsicWidthPx) * 0.5f).coerceAtLeast(0f)
                     translationX = centerOffset * s.sizeT
+                    compositingStrategy = CompositingStrategy.Offscreen
+                }
+                .drawWithContent {
+                    drawContent()
+                    val t = morphTracker.evaluate(params.expansionFractionProvider()).sizeT.coerceIn(0f, 1f)
+                    drawRect(
+                        color = lerpColor(miniTitleColor, onCanvasColor, t),
+                        blendMode = BlendMode.SrcIn
+                    )
                 }
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     onClick = params.onTitleClick
                 )
-        ) {
-            SharedPlayerMarqueeText(
-                text = title,
-                style = miniTitleStyle,
-                marqueeState = params.aodSourceBounds?.titleMarquee ?: fallbackTitleMarquee,
-                shouldRunMarquee = false,
-                shouldRunMarqueeProvider = { false },
-                morphFractionProvider = morphFractionProvider,
-                miniAvailableWidthPxProvider = miniAvailableWidthPxProvider,
-                fullAvailableWidthPxProvider = fullAvailableWidthPxProvider,
-                localScaleProvider = titleScaleProvider,
-                baseMiniScale = baseTitleMiniScale,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .graphicsLayer {
-                        val t = morphTracker.evaluate(params.expansionFractionProvider()).sizeT.coerceIn(0f, 1f)
-                        alpha = 1f - t
-                    }
-            )
-            SharedPlayerMarqueeText(
-                text = title,
-                style = titleStyle,
-                marqueeState = params.aodSourceBounds?.titleMarquee ?: fallbackTitleMarquee,
-                shouldRunMarquee = shouldRunMarquee,
-                shouldRunMarqueeProvider = shouldRunMarqueeProvider,
-                morphFractionProvider = morphFractionProvider,
-                miniAvailableWidthPxProvider = miniAvailableWidthPxProvider,
-                fullAvailableWidthPxProvider = fullAvailableWidthPxProvider,
-                localScaleProvider = titleScaleProvider,
-                baseMiniScale = baseTitleMiniScale,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .graphicsLayer {
-                        val t = morphTracker.evaluate(params.expansionFractionProvider()).sizeT.coerceIn(0f, 1f)
-                        alpha = t
-                    }
-            )
-        }
+        )
 
         Spacer(modifier = Modifier.height(4.dp))
 
-        // Artist: counter-scaled to match MiniPlayer 13.sp -> Lyric Stage 18.sp, smoothly centering & tinting
-        Box(
+        // Artist: single counter-scaled SharedPlayerMarqueeText matching MiniPlayer 13.sp -> Lyric Stage 18.sp
+        SharedPlayerMarqueeText(
+            text = artist,
+            style = artistStyle,
+            marqueeState = params.aodSourceBounds?.artistMarquee ?: fallbackArtistMarquee,
+            shouldRunMarquee = shouldRunMarquee,
+            shouldRunMarqueeProvider = shouldRunMarqueeProvider,
+            morphFractionProvider = morphFractionProvider,
+            miniAvailableWidthPxProvider = miniAvailableWidthPxProvider,
+            fullAvailableWidthPxProvider = fullAvailableWidthPxProvider,
+            localScaleProvider = artistScaleProvider,
+            baseMiniScale = baseArtistMiniScale,
             modifier = Modifier
                 .fillMaxWidth()
                 .graphicsLayer {
@@ -828,50 +824,22 @@ private fun LyricStageCenteredSongInfo(
                     scaleY = artistScale
                     translationX = centerOffset * s.sizeT
                     translationY = -artistSpacerPx * (1f - s.sizeT)
+                    compositingStrategy = CompositingStrategy.Offscreen
+                }
+                .drawWithContent {
+                    drawContent()
+                    val t = morphTracker.evaluate(params.expansionFractionProvider()).sizeT.coerceIn(0f, 1f)
+                    drawRect(
+                        color = lerpColor(miniArtistColor, onCanvasMuted, t),
+                        blendMode = BlendMode.SrcIn
+                    )
                 }
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     onClick = params.onArtistClick
                 )
-        ) {
-            SharedPlayerMarqueeText(
-                text = artist,
-                style = miniArtistStyle,
-                marqueeState = params.aodSourceBounds?.artistMarquee ?: fallbackArtistMarquee,
-                shouldRunMarquee = false,
-                shouldRunMarqueeProvider = { false },
-                morphFractionProvider = morphFractionProvider,
-                miniAvailableWidthPxProvider = miniAvailableWidthPxProvider,
-                fullAvailableWidthPxProvider = fullAvailableWidthPxProvider,
-                localScaleProvider = artistScaleProvider,
-                baseMiniScale = baseArtistMiniScale,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .graphicsLayer {
-                        val t = morphTracker.evaluate(params.expansionFractionProvider()).sizeT.coerceIn(0f, 1f)
-                        alpha = 1f - t
-                    }
-            )
-            SharedPlayerMarqueeText(
-                text = artist,
-                style = artistStyle,
-                marqueeState = params.aodSourceBounds?.artistMarquee ?: fallbackArtistMarquee,
-                shouldRunMarquee = shouldRunMarquee,
-                shouldRunMarqueeProvider = shouldRunMarqueeProvider,
-                morphFractionProvider = morphFractionProvider,
-                miniAvailableWidthPxProvider = miniAvailableWidthPxProvider,
-                fullAvailableWidthPxProvider = fullAvailableWidthPxProvider,
-                localScaleProvider = artistScaleProvider,
-                baseMiniScale = baseArtistMiniScale,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .graphicsLayer {
-                        val t = morphTracker.evaluate(params.expansionFractionProvider()).sizeT.coerceIn(0f, 1f)
-                        alpha = t
-                    }
-            )
-        }
+        )
     }
 }
 
@@ -1140,9 +1108,24 @@ private fun LyricStagePlayPausePill(
                 },
                 contentAlignment = Alignment.Center
             ) {
-                Crossfade(
+                AnimatedContent(
                     targetState = label,
-                    animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
+                    contentAlignment = Alignment.Center,
+                    transitionSpec = {
+                        val goingToPause = targetState == "Pause" || targetState == "Mute"
+                        val dir = if (goingToPause) 1 else -1
+                        (slideInVertically(
+                            animationSpec = tween(durationMillis = 200, delayMillis = 50, easing = FastOutSlowInEasing),
+                            initialOffsetY = { (it * 0.45f * dir).toInt() }
+                        ) + fadeIn(
+                            animationSpec = tween(durationMillis = 170, delayMillis = 50, easing = FastOutSlowInEasing)
+                        )) togetherWith (slideOutVertically(
+                            animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing),
+                            targetOffsetY = { (-it * 0.45f * dir).toInt() }
+                        ) + fadeOut(
+                            animationSpec = tween(durationMillis = 110, easing = FastOutSlowInEasing)
+                        )) using SizeTransform(clip = false)
+                    },
                     label = "lyricPlayPauseLabel"
                 ) { currentLabel ->
                     Text(
