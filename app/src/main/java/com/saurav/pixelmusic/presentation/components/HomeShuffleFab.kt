@@ -216,7 +216,7 @@ fun HomeShuffleFab(
         label = "fabDragOffset"
     )
 
-    val effectiveSwipeUp = if (fabMode != FabMode.LIBRARY_NEW) onSwipeUp else null
+    val effectiveSwipeUp = if (fabMode != FabMode.LIBRARY_NEW && isVisible) onSwipeUp else null
     val fabDragModifier = if (effectiveSwipeUp != null) {
         Modifier.pointerInput(maxPullPx, swipeThresholdPx) {
             detectVerticalDragGestures(
@@ -438,7 +438,8 @@ fun HomeShuffleFab(
                     .clip(CircleShape)
                     .background(animatedContainerColor)
                     .then(fabDragModifier)
-                    .pointerInput(fabMode, onClick, onLongClick, isLibraryMenuExpanded) {
+                    .then(
+                        if (!isVisible) Modifier else Modifier.pointerInput(fabMode, onClick, onLongClick, isLibraryMenuExpanded) {
                         val pressSpec = spring<Float>(
                             dampingRatio = Spring.DampingRatioNoBouncy,
                             stiffness = Spring.StiffnessMedium
@@ -469,7 +470,8 @@ fun HomeShuffleFab(
                                 waitForUpOrCancellation()
                             }
                         }
-                    },
+                    }
+                    ),
                 contentAlignment = Alignment.Center
             ) {
                 AnimatedContent(

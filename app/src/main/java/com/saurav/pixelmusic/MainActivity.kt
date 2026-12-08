@@ -1516,25 +1516,32 @@ class MainActivity : ComponentActivity() {
                             currentRoute in fabLibraryRoutes -> com.saurav.pixelmusic.presentation.components.FabMode.LIBRARY_NEW
                             else -> null
                         }
-                        val isFabVisible by remember(fabMode, isSearchBarActive, isExpandedOrExpanding) {
-                            derivedStateOf { fabMode != null && !isSearchBarActive && !isExpandedOrExpanding }
+                        val isFabRouteVisible by remember(fabMode, isSearchBarActive) {
+                            derivedStateOf { fabMode != null && !isSearchBarActive }
                         }
+                        val isFabVisible = isFabRouteVisible && !isExpandedOrExpanding
                         androidx.compose.animation.AnimatedVisibility(
-                            visible = isFabVisible,
-                            enter = fadeIn(animationSpec = tween(250)) + scaleIn(initialScale = 0.85f),
-                            exit = fadeOut(animationSpec = tween(200)) + scaleOut(targetScale = 0.85f),
+                            visible = isFabRouteVisible,
+                            enter = fadeIn(animationSpec = tween(220)) + scaleIn(initialScale = 0.88f, animationSpec = tween(220)),
+                            exit = fadeOut(animationSpec = tween(160)) + scaleOut(targetScale = 0.88f, animationSpec = tween(160)),
                             modifier = Modifier
                                 .align(Alignment.BottomEnd)
                                 .graphicsLayer {
-                                    alpha = (1f - playerViewModel.playerContentExpansionFraction.value * 3f).coerceIn(0f, 1f)
+                                    val t = (1f - playerViewModel.playerContentExpansionFraction.value * 3.5f).coerceIn(0f, 1f)
+                                    alpha = t
+                                    val s = 0.86f + 0.14f * t
+                                    scaleX = s
+                                    scaleY = s
+                                    translationY = (1f - t) * 14.dp.toPx()
                                 }
                         ) {
                             val activeFabMode = fabMode ?: com.saurav.pixelmusic.presentation.components.FabMode.HOME_SHUFFLE
+                            val initialSong = remember { playerViewModel.stablePlayerState.value.currentSong }
                             val currentSong by remember {
                                 playerViewModel.stablePlayerState
                                     .map { it.currentSong }
                                     .distinctUntilChanged()
-                            }.collectAsStateWithLifecycle(initialValue = null)
+                            }.collectAsStateWithLifecycle(initialValue = initialSong)
 
                             val isLtActive by playerViewModel.isPixelJamInRoom.collectAsStateWithLifecycle()
                             val hasActiveAiProviderApiKey by playerViewModel.hasActiveAiProviderApiKey.collectAsStateWithLifecycle()

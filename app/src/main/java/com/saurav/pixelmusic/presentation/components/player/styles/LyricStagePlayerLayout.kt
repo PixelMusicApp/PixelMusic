@@ -86,6 +86,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
@@ -180,6 +181,7 @@ fun LyricStagePlayerLayout(
         label = "lyricStageCanvas"
     )
     val miniSheetSurfaceColor = baseTheme.primaryContainer
+    val miniOnSurfaceColor = baseTheme.onPrimaryContainer
     val miniPlayBgColor = baseTheme.primary
     val miniPlayContentColor = baseTheme.onPrimary
     val miniSkipBgColor = baseTheme.onPrimary
@@ -275,6 +277,8 @@ fun LyricStagePlayerLayout(
                         artist = resolvedArtist,
                         onCanvasColor = onCanvasColor,
                         onCanvasMuted = onCanvasMuted,
+                        miniTitleColor = miniOnSurfaceColor,
+                        miniArtistColor = miniOnSurfaceColor.copy(alpha = 0.72f),
                         screenWidthPx = screenWidthPx,
                         rootCoordsHolder = rootCoordsHolder,
                         morphTracker = morphTracker,
@@ -378,6 +382,8 @@ fun LyricStagePlayerLayout(
                     artist = resolvedArtist,
                     onCanvasColor = onCanvasColor,
                     onCanvasMuted = onCanvasMuted,
+                    miniTitleColor = miniOnSurfaceColor,
+                    miniArtistColor = miniOnSurfaceColor.copy(alpha = 0.72f),
                     screenWidthPx = screenWidthPx,
                     rootCoordsHolder = rootCoordsHolder,
                     morphTracker = morphTracker,
@@ -644,6 +650,8 @@ private fun LyricStageCenteredSongInfo(
     artist: String,
     onCanvasColor: Color,
     onCanvasMuted: Color,
+    miniTitleColor: Color,
+    miniArtistColor: Color,
     screenWidthPx: Float,
     rootCoordsHolder: LayoutCoordsHolder,
     morphTracker: ArtworkMorphTracker,
@@ -651,13 +659,47 @@ private fun LyricStageCenteredSongInfo(
     titleSizeSp: Float
 ) {
     val density = LocalDensity.current
+    val textMeasurer = rememberTextMeasurer()
     val songInfoBounds = params.aodSourceBounds?.songInfoBounds ?: remember { MorphElementBounds() }
     val miniSongInfoLeftPx = remember(density) { with(density) { 66.dp.toPx() } }
     val miniSongInfoTopPx = remember(density) { with(density) { 13.5.dp.toPx() } }
     val miniReservedWidthPx = remember(density) { with(density) { 210.dp.toPx() } }
+    val artistSpacerPx = remember(density) { with(density) { 4.dp.toPx() } }
 
+    val artistSizeSp = 18f
     val baseTitleMiniScale = remember(titleSizeSp) { (15f / titleSizeSp).coerceIn(0.42f, 0.72f) }
+    val baseArtistMiniScale = remember(artistSizeSp) { (13f / artistSizeSp).coerceIn(0.65f, 1.0f) }
+    val artistCounterScale = remember(baseTitleMiniScale, baseArtistMiniScale) {
+        (baseArtistMiniScale / baseTitleMiniScale).coerceIn(1f, 1.85f)
+    }
+
+    val titleStyle = MaterialTheme.typography.headlineLarge.copy(
+        fontFamily = GoogleSansRounded,
+        fontWeight = FontWeight.Bold,
+        fontSize = titleSizeSp.sp,
+        lineHeight = (titleSizeSp + 6f).sp,
+        color = onCanvasColor
+    )
+    val miniTitleStyle = titleStyle.copy(color = miniTitleColor)
+    val artistStyle = MaterialTheme.typography.titleMedium.copy(
+        fontFamily = GoogleSansRounded,
+        fontWeight = FontWeight.Medium,
+        fontSize = artistSizeSp.sp,
+        lineHeight = (artistSizeSp + 4f).sp,
+        color = onCanvasMuted
+    )
+    val miniArtistStyle = artistStyle.copy(color = miniArtistColor)
+
+    val titleIntrinsicWidthPx = remember(title, titleSizeSp, density) {
+        textMeasurer.measure(text = title, style = titleStyle, maxLines = 1, softWrap = false).size.width.toFloat()
+    }
+    val artistIntrinsicWidthPx = remember(artist, artistSizeSp, density) {
+        textMeasurer.measure(text = artist, style = artistStyle, maxLines = 1, softWrap = false).size.width.toFloat()
+    }
+    var containerWidthPx by remember { mutableFloatStateOf(0f) }
+
     val fallbackTitleMarquee = remember { MarqueeSyncState() }
+    val fallbackArtistMarquee = remember { MarqueeSyncState() }
     val shouldRunMarquee by remember(params.expansionFractionProvider, params.aodTransitionProgressProvider) {
         derivedStateOf {
             params.expansionFractionProvider() > 0.004f &&
@@ -692,73 +734,144 @@ private fun LyricStageCenteredSongInfo(
     val titleScaleProvider = remember(morphTracker, params.expansionFractionProvider, baseTitleMiniScale) {
         { lerp(baseTitleMiniScale, 1f, morphTracker.evaluate(params.expansionFractionProvider()).sizeT) }
     }
+    val artistScaleProvider = remember(morphTracker, params.expansionFractionProvider, baseArtistMiniScale) {
+        { lerp(baseArtistMiniScale, 1f, morphTracker.evaluate(params.expansionFractionProvider()).sizeT) }
+    }
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .onSizeChanged { containerWidthPx = it.width.toFloat() }
             .captureUntransformedBounds(rootCoordsHolder, songInfoBounds)
             .graphicsLayer {
                 val s = morphTracker.evaluate(params.expansionFractionProvider())
                 val destX = if (songInfoBounds.hasBounds) songInfoBounds.offset.x else miniSongInfoLeftPx
                 val destY = if (songInfoBounds.hasBounds) songInfoBounds.offset.y else miniSongInfoTopPx
                 val scale = lerp(baseTitleMiniScale, 1f, s.sizeT)
-                transformOrigin = TransformOrigin(0.5f, 0f)
+                transformOrigin = TransformOrigin(0f, 0f)
                 scaleX = scale
                 scaleY = scale
                 translationX = (miniSongInfoLeftPx - destX) * (1f - s.posT)
                 translationY = (miniSongInfoTopPx - destY) * (1f - s.posT)
                 alpha = if (params.aodTransitionProgressProvider() > 0.001f) 0f else 1f
             },
-        horizontalAlignment = Alignment.CenterHorizontally
+        horizontalAlignment = Alignment.Start
     ) {
-        SharedPlayerMarqueeText(
-            text = title,
-            style = MaterialTheme.typography.headlineLarge.copy(
-                fontFamily = GoogleSansRounded,
-                fontWeight = FontWeight.Bold,
-                fontSize = titleSizeSp.sp,
-                lineHeight = (titleSizeSp + 6f).sp,
-                color = onCanvasColor,
-                textAlign = TextAlign.Center
-            ),
-            marqueeState = params.aodSourceBounds?.titleMarquee ?: fallbackTitleMarquee,
-            shouldRunMarquee = shouldRunMarquee,
-            shouldRunMarqueeProvider = shouldRunMarqueeProvider,
-            morphFractionProvider = morphFractionProvider,
-            miniAvailableWidthPxProvider = miniAvailableWidthPxProvider,
-            fullAvailableWidthPxProvider = fullAvailableWidthPxProvider,
-            localScaleProvider = titleScaleProvider,
-            baseMiniScale = baseTitleMiniScale,
+        // Title: glides smoothly from left-aligned MiniPlayer (66.dp, 15.sp, onPrimaryContainer)
+        // to horizontally centered Lyric Stage (33.sp, white) with zero recompositions
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
+                .graphicsLayer {
+                    val s = morphTracker.evaluate(params.expansionFractionProvider())
+                    val cw = containerWidthPx.takeIf { it > 0f } ?: size.width
+                    val centerOffset = ((cw - titleIntrinsicWidthPx) * 0.5f).coerceAtLeast(0f)
+                    translationX = centerOffset * s.sizeT
+                }
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     onClick = params.onTitleClick
                 )
-        )
+        ) {
+            SharedPlayerMarqueeText(
+                text = title,
+                style = miniTitleStyle,
+                marqueeState = params.aodSourceBounds?.titleMarquee ?: fallbackTitleMarquee,
+                shouldRunMarquee = false,
+                shouldRunMarqueeProvider = { false },
+                morphFractionProvider = morphFractionProvider,
+                miniAvailableWidthPxProvider = miniAvailableWidthPxProvider,
+                fullAvailableWidthPxProvider = fullAvailableWidthPxProvider,
+                localScaleProvider = titleScaleProvider,
+                baseMiniScale = baseTitleMiniScale,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer {
+                        val t = morphTracker.evaluate(params.expansionFractionProvider()).sizeT.coerceIn(0f, 1f)
+                        alpha = 1f - t
+                    }
+            )
+            SharedPlayerMarqueeText(
+                text = title,
+                style = titleStyle,
+                marqueeState = params.aodSourceBounds?.titleMarquee ?: fallbackTitleMarquee,
+                shouldRunMarquee = shouldRunMarquee,
+                shouldRunMarqueeProvider = shouldRunMarqueeProvider,
+                morphFractionProvider = morphFractionProvider,
+                miniAvailableWidthPxProvider = miniAvailableWidthPxProvider,
+                fullAvailableWidthPxProvider = fullAvailableWidthPxProvider,
+                localScaleProvider = titleScaleProvider,
+                baseMiniScale = baseTitleMiniScale,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer {
+                        val t = morphTracker.evaluate(params.expansionFractionProvider()).sizeT.coerceIn(0f, 1f)
+                        alpha = t
+                    }
+            )
+        }
 
         Spacer(modifier = Modifier.height(4.dp))
 
-        Text(
-            text = artist,
-            style = MaterialTheme.typography.titleMedium.copy(
-                fontFamily = GoogleSansRounded,
-                fontWeight = FontWeight.Medium,
-                fontSize = 18.sp,
-                color = onCanvasMuted
-            ),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center,
+        // Artist: counter-scaled to match MiniPlayer 13.sp -> Lyric Stage 18.sp, smoothly centering & tinting
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
+                .graphicsLayer {
+                    val s = morphTracker.evaluate(params.expansionFractionProvider())
+                    val artistScale = lerp(artistCounterScale, 1f, s.sizeT)
+                    val cw = containerWidthPx.takeIf { it > 0f } ?: size.width
+                    val centerOffset = ((cw - artistIntrinsicWidthPx) * 0.5f).coerceAtLeast(0f)
+                    transformOrigin = TransformOrigin(0f, 0f)
+                    scaleX = artistScale
+                    scaleY = artistScale
+                    translationX = centerOffset * s.sizeT
+                    translationY = -artistSpacerPx * (1f - s.sizeT)
+                }
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     onClick = params.onArtistClick
                 )
-        )
+        ) {
+            SharedPlayerMarqueeText(
+                text = artist,
+                style = miniArtistStyle,
+                marqueeState = params.aodSourceBounds?.artistMarquee ?: fallbackArtistMarquee,
+                shouldRunMarquee = false,
+                shouldRunMarqueeProvider = { false },
+                morphFractionProvider = morphFractionProvider,
+                miniAvailableWidthPxProvider = miniAvailableWidthPxProvider,
+                fullAvailableWidthPxProvider = fullAvailableWidthPxProvider,
+                localScaleProvider = artistScaleProvider,
+                baseMiniScale = baseArtistMiniScale,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer {
+                        val t = morphTracker.evaluate(params.expansionFractionProvider()).sizeT.coerceIn(0f, 1f)
+                        alpha = 1f - t
+                    }
+            )
+            SharedPlayerMarqueeText(
+                text = artist,
+                style = artistStyle,
+                marqueeState = params.aodSourceBounds?.artistMarquee ?: fallbackArtistMarquee,
+                shouldRunMarquee = shouldRunMarquee,
+                shouldRunMarqueeProvider = shouldRunMarqueeProvider,
+                morphFractionProvider = morphFractionProvider,
+                miniAvailableWidthPxProvider = miniAvailableWidthPxProvider,
+                fullAvailableWidthPxProvider = fullAvailableWidthPxProvider,
+                localScaleProvider = artistScaleProvider,
+                baseMiniScale = baseArtistMiniScale,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer {
+                        val t = morphTracker.evaluate(params.expansionFractionProvider()).sizeT.coerceIn(0f, 1f)
+                        alpha = t
+                    }
+            )
+        }
     }
 }
 
