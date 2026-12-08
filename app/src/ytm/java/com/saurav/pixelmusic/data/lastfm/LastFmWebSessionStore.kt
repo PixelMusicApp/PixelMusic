@@ -23,6 +23,9 @@ class LastFmWebSessionStore @Inject constructor(
         private const val KEY_COOKIES_JSON = "cookies_json"
         private const val KEY_USERNAME = "username"
         private const val KEY_SESSION_EXPIRED = "session_expired"
+        private const val KEY_AUTO_RELOGIN_ENABLED = "auto_relogin_enabled"
+        private const val KEY_SAVED_LOGIN_ID = "saved_login_id"
+        private const val KEY_SAVED_PASSWORD = "saved_password"
     }
 
     @Suppress("DEPRECATION")
@@ -53,6 +56,9 @@ class LastFmWebSessionStore @Inject constructor(
     private val _sessionExpiredFlow = MutableStateFlow(loadSessionExpired())
     val sessionExpiredFlow: StateFlow<Boolean> = _sessionExpiredFlow.asStateFlow()
 
+    private val _autoReloginEnabledFlow = MutableStateFlow(loadAutoReloginEnabled())
+    val autoReloginEnabledFlow: StateFlow<Boolean> = _autoReloginEnabledFlow.asStateFlow()
+
     private fun computeIsLoggedIn(): Boolean {
         if (loadSessionExpired()) return false
         val cookies = getCookies()
@@ -64,6 +70,9 @@ class LastFmWebSessionStore @Inject constructor(
 
     private fun loadSessionExpired(): Boolean =
         prefs.getBoolean(KEY_SESSION_EXPIRED, false)
+
+    private fun loadAutoReloginEnabled(): Boolean =
+        prefs.getBoolean(KEY_AUTO_RELOGIN_ENABLED, false)
 
     @Synchronized
     fun getCookies(): Map<String, String> {
@@ -93,6 +102,54 @@ class LastFmWebSessionStore @Inject constructor(
     fun hasSession(): Boolean = computeIsLoggedIn()
 
     fun isSessionExpired(): Boolean = loadSessionExpired()
+
+    fun isAutoReloginEnabled(): Boolean = loadAutoReloginEnabled()
+
+    @Synchronized
+    fun hasSavedCredentials(): Boolean {
+        val loginId = prefs.getString(KEY_SAVED_LOGIN_ID, "").orEmpty().trim()
+        val password = prefs.getString(KEY_SAVED_PASSWORD, "").orEmpty()
+        return loginId.isNotBlank() && password.isNotBlank()
+    }
+
+    fun canAutoRelogin(): Boolean = isAutoReloginEnabled() && hasSavedCredentials()
+
+    @Synchronized
+    fun setAutoReloginEnabled(enabled: Boolean) {
+        val editor = prefs.edit().putBoolean(KEY_AUTO_RELOGIN_ENABLED, enabled)
+        if (!enabled) {
+            editor.remove(KEY_SAVED_LOGIN_ID).remove(KEY_SAVED_PASSWORD)
+        }
+        editor.apply()
+        _autoReloginEnabledFlow.value = enabled
+    }
+
+    @Synchronized
+    fun saveCredentials(loginId: String, password: String) {
+        val cleanLogin = loginId.trim()
+        if (cleanLogin.isBlank() || password.isBlank()) return
+        prefs.edit()
+            .putString(KEY_SAVED_LOGIN_ID, cleanLogin)
+            .putString(KEY_SAVED_PASSWORD, password)
+            .apply()
+    }
+
+    @Synchronized
+    fun getSavedCredentials(): Pair<String, String>? {
+        if (!loadAutoReloginEnabled()) return null
+        val loginId = prefs.getString(KEY_SAVED_LOGIN_ID, "").orEmpty().trim()
+        val password = prefs.getString(KEY_SAVED_PASSWORD, "").orEmpty()
+        if (loginId.isBlank() || password.isBlank()) return null
+        return loginId to password
+    }
+
+    @Synchronized
+    fun clearSavedCredentials() {
+        prefs.edit()
+            .remove(KEY_SAVED_LOGIN_ID)
+            .remove(KEY_SAVED_PASSWORD)
+            .apply()
+    }
 
     @Synchronized
     fun saveSession(username: String, cookies: Map<String, String>) {
@@ -145,10 +202,14 @@ class LastFmWebSessionStore @Inject constructor(
         prefs.edit()
             .remove(KEY_COOKIES_JSON)
             .remove(KEY_USERNAME)
+            .remove(KEY_SAVED_LOGIN_ID)
+            .remove(KEY_SAVED_PASSWORD)
+            .putBoolean(KEY_AUTO_RELOGIN_ENABLED, false)
             .putBoolean(KEY_SESSION_EXPIRED, false)
             .apply()
         _usernameFlow.value = ""
         _sessionExpiredFlow.value = false
+        _autoReloginEnabledFlow.value = false
         _isLoggedInFlow.value = false
     }
 }

@@ -482,11 +482,24 @@ interface EditionHooks {
 
     suspend fun updateYoutubeProfile(name: String, handle: String) {}
 
-    suspend fun loginLastFm(usernameOrEmail: String, password: String): Result<String>
+    suspend fun loginLastFm(
+        usernameOrEmail: String,
+        password: String,
+        saveForAutoRelogin: Boolean = false
+    ): Result<String>
 
     fun isLastFmWebLoggedIn(): Boolean = false
 
     fun isLastFmSessionExpired(): Boolean = false
+
+    fun isLastFmAutoReloginEnabled(): Boolean = false
+
+    fun hasLastFmSavedCredentials(): Boolean = false
+
+    fun setLastFmAutoReloginEnabled(enabled: Boolean) {}
+
+    suspend fun tryLastFmAutoRelogin(): Result<String> =
+        Result.failure(UnsupportedOperationException("Not available in offline edition"))
 
     fun clearLastFmSession()
 

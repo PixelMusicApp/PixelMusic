@@ -16,7 +16,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -60,6 +62,8 @@ class LastFmWebClient @Inject constructor(
         private const val USER_AGENT =
             "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
         private const val PLACEHOLDER_IMAGE_HASH = "2a96cbd8b46e442fc41c2b86b821562f"
+        private const val AUTO_RELOGIN_COOLDOWN_MS = 60_000L
+        private const val MAX_CONSECUTIVE_AUTO_RELOGIN_FAILURES = 2
     }
 
     private fun buildClient(cookieMap: MutableMap<String, String>? = null): OkHttpClient {
@@ -107,8 +111,17 @@ class LastFmWebClient @Inject constructor(
     private val authenticatedClient: OkHttpClient by lazy { buildClient() }
     // Limit concurrent HTML scrapes so bursty mix refreshes don't trip Last.fm's WAF "Client Challenge"
     private val scrapeThrottle = Semaphore(permits = 2)
+    private val autoReloginMutex = Mutex()
+    @Volatile
+    private var lastAutoReloginAttemptMs: Long = 0L
+    @Volatile
+    private var consecutiveAutoReloginFailures: Int = 0
 
-    suspend fun login(usernameOrEmail: String, password: String): Result<String> {
+    suspend fun login(
+        usernameOrEmail: String,
+        password: String,
+        saveCredentialsForAutoRelogin: Boolean = false
+    ): Result<String> {
         val cleanLogin = usernameOrEmail.trim()
         if (cleanLogin.isBlank() || password.isBlank()) {
             return Result.failure(LoginException("Enter both your Last.fm username/email and password."))
@@ -128,8 +141,45 @@ class LastFmWebClient @Inject constructor(
                 ?: throw LoginException("Logged in, but could not determine your Last.fm username.")
 
             sessionStore.saveSession(canonicalUsername, cookies)
+            consecutiveAutoReloginFailures = 0
+            lastAutoReloginAttemptMs = 0L
+            if (saveCredentialsForAutoRelogin) {
+                sessionStore.setAutoReloginEnabled(true)
+                sessionStore.saveCredentials(cleanLogin, password)
+            }
             canonicalUsername
         }
+    }
+
+    suspend fun tryAutoRelogin(force: Boolean = false): Result<String> = autoReloginMutex.withLock {
+        if (sessionStore.hasSession()) {
+            return@withLock Result.success(sessionStore.getUsername())
+        }
+        val (savedLoginId, savedPassword) = sessionStore.getSavedCredentials()
+            ?: return@withLock Result.failure(SessionExpiredException())
+
+        val now = System.currentTimeMillis()
+        if (!force) {
+            if (consecutiveAutoReloginFailures >= MAX_CONSECUTIVE_AUTO_RELOGIN_FAILURES) {
+                return@withLock Result.failure(SessionExpiredException())
+            }
+            if (now - lastAutoReloginAttemptMs < AUTO_RELOGIN_COOLDOWN_MS) {
+                return@withLock Result.failure(SessionExpiredException())
+            }
+        }
+
+        lastAutoReloginAttemptMs = now
+        val result = login(savedLoginId, savedPassword, saveCredentialsForAutoRelogin = false)
+        result.onFailure { err ->
+            val msg = err.message.orEmpty()
+            if (msg.contains("Invalid", ignoreCase = true) || msg.contains("incorrect", ignoreCase = true)) {
+                consecutiveAutoReloginFailures = MAX_CONSECUTIVE_AUTO_RELOGIN_FAILURES
+            } else {
+                consecutiveAutoReloginFailures++
+            }
+            Timber.w(err, "Last.fm silent auto re-login failed (attempt=$consecutiveAutoReloginFailures)")
+        }
+        result
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -328,7 +378,7 @@ class LastFmWebClient @Inject constructor(
     suspend fun authorizeScrobbleToken(authUrl: String): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             if (!sessionStore.hasSession()) {
-                throw SessionExpiredException()
+                tryAutoRelogin().getOrElse { throw SessionExpiredException() }
             }
             val getReq = Request.Builder()
                 .url(authUrl)
@@ -337,12 +387,22 @@ class LastFmWebClient @Inject constructor(
                 .get()
                 .build()
 
-            val (pageUrl, html) = authenticatedClient.newCall(getReq).execute().use { resp ->
-                if (resp.request.url.toString().contains("/login", ignoreCase = true)) {
+            var (pageUrl, html) = authenticatedClient.newCall(getReq).execute().use { resp ->
+                resp.request.url.toString() to resp.body.string()
+            }
+            if (pageUrl.contains("/login", ignoreCase = true)) {
+                val reloginOk = tryAutoRelogin().isSuccess
+                if (reloginOk) {
+                    val retry = authenticatedClient.newCall(getReq).execute().use { resp ->
+                        resp.request.url.toString() to resp.body.string()
+                    }
+                    pageUrl = retry.first
+                    html = retry.second
+                }
+                if (pageUrl.contains("/login", ignoreCase = true)) {
                     sessionStore.markSessionExpired()
                     throw SessionExpiredException()
                 }
-                resp.request.url.toString() to resp.body.string()
             }
 
             val doc = Jsoup.parse(html, pageUrl)
@@ -400,7 +460,7 @@ class LastFmWebClient @Inject constructor(
 
     private suspend fun fetchDocument(url: String, requireAuth: Boolean): Document {
         if (requireAuth && !sessionStore.hasSession()) {
-            throw SessionExpiredException()
+            tryAutoRelogin().getOrElse { throw SessionExpiredException() }
         }
 
         val req = Request.Builder()
@@ -415,10 +475,24 @@ class LastFmWebClient @Inject constructor(
             .get()
             .build()
 
-        val (finalUrl, code, html) = scrapeThrottle.withPermit {
+        var (finalUrl, code, html) = scrapeThrottle.withPermit {
             delay(120L)
             authenticatedClient.newCall(req).execute().use { resp ->
                 Triple(resp.request.url.toString(), resp.code, resp.body.string())
+            }
+        }
+
+        if (requireAuth && (code == 401 || finalUrl.contains("/login", ignoreCase = true))) {
+            if (tryAutoRelogin().isSuccess) {
+                val retry = scrapeThrottle.withPermit {
+                    delay(120L)
+                    authenticatedClient.newCall(req).execute().use { resp ->
+                        Triple(resp.request.url.toString(), resp.code, resp.body.string())
+                    }
+                }
+                finalUrl = retry.first
+                code = retry.second
+                html = retry.third
             }
         }
 

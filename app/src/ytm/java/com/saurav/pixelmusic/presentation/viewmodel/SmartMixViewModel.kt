@@ -284,6 +284,16 @@ class SmartMixViewModel @Inject constructor(
         val limit = state.trackCount
 
         viewModelScope.launch {
+            if (!lastFmWebSessionStore.hasSession() && lastFmWebSessionStore.canAutoRelogin()) {
+                lastFmWebClient.tryAutoRelogin().onSuccess { canonical ->
+                    _uiState.update {
+                        it.copy(
+                            isLastfmLoggedIn = true,
+                            username = it.username.ifBlank { canonical }
+                        )
+                    }
+                }
+            }
             if (!lastFmWebSessionStore.hasSession()) {
                 val msg = if (lastFmWebSessionStore.isSessionExpired()) {
                     "Your Last.fm session has expired. Please log in again in Settings."
@@ -910,6 +920,16 @@ class SmartMixViewModel @Inject constructor(
         tagInput: String = ""
     ) {
         viewModelScope.launch {
+            if (!lastFmWebSessionStore.hasSession() && lastFmWebSessionStore.canAutoRelogin()) {
+                lastFmWebClient.tryAutoRelogin().onSuccess { canonical ->
+                    _uiState.update {
+                        it.copy(
+                            isLastfmLoggedIn = true,
+                            username = it.username.ifBlank { canonical }
+                        )
+                    }
+                }
+            }
             if (!lastFmWebSessionStore.hasSession()) {
                 _dailyMixGenError.value = if (lastFmWebSessionStore.isSessionExpired()) {
                     "Your Last.fm session has expired. Please log in again in Settings."

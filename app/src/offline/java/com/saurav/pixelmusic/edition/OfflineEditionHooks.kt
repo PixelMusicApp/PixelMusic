@@ -386,7 +386,11 @@ class OfflineEditionHooks @Inject constructor() : EditionHooks {
 
     override suspend fun syncYoutubeLikedSongsIfLoggedIn() = Unit
 
-    override suspend fun loginLastFm(usernameOrEmail: String, password: String): Result<String> =
+    override suspend fun loginLastFm(
+        usernameOrEmail: String,
+        password: String,
+        saveForAutoRelogin: Boolean
+    ): Result<String> =
         Result.failure(UnsupportedOperationException("Not available in offline edition"))
 
     override fun clearLastFmSession() = Unit

@@ -2151,13 +2151,33 @@ fun SettingsCategoryScreen(
                                 var passwordVisible by remember { mutableStateOf(false) }
                                 var isLoggingIn by remember { mutableStateOf(false) }
                                 var loginError by remember { mutableStateOf<String?>(null) }
+                                var autoReloginEnabled by remember {
+                                    mutableStateOf(playerViewModel.editionHooks.isLastFmAutoReloginEnabled())
+                                }
+                                var hasSavedCredentials by remember {
+                                    mutableStateOf(playerViewModel.editionHooks.hasLastFmSavedCredentials())
+                                }
+                                var saveCredentialsOnLogin by remember {
+                                    mutableStateOf(autoReloginEnabled)
+                                }
+                                var lastFmRefreshTick by remember { mutableStateOf(0) }
                                 val loginCoroutineScope = rememberCoroutineScope()
 
-                                val isWebLoggedIn = remember(uiState.lastfmUsername, showLastFmLoginDialog, isLoggingIn) {
+                                val isWebLoggedIn = remember(uiState.lastfmUsername, showLastFmLoginDialog, isLoggingIn, lastFmRefreshTick) {
                                     playerViewModel.editionHooks.isLastFmWebLoggedIn()
                                 }
-                                val isSessionExpired = remember(uiState.lastfmUsername, showLastFmLoginDialog, isLoggingIn) {
+                                val isSessionExpired = remember(uiState.lastfmUsername, showLastFmLoginDialog, isLoggingIn, lastFmRefreshTick) {
                                     playerViewModel.editionHooks.isLastFmSessionExpired()
+                                }
+
+                                LaunchedEffect(isSessionExpired, autoReloginEnabled, hasSavedCredentials) {
+                                    if (isSessionExpired && autoReloginEnabled && hasSavedCredentials && !isLoggingIn) {
+                                        val result = playerViewModel.editionHooks.tryLastFmAutoRelogin()
+                                        if (result.isSuccess) {
+                                            result.getOrNull()?.let { settingsViewModel.setLastfmUsername(it) }
+                                            lastFmRefreshTick++
+                                        }
+                                    }
                                 }
 
                                 if (showLastFmLoginDialog) {
@@ -2224,6 +2244,39 @@ fun SettingsCategoryScreen(
                                                     },
                                                     modifier = Modifier.fillMaxWidth()
                                                 )
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .clickable(enabled = !isLoggingIn) {
+                                                            saveCredentialsOnLogin = !saveCredentialsOnLogin
+                                                        }
+                                                        .padding(vertical = 2.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.SpaceBetween
+                                                ) {
+                                                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                                                        Text(
+                                                            text = "Auto re-login",
+                                                            style = MaterialTheme.typography.bodyMedium,
+                                                            color = MaterialTheme.colorScheme.onSurface
+                                                        )
+                                                        Text(
+                                                            text = "Automatically sign back in if your session expires",
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                        )
+                                                    }
+                                                    Switch(
+                                                        checked = saveCredentialsOnLogin,
+                                                        onCheckedChange = { saveCredentialsOnLogin = it },
+                                                        enabled = !isLoggingIn
+                                                    )
+                                                }
+                                                Text(
+                                                    text = "Privacy: If enabled, your username and password are stored locally on this device using AES-256 encryption, only sent directly to Last.fm to refresh your session, and deleted immediately if you turn this off or log out.",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
                                                 if (!loginError.isNullOrBlank()) {
                                                     Text(
                                                         text = loginError!!,
@@ -2241,12 +2294,19 @@ fun SettingsCategoryScreen(
                                                     loginError = null
                                                     loginCoroutineScope.launch {
                                                         val result = playerViewModel.editionHooks.loginLastFm(
-                                                            loginUsernameInput.trim(),
-                                                            loginPasswordInput
+                                                            usernameOrEmail = loginUsernameInput.trim(),
+                                                            password = loginPasswordInput,
+                                                            saveForAutoRelogin = saveCredentialsOnLogin
                                                         )
                                                         isLoggingIn = false
                                                         result.fold(
                                                             onSuccess = { canonicalUsername ->
+                                                                if (!saveCredentialsOnLogin) {
+                                                                    playerViewModel.editionHooks.setLastFmAutoReloginEnabled(false)
+                                                                }
+                                                                autoReloginEnabled = playerViewModel.editionHooks.isLastFmAutoReloginEnabled()
+                                                                hasSavedCredentials = playerViewModel.editionHooks.hasLastFmSavedCredentials()
+                                                                lastFmRefreshTick++
                                                                 settingsViewModel.setLastfmUsername(canonicalUsername)
                                                                 settingsViewModel.setLastfmScrobblingEnabled(true)
                                                                 loginPasswordInput = ""
@@ -2320,9 +2380,14 @@ fun SettingsCategoryScreen(
                                                 settingsViewModel.setLastfmSession("")
                                                 settingsViewModel.setLastfmUsername("")
                                                 playerViewModel.editionHooks.clearLastFmSession()
+                                                autoReloginEnabled = false
+                                                hasSavedCredentials = false
+                                                saveCredentialsOnLogin = false
+                                                lastFmRefreshTick++
                                                 Toast.makeText(context, "Logged out from Last.fm", Toast.LENGTH_SHORT).show()
                                             } else {
                                                 loginUsernameInput = uiState.lastfmUsername
+                                                saveCredentialsOnLogin = autoReloginEnabled
                                                 loginError = null
                                                 showLastFmLoginDialog = true
                                             }
@@ -2357,6 +2422,72 @@ fun SettingsCategoryScreen(
                                             )
                                         }
                                     )
+                                    SwitchSettingItem(
+                                        title = "Auto Re-login",
+                                        subtitle = if (autoReloginEnabled && hasSavedCredentials) {
+                                            "Automatically sign back in if your Last.fm session expires"
+                                        } else {
+                                            "Save encrypted credentials locally to sign back in automatically if logged out"
+                                        },
+                                        checked = autoReloginEnabled && hasSavedCredentials,
+                                        onCheckedChange = { enable ->
+                                            if (!enable) {
+                                                playerViewModel.editionHooks.setLastFmAutoReloginEnabled(false)
+                                                autoReloginEnabled = false
+                                                hasSavedCredentials = false
+                                                saveCredentialsOnLogin = false
+                                                Toast.makeText(
+                                                    context,
+                                                    "Auto re-login disabled and saved credentials cleared",
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
+                                            } else if (playerViewModel.editionHooks.hasLastFmSavedCredentials()) {
+                                                playerViewModel.editionHooks.setLastFmAutoReloginEnabled(true)
+                                                autoReloginEnabled = true
+                                                hasSavedCredentials = true
+                                            } else {
+                                                loginUsernameInput = uiState.lastfmUsername
+                                                loginPasswordInput = ""
+                                                saveCredentialsOnLogin = true
+                                                loginError = null
+                                                showLastFmLoginDialog = true
+                                            }
+                                        },
+                                        leadingIcon = {
+                                            Icon(
+                                                painter = painterResource(R.drawable.rounded_sync_24),
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.secondary
+                                            )
+                                        }
+                                    )
+                                    Surface(
+                                        shape = RoundedCornerShape(16.dp),
+                                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(top = 6.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                            verticalAlignment = Alignment.Top
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.Info,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier
+                                                    .padding(top = 2.dp)
+                                                    .size(18.dp)
+                                            )
+                                            Text(
+                                                text = "Privacy: Saved Last.fm credentials stay on your device encrypted with AES-256, are only sent directly to Last.fm to refresh your session, and are deleted immediately if you turn off Auto Re-login or log out.",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
                                 }
 
                                 SettingsSubsection(title = "Smart Mix Playlists") {

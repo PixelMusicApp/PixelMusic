@@ -2501,9 +2501,17 @@ class YtmEditionHooks @Inject constructor(
         }
     }
 
-    override suspend fun loginLastFm(usernameOrEmail: String, password: String): Result<String> =
+    override suspend fun loginLastFm(
+        usernameOrEmail: String,
+        password: String,
+        saveForAutoRelogin: Boolean
+    ): Result<String> =
         withContext(Dispatchers.IO) {
-            val loginResult = lastFmWebClient.login(usernameOrEmail, password)
+            val loginResult = lastFmWebClient.login(
+                usernameOrEmail = usernameOrEmail,
+                password = password,
+                saveCredentialsForAutoRelogin = saveForAutoRelogin
+            )
             val canonicalUsername = loginResult.getOrElse { return@withContext Result.failure(it) }
             userPreferencesRepository.setLastfmUsername(canonicalUsername)
 
@@ -2528,6 +2536,22 @@ class YtmEditionHooks @Inject constructor(
     override fun isLastFmWebLoggedIn(): Boolean = lastFmWebSessionStore.hasSession()
 
     override fun isLastFmSessionExpired(): Boolean = lastFmWebSessionStore.isSessionExpired()
+
+    override fun isLastFmAutoReloginEnabled(): Boolean = lastFmWebSessionStore.isAutoReloginEnabled()
+
+    override fun hasLastFmSavedCredentials(): Boolean = lastFmWebSessionStore.hasSavedCredentials()
+
+    override fun setLastFmAutoReloginEnabled(enabled: Boolean) {
+        lastFmWebSessionStore.setAutoReloginEnabled(enabled)
+    }
+
+    override suspend fun tryLastFmAutoRelogin(): Result<String> = withContext(Dispatchers.IO) {
+        val result = lastFmWebClient.tryAutoRelogin(force = true)
+        result.onSuccess { canonicalUsername ->
+            userPreferencesRepository.setLastfmUsername(canonicalUsername)
+        }
+        result
+    }
 
     override fun clearLastFmSession() {
         lastFmWebClient.logout()
