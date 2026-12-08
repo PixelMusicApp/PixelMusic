@@ -344,7 +344,6 @@ fun SmoothModalBottomSheet(
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .sourceSyncAirDropEffect()
                                 .statusBarsPadding()
                                 .navigationBarsPadding()
                                 .imePadding()
@@ -430,7 +429,7 @@ fun SmoothModalBottomSheet(
                     latestOnDismissRequest()
                 }
             },
-            modifier = modifier.sourceSyncAirDropEffect(),
+            modifier = modifier,
             sheetState = sheetState,
             sheetMaxWidth = sheetMaxWidth,
             shape = shape,
