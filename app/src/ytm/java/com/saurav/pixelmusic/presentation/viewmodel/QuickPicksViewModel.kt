@@ -32,6 +32,7 @@ import com.saurav.pixelmusic.edition.EditionHooks
 import com.saurav.pixelmusic.edition.YtmEditionHooks
 import saurav.shru.pixelmusic.innertube.models.filterDuration
 import saurav.shru.pixelmusic.innertube.models.filterExplicit
+import saurav.shru.pixelmusic.innertube.models.filterOutPodcasts
 import saurav.shru.pixelmusic.innertube.models.filterVideo
 import saurav.shru.pixelmusic.innertube.models.SongItem
 import saurav.shru.pixelmusic.innertube.models.AlbumItem
@@ -440,6 +441,7 @@ class QuickPicksViewModel @Inject constructor(
                         val radioSongs = radioResult?.items
                             ?.filterIsInstance<SongItem>()
                             ?.filter { it.id != videoId }
+                            ?.filterOutPodcasts()
                             ?.filterExplicit(hideExplicit)
                             ?.filterVideo(shouldFilterVideos)
                             ?.filterDuration(minDurationSec)
@@ -450,6 +452,7 @@ class QuickPicksViewModel @Inject constructor(
                         val relatedSongs = if (idx == 0 && relatedEndpoint != null) {
                             withTimeoutOrNull(1_800L) {
                                 YouTube.related(relatedEndpoint).getOrNull()?.songs
+                                    ?.filterOutPodcasts()
                                     ?.filterExplicit(hideExplicit)
                                     ?.filterVideo(shouldFilterVideos)
                                     ?.filterDuration(minDurationSec)
@@ -479,7 +482,7 @@ class QuickPicksViewModel @Inject constructor(
                         val artistPage = YouTube.artist(artistId).getOrNull()
                         val radioEndpoint = artistPage?.artist?.radioEndpoint
                         if (radioEndpoint != null) {
-                            YouTube.next(radioEndpoint).getOrNull()?.items?.filterIsInstance<SongItem>()?.filterExplicit(hideExplicit)?.filterVideo(shouldFilterVideos)?.filterDuration(minDurationSec) ?: emptyList()
+                            YouTube.next(radioEndpoint).getOrNull()?.items?.filterIsInstance<SongItem>()?.filterOutPodcasts()?.filterExplicit(hideExplicit)?.filterVideo(shouldFilterVideos)?.filterDuration(minDurationSec) ?: emptyList()
                         } else {
                             val songsSection = artistPage?.sections?.find {
                                 it.isSongsSection ||
@@ -488,7 +491,7 @@ class QuickPicksViewModel @Inject constructor(
                             } ?: artistPage?.sections?.firstOrNull { section ->
                                 section.items.any { it is SongItem }
                             }
-                            songsSection?.items?.filterIsInstance<SongItem>()?.filterExplicit(hideExplicit)?.filterVideo(shouldFilterVideos)?.filterDuration(minDurationSec) ?: emptyList()
+                            songsSection?.items?.filterIsInstance<SongItem>()?.filterOutPodcasts()?.filterExplicit(hideExplicit)?.filterVideo(shouldFilterVideos)?.filterDuration(minDurationSec) ?: emptyList()
                         }
                     } catch (e: Exception) {
                         Timber.tag("QuickPicks").w(e, "Artist radio fetch failed for artistId: $artistId")
@@ -503,12 +506,21 @@ class QuickPicksViewModel @Inject constructor(
             withTimeoutOrNull(requestTimeoutMs) {
                 try {
                     val homePage = YouTube.home().getOrNull() ?: return@withTimeoutOrNull emptyList<SongItem>()
-                    val chipTitles = homePage.chips?.map { it.title } ?: emptyList()
+                    val chipTitles = homePage.chips
+                        ?.map { it.title }
+                        ?.filterNot { it.contains("podcast", ignoreCase = true) }
+                        ?: emptyList()
                     if (chipTitles.isNotEmpty()) {
                         _categories.value = listOf("All") + chipTitles
                     }
                     homePage.sections
+                        .filterNot { section ->
+                            section.title.contains("podcast", ignoreCase = true) ||
+                                section.title.contains("episode", ignoreCase = true) ||
+                                section.title.contains("shows", ignoreCase = true)
+                        }
                         .flatMap { section -> section.items.filterIsInstance<SongItem>() }
+                        .filterOutPodcasts()
                         .filterExplicit(hideExplicit)
                         .filterVideo(shouldFilterVideos)
                         .filterDuration(minDurationSec)
@@ -698,9 +710,13 @@ class QuickPicksViewModel @Inject constructor(
                 targetHome.sections
                     .filter {
                         !it.title.contains("listen again", ignoreCase = true) &&
-                        !it.title.contains("recently played", ignoreCase = true)
+                        !it.title.contains("recently played", ignoreCase = true) &&
+                        !it.title.contains("podcast", ignoreCase = true) &&
+                        !it.title.contains("episode", ignoreCase = true) &&
+                        !it.title.contains("shows", ignoreCase = true)
                     }
                     .flatMap { it.items.filterIsInstance<SongItem>() }
+                    .filterOutPodcasts()
                     .filterExplicit(hideExplicit)
                     .filterVideo(shouldFilterVideos)
                     .filterDuration(minDurationSec)

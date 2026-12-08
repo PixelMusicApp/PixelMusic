@@ -1450,6 +1450,7 @@ object AutoQueueManager {
                 }
                 val notInterestedLocal = synchronized(notInterestedSongIds) { notInterestedSongIds.toSet() }
                 val filteredItems = nextResult.items
+                    .filterOutPodcasts()
                     .filter { it.id !in addedVideoIdsLocal }
                     .filter { item ->
                         val rawId = item.id
@@ -1495,9 +1496,11 @@ object AutoQueueManager {
                     if (filteredItems.isEmpty() && nextResult.relatedEndpoint != null) {
                         try {
                             val relatedPage = YouTube.related(nextResult.relatedEndpoint).getOrNull()
-                            val relatedSongs = relatedPage?.songs?.filter {
-                                it.id !in addedVideoIdsLocal && (minDurationSec <= 0 || it.duration == null || it.duration >= minDurationSec)
-                            }.orEmpty()
+                            val relatedSongs = relatedPage?.songs
+                                ?.filterOutPodcasts()
+                                ?.filter {
+                                    it.id !in addedVideoIdsLocal && (minDurationSec <= 0 || it.duration == null || it.duration >= minDurationSec)
+                                }.orEmpty()
                             if (relatedSongs.isNotEmpty()) {
                                 for (item in relatedSongs) {
                                     addToAddedVideoIds(item.id)

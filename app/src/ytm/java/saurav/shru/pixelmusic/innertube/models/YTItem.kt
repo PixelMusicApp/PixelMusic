@@ -141,6 +141,46 @@ fun <T : YTItem> List<T>.filterVideo(enabled: Boolean = true) =
         this
     }
 
+private val PODCAST_KEYWORD_REGEX = Regex(
+    "\\b(podcast|podcasts|full\\s+episode|episode\\s*#?\\d+|ep\\.?\\s*#?\\d+)\\b",
+    RegexOption.IGNORE_CASE
+)
+
+fun SongItem.isLikelyPodcast(): Boolean {
+    val videoType = endpoint?.watchEndpointMusicSupportedConfigs?.watchEndpointMusicConfig?.musicVideoType
+    if (videoType != null && (
+            videoType.equals("MUSIC_VIDEO_TYPE_PODCAST_EPISODE", ignoreCase = true) ||
+                videoType.contains("PODCAST", ignoreCase = true) ||
+                videoType.contains("EPISODE", ignoreCase = true)
+            )
+    ) {
+        return true
+    }
+    if (album?.id?.startsWith("MPSP", ignoreCase = true) == true) return true
+    if (artists.any { it.id?.startsWith("MPSP", ignoreCase = true) == true }) return true
+    if (endpoint?.playlistId?.startsWith("MPSP", ignoreCase = true) == true) return true
+    val isAtv = videoType.equals("MUSIC_VIDEO_TYPE_ATV", ignoreCase = true)
+    if (!isAtv && duration != null && duration >= 15 * 60) return true
+    if (duration != null && duration >= 8 * 60) {
+        if (PODCAST_KEYWORD_REGEX.containsMatchIn(title) ||
+            artists.any { PODCAST_KEYWORD_REGEX.containsMatchIn(it.name) } ||
+            (album != null && PODCAST_KEYWORD_REGEX.containsMatchIn(album.name))
+        ) {
+            return true
+        }
+    }
+    return false
+}
+
+fun <T : YTItem> List<T>.filterOutPodcasts(): List<T> =
+    filter { item ->
+        when (item) {
+            is SongItem -> !item.isLikelyPodcast()
+            is PlaylistItem -> !item.id.startsWith("MPSP", ignoreCase = true)
+            else -> true
+        }
+    }
+
 fun <T : YTItem> List<T>.filterDuration(minDurationSec: Int) =
     if (minDurationSec > 0) {
         filter {

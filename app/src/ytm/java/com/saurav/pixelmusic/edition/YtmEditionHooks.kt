@@ -2426,6 +2426,10 @@ class YtmEditionHooks @Inject constructor(
             val next = YouTube.next(WatchEndpoint(videoId = videoId, playlistId = playlistId, params = params))
                 .getOrThrow()
             val songs = next.items
+                .filter { item ->
+                    // Keep the explicitly requested seed if the user chose it, but never auto-recommend podcasts
+                    (videoId != null && item.id == videoId) || !item.isLikelyPodcast()
+                }
                 .map { it.toNativeSong() }
                 .filter { minDurationSec <= 0 || it.duration <= 0L || it.duration >= minDurationSec * 1000L }
             RadioNextResult(
