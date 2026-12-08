@@ -178,8 +178,8 @@ fun LyricStagePlayerLayout(
         label = "lyricStagePlayText"
     )
 
-    val skipCookieShape = remember { MaterialShapes.Cookie9Sided.toShape() }
-    val artworkCookieShape = remember { MaterialShapes.Cookie9Sided.toShape() }
+    val skipCookieShape = MaterialShapes.Cookie9Sided.toShape()
+    val artworkCookieShape = MaterialShapes.Cookie9Sided.toShape()
 
     val screenWidthPx = with(density) { configuration.screenWidthDp.dp.toPx() }
     val miniArtSizePx = remember(density) { with(density) { 44.dp.toPx() } }
