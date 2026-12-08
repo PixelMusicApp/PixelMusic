@@ -50,6 +50,24 @@ class PlaybackStatsRepository @Inject constructor(
     private val _refreshVersion = MutableStateFlow(0L)
     val refreshFlow: StateFlow<Long> = _refreshVersion.asStateFlow()
 
+    @Volatile
+    private var cachedTopLimit: Int = 50
+    private val statsPrefScope = kotlinx.coroutines.CoroutineScope(
+        kotlinx.coroutines.SupervisorJob() + Dispatchers.IO
+    )
+
+    init {
+        userPreferencesRepository?.let { repo ->
+            statsPrefScope.launch {
+                runCatching {
+                    repo.topSizeFlow.collect { raw ->
+                        cachedTopLimit = raw.toIntOrNull()?.coerceAtLeast(1) ?: 50
+                    }
+                }
+            }
+        }
+    }
+
     private val sessionGapThresholdMs = TimeUnit.MINUTES.toMillis(30)
 
     data class PlaybackEvent(
@@ -348,11 +366,7 @@ class PlaybackStatsRepository @Inject constructor(
                 compareByDescending<SongPlaybackSummary> { it.totalDurationMs }
                     .thenByDescending { it.playCount }
             )
-        val topLimit = runCatching {
-            userPreferencesRepository?.let { repo ->
-                kotlinx.coroutines.runBlocking { repo.topSizeFlow.first().toIntOrNull() }
-            } ?: 50
-        }.getOrDefault(50)
+        val topLimit = cachedTopLimit
         val topSongs = allSongs.take(topLimit)
 
         val topGenres = segmentsBySong.entries

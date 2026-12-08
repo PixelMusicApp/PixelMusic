@@ -3619,13 +3619,16 @@ class MusicService : MediaLibraryService() {
         endOfTrackTimerSongId = null
         stopLiveProgressTracker()
 
-        if (preservePlaybackSnapshot) {
-            persistPlaybackSnapshotBlocking()
+        // Capture immutable unload state synchronously in memory before stopping the player,
+        // then immediately release playback & foreground notification so UI controls stay instant.
+        val snapshotToPersist = if (preservePlaybackSnapshot) {
+            capturePlaybackSnapshotFromPlayer(playWhenReadyOverride = false)
         } else {
-            clearPlaybackSnapshotBlocking()
+            null
         }
-
-        listeningStatsTracker.finalizeCurrentSession(forceSynchronousPersistence = true)
+        val pausedInfo = lastWidgetPlayerInfo?.let { current ->
+            current.copy(isPlaying = false).also { lastWidgetPlayerInfo = it }
+        }
 
         if (reason == "notification_close_button") {
             editionHooks.leavePixelJamIfActive()
@@ -3634,21 +3637,39 @@ class MusicService : MediaLibraryService() {
         player.stop()
         player.clearMediaItems()
         com.saurav.pixelmusic.data.service.wallpaper.MusicLiveWallpaperStateHolder.markPlaybackStopped(this)
+        stopForeground(STOP_FOREGROUND_REMOVE)
 
-        // Keep the last song visible in a paused state on widgets rather than blanking them
-        // so the user can tap Play from the widget to resume immediately.
-        lastWidgetPlayerInfo?.let { current ->
-            val pausedInfo = current.copy(isPlaying = false)
-            lastWidgetPlayerInfo = pausedInfo
-            runCatching {
-                runBlocking(Dispatchers.IO) {
-                    updateGlanceWidgets(pausedInfo)
+        serviceScope.launch(Dispatchers.IO + kotlinx.coroutines.NonCancellable) {
+            try {
+                kotlinx.coroutines.withTimeoutOrNull(3_000L) {
+                    runCatching {
+                        if (preservePlaybackSnapshot) {
+                            if (snapshotToPersist != null) {
+                                userPreferencesRepository.setPlaybackQueueSnapshot(snapshotToPersist)
+                            }
+                        } else {
+                            userPreferencesRepository.setPlaybackQueueSnapshot(null)
+                        }
+                    }.onFailure { e ->
+                        Timber.tag(TAG).w(e, "Failed to persist playback snapshot during unload")
+                    }
+
+                    runCatching {
+                        listeningStatsTracker.finalizeCurrentSession(forceSynchronousPersistence = true)
+                    }
+
+                    // Keep the last song visible in a paused state on widgets rather than blanking them
+                    // so the user can tap Play from the widget to resume immediately.
+                    if (pausedInfo != null) {
+                        runCatching { updateGlanceWidgets(pausedInfo) }
+                    }
+                }
+            } finally {
+                kotlinx.coroutines.withContext(Dispatchers.Main) {
+                    stopSelf()
                 }
             }
         }
-        stopForeground(STOP_FOREGROUND_REMOVE)
-
-        stopSelf()
     }
 
     private fun persistPlaybackSnapshotBlocking() {

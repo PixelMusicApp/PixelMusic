@@ -42,12 +42,31 @@ private object DataUriBitmapCache {
         val decoded = runCatching {
             val base64 = dataUri.substring(commaIndex + 1)
             val bytes = Base64.decode(base64, Base64.DEFAULT)
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+            decodeSampledBitmapFromBytes(bytes, maxDim = 256)?.asImageBitmap()
         }.getOrNull()
         if (decoded != null) {
             cache.put(dataUri, decoded)
         }
         return decoded
+    }
+
+    private fun decodeSampledBitmapFromBytes(bytes: ByteArray, maxDim: Int): android.graphics.Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        val srcWidth = bounds.outWidth
+        val srcHeight = bounds.outHeight
+        var inSampleSize = 1
+        if (srcWidth > maxDim || srcHeight > maxDim) {
+            val halfW = srcWidth / 2
+            val halfH = srcHeight / 2
+            while ((halfW / inSampleSize) >= maxDim && (halfH / inSampleSize) >= maxDim) {
+                inSampleSize *= 2
+            }
+        }
+        val decodeOpts = BitmapFactory.Options().apply {
+            this.inSampleSize = inSampleSize
+        }
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOpts)
     }
 }
 

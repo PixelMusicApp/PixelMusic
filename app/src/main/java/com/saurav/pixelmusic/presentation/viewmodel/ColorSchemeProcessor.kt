@@ -192,48 +192,27 @@ class ColorSchemeProcessor @Inject constructor(
             val optimizedUri = com.saurav.pixelmusic.utils.ThumbnailUrlUtils.optimizeArtworkUrl(uri, effectiveQuality) ?: uri
             val canonicalDiskKey = com.saurav.pixelmusic.utils.ThumbnailUrlUtils.getCanonicalArtworkDiskCacheKey(optimizedUri, effectiveQuality) ?: optimizedUri
 
-            if (!skipCache) {
-                val memBitmap = context.imageLoader.memoryCache
-                    ?.get(coil.memory.MemoryCache.Key(canonicalDiskKey))
-                    ?.bitmap
-                if (memBitmap != null && !memBitmap.isRecycled) {
-                    val soft = if (
-                        android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O &&
-                        memBitmap.config == Bitmap.Config.HARDWARE
-                    ) {
-                        memBitmap.copy(Bitmap.Config.ARGB_8888, false)
-                    } else {
-                        memBitmap
-                    }
-                    if (soft != null) {
-                        return Bitmap.createScaledBitmap(soft, 128, 128, true)
-                    }
-                }
-            }
-
             val request = ImageRequest.Builder(context)
                 .data(optimizedUri)
                 .diskCacheKey(canonicalDiskKey)
                 .allowHardware(false) // Required for pixel access
                 .size(Size(128, 128)) // Small size for fast processing
-                .bitmapConfig(Bitmap.Config.ARGB_8888)
-                .memoryCachePolicy(cachePolicy)
+                .bitmapConfig(Bitmap.Config.RGB_565)
+                .memoryCachePolicy(CachePolicy.DISABLED)
                 .diskCachePolicy(diskCachePolicy)
                 .build()
-            
+
             val drawable = context.imageLoader.execute(request).drawable ?: return null
-            
-            createBitmap(
-                drawable.intrinsicWidth.coerceAtLeast(1),
-                drawable.intrinsicHeight.coerceAtLeast(1)
-            ).also { bmp ->
-                Canvas(bmp).let { canvas ->
+            (drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap?.takeIf { !it.isRecycled }
+                ?: createBitmap(
+                    drawable.intrinsicWidth.coerceIn(1, 128),
+                    drawable.intrinsicHeight.coerceIn(1, 128),
+                    Bitmap.Config.RGB_565
+                ).also { bmp ->
+                    val canvas = Canvas(bmp)
                     drawable.setBounds(0, 0, canvas.width, canvas.height)
                     drawable.draw(canvas)
                 }
-                // bitmap is only needed for extractSeedColor() which is called synchronously
-                // by the caller on Dispatchers.Default; it will be recycled there.
-            }
         } catch (e: Exception) {
             null
         }

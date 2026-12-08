@@ -244,10 +244,8 @@ startupScope.launch {
     @Suppress("DEPRECATION")
     private fun trimUiMemory(level: Int) {
         val isUiHidden = level == ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN
-        // Keep Coil's RAM thumbnail cache warm across brief app switches; only trim under real memory pressure.
-        if (!isUiHidden) {
-            imageLoader.get().memoryCache?.trimMemory(level)
-        }
+        // Always trim Coil's RAM cache when the UI goes to the background so LMKD doesn't kill playback.
+        imageLoader.get().memoryCache?.trimMemory(level)
         val isModerateOrHigher = level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE ||
             level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND ||
             isUiHidden

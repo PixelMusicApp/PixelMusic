@@ -500,7 +500,7 @@ fun PixelMusicSyncedLyricsView(
             followPlayback = true
         }
     }
-    val suppressEffects = userScrolling
+    val suppressEffects by remember { derivedStateOf { listState.isScrollInProgress } }
 
     var placed by remember(entries) { mutableStateOf(false) }
 

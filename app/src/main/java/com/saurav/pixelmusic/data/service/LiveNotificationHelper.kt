@@ -169,13 +169,33 @@ object LiveNotificationHelper {
         }
 
         return try {
-            val decoded = BitmapFactory.decodeByteArray(artworkData, 0, artworkData.size)
+            val decoded = decodeSampledBitmapFromBytes(artworkData, maxDim = 256)
             lastArtworkBytes = artworkData
             cachedArtworkBitmap = decoded
             decoded
         } catch (_: Exception) {
             null
         }
+    }
+
+    private fun decodeSampledBitmapFromBytes(bytes: ByteArray, maxDim: Int): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        val srcWidth = bounds.outWidth
+        val srcHeight = bounds.outHeight
+        var inSampleSize = 1
+        if (srcWidth > maxDim || srcHeight > maxDim) {
+            val halfW = srcWidth / 2
+            val halfH = srcHeight / 2
+            while ((halfW / inSampleSize) >= maxDim && (halfH / inSampleSize) >= maxDim) {
+                inSampleSize *= 2
+            }
+        }
+        val decodeOpts = BitmapFactory.Options().apply {
+            this.inSampleSize = inSampleSize
+            inPreferredConfig = Bitmap.Config.RGB_565
+        }
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOpts)
     }
 
     fun dismissLiveNotification(context: Context) {

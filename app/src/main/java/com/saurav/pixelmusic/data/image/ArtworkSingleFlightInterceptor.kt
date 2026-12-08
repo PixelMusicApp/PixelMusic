@@ -96,20 +96,7 @@ class ArtworkSingleFlightInterceptor(
             return chain.proceed(fastRequest)
         }
 
-        // For LOW-tier showcase requests, reuse an already-cached HIGH-tier file on disk if available
-        // to avoid a redundant download. Never downgrade an explicit HIGH request to a cached LOW file.
-        val diskCache = loader?.diskCache
-        if (diskCache != null &&
-            requestedQuality == AlbumArtQuality.LOW &&
-            !hasDiskSnapshot(diskCache, canonicalKey)
-        ) {
-            val highUrl = ThumbnailUrlUtils.optimizeArtworkUrl(rawUrl, AlbumArtQuality.HIGH) ?: rawUrl
-            val highKey = ThumbnailUrlUtils.getCanonicalArtworkDiskCacheKey(highUrl, AlbumArtQuality.HIGH) ?: highUrl
-            if (hasDiskSnapshot(diskCache, highKey)) {
-                optimizedUrl = highUrl
-                canonicalKey = highKey
-            }
-        }
+        // Let Coil's built-in DiskCache path check disk once without redundant pre-flight snapshot opens.
 
         val normalizedRequest = originalRequest.newBuilder()
             .data(optimizedUrl)
@@ -136,9 +123,5 @@ class ArtworkSingleFlightInterceptor(
         }
     }
 
-    private fun hasDiskSnapshot(diskCache: coil.disk.DiskCache, key: String): Boolean {
-        return runCatching {
-            diskCache.openSnapshot(key)?.use { true } == true
-        }.getOrDefault(false)
-    }
+
 }

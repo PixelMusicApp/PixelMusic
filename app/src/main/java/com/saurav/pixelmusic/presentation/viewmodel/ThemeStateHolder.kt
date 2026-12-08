@@ -82,7 +82,10 @@ class ThemeStateHolder @Inject constructor(
                         colorAccuracyLevel = accuracy
                     )
                     _currentAlbumArtColorSchemePair.value = refreshedScheme
-                    individualAlbumColorSchemes[uri]?.value = refreshedScheme
+                    val existingFlow = synchronized(individualSchemesLock) {
+                        individualAlbumColorSchemes[uri]
+                    }
+                    existingFlow?.value = refreshedScheme
                 }
         }
 
@@ -132,6 +135,9 @@ class ThemeStateHolder @Inject constructor(
             listOf(schemeForLava.primary, schemeForLava.secondary, schemeForLava.tertiary).distinct().toImmutableList()
         }
     }
+
+    // Thread-safe lock guarding all reads, writes, and clears on the access-ordered LinkedHashMap.
+    private val individualSchemesLock = Any()
 
     // LRU Cache for individual album schemes
     private val individualAlbumColorSchemes = object : LinkedHashMap<String, MutableStateFlow<ColorSchemePair?>>(
@@ -198,31 +204,39 @@ class ThemeStateHolder @Inject constructor(
     ): StateFlow<ColorSchemePair?> {
         if (uriString.isBlank()) return emptyAlbumColorScheme
 
-        val existingFlow = individualAlbumColorSchemes[uriString]
-        if (existingFlow != null) {
-            if (eager && existingFlow.value == null) {
-                requestAlbumColorSchemeGeneration(uriString, existingFlow)
+        val (flow, shouldGenerate) = synchronized(individualSchemesLock) {
+            val existing = individualAlbumColorSchemes[uriString]
+            if (existing != null) {
+                existing to (eager && existing.value == null)
+            } else {
+                val created = MutableStateFlow<ColorSchemePair?>(null)
+                individualAlbumColorSchemes[uriString] = created
+                created to eager
             }
-            return existingFlow.asStateFlow()
         }
 
-        val newFlow = MutableStateFlow<ColorSchemePair?>(null)
-        individualAlbumColorSchemes[uriString] = newFlow
-
-        if (eager) {
-            requestAlbumColorSchemeGeneration(uriString, newFlow)
+        if (shouldGenerate) {
+            requestAlbumColorSchemeGeneration(uriString, flow)
         }
 
-        return newFlow.asStateFlow()
+        return flow.asStateFlow()
     }
 
     fun ensureAlbumColorScheme(uriString: String) {
         if (uriString.isBlank()) return
 
-        val targetFlow = individualAlbumColorSchemes[uriString]
-            ?: MutableStateFlow<ColorSchemePair?>(null).also { individualAlbumColorSchemes[uriString] = it }
+        val (targetFlow, shouldGenerate) = synchronized(individualSchemesLock) {
+            val existing = individualAlbumColorSchemes[uriString]
+            if (existing != null) {
+                existing to (existing.value == null)
+            } else {
+                val created = MutableStateFlow<ColorSchemePair?>(null)
+                individualAlbumColorSchemes[uriString] = created
+                created to true
+            }
+        }
 
-        if (targetFlow.value != null) return
+        if (!shouldGenerate) return
         requestAlbumColorSchemeGeneration(uriString, targetFlow)
     }
     
@@ -273,7 +287,9 @@ class ThemeStateHolder @Inject constructor(
          }
 
          // Iterate if there is an active flow for this URI and update it
-         val activeFlow = individualAlbumColorSchemes[uriString]
+         val activeFlow = synchronized(individualSchemesLock) {
+             individualAlbumColorSchemes[uriString]
+         }
          if (activeFlow != null) {
              activeFlow.value = newScheme
          }
@@ -298,7 +314,9 @@ class ThemeStateHolder @Inject constructor(
             level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND ||
             level == ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN
         ) {
-            individualAlbumColorSchemes.clear()
+            synchronized(individualSchemesLock) {
+                individualAlbumColorSchemes.clear()
+            }
         }
 
         if (

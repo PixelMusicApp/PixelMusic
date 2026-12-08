@@ -620,10 +620,17 @@ class DualPlayerEngine @Inject constructor(
         }
     }
     private val localFilePathCache = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val songIdToYoutubeIdCache = java.util.concurrent.ConcurrentHashMap<Long, String>()
 
     fun registerLocalPath(youtubeUri: String, filePath: String) {
         if (filePath.isNotBlank()) {
             localFilePathCache[youtubeUri] = filePath
+        }
+    }
+
+    fun registerSongYoutubeId(songId: Long, youtubeId: String) {
+        if (youtubeId.isNotBlank()) {
+            songIdToYoutubeIdCache[songId] = youtubeId.removePrefix("youtube://").removePrefix("youtube_")
         }
     }
 
@@ -981,12 +988,22 @@ class DualPlayerEngine @Inject constructor(
                 }
 
                 val normalizedId = cleanId?.removePrefix("youtube_")
-                val realYtId = if (normalizedId?.toLongOrNull() != null) {
-                    try {
-                        val dbSong = kotlinx.coroutines.runBlocking(Dispatchers.IO) { musicDaoLazy.get().getSongByIdOnce(normalizedId.toLong()) }
-                        if (dbSong?.contentUriString?.startsWith("youtube://") == true) {
-                            dbSong.contentUriString.removePrefix("youtube://").removePrefix("youtube_")
-                        } else null
+                val numericSongId = normalizedId?.toLongOrNull()
+                val realYtId = if (numericSongId != null) {
+                    songIdToYoutubeIdCache[numericSongId] ?: try {
+                        if (Thread.currentThread().isInterrupted) {
+                            null
+                        } else {
+                            val dbSong = kotlinx.coroutines.runBlocking(Dispatchers.IO) {
+                                musicDaoLazy.get().getSongByIdOnce(numericSongId)
+                            }
+                            if (dbSong?.contentUriString?.startsWith("youtube://") == true) {
+                                dbSong.contentUriString
+                                    .removePrefix("youtube://")
+                                    .removePrefix("youtube_")
+                                    .also { songIdToYoutubeIdCache[numericSongId] = it }
+                            } else null
+                        }
                     } catch (_: Exception) { null }
                 } else normalizedId
 
@@ -1070,9 +1087,12 @@ class DualPlayerEngine @Inject constructor(
                     }
 
                     try {
+                        if (Thread.currentThread().isInterrupted) {
+                            throw java.io.InterruptedIOException("Stream resolution interrupted for $uriString")
+                        }
                         val targetUri = if (!realYtId.isNullOrBlank() && !realYtId.startsWith("-15")) Uri.parse("youtube://$realYtId") else uri
                         val fallbackResolved = kotlinx.coroutines.runBlocking(Dispatchers.IO) {
-                            kotlinx.coroutines.withTimeoutOrNull(8000L) {
+                            kotlinx.coroutines.withTimeoutOrNull(3500L) {
                                 resolveCloudUri(targetUri)
                             }
                         }
@@ -1101,13 +1121,17 @@ class DualPlayerEngine @Inject constructor(
                             val canonicalUri = Uri.parse("youtube://$realYtId")
                             resolvedUriCache.remove("youtube://$realYtId")
                             activePlaybackResolvedUris.remove("youtube://$realYtId")
-                            val refreshed = runCatching {
-                                kotlinx.coroutines.runBlocking(Dispatchers.IO) {
-                                    kotlinx.coroutines.withTimeoutOrNull(8000L) {
-                                        resolveCloudUri(canonicalUri)
+                            val refreshed = if (Thread.currentThread().isInterrupted) {
+                                null
+                            } else {
+                                runCatching {
+                                    kotlinx.coroutines.runBlocking(Dispatchers.IO) {
+                                        kotlinx.coroutines.withTimeoutOrNull(3500L) {
+                                            resolveCloudUri(canonicalUri)
+                                        }
                                     }
-                                }
-                            }.getOrNull()
+                                }.getOrNull()
+                            }
                             if (refreshed != null && refreshed != canonicalUri) {
                                 return dataSpec.buildUpon()
                                     .setUri(refreshed)

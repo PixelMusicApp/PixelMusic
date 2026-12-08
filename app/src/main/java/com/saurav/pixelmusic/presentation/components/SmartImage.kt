@@ -29,7 +29,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.Alignment
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.unit.dp
-import coil.imageLoader
 import coil.compose.AsyncImage
 import coil.compose.AsyncImagePainter
 import coil.request.CachePolicy
@@ -38,7 +37,6 @@ import coil.size.Size // Import Coil's Size
 import coil.compose.SubcomposeAsyncImage
 import coil.compose.SubcomposeAsyncImageContent
 import com.saurav.pixelmusic.R
-import androidx.compose.runtime.collectAsState
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
@@ -189,9 +187,7 @@ fun SmartImage(
             val diskKey = optimizedModel.diskCacheKey
                 ?: ThumbnailUrlUtils.getCanonicalArtworkDiskCacheKey(optimizedModel.data.toString(), effectiveQuality)
                 ?: optimizedModel.data.toString()
-            val placeholderKey = if (effectiveQuality != AlbumArtQuality.LOW && rawModelString != null &&
-                context.imageLoader.memoryCache?.get(coil.memory.MemoryCache.Key(diskKey)) == null
-            ) {
+            val placeholderKey = if (effectiveQuality != AlbumArtQuality.LOW && rawModelString != null) {
                 ThumbnailUrlUtils.getCanonicalArtworkDiskCacheKey(rawModelString, AlbumArtQuality.LOW) ?: diskKey
             } else {
                 diskKey
@@ -211,9 +207,7 @@ fun SmartImage(
         } else {
             val modelStr = optimizedModel.toString()
             val canonicalDiskKey = ThumbnailUrlUtils.getCanonicalArtworkDiskCacheKey(modelStr, effectiveQuality) ?: modelStr
-            val placeholderKey = if (effectiveQuality != AlbumArtQuality.LOW && rawModelString != null &&
-                context.imageLoader.memoryCache?.get(coil.memory.MemoryCache.Key(canonicalDiskKey)) == null
-            ) {
+            val placeholderKey = if (effectiveQuality != AlbumArtQuality.LOW && rawModelString != null) {
                 ThumbnailUrlUtils.getCanonicalArtworkDiskCacheKey(rawModelString, AlbumArtQuality.LOW) ?: canonicalDiskKey
             } else {
                 canonicalDiskKey
@@ -238,7 +232,7 @@ fun SmartImage(
         }
     }
 
-    if (onState != null || placeholderModel != null) {
+    if (placeholderModel != null) {
         SubcomposeAsyncImage(
             model = request,
             contentDescription = contentDescription,
@@ -257,25 +251,14 @@ fun SmartImage(
                     SubcomposeAsyncImageContent()
                 }
                 is AsyncImagePainter.State.Loading -> {
-                    if (placeholderModel != null) {
-                        AsyncImage(
-                            model = placeholderModel,
-                            contentDescription = null,
-                            modifier = Modifier.fillMaxSize(),
-                            contentScale = contentScale,
-                            colorFilter = effectiveColorFilter,
-                            alpha = alpha
-                        )
-                    } else {
-                        Placeholder(
-                            modifier = Modifier.fillMaxSize(),
-                            drawableResId = placeholderResId,
-                            contentDescription = contentDescription,
-                            containerColor = placeHolderBackgroundColor,
-                            iconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            alpha = alpha
-                        )
-                    }
+                    AsyncImage(
+                        model = placeholderModel,
+                        contentDescription = null,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = contentScale,
+                        colorFilter = effectiveColorFilter,
+                        alpha = alpha
+                    )
                 }
                 else -> {
                     Placeholder(
@@ -298,7 +281,10 @@ fun SmartImage(
             colorFilter = effectiveColorFilter,
             alpha = alpha,
             placeholder = painterResource(placeholderResId),
-            error = painterResource(errorResId)
+            error = painterResource(errorResId),
+            onLoading = onState?.let { cb -> { cb(it) } },
+            onSuccess = onState?.let { cb -> { cb(it) } },
+            onError = onState?.let { cb -> { cb(it) } }
         )
     }
 }

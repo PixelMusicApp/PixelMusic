@@ -1,37 +1,27 @@
 package com.saurav.pixelmusic.presentation.components
 
 import androidx.annotation.OptIn
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.util.UnstableApi
 import androidx.navigation.compose.currentBackStackEntryAsState
-import com.saurav.pixelmusic.presentation.viewmodel.PlayerViewModel
-import androidx.lifecycle.compose.currentStateAsState
 import com.saurav.pixelmusic.presentation.navigation.isMainRootRoute
-import com.saurav.pixelmusic.utils.AndroidVersionCompat
-import com.saurav.pixelmusic.data.preferences.AppBackgroundStyle
+import com.saurav.pixelmusic.presentation.viewmodel.PlayerViewModel
 
 @OptIn(UnstableApi::class)
 @Composable
@@ -42,27 +32,6 @@ fun ScreenWrapper(
     content: @Composable () -> Unit
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
-
-    // Lifecycle State
-    var isResumed by remember { mutableStateOf(false) }
-
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                isResumed = true
-            } else if (event == Lifecycle.Event.ON_PAUSE) {
-                isResumed = false
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
-
-    // Initial Check
-    val currentState = lifecycleOwner.lifecycle.currentStateAsState().value
-    if (currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-        isResumed = true
-    }
 
     // Visible entries is the public Navigation API designed for transition-aware stacking.
     val visibleEntries by navController.visibleEntries.collectAsStateWithLifecycle()
@@ -90,22 +59,12 @@ fun ScreenWrapper(
             myEntry?.lifecycle?.currentState != Lifecycle.State.CREATED
     }
 
-    val depthEasing = CubicBezierEasing(0.25f, 0.1f, 0.25f, 1.0f)
+    val depthEasing = remember { CubicBezierEasing(0.25f, 0.1f, 0.25f, 1.0f) }
 
-    // Previous screen blur: smoothly blurs up to 24dp as it zooms out, and clears to 0dp on return
-    val targetBlur = if (shouldRunDepthEffects && isUnderneath) 24f else 0f
-    val blurRadius by animateFloatAsState(
-        targetValue = targetBlur,
-        animationSpec = tween(durationMillis = 420, easing = depthEasing),
-        label = "depthBlur"
-    )
-
-    // All screens running depth effects (zooming in, zooming out, or sitting underneath) stay smoothly rounded with modern 32dp card corners
-    val cornerRadius = if (shouldRunDepthEffects) 32f else 0f
-
-    // Subtle dim overlay on the receding background page
+    // Subtle dim overlay on the receding background page.
+    // Read inside the draw phase only so animating the scrim never triggers recomposition.
     val targetDim = if (shouldRunDepthEffects && isUnderneath) 0.28f else 0f
-    val dimAlpha by animateFloatAsState(
+    val dimAlphaState = animateFloatAsState(
         targetValue = targetDim,
         animationSpec = tween(durationMillis = 420, easing = depthEasing),
         label = "dimAlpha"
@@ -114,33 +73,19 @@ fun ScreenWrapper(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .graphicsLayer {
-                if (shouldRunDepthEffects && cornerRadius > 0.5f) {
-                    this.shape = RoundedCornerShape(cornerRadius.dp)
-                    this.clip = true
-                } else {
-                    this.clip = false
-                }
-            }
-            .then(
-                if (AndroidVersionCompat.supportsHardwareBlur && blurRadius > 0.5f) {
-                    Modifier.blur(blurRadius.dp)
-                } else {
-                    Modifier
-                }
-            )
             .background(MaterialTheme.colorScheme.background)
     ) {
         content()
 
-        // Dim Layer Overlay
-        if (dimAlpha > 0.005f) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer { alpha = dimAlpha }
-                    .background(Color.Black)
-            )
-        }
+        Spacer(
+            modifier = Modifier
+                .fillMaxSize()
+                .drawBehind {
+                    val alpha = dimAlphaState.value
+                    if (alpha > 0.005f) {
+                        drawRect(color = Color.Black, alpha = alpha)
+                    }
+                }
+        )
     }
 }
