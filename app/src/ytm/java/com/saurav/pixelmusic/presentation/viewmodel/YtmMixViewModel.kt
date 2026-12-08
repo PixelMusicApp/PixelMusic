@@ -670,8 +670,8 @@ class YtmMixViewModel @Inject constructor(
 
                     var pages = 0
                     while (pages < maxPages && !nextRes?.continuation.isNullOrBlank()) {
-                        val cont = nextRes?.continuation ?: break
-                        val ep = nextRes?.endpoint ?: firstEndpoint
+                        val cont = nextRes.continuation ?: break
+                        val ep = nextRes.endpoint ?: firstEndpoint
                         nextRes = runCatching {
                             YouTube.next(ep, continuation = cont, followAutomixPreview = false).getOrNull()
                         }.getOrNull()

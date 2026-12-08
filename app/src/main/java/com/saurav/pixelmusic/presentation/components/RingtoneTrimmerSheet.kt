@@ -50,7 +50,10 @@ fun RingtoneTrimmerSheet(
 
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberBottomSheetState(
+        initialValue = SheetValue.Hidden,
+        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)
+    )
 
     val totalDurationMs = remember(song) { song.duration.coerceAtLeast(10_000L) }
     val minRangeFraction = remember(totalDurationMs) {

@@ -59,7 +59,7 @@ object OnlineCoverArtFetcher {
 
             client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) return@withContext null
-                val bytes = response.body?.bytes() ?: return@withContext null
+                val bytes = response.body.bytes()
                 if (bytes.isEmpty()) return@withContext null
 
                 val tempFile = File(context.cacheDir, "online_cover_art_${System.currentTimeMillis()}.jpg")
@@ -82,7 +82,7 @@ object OnlineCoverArtFetcher {
 
             client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) return emptyList()
-                val body = response.body?.string() ?: return emptyList()
+                val body = response.body.string()
                 val data = JSONObject(body).optJSONArray("data") ?: return emptyList()
 
                 buildList {
@@ -129,7 +129,7 @@ object OnlineCoverArtFetcher {
 
             client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) return emptyList()
-                val body = response.body?.string() ?: return emptyList()
+                val body = response.body.string()
                 val results = JSONObject(body).optJSONArray("results") ?: return emptyList()
 
                 buildList {

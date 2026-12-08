@@ -983,7 +983,7 @@ suspend fun artist(browseId: String): Result<ArtistPage> = runCatching {
                 ?: return null
             val videoId = renderer.onTap?.watchEndpoint?.videoId
                 ?: renderer.overlay?.musicItemThumbnailOverlayRenderer?.content?.musicPlayButtonRenderer?.playNavigationEndpoint?.watchEndpoint?.videoId
-                ?: renderer.title?.runs?.firstNotNullOfOrNull { it.navigationEndpoint?.watchEndpoint?.videoId }
+                ?: renderer.title.runs?.firstNotNullOfOrNull { it.navigationEndpoint?.watchEndpoint?.videoId }
                 ?: return null
             val thumbnail = renderer.thumbnail?.musicThumbnailRenderer?.getThumbnailUrl().orEmpty()
             val subtitleText = renderer.subtitle?.runs?.joinToString("") { it.text }?.trim().orEmpty()
