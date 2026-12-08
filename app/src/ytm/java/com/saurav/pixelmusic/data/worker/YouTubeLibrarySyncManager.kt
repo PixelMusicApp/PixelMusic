@@ -19,6 +19,8 @@ import com.saurav.pixelmusic.presentation.components.SyncSourceType
 import com.saurav.pixelmusic.presentation.viewmodel.SearchStateHolder
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import timber.log.Timber
 import saurav.shru.pixelmusic.innertube.YouTube
@@ -47,8 +49,15 @@ class YouTubeLibrarySyncManager @Inject constructor(
     private val userPreferencesRepository: UserPreferencesRepository,
 ) {
 
+    private val syncMutex = Mutex()
+    private val syncPrefs by lazy {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    }
+
     companion object {
         private const val TAG = "YTLibSync"
+        private const val PREFS_NAME = "yt_lib_sync_prefs"
+        private const val KEY_INITIAL_SYNC_DONE = "initial_sync_done"
         private const val LIKED_SONGS_PLAYLIST = "LM"
         private const val BROWSE_SUBSCRIPTIONS = "FEmusic_library_corpus_artists"
         private const val BROWSE_LIBRARY_ARTISTS = "FEmusic_library_corpus_track_artists"
@@ -59,46 +68,67 @@ class YouTubeLibrarySyncManager @Inject constructor(
         private const val SQL_CHUNK_SIZE = 450
     }
 
+    private suspend fun hasCompletedInitialSync(): Boolean {
+        if (syncPrefs.getBoolean(KEY_INITIAL_SYNC_DONE, false)) return true
+        if (musicDao.getAllYoutubeSongIds().isNotEmpty()) {
+            syncPrefs.edit().putBoolean(KEY_INITIAL_SYNC_DONE, true).apply()
+            return true
+        }
+        return false
+    }
+
     /**
      * Performs a full bidirectional YouTube library sync.
+     * When [force] is false (automatic startup checks), skips re-syncing once the initial
+     * library sync has completed so opening the app does not repeatedly rewrite Room tables.
      * No-op if the user is not signed in to YouTube.
      */
-    suspend fun syncNow() = withContext(Dispatchers.IO) {
+    suspend fun syncNow(force: Boolean = true) = withContext(Dispatchers.IO) {
         if (YouTube.cookie.isNullOrBlank()) {
             Timber.tag(TAG).d("Skipping syncNow: no YouTube login cookie")
             return@withContext
         }
-        var anySynced = false
-        try {
-            syncSubscribedArtists(emitBeacon = false)
-            anySynced = true
-        } catch (e: Exception) {
-            Timber.tag(TAG).w(e, "Failed to sync subscribed artists")
+        if (!force && hasCompletedInitialSync()) {
+            Timber.tag(TAG).d("Skipping startup YouTube sync (already synced; manual refresh only)")
+            return@withContext
         }
-        try {
-            syncSongsAndLikes(emitBeacon = false)
-            anySynced = true
-        } catch (e: Exception) {
-            Timber.tag(TAG).w(e, "Failed to sync songs & likes")
-        }
-        try {
-            syncSavedAlbums(emitBeacon = false)
-            anySynced = true
-        } catch (e: Exception) {
-            Timber.tag(TAG).w(e, "Failed to sync saved albums")
-        }
-        try {
-            syncPlaylistsAndPodcasts(emitBeacon = false)
-            anySynced = true
-        } catch (e: Exception) {
-            Timber.tag(TAG).w(e, "Failed to sync playlists & podcasts")
-        }
-        if (anySynced) {
-            SourceSyncBeacon.emit(
-                source = SyncSourceType.YOUTUBE,
-                title = "YouTube Library Synced",
-                isUpload = false
-            )
+        syncMutex.withLock {
+            if (!force && hasCompletedInitialSync()) {
+                return@withLock
+            }
+            var anySynced = false
+            try {
+                syncSubscribedArtists(emitBeacon = false)
+                anySynced = true
+            } catch (e: Exception) {
+                Timber.tag(TAG).w(e, "Failed to sync subscribed artists")
+            }
+            try {
+                syncSongsAndLikes(emitBeacon = false)
+                anySynced = true
+            } catch (e: Exception) {
+                Timber.tag(TAG).w(e, "Failed to sync songs & likes")
+            }
+            try {
+                syncSavedAlbums(emitBeacon = false)
+                anySynced = true
+            } catch (e: Exception) {
+                Timber.tag(TAG).w(e, "Failed to sync saved albums")
+            }
+            try {
+                syncPlaylistsAndPodcasts(emitBeacon = false)
+                anySynced = true
+            } catch (e: Exception) {
+                Timber.tag(TAG).w(e, "Failed to sync playlists & podcasts")
+            }
+            if (anySynced) {
+                syncPrefs.edit().putBoolean(KEY_INITIAL_SYNC_DONE, true).apply()
+                SourceSyncBeacon.emit(
+                    source = SyncSourceType.YOUTUBE,
+                    title = "YouTube Library Synced",
+                    isUpload = false
+                )
+            }
         }
     }
 

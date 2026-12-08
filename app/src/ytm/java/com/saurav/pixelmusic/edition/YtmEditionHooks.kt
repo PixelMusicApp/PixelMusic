@@ -794,7 +794,7 @@ class YtmEditionHooks @Inject constructor(
     }
 
     override suspend fun syncYoutubeLibrary(force: Boolean) {
-        youtubeLibrarySyncManager.get().syncNow()
+        youtubeLibrarySyncManager.get().syncNow(force = force)
     }
 
     override suspend fun syncYoutubeLikedSongs() {
@@ -916,7 +916,7 @@ class YtmEditionHooks @Inject constructor(
                         )
                     }
                 }
-                runCatching { youtubeLibrarySyncManager.get().syncNow() }
+                runCatching { youtubeLibrarySyncManager.get().syncNow(force = false) }
             }
         }
     }
@@ -1816,7 +1816,7 @@ class YtmEditionHooks @Inject constructor(
     override fun onMainViewModelInit(scope: CoroutineScope) {
         scope.launch(Dispatchers.IO) {
             if (hasYoutubeLoginCookie()) {
-                runCatching { youtubeLibrarySyncManager.get().syncNow() }
+                runCatching { youtubeLibrarySyncManager.get().syncNow(force = false) }
             }
         }
     }

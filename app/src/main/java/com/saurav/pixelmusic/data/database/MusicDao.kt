@@ -171,9 +171,9 @@ interface MusicDao {
                 .chunked(500)
                 .flatMap { getSongsByIdsListSimple(it) }
                 .associateBy { it.id }
-            val mergedSongs = songsToUpdate.map { incoming ->
+            val mergedSongs = songsToUpdate.mapNotNull { incoming ->
                 val existing = existingById[incoming.id]
-                if (existing == null || incoming.sourceType != SourceType.YOUTUBE) {
+                val merged = if (existing == null || incoming.sourceType != SourceType.YOUTUBE) {
                     incoming
                 } else {
                     val keepExistingAlbum = existing.albumName.isNotBlank() &&
@@ -185,12 +185,16 @@ interface MusicDao {
                         albumBrowseId = incoming.albumBrowseId ?: existing.albumBrowseId,
                         trackNumber = if (incoming.trackNumber > 0) incoming.trackNumber else existing.trackNumber,
                         year = if (incoming.year > 0) incoming.year else existing.year,
+                        dateAdded = if (existing.dateAdded > 0L) existing.dateAdded else incoming.dateAdded,
                         isFavorite = existing.isFavorite || incoming.isFavorite,
                         inLibrary = existing.inLibrary || incoming.inLibrary
                     )
                 }
+                if (existing != null && merged == existing) null else merged
             }
-            updateSongs(mergedSongs)
+            if (mergedSongs.isNotEmpty()) {
+                updateSongs(mergedSongs)
+            }
         }
     }
 
@@ -207,19 +211,23 @@ interface MusicDao {
                 .chunked(500)
                 .flatMap { getAlbumsByIds(it) }
                 .associateBy { it.id }
-            val mergedAlbums = albumsToUpdate.map { incoming ->
+            val mergedAlbums = albumsToUpdate.mapNotNull { incoming ->
                 val existing = existingById[incoming.id]
-                if (existing == null) {
+                val merged = if (existing == null) {
                     incoming
                 } else {
                     incoming.copy(
                         albumArtUriString = incoming.albumArtUriString?.takeIf { it.isNotBlank() } ?: existing.albumArtUriString,
+                        dateAdded = if (existing.dateAdded > 0L) existing.dateAdded else incoming.dateAdded,
                         year = if (incoming.year > 0) incoming.year else existing.year,
                         inLibrary = existing.inLibrary || incoming.inLibrary
                     )
                 }
+                if (existing != null && merged == existing) null else merged
             }
-            updateAlbums(mergedAlbums)
+            if (mergedAlbums.isNotEmpty()) {
+                updateAlbums(mergedAlbums)
+            }
         }
     }
 
@@ -236,9 +244,9 @@ interface MusicDao {
                 .chunked(500)
                 .flatMap { getArtistsByIds(it) }
                 .associateBy { it.id }
-            val mergedArtists = artistsToUpdate.map { incoming ->
+            val mergedArtists = artistsToUpdate.mapNotNull { incoming ->
                 val existing = existingById[incoming.id]
-                if (existing == null) {
+                val merged = if (existing == null) {
                     incoming
                 } else {
                     incoming.copy(
@@ -248,8 +256,11 @@ interface MusicDao {
                         inLibrary = existing.inLibrary || incoming.inLibrary
                     )
                 }
+                if (existing != null && merged == existing) null else merged
             }
-            updateArtists(mergedArtists)
+            if (mergedArtists.isNotEmpty()) {
+                updateArtists(mergedArtists)
+            }
         }
     }
 

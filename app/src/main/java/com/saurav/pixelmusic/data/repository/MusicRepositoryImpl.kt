@@ -1024,7 +1024,14 @@ class MusicRepositoryImpl @Inject constructor(
         }
     }
 
-    private suspend fun insertYoutubeSongSkeleton(
+    private data class YoutubeSongSkeleton(
+        val song: SongEntity,
+        val album: AlbumEntity,
+        val artists: List<ArtistEntity>,
+        val crossRefs: List<com.saurav.pixelmusic.data.database.SongArtistCrossRef>
+    )
+
+    private fun buildYoutubeSongSkeleton(
         youtubeId: String,
         title: String,
         artist: String,
@@ -1035,8 +1042,9 @@ class MusicRepositoryImpl @Inject constructor(
         albumBrowseId: String? = null,
         artistRefs: List<ArtistRef> = emptyList(),
         trackNumber: Int = 0,
-        year: Int = 0
-    ) {
+        year: Int = 0,
+        dateAddedMs: Long = System.currentTimeMillis()
+    ): YoutubeSongSkeleton {
         val songId = toUnifiedYoutubeSongId(youtubeId)
         val artistNames = parseYoutubeArtistNames(artist)
         val primaryArtistName = artistNames.firstOrNull() ?: "Unknown Artist"
@@ -1070,7 +1078,7 @@ class MusicRepositoryImpl @Inject constructor(
             artistName = primaryArtistName,
             artistId = primaryArtistId,
             songCount = 0,
-            dateAdded = System.currentTimeMillis(),
+            dateAdded = dateAddedMs,
             year = year,
             albumArtUriString = thumbnailUrl
         )
@@ -1120,7 +1128,7 @@ class MusicRepositoryImpl @Inject constructor(
             lyrics = null,
             trackNumber = trackNumber,
             year = year,
-            dateAdded = System.currentTimeMillis(),
+            dateAdded = dateAddedMs,
             mimeType = "audio/opus",
             bitrate = null,
             sampleRate = null,
@@ -1131,11 +1139,45 @@ class MusicRepositoryImpl @Inject constructor(
             albumBrowseId = albumBrowseId
         )
 
-        musicDao.incrementalSyncMusicData(
-            songs = listOf(songEntity),
-            albums = listOf(albumToInsert),
+        return YoutubeSongSkeleton(
+            song = songEntity,
+            album = albumToInsert,
             artists = artistsToInsert,
-            crossRefs = crossRefsToInsert,
+            crossRefs = crossRefsToInsert
+        )
+    }
+
+    private suspend fun insertYoutubeSongSkeleton(
+        youtubeId: String,
+        title: String,
+        artist: String,
+        thumbnailUrl: String?,
+        duration: Long,
+        genre: String?,
+        album: String? = null,
+        albumBrowseId: String? = null,
+        artistRefs: List<ArtistRef> = emptyList(),
+        trackNumber: Int = 0,
+        year: Int = 0
+    ) {
+        val skeleton = buildYoutubeSongSkeleton(
+            youtubeId = youtubeId,
+            title = title,
+            artist = artist,
+            thumbnailUrl = thumbnailUrl,
+            duration = duration,
+            genre = genre,
+            album = album,
+            albumBrowseId = albumBrowseId,
+            artistRefs = artistRefs,
+            trackNumber = trackNumber,
+            year = year
+        )
+        musicDao.incrementalSyncMusicData(
+            songs = listOf(skeleton.song),
+            albums = listOf(skeleton.album),
+            artists = skeleton.artists,
+            crossRefs = skeleton.crossRefs,
             deletedSongIds = emptyList()
         )
     }
@@ -1532,14 +1574,21 @@ class MusicRepositoryImpl @Inject constructor(
         }
 
     override suspend fun insertYoutubeSongs(songs: List<Song>): Unit = withContext(Dispatchers.IO) {
+        if (songs.isEmpty()) return@withContext
         val validSongs = mutableListOf<Song>()
-        songs.forEach { song ->
+        val songEntities = LinkedHashMap<Long, SongEntity>(songs.size)
+        val albumEntities = LinkedHashMap<Long, AlbumEntity>()
+        val artistEntities = LinkedHashMap<Long, ArtistEntity>()
+        val crossRefEntities = LinkedHashMap<Pair<Long, Long>, com.saurav.pixelmusic.data.database.SongArtistCrossRef>()
+        val batchTimestamp = System.currentTimeMillis()
+
+        songs.forEachIndexed { index, song ->
             val youtubeId = song.youtubeId
                 ?: if (song.id.startsWith("youtube_")) song.id.substringAfter("youtube_")
                 else if (song.contentUriString.startsWith("youtube://")) song.contentUriString.substringAfter("youtube://")
                 else null
             if (youtubeId != null) {
-                insertYoutubeSongSkeleton(
+                val skeleton = buildYoutubeSongSkeleton(
                     youtubeId = youtubeId,
                     title = song.title,
                     artist = song.artist,
@@ -1550,10 +1599,26 @@ class MusicRepositoryImpl @Inject constructor(
                     albumBrowseId = song.albumBrowseId,
                     artistRefs = song.artists,
                     trackNumber = song.trackNumber,
-                    year = song.year
+                    year = song.year,
+                    dateAddedMs = batchTimestamp - index
                 )
+                songEntities[skeleton.song.id] = skeleton.song
+                albumEntities[skeleton.album.id] = skeleton.album
+                skeleton.artists.forEach { artistEntities[it.id] = it }
+                skeleton.crossRefs.forEach { crossRefEntities[it.songId to it.artistId] = it }
                 validSongs.add(song)
             }
+        }
+        if (songEntities.isNotEmpty()) {
+            // Single batched Room transaction prevents hundreds of per-song table invalidations
+            // and stops HomeScreen's Your Mix / album-art collage from rapidly cycling on sync.
+            musicDao.incrementalSyncMusicData(
+                songs = songEntities.values.toList(),
+                albums = albumEntities.values.toList(),
+                artists = artistEntities.values.toList(),
+                crossRefs = crossRefEntities.values.toList(),
+                deletedSongIds = emptyList()
+            )
         }
         if (validSongs.isNotEmpty()) {
             editionHooks.insertYoutubeSongsToYtDb(context, validSongs)
