@@ -723,59 +723,138 @@ suspend fun artist(browseId: String): Result<ArtistPage> = runCatching {
 
     suspend fun playlist(playlistId: String): Result<PlaylistPage> = runCatching {
         restoreAccountAuthSnapshotIfNeeded()
-        val browseId = if (playlistId.startsWith("VL") || playlistId.startsWith("MPSP")) playlistId else "VL$playlistId"
+        val primaryBrowseId = if (playlistId.startsWith("VL") || playlistId.startsWith("MPSP")) {
+            playlistId
+        } else {
+            "VL$playlistId"
+        }
+        val primaryResult = runCatching { fetchPlaylistByBrowseId(playlistId, primaryBrowseId) }
+        val primaryPage = primaryResult.getOrNull()
+        if (primaryPage != null && primaryPage.songs.isNotEmpty()) {
+            return@runCatching primaryPage
+        }
+
+        // Podcast shows use MPSPPL... browse IDs whose underlying YouTube playlist is VLPL...
+        // If MPSP browse fails or yields no episodes, retry with the VL-prefixed playlist ID.
+        if (playlistId.startsWith("MPSP")) {
+            val underlyingId = playlistId.removePrefix("MPSP").removePrefix("VL")
+            if (underlyingId.isNotBlank()) {
+                val fallbackPage = runCatching {
+                    fetchPlaylistByBrowseId(playlistId, "VL$underlyingId")
+                }.getOrNull()
+                if (fallbackPage != null && (fallbackPage.songs.isNotEmpty() || primaryPage == null)) {
+                    return@runCatching fallbackPage
+                }
+            }
+        }
+
+        primaryPage ?: throw (primaryResult.exceptionOrNull() ?: IllegalStateException("PLAYLIST_PRIVATE"))
+    }
+
+    private suspend fun fetchPlaylistByBrowseId(playlistId: String, browseId: String): PlaylistPage {
         val response = innerTube.browse(
             client = WEB_REMIX,
             browseId = browseId,
             setLogin = true
         ).body<BrowseResponse>()
-        val base = response.contents?.twoColumnBrowseResultsRenderer?.tabs?.firstOrNull()?.tabRenderer?.content?.sectionListRenderer?.contents?.firstOrNull()
-        val header = base?.musicResponsiveHeaderRenderer ?: base?.musicEditablePlaylistDetailHeaderRenderer?.header?.musicResponsiveHeaderRenderer
 
-        // Fallback for special playlists like "Liked Music" (ID: "LM") that use
-        // a musicDetailHeaderRenderer at the top-level response header instead of
-        // the twoColumnBrowseResultsRenderer layout. Without this, syncing these
-        // playlists always fails with "Failed to sync playlist from YouTube".
+        fun extractSongsFromSectionContents(
+            sectionContents: List<SectionListRenderer.Content>?
+        ): List<SongItem> {
+            if (sectionContents.isNullOrEmpty()) return emptyList()
+            val collected = mutableListOf<SongItem>()
+            fun collectContent(content: SectionListRenderer.Content) {
+                content.musicPlaylistShelfRenderer?.contents?.forEach { item ->
+                    val song = item.musicResponsiveListItemRenderer?.let {
+                        PlaylistPage.fromMusicResponsiveListItemRenderer(it)
+                    } ?: item.musicMultiRowListItemRenderer?.let {
+                        convertMultiRowPodcastItem(it)
+                    }
+                    if (song != null) collected.add(song)
+                }
+                content.musicShelfRenderer?.contents?.forEach { item ->
+                    val song = item.musicResponsiveListItemRenderer?.let {
+                        PlaylistPage.fromMusicResponsiveListItemRenderer(it)
+                    } ?: item.musicMultiRowListItemRenderer?.let {
+                        convertMultiRowPodcastItem(it)
+                    }
+                    if (song != null) collected.add(song)
+                }
+                content.musicCarouselShelfRenderer?.contents?.forEach { item ->
+                    val song = item.musicMultiRowListItemRenderer?.let {
+                        convertMultiRowPodcastItem(it)
+                    } ?: item.musicResponsiveListItemRenderer?.let {
+                        PlaylistPage.fromMusicResponsiveListItemRenderer(it)
+                    } ?: item.musicTwoRowItemRenderer?.let {
+                        convertMusicTwoRowItem(it) as? SongItem
+                    }
+                    if (song != null) collected.add(song)
+                }
+                content.itemSectionRenderer?.contents?.forEach { inner ->
+                    collectContent(inner)
+                }
+            }
+            sectionContents.forEach { collectContent(it) }
+            return collected.distinctBy { it.id }
+        }
+
+        val firstColContents = response.contents?.twoColumnBrowseResultsRenderer?.tabs
+            ?.firstOrNull()?.tabRenderer?.content?.sectionListRenderer?.contents.orEmpty()
+        val singleColContents = response.contents?.singleColumnBrowseResultsRenderer?.tabs
+            ?.firstOrNull()?.tabRenderer?.content?.sectionListRenderer?.contents.orEmpty()
+        val secondaryContents = response.contents?.twoColumnBrowseResultsRenderer?.secondaryContents
+            ?.sectionListRenderer?.contents.orEmpty()
+
+        val base = firstColContents.firstOrNull {
+            it.musicResponsiveHeaderRenderer != null || it.musicEditablePlaylistDetailHeaderRenderer != null
+        } ?: singleColContents.firstOrNull {
+            it.musicResponsiveHeaderRenderer != null || it.musicEditablePlaylistDetailHeaderRenderer != null
+        } ?: firstColContents.firstOrNull()
+
+        val header = base?.musicResponsiveHeaderRenderer
+            ?: base?.musicEditablePlaylistDetailHeaderRenderer?.header?.musicResponsiveHeaderRenderer
+
         if (header == null) {
             val detailHeader = response.header?.musicDetailHeaderRenderer
                 ?: response.header?.musicEditablePlaylistDetailHeaderRenderer?.header?.musicDetailHeaderRenderer
+            val visualHeader = response.header?.musicVisualHeaderRenderer
+            val immersiveHeader = response.header?.musicImmersiveHeaderRenderer
+
+            val title = detailHeader?.title?.runs?.firstOrNull()?.text
+                ?: visualHeader?.title?.runs?.firstOrNull()?.text
+                ?: immersiveHeader?.title?.runs?.firstOrNull()?.text
                 ?: throw IllegalStateException("PLAYLIST_PRIVATE")
+            val thumbnail = detailHeader?.thumbnail?.musicThumbnailRenderer?.getThumbnailUrl()
+                ?: visualHeader?.foregroundThumbnail?.musicThumbnailRenderer?.getThumbnailUrl()
+                ?: visualHeader?.thumbnail?.musicThumbnailRenderer?.getThumbnailUrl()
+                ?: immersiveHeader?.thumbnail?.musicThumbnailRenderer?.getThumbnailUrl()
+                ?: ""
 
-            val title = detailHeader.title.runs?.firstOrNull()?.text
-                ?: throw IllegalStateException("PLAYLIST_PRIVATE")
-            val thumbnail = detailHeader.thumbnail.musicThumbnailRenderer?.getThumbnailUrl() ?: ""
-
-            // Songs live in singleColumnBrowseResultsRenderer for this layout
-            val singleColContents = response.contents?.singleColumnBrowseResultsRenderer?.tabs
-                ?.firstOrNull()?.tabRenderer?.content?.sectionListRenderer?.contents
-            val shelfContents = singleColContents
-                ?.firstNotNullOfOrNull { it.musicPlaylistShelfRenderer?.contents }
-                ?: singleColContents?.firstNotNullOfOrNull { it.musicShelfRenderer?.contents }
-                ?: emptyList()
-
-            val songs = shelfContents.mapNotNull { item ->
-                item.musicResponsiveListItemRenderer?.let { PlaylistPage.fromMusicResponsiveListItemRenderer(it) }
-                    ?: item.musicMultiRowListItemRenderer?.let { convertMultiRowPodcastItem(it) }
-            }
+            val allSongs = extractSongsFromSectionContents(singleColContents)
+                .ifEmpty { extractSongsFromSectionContents(secondaryContents) }
+                .ifEmpty { extractSongsFromSectionContents(response.contents?.sectionListRenderer?.contents) }
 
             val continuation = singleColContents
-                ?.firstNotNullOfOrNull { it.musicPlaylistShelfRenderer?.continuations?.getContinuation() }
-                ?: singleColContents?.firstNotNullOfOrNull { it.musicShelfRenderer?.continuations?.getContinuation() }
+                .firstNotNullOfOrNull { it.musicPlaylistShelfRenderer?.continuations?.getContinuation() }
+                ?: singleColContents.firstNotNullOfOrNull { it.musicShelfRenderer?.continuations?.getContinuation() }
+                ?: secondaryContents.firstNotNullOfOrNull { it.musicPlaylistShelfRenderer?.continuations?.getContinuation() }
+                ?: secondaryContents.firstNotNullOfOrNull { it.musicShelfRenderer?.continuations?.getContinuation() }
 
-            return@runCatching PlaylistPage(
+            return PlaylistPage(
                 playlist = PlaylistItem(
                     id = playlistId,
                     title = title,
                     author = null,
-                    songCountText = detailHeader.secondSubtitle.runs?.firstOrNull()?.text,
+                    songCountText = detailHeader?.secondSubtitle?.runs?.firstOrNull()?.text,
                     thumbnail = thumbnail,
-                    description = detailHeader.description?.runs?.joinToString("") { it.text },
+                    description = detailHeader?.description?.runs?.joinToString("") { it.text }
+                        ?: immersiveHeader?.description?.runs?.joinToString("") { it.text },
                     playEndpoint = null,
                     shuffleEndpoint = null,
                     radioEndpoint = null,
                     isEditable = false
                 ),
-                songs = songs,
+                songs = allSongs,
                 songsContinuation = continuation,
                 continuation = continuation
             )
@@ -787,19 +866,31 @@ suspend fun artist(browseId: String): Result<ArtistPage> = runCatching {
             ?: ""
 
         val editable = base?.musicEditablePlaylistDetailHeaderRenderer != null
-
         val headerMenuItems =
             header.buttons.firstOrNull { it.menuRenderer != null }?.menuRenderer?.items.orEmpty()
 
-        val allFirstColumnContents = response.contents?.twoColumnBrowseResultsRenderer?.tabs
-            ?.firstOrNull()?.tabRenderer?.content?.sectionListRenderer?.contents.orEmpty()
         val description = base?.musicEditablePlaylistDetailHeaderRenderer?.header
             ?.musicDetailHeaderRenderer?.description?.runs?.joinToString("") { it.text }
-            ?: allFirstColumnContents.firstNotNullOfOrNull {
+            ?: firstColContents.firstNotNullOfOrNull {
                 it.musicDescriptionShelfRenderer?.description?.runs?.joinToString("") { run -> run.text }
             }
 
-        PlaylistPage(
+        val songs = extractSongsFromSectionContents(secondaryContents)
+            .ifEmpty { extractSongsFromSectionContents(singleColContents) }
+            .ifEmpty { extractSongsFromSectionContents(firstColContents) }
+
+        val songsContinuation = secondaryContents
+            .firstNotNullOfOrNull { it.musicPlaylistShelfRenderer }?.let { shelf ->
+                shelf.contents.getContinuation() ?: shelf.continuations?.getContinuation()
+            }
+            ?: secondaryContents.firstNotNullOfOrNull { it.musicShelfRenderer }?.let { shelf ->
+                shelf.contents?.getContinuation() ?: shelf.continuations?.getContinuation()
+            }
+            ?: singleColContents.firstNotNullOfOrNull { it.musicShelfRenderer }?.let { shelf ->
+                shelf.contents?.getContinuation() ?: shelf.continuations?.getContinuation()
+            }
+
+        return PlaylistPage(
             playlist = PlaylistItem(
                 id = playlistId,
                 title = title,
@@ -819,23 +910,8 @@ suspend fun artist(browseId: String): Result<ArtistPage> = runCatching {
                 }?.menuNavigationItemRenderer?.navigationEndpoint?.watchPlaylistEndpoint,
                 isEditable = editable
             ),
-            songs = (
-                response.contents?.twoColumnBrowseResultsRenderer?.secondaryContents?.sectionListRenderer
-                    ?.contents?.firstNotNullOfOrNull { it.musicPlaylistShelfRenderer }?.contents
-                    ?: response.contents?.twoColumnBrowseResultsRenderer?.secondaryContents?.sectionListRenderer
-                        ?.contents?.firstNotNullOfOrNull { it.musicShelfRenderer }?.contents
-                )?.mapNotNull { item ->
-                    item.musicResponsiveListItemRenderer?.let { PlaylistPage.fromMusicResponsiveListItemRenderer(it) }
-                        ?: item.musicMultiRowListItemRenderer?.let { convertMultiRowPodcastItem(it) }
-                } ?: emptyList(),
-            songsContinuation = response.contents?.twoColumnBrowseResultsRenderer?.secondaryContents?.sectionListRenderer
-                ?.contents?.firstNotNullOfOrNull { it.musicPlaylistShelfRenderer }?.let { shelf ->
-                    shelf.contents.getContinuation() ?: shelf.continuations?.getContinuation()
-                }
-                ?: response.contents?.twoColumnBrowseResultsRenderer?.secondaryContents?.sectionListRenderer
-                    ?.contents?.firstNotNullOfOrNull { it.musicShelfRenderer }?.let { shelf ->
-                        shelf.contents?.getContinuation() ?: shelf.continuations?.getContinuation()
-                    },
+            songs = songs,
+            songsContinuation = songsContinuation,
             continuation = response.contents?.twoColumnBrowseResultsRenderer?.secondaryContents?.sectionListRenderer
                 ?.continuations?.getContinuation()
         )
