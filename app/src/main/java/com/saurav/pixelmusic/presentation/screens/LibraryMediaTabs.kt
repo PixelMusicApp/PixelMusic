@@ -104,6 +104,7 @@ fun LibraryAlbumsTab(
     val context = LocalContext.current
     val imageLoader = context.imageLoader
     val isMotionBlurEnabled by playerViewModel.userPreferencesRepository.uiMotionBlurEnabledFlow.collectAsStateWithLifecycle(initialValue = false)
+    val emptyAlbumColorFlow = remember { MutableStateFlow<ColorSchemePair?>(null) }
 
     val albumFastScrollLabelProvider = remember(albums, currentAlbumSortOption) {
         { index: Int ->
@@ -365,9 +366,6 @@ fun LibraryAlbumsTab(
                                         Modifier
                                     }
                                     if (album != null) {
-                                        val albumSpecificColorSchemeFlow = remember(album.albumArtUriString) {
-                                            playerViewModel.themeStateHolder.getAlbumColorSchemeFlow(album.albumArtUriString ?: "")
-                                        }
                                         val rememberedOnClick = remember(album.id, onAlbumClick) {
                                             { onAlbumClick(album.id) }
                                         }
@@ -379,7 +377,7 @@ fun LibraryAlbumsTab(
                                         }
                                         AlbumListItem(
                                             album = album,
-                                            albumColorSchemePairFlow = albumSpecificColorSchemeFlow,
+                                            albumColorSchemePairFlow = emptyAlbumColorFlow,
                                             onClick = rememberedOnClick,
                                             modifier = itemModifier,
                                             customShape = itemShape,
@@ -445,9 +443,6 @@ fun LibraryAlbumsTab(
                                 ) { index ->
                                     val album = albums[index]
                                     if (album != null) {
-                                        val albumSpecificColorSchemeFlow = remember(album.albumArtUriString) {
-                                            playerViewModel.themeStateHolder.getAlbumColorSchemeFlow(album.albumArtUriString ?: "")
-                                        }
                                         val rememberedOnClick = remember(album.id, onAlbumClick) {
                                             { onAlbumClick(album.id) }
                                         }
@@ -459,7 +454,7 @@ fun LibraryAlbumsTab(
                                         }
                                         AlbumGridItemRedesigned(
                                             album = album,
-                                            albumColorSchemePairFlow = albumSpecificColorSchemeFlow,
+                                            albumColorSchemePairFlow = emptyAlbumColorFlow,
                                             onClick = rememberedOnClick,
                                             isLoading = false,
                                             isSelectionMode = isSelectionMode,

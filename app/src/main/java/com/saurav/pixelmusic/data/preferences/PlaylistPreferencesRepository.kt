@@ -9,11 +9,13 @@ import com.saurav.pixelmusic.data.database.toPlaylist
 import com.saurav.pixelmusic.data.model.Playlist
 import com.saurav.pixelmusic.data.model.SortOption
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.sync.Mutex
@@ -115,7 +117,7 @@ class PlaylistPreferencesRepository @Inject constructor(
         } else {
             (localWithPins + ytWithPins).distinctBy { it.id }
         }
-    }
+    }.flowOn(Dispatchers.IO)
 
     val playlistSongOrderModesFlow: Flow<Map<String, String>> =
         userPreferencesRepository.playlistSongOrderModesFlow

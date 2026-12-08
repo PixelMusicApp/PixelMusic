@@ -962,15 +962,7 @@ fun LibraryScreen(
                 .map { uiState -> uiState.toLibraryScreenProjection() }
                 .distinctUntilChanged()
         }.collectAsStateWithLifecycle(initialValue = LibraryScreenPlayerProjection())
-        val isLibraryContentEmpty by remember(playerViewModel) {
-            combine(
-                playerViewModel.songCountFlow,
-                playerViewModel.albumsFlow,
-                playerViewModel.artistsFlow
-            ) { songCount, albums, artists ->
-                songCount == 0 && albums.isEmpty() && artists.isEmpty()
-            }.distinctUntilChanged()
-        }.collectAsStateWithLifecycle(initialValue = true)
+        // Removed unused isLibraryContentEmpty combine collector to avoid extra Room/StateFlow work on Library open
 
         Box(
             modifier = Modifier
@@ -1019,13 +1011,9 @@ fun LibraryScreen(
                         }
 
                         val playlistUiState by playlistViewModel.uiState.collectAsStateWithLifecycle()
-                        val visiblePlaylists = playlistUiState.playlists    
-                        val allSongsLazyPagingItems = libraryViewModel.songsPagingFlow.collectAsLazyPagingItems()
-                        val albumsLazyPagingItems = libraryViewModel.albumsPagingFlow.collectAsLazyPagingItems()
-                        val artistsLazyPagingItems = libraryViewModel.artistsPagingFlow.collectAsLazyPagingItems()
-                        val favoritePagingItems = libraryViewModel.favoritesPagingFlow.collectAsLazyPagingItems()
-                        val onDeviceSongsLazyPagingItems = libraryViewModel.onDeviceSongsPagingFlow.collectAsLazyPagingItems()
-                        val jamHistoryEntries by libraryViewModel.jamHistoryFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+                        val visiblePlaylists = playlistUiState.playlists
+                        var likedSelectAllProvider by remember { mutableStateOf<(() -> List<Song>)?>(null) }
+                        var onDeviceSelectAllProvider by remember { mutableStateOf<(() -> List<Song>)?>(null) }
                         val isLibraryLoading by libraryViewModel.isLoadingLibrary.collectAsStateWithLifecycle()
                         val hasCurrentSong by remember(playerViewModel) {
                             playerViewModel.stablePlayerState
@@ -1133,7 +1121,7 @@ fun LibraryScreen(
                                         onSelectAll = {
                                             when (tabTitles.getOrNull(currentTabIndex)?.toLibraryTabIdOrNull()) {
                                                 LibraryTabId.LIKED -> {
-                                                    multiSelectionState.selectAll(favoritePagingItems.itemSnapshotList.items)
+                                                    likedSelectAllProvider?.invoke()?.let { multiSelectionState.selectAll(it) }
                                                 }
                                                 LibraryTabId.FOLDERS -> {
                                                     val songsToSelect =
@@ -1148,7 +1136,7 @@ fun LibraryScreen(
                                                     }
                                                 }
                                                 LibraryTabId.ON_DEVICE -> {
-                                                    multiSelectionState.selectAll(onDeviceSongsLazyPagingItems.itemSnapshotList.items)
+                                                    onDeviceSelectAllProvider?.invoke()?.let { multiSelectionState.selectAll(it) }
                                                 }
                                                 else -> Unit
                                             }
@@ -1331,7 +1319,7 @@ onViewToggleChange = { isChecked ->
                                     .padding(top = 8.dp)
                                     .scrollMotionBlur(pagerState, enabled = isMotionBlurEnabled),
                                 pageSpacing = 0.dp,
-                                beyondViewportPageCount = 1,
+                                beyondViewportPageCount = 0,
                                 key = { it }
                             ) { page ->
                                 val tabIndex = resolveTabIndex(
@@ -1341,6 +1329,7 @@ onViewToggleChange = { isChecked ->
                                 )
                                 when (tabTitles.getOrNull(tabIndex)?.toLibraryTabIdOrNull()) {
                                     LibraryTabId.SONGS -> {
+                                        val allSongsLazyPagingItems = libraryViewModel.songsPagingFlow.collectAsLazyPagingItems()
                                         LibrarySongsTab(
                                             songs = allSongsLazyPagingItems,
                                             isLoading = isLibraryLoading,
@@ -1365,6 +1354,7 @@ onViewToggleChange = { isChecked ->
                                         )
                                     }
                                     LibraryTabId.ALBUMS -> {
+                                        val albumsLazyPagingItems = libraryViewModel.albumsPagingFlow.collectAsLazyPagingItems()
                                         val isLoading = playerUiState.isLoadingLibraryCategories
 
                                         val stableOnAlbumClick: (Long) -> Unit = remember(navController) {
@@ -1395,6 +1385,7 @@ onViewToggleChange = { isChecked ->
                                     }
 
                                     LibraryTabId.ARTISTS -> {
+                                        val artistsLazyPagingItems = libraryViewModel.artistsPagingFlow.collectAsLazyPagingItems()
                                         val isLoading = playerUiState.isLoadingLibraryCategories
 
                                         LibraryArtistsTab(
@@ -1436,6 +1427,11 @@ onViewToggleChange = { isChecked ->
                                     }
 
                                     LibraryTabId.LIKED -> {
+                                        val favoritePagingItems = libraryViewModel.favoritesPagingFlow.collectAsLazyPagingItems()
+                                        androidx.compose.runtime.DisposableEffect(favoritePagingItems) {
+                                            likedSelectAllProvider = { favoritePagingItems.itemSnapshotList.items }
+                                            onDispose { likedSelectAllProvider = null }
+                                        }
                                         LibraryFavoritesTab(
                                             favoriteSongs = favoritePagingItems,
                                             playerViewModel = playerViewModel,
@@ -1520,6 +1516,11 @@ onViewToggleChange = { isChecked ->
                                     }
 
                                     LibraryTabId.ON_DEVICE -> {
+                                        val onDeviceSongsLazyPagingItems = libraryViewModel.onDeviceSongsPagingFlow.collectAsLazyPagingItems()
+                                        androidx.compose.runtime.DisposableEffect(onDeviceSongsLazyPagingItems) {
+                                            onDeviceSelectAllProvider = { onDeviceSongsLazyPagingItems.itemSnapshotList.items }
+                                            onDispose { onDeviceSelectAllProvider = null }
+                                        }
                                         LibrarySongsTab(
                                             songs = onDeviceSongsLazyPagingItems,
                                             isLoading = isLibraryLoading,
@@ -1545,6 +1546,7 @@ onViewToggleChange = { isChecked ->
                                     }
 
                                     LibraryTabId.JAM_HISTORY -> {
+                                        val jamHistoryEntries by libraryViewModel.jamHistoryFlow.collectAsStateWithLifecycle(initialValue = emptyList())
                                         val jamCurrentSongId by remember(playerViewModel) {
                                             playerViewModel.stablePlayerState
                                                 .map { it.currentSong?.id }
