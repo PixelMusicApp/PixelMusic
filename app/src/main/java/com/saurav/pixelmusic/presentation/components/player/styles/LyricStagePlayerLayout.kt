@@ -22,6 +22,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -59,6 +60,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -122,6 +124,9 @@ import com.saurav.pixelmusic.ui.theme.GoogleSansRounded
 import com.saurav.pixelmusic.utils.formatDuration
 import kotlin.math.abs
 import kotlin.math.roundToLong
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private class DynamicPillShape(
     private val rxPx: Float,
@@ -1009,10 +1014,16 @@ private fun LyricStagePlayPausePill(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    // Material You corner morphing only (soft squircle when playing <-> full pill when paused)
+    // Material You corner morphing only: always full pill at rest, morphing pill -> rounded-rect -> pill on tap/press
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val coroutineScope = rememberCoroutineScope()
+    var isTapMorphing by remember { mutableStateOf(false) }
+    var tapMorphJob by remember { mutableStateOf<Job?>(null) }
+
     val cornerRadius by animateDpAsState(
-        targetValue = if (isPlaying) 22.dp else 44.dp,
-        animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
+        targetValue = if (isPressed || isTapMorphing) 20.dp else 44.dp,
+        animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
         label = "lyricPlayCorner"
     )
     val pillShape = RoundedCornerShape(cornerRadius)
@@ -1056,9 +1067,17 @@ private fun LyricStagePlayPausePill(
                 shape = pillShape
             )
             .clickable(
-                interactionSource = remember { MutableInteractionSource() },
+                interactionSource = interactionSource,
                 indication = null,
-                onClick = onClick
+                onClick = {
+                    tapMorphJob?.cancel()
+                    isTapMorphing = true
+                    tapMorphJob = coroutineScope.launch {
+                        delay(170L)
+                        isTapMorphing = false
+                    }
+                    onClick()
+                }
             ),
         contentAlignment = Alignment.Center
     ) {
