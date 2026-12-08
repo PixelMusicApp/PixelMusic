@@ -229,7 +229,8 @@ enum class PlayerDesignStyle {
     COMPLEX,
     WAVE,
     PILLARS,
-    EXPRESSIVE
+    EXPRESSIVE,
+    LYRIC_STAGE
 }
 
 enum class AiGenerationAnimationStyle {

@@ -77,7 +77,10 @@ import androidx.compose.ui.util.lerp
 import androidx.media3.common.Player
 import com.saurav.pixelmusic.R
 import com.saurav.pixelmusic.data.model.Artist
+import com.saurav.pixelmusic.data.model.Lyrics
 import com.saurav.pixelmusic.data.model.Song
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import com.saurav.pixelmusic.data.preferences.AlbumArtQuality
 import com.saurav.pixelmusic.presentation.components.LocalMaterialTheme
 import com.saurav.pixelmusic.presentation.components.WavyMusicSlider
@@ -134,7 +137,14 @@ data class PlayerStyleParams(
     val aodSourceBounds: AodSourceBounds? = null,
     val aodTransitionProgressProvider: () -> Float = { 0f },
     val isMuteMode: Boolean = false,
-    val isMuted: Boolean = false
+    val isMuted: Boolean = false,
+    val lyricsProvider: () -> Lyrics? = { null },
+    val playbackPositionFlow: StateFlow<Long> = MutableStateFlow(0L),
+    val lyricsSyncOffset: Int = 0,
+    val onQueueClick: () -> Unit = {},
+    val onCastClick: () -> Unit = {},
+    val isCastActive: Boolean = false,
+    val isBluetoothActive: Boolean = false
 )
 
 internal enum class MiniTransportSlot {

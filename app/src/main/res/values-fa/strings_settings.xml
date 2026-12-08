@@ -92,6 +92,7 @@
     <string name="setcat_player_design_wave">موج</string>
     <string name="setcat_player_design_pillars">ستون‌ها</string>
     <string name="setcat_player_design_expressive">گویا</string>
+    <string name="setcat_player_design_lyric_stage">استیج متن</string>
     <string name="setcat_show_player_file_info_title">نمایش اطلاعات فایل پخش‌کننده</string>
     <string name="setcat_show_player_file_info_subtitle">نمایش کدک، نرخ بیت و نرخ نمونه‌برداری در بخش پیشرفت پخش.</string>
     <string name="setcat_album_art_palette_title">سبک پالت کاور آلبوم</string>

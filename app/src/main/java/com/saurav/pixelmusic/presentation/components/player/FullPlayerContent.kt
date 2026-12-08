@@ -1,6 +1,7 @@
 package com.saurav.pixelmusic.presentation.components.player
 
 import com.saurav.pixelmusic.presentation.components.player.styles.ExpressivePlayerLayout
+import com.saurav.pixelmusic.presentation.components.player.styles.LyricStagePlayerLayout
 import com.saurav.pixelmusic.presentation.components.player.styles.PillarsPlayerLayout
 import com.saurav.pixelmusic.presentation.components.player.styles.PlayerStyleParams
 import com.saurav.pixelmusic.presentation.components.player.styles.WavePlayerLayout
@@ -338,9 +339,11 @@ fun FullPlayerContent(
                       playerDesignStyle == com.saurav.pixelmusic.data.preferences.PlayerDesignStyle.IMMERSIVE_EXTENDED
     val isImmersiveExtended = playerDesignStyle == com.saurav.pixelmusic.data.preferences.PlayerDesignStyle.IMMERSIVE_EXTENDED
     val isComplex = playerDesignStyle == com.saurav.pixelmusic.data.preferences.PlayerDesignStyle.COMPLEX
+    val isLyricStage = playerDesignStyle == com.saurav.pixelmusic.data.preferences.PlayerDesignStyle.LYRIC_STAGE
     val isCustomStyle = playerDesignStyle == com.saurav.pixelmusic.data.preferences.PlayerDesignStyle.WAVE ||
                         playerDesignStyle == com.saurav.pixelmusic.data.preferences.PlayerDesignStyle.PILLARS ||
-                        playerDesignStyle == com.saurav.pixelmusic.data.preferences.PlayerDesignStyle.EXPRESSIVE
+                        playerDesignStyle == com.saurav.pixelmusic.data.preferences.PlayerDesignStyle.EXPRESSIVE ||
+                        isLyricStage
 
     // Single subscription — replaces 11 independent collectAsStateWithLifecycle calls.
     // distinctUntilChanged in the ViewModel ensures this only emits when something
@@ -1484,12 +1487,20 @@ fun FullPlayerContent(
                     aodSourceBounds = aodSourceBounds,
                     aodTransitionProgressProvider = nowPlayingAodHideProvider,
                     isMuteMode = isJamLocked,
-                    isMuted = isJamMuted
+                    isMuted = isJamMuted,
+                    lyricsProvider = lyricsProvider,
+                    playbackPositionFlow = playerViewModel.currentPlaybackPosition,
+                    lyricsSyncOffset = lyricsSyncOffset,
+                    onQueueClick = onShowQueueClicked,
+                    onCastClick = onShowCastClicked,
+                    isCastActive = isCastConnecting || isRemotePlaybackActive,
+                    isBluetoothActive = isBluetoothEnabled && !bluetoothName.isNullOrEmpty() && !isRemotePlaybackActive && !isCastConnecting
                 )
                 when (playerDesignStyle) {
                     com.saurav.pixelmusic.data.preferences.PlayerDesignStyle.WAVE -> WavePlayerLayout(params = styleParams)
                     com.saurav.pixelmusic.data.preferences.PlayerDesignStyle.PILLARS -> PillarsPlayerLayout(params = styleParams)
                     com.saurav.pixelmusic.data.preferences.PlayerDesignStyle.EXPRESSIVE -> ExpressivePlayerLayout(params = styleParams)
+                    com.saurav.pixelmusic.data.preferences.PlayerDesignStyle.LYRIC_STAGE -> LyricStagePlayerLayout(params = styleParams)
                     else -> WavePlayerLayout(params = styleParams)
                 }
             } else {
@@ -1546,7 +1557,7 @@ fun FullPlayerContent(
     // MD3: TopAppBar rendered above AodScreen so its fade-out/in stays visible over the morphing
     // artwork during AOD enter/exit instead of popping in after AodScreen is removed.
     AnimatedVisibility(
-        visible = !isLandscape,
+        visible = !isLandscape && !isLyricStage,
         enter = fadeIn(animationSpec = tween(350, easing = FastOutSlowInEasing)) +
                 slideInVertically(
                     initialOffsetY = { -it / 2 },

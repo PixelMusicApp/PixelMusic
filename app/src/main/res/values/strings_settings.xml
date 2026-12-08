@@ -135,6 +135,7 @@
     <string name="setcat_player_design_wave">Wave</string>
     <string name="setcat_player_design_pillars">Pillars</string>
     <string name="setcat_player_design_expressive">Expressive</string>
+    <string name="setcat_player_design_lyric_stage">Lyric Stage</string>
     <string name="setcat_ai_gen_animation_style_label">AI Generation Animation</string>
     <string name="setcat_ai_gen_animation_style_desc">Choose the animation style for Daily Mix, Smart Mix, and AI Playlist generation</string>
     <string name="setcat_ai_gen_animation_default">Expressive Shapes (Default)</string>
