@@ -2590,6 +2590,11 @@ constructor(
         }
     }
 
+    val explicitContentCountryFlow: Flow<String?> =
+        dataStore.data.map { preferences ->
+            preferences[PreferencesKeys.CONTENT_COUNTRY]?.trim()?.takeIf { it.isNotEmpty() }
+        }.distinctUntilChanged()
+
     val contentCountryFlow: Flow<String> =
         dataStore.data.map { preferences ->
             preferences[PreferencesKeys.CONTENT_COUNTRY] ?: "US"

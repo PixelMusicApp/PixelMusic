@@ -203,6 +203,12 @@ class YtmEditionHooks @Inject constructor(
     ) {
         InnerTubeXPlayer.initialize(app)
         startupScope.launch(Dispatchers.IO) {
+            userPreferencesRepository.explicitContentCountryFlow.collect { explicitCountry ->
+                val resolvedGl = explicitCountry?.uppercase()?.takeIf { it.isNotBlank() && it != "AUTO" }
+                YouTube.locale = YouTube.locale.copy(gl = resolvedGl)
+            }
+        }
+        startupScope.launch(Dispatchers.IO) {
             runCatching {
                 val settings = datastoreRepository.settings.first()
                 val rawCookie = settings.cookies.toRawCookie()

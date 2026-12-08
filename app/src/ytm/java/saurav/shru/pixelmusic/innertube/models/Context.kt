@@ -29,7 +29,7 @@ data class Context(
         val deviceMake: String? = null,
         val deviceModel: String? = null,
         val androidSdkVersion: String? = null,
-        val gl: String,
+        val gl: String? = null,
         val hl: String,
         val visitorData: String?,
     )

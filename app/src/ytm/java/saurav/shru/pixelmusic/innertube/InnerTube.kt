@@ -53,9 +53,12 @@ import kotlin.io.encoding.ExperimentalEncodingApi
 class InnerTube {
     private var httpClient = createClient()
 
+    // Do not force gl from Locale.getDefault().country (most Android phones use en-US even outside the US,
+    // which forces US recommendations and overrides real IP/account geolocation). Leave gl = null by default
+    // so YouTube Music uses the user's real IP + Google Account region, matching the official YTM app.
     var locale = YouTubeLocale(
-        gl = if (Locale.getDefault().country == "IN") "IN" else Locale.getDefault().country,
-        hl = if (Locale.getDefault().country == "IN") "en-IN" else Locale.getDefault().toLanguageTag()
+        gl = null,
+        hl = Locale.getDefault().language.ifBlank { "en" }
     )
     @Volatile
     private var authState: PlaybackAuthState = PlaybackAuthState.EMPTY
@@ -605,6 +608,7 @@ class InnerTube {
         formData: BrowseBody.FormData? = null,
         setLogin: Boolean = false,
         forceAnonymous: Boolean = false,
+        localeOverride: YouTubeLocale? = null,
     ) = withRetry {
         httpClient.post("browse") {
             val finalSetLogin = if (forceAnonymous) false else (setLogin || useLoginForBrowse)
@@ -612,7 +616,7 @@ class InnerTube {
             setBody(
                 BrowseBody(
                     context = client.toContext(
-                        locale,
+                        localeOverride ?: locale,
                         if (forceAnonymous) null else visitorData,
                         if (finalSetLogin) authState.onBehalfOfUserId else null
                     ),

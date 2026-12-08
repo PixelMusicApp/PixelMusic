@@ -15,6 +15,6 @@ import kotlinx.serialization.Serializable
 
 @Serializable
 data class YouTubeLocale(
-    val gl: String, // geolocation
+    val gl: String? = null, // geolocation (null = let YouTube infer from IP & account)
     val hl: String, // host language
 )

@@ -1615,11 +1615,9 @@ suspend fun artist(browseId: String): Result<ArtistPage> = runCatching {
     }
 
     suspend fun getChartsPage(countryCode: String? = null, continuation: String? = null): Result<ChartsPage> = runCatching {
-        val originalLocale = innerTube.locale
         val effectiveRegion = countryCode?.takeIf { it.isNotBlank() } ?: "ZZ"
-        val effectiveGl = countryCode?.takeIf { it.isNotBlank() } ?: "US"
-        innerTube.locale = originalLocale.copy(gl = effectiveGl)
-        try {
+        val chartLocale = innerTube.locale.copy(gl = countryCode?.takeIf { it.isNotBlank() })
+        run {
             val chartFormData = saurav.shru.pixelmusic.innertube.models.body.BrowseBody.FormData(
                 selectedValues = listOf(effectiveRegion)
             )
@@ -1629,7 +1627,8 @@ suspend fun artist(browseId: String): Result<ArtistPage> = runCatching {
                 params = null,
                 continuation = continuation,
                 formData = chartFormData,
-                forceAnonymous = true
+                forceAnonymous = true,
+                localeOverride = chartLocale
             ).body<BrowseResponse>()
 
             var sections = parseChartsSections(response).toMutableList()
@@ -1640,7 +1639,8 @@ suspend fun artist(browseId: String): Result<ArtistPage> = runCatching {
                     params = "ggMGCgQIgAQ=",
                     continuation = null,
                     formData = chartFormData,
-                    forceAnonymous = true
+                    forceAnonymous = true,
+                    localeOverride = chartLocale
                 ).body<BrowseResponse>()
                 sections = parseChartsSections(response).toMutableList()
             }
@@ -1679,8 +1679,6 @@ suspend fun artist(browseId: String): Result<ArtistPage> = runCatching {
         } catch (e: Exception) {
             android.util.Log.e("YouTube", "Error fetching charts page", e)
             throw e
-        } finally {
-            innerTube.locale = originalLocale
         }
     }
 
