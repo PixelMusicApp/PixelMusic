@@ -398,13 +398,20 @@ class PlaylistViewModel @Inject constructor(
                             return@launch
                         }
 
+                        val accumulatedSongs = mutableListOf<Song>()
+                        val accumulatedSetIds = mutableListOf<String>()
                         val fetched = withContext(Dispatchers.IO) {
                             editionHooks.fetchYoutubePlaylistPageWithSetIds(playlistId) { title, thumbnail, songs, setIds ->
-                                musicRepository.insertYoutubeSongs(songs)
+                                if (songs.isNotEmpty()) {
+                                    musicRepository.insertYoutubeSongs(songs)
+                                    accumulatedSongs.addAll(songs)
+                                    accumulatedSetIds.addAll(setIds)
+                                }
+                                val allSongs = accumulatedSongs.distinctBy { it.id }
                                 val playlistModel = Playlist(
                                     id = playlistId,
                                     name = title,
-                                    songIds = songs.map { it.id },
+                                    songIds = allSongs.map { it.id },
                                     coverImageUri = thumbnail,
                                     source = "YOUTUBE"
                                 )
@@ -413,18 +420,18 @@ class PlaylistViewModel @Inject constructor(
                                     playlistPreferencesRepository.updatePlaylist(
                                         existing.copy(
                                             name = title,
-                                            songIds = songs.map { it.id },
+                                            songIds = allSongs.map { it.id },
                                             coverImageUri = thumbnail
                                         )
                                     )
                                 }
-                                currentPlaylistSetVideoIds = setIds
-                                remotePlaylistsCache[playlistId] = Pair(playlistModel, songs)
+                                currentPlaylistSetVideoIds = accumulatedSetIds.toList()
+                                remotePlaylistsCache[playlistId] = Pair(playlistModel, allSongs)
                                 withContext(Dispatchers.Main) {
                                     _uiState.update {
                                         it.copy(
                                             currentPlaylistDetails = playlistModel,
-                                            currentPlaylistSongs = songs,
+                                            currentPlaylistSongs = allSongs,
                                             playlistSongsOrderMode = PlaylistSongsOrderMode.Manual,
                                             isLoading = false,
                                             playlistNotFound = false

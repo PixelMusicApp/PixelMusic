@@ -340,7 +340,7 @@ class InnerTube {
                     context = client.toContext(
                         locale,
                         visitorData,
-                        if (finalSetLogin) (authState.onBehalfOfUserId ?: dataSyncId) else null
+                        if (finalSetLogin) authState.onBehalfOfUserId else null
                     ),
                     query = query,
                     params = params

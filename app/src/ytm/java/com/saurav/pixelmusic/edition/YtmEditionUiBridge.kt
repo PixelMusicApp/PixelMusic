@@ -45,6 +45,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import com.saurav.pixelmusic.presentation.screens.SmartMixScreen
 import com.saurav.pixelmusic.presentation.screens.YtmMixScreen
 
@@ -122,7 +124,25 @@ class YtmEditionUiBridge @Inject constructor() : EditionUiBridge {
                     onBackClick = { navController.popBackStack() }
                 )
             }
-            composable(Screen.Podcasts.route) {
+            composable(
+                route = Screen.Podcasts.route,
+                enterTransition = {
+                    slideInHorizontally(tween(280, easing = FastOutSlowInEasing)) { it / 3 } +
+                        fadeIn(tween(240, easing = FastOutSlowInEasing))
+                },
+                exitTransition = {
+                    slideOutHorizontally(tween(240, easing = FastOutSlowInEasing)) { -it / 6 } +
+                        fadeOut(tween(180))
+                },
+                popEnterTransition = {
+                    slideInHorizontally(tween(280, easing = FastOutSlowInEasing)) { -it / 6 } +
+                        fadeIn(tween(240, easing = FastOutSlowInEasing))
+                },
+                popExitTransition = {
+                    slideOutHorizontally(tween(240, easing = FastOutSlowInEasing)) { it / 3 } +
+                        fadeOut(tween(180))
+                }
+            ) {
                 PodcastsScreen(
                     navController = navController,
                     playerViewModel = playerViewModel,

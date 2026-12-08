@@ -208,6 +208,9 @@ class YtmEditionHooks @Inject constructor(
                 val rawCookie = settings.cookies.toRawCookie()
                 if (rawCookie.isNotBlank()) {
                     YouTube.cookie = rawCookie
+                    YouTube.useLoginForBrowse = true
+                } else {
+                    YouTube.useLoginForBrowse = false
                 }
                 if (settings.dataSyncId.isNotBlank()) {
                     YouTube.dataSyncId = settings.dataSyncId
@@ -841,6 +844,7 @@ class YtmEditionHooks @Inject constructor(
         }
 
         YouTube.cookie = cleanCookie.ifBlank { null }
+        YouTube.useLoginForBrowse = cleanCookie.isNotBlank()
         YouTube.dataSyncId = cleanDataSync
         YouTube.visitorData = cleanVisitorData
 
@@ -2034,6 +2038,7 @@ class YtmEditionHooks @Inject constructor(
         val slotDataSync = datastoreRepository.ytDataSyncId(slot).ifBlank { null }
         val slotVisitor = datastoreRepository.ytVisitorData(slot).ifBlank { null }
         YouTube.cookie = raw.ifBlank { null }
+        YouTube.useLoginForBrowse = raw.isNotBlank()
         YouTube.dataSyncId = slotDataSync
         YouTube.visitorData = slotVisitor
         if (raw.isNotBlank()) {
@@ -2070,6 +2075,7 @@ class YtmEditionHooks @Inject constructor(
         val slotDataSync = datastoreRepository.ytDataSyncId(activeSlot).ifBlank { null }
         val slotVisitor = datastoreRepository.ytVisitorData(activeSlot).ifBlank { null }
         YouTube.cookie = raw.ifBlank { null }
+        YouTube.useLoginForBrowse = raw.isNotBlank()
         YouTube.dataSyncId = slotDataSync
         YouTube.visitorData = slotVisitor
         if (raw.isNotBlank()) {

@@ -5,17 +5,26 @@
 package com.saurav.pixelmusic.presentation.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
@@ -75,6 +84,7 @@ private enum class PodcastHubTab(val label: String) {
 }
 
 private data class ExpandedPodcastSectionState(
+    val sectionKey: String,
     val title: String,
     val isEpisodeList: Boolean,
     val items: List<YTItem>,
@@ -115,7 +125,9 @@ fun PodcastsScreen(
         moreBrowseId: String? = null,
         moreParams: String? = null
     ) {
+        val key = "${title}_${isEpisodeList}_${moreBrowseId.orEmpty()}_${moreParams.orEmpty()}"
         expandedSection = ExpandedPodcastSectionState(
+            sectionKey = key,
             title = title,
             isEpisodeList = isEpisodeList,
             items = initialItems,
@@ -131,7 +143,7 @@ fun PodcastsScreen(
                     ).getOrNull()?.items?.flatMap { it.items }.orEmpty()
                 }
                 expandedSection = expandedSection?.let { current ->
-                    if (current.title == title) {
+                    if (current.sectionKey == key) {
                         val merged = (fetched + current.items).distinctBy { it.id }
                         current.copy(items = merged, isLoadingMore = false)
                     } else {
@@ -205,93 +217,121 @@ fun PodcastsScreen(
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
-    // Drill-down view: Popular shows (2-column grid) or Popular episodes (vertical 16:9 list)
-    val currentExpanded = expandedSection
-    if (currentExpanded != null) {
-        Scaffold(
-            modifier = Modifier.fillMaxSize(),
-            containerColor = MaterialTheme.colorScheme.background,
-            topBar = {
-                TopAppBar(
-                    title = {
-                        Text(
-                            text = currentExpanded.title,
-                            fontFamily = GoogleSansRounded,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    },
-                    navigationIcon = {
-                        IconButton(onClick = { expandedSection = null }) {
-                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
-                        }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.background
+    // Smooth directional page navigation between the main Podcasts hub and drill-down views
+    AnimatedContent(
+        targetState = expandedSection,
+        transitionSpec = {
+            if (targetState != null && initialState == null) {
+                (slideInHorizontally(tween(260, easing = FastOutSlowInEasing)) { it / 3 } +
+                    fadeIn(tween(220, easing = FastOutSlowInEasing)))
+                    .togetherWith(
+                        slideOutHorizontally(tween(240, easing = FastOutSlowInEasing)) { -it / 6 } +
+                            fadeOut(tween(180))
                     )
-                )
+            } else if (targetState == null && initialState != null) {
+                (slideInHorizontally(tween(260, easing = FastOutSlowInEasing)) { -it / 6 } +
+                    fadeIn(tween(220, easing = FastOutSlowInEasing)))
+                    .togetherWith(
+                        slideOutHorizontally(tween(240, easing = FastOutSlowInEasing)) { it / 3 } +
+                            fadeOut(tween(180))
+                    )
+            } else {
+                fadeIn(tween(200)).togetherWith(fadeOut(tween(160)))
             }
-        ) { innerPadding ->
-            if (currentExpanded.isEpisodeList) {
-                val episodes = currentExpanded.items.filterIsInstance<SongItem>()
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(innerPadding),
-                    contentPadding = PaddingValues(
-                        top = 8.dp,
-                        bottom = navBarBottom + MiniPlayerHeight + 32.dp
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(18.dp)
-                ) {
-                    if (currentExpanded.isLoadingMore) {
-                        item(key = "expanded_loading") {
-                            LinearProgressIndicator(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp)
+        },
+        contentKey = { it?.sectionKey ?: "hub" },
+        label = "podcasts_navigation"
+    ) { currentExpanded ->
+        if (currentExpanded != null) {
+            Scaffold(
+                modifier = Modifier.fillMaxSize(),
+                containerColor = MaterialTheme.colorScheme.background,
+                topBar = {
+                    TopAppBar(
+                        title = {
+                            Text(
+                                text = currentExpanded.title,
+                                fontFamily = GoogleSansRounded,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        navigationIcon = {
+                            IconButton(onClick = { expandedSection = null }) {
+                                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                            }
+                        },
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = MaterialTheme.colorScheme.background
+                        )
+                    )
+                }
+            ) { innerPadding ->
+                if (currentExpanded.isEpisodeList) {
+                    val episodes = currentExpanded.items.filterIsInstance<SongItem>()
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(innerPadding),
+                        contentPadding = PaddingValues(
+                            top = 8.dp,
+                            bottom = navBarBottom + MiniPlayerHeight + 32.dp
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(18.dp)
+                    ) {
+                        if (currentExpanded.isLoadingMore) {
+                            item(key = "expanded_loading") {
+                                LinearProgressIndicator(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp)
+                                )
+                            }
+                        }
+                        items(episodes, key = { "exp_ep_${it.id}" }) { episode ->
+                            PodcastEpisodeFullWidthCard(
+                                episode = episode,
+                                contextEpisodes = episodes,
+                                queueName = currentExpanded.title,
+                                playerViewModel = playerViewModel
                             )
                         }
                     }
-                    items(episodes, key = { "exp_ep_${it.id}" }) { episode ->
-                        PodcastEpisodeFullWidthCard(
-                            episode = episode,
-                            contextEpisodes = episodes,
-                            queueName = currentExpanded.title,
-                            playerViewModel = playerViewModel
-                        )
-                    }
-                }
-            } else {
-                val shows = currentExpanded.items.filterIsInstance<PlaylistItem>()
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(2),
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(innerPadding),
-                    contentPadding = PaddingValues(
-                        start = 16.dp,
-                        end = 16.dp,
-                        top = 8.dp,
-                        bottom = navBarBottom + MiniPlayerHeight + 32.dp
-                    ),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(18.dp)
-                ) {
-                    items(shows, key = { "exp_show_${it.id}" }) { show ->
-                        PodcastShowGridCard(show = show, navController = navController)
+                } else {
+                    val shows = currentExpanded.items.filterIsInstance<PlaylistItem>()
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(2),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(innerPadding),
+                        contentPadding = PaddingValues(
+                            start = 16.dp,
+                            end = 16.dp,
+                            top = 8.dp,
+                            bottom = navBarBottom + MiniPlayerHeight + 32.dp
+                        ),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(18.dp)
+                    ) {
+                        if (currentExpanded.isLoadingMore) {
+                            item(key = "expanded_grid_loading", span = { GridItemSpan(maxLineSpan) }) {
+                                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                            }
+                        }
+                        items(shows, key = { "exp_show_${it.id}" }) { show ->
+                            PodcastShowGridCard(show = show, navController = navController)
+                        }
                     }
                 }
             }
+            return@AnimatedContent
         }
-        return
-    }
 
-    Scaffold(
-        modifier = Modifier.fillMaxSize(),
-        containerColor = MaterialTheme.colorScheme.background
-    ) { innerPadding ->
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            containerColor = MaterialTheme.colorScheme.background
+        ) { innerPadding ->
         PullToRefreshBox(
             isRefreshing = isRefreshing,
             onRefresh = { loadPodcasts(refresh = true) },
@@ -476,6 +516,14 @@ fun PodcastsScreen(
                                     )
                                 }
                             }
+                            if (searchedShows.isEmpty() && searchedEpisodes.isEmpty()) {
+                                item(key = "search_empty") {
+                                    PodcastEmptyStateCard(
+                                        title = "No matching podcasts",
+                                        message = "No shows or episodes found for \"${searchQuery.trim()}\"."
+                                    )
+                                }
+                            }
                         }
                     } else if (page != null) {
                         val showLibrary = selectedTab == PodcastHubTab.ALL || selectedTab == PodcastHubTab.YOUR_LIBRARY
@@ -526,15 +574,13 @@ fun PodcastsScreen(
 
                         if (selectedTab == PodcastHubTab.YOUR_LIBRARY && page.savedShows.isEmpty() && page.savedEpisodes.isEmpty()) {
                             item(key = "empty_library_podcasts") {
-                                Text(
-                                    text = if (YouTube.hasLoginCookie()) {
-                                        "No saved podcasts or episodes in your YouTube Music library yet."
+                                PodcastEmptyStateCard(
+                                    title = "Your podcast library is empty",
+                                    message = if (YouTube.hasLoginCookie()) {
+                                        "Save shows or episodes in YouTube Music and they will appear here."
                                     } else {
-                                        "Sign in with your YouTube Music account in Settings to view your saved shows and episodes."
-                                    },
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)
+                                        "Sign in with your YouTube Music account in Settings to see your personalized podcasts and saved library."
+                                    }
                                 )
                             }
                         }
@@ -559,13 +605,15 @@ fun PodcastsScreen(
                                 val secChannels = section.items.filterIsInstance<ArtistItem>()
                                 val secTitle = section.title
 
+                                val isMixedShelf = secShows.isNotEmpty() && secEpisodes.isNotEmpty()
                                 if (secShows.isNotEmpty()) {
+                                    val showHeaderTitle = if (isMixedShelf) "$secTitle · Shows" else secTitle
                                     item(key = "sec_shows_h_$idx") {
                                         PodcastSectionHeader(
-                                            title = secTitle,
+                                            title = showHeaderTitle,
                                             onSeeAllClick = {
                                                 openExpandedSection(
-                                                    title = secTitle,
+                                                    title = showHeaderTitle,
                                                     initialItems = secShows,
                                                     isEpisodeList = false,
                                                     moreBrowseId = section.moreBrowseId,
@@ -579,12 +627,13 @@ fun PodcastsScreen(
                                     }
                                 }
                                 if (secEpisodes.isNotEmpty()) {
+                                    val epHeaderTitle = if (isMixedShelf) "$secTitle · Episodes" else secTitle
                                     item(key = "sec_eps_h_$idx") {
                                         PodcastSectionHeader(
-                                            title = secTitle,
+                                            title = epHeaderTitle,
                                             onSeeAllClick = {
                                                 openExpandedSection(
-                                                    title = secTitle,
+                                                    title = epHeaderTitle,
                                                     initialItems = secEpisodes,
                                                     isEpisodeList = true,
                                                     moreBrowseId = section.moreBrowseId,
@@ -596,7 +645,7 @@ fun PodcastsScreen(
                                     item(key = "sec_eps_c_$idx") {
                                         PodcastEpisodesCarousel(
                                             episodes = secEpisodes,
-                                            queueName = secTitle,
+                                            queueName = epHeaderTitle,
                                             playerViewModel = playerViewModel
                                         )
                                     }
@@ -613,12 +662,37 @@ fun PodcastsScreen(
                         }
 
                         // 4. Podcast Channels Tab
-                        if (showChannels && page.channels.isNotEmpty()) {
-                            item(key = "channels_header") {
-                                PodcastSectionHeader(title = "Podcast channels")
+                        if (showChannels) {
+                            if (page.channels.isNotEmpty()) {
+                                item(key = "channels_header") {
+                                    PodcastSectionHeader(title = "Podcast channels")
+                                }
+                                item(key = "channels_carousel") {
+                                    PodcastChannelsCarousel(page.channels, navController)
+                                }
+                            } else {
+                                item(key = "empty_channels_podcasts") {
+                                    PodcastEmptyStateCard(
+                                        title = "No podcast channels yet",
+                                        message = "Channels from your saved and recommended shows will appear here."
+                                    )
+                                }
                             }
-                            item(key = "channels_carousel") {
-                                PodcastChannelsCarousel(page.channels, navController)
+                        }
+
+                        if (selectedTab == PodcastHubTab.ALL &&
+                            page.savedShows.isEmpty() &&
+                            page.savedEpisodes.isEmpty() &&
+                            page.sections.isEmpty() &&
+                            page.browseSections.isEmpty() &&
+                            page.categories.isEmpty()
+                        ) {
+                            item(key = "empty_all_podcasts") {
+                                PodcastEmptyStateCard(
+                                    title = "Couldn't load podcasts",
+                                    message = "Pull down or tap retry to refresh your YouTube Music podcasts feed.",
+                                    onRetry = { loadPodcasts(refresh = true) }
+                                )
                             }
                         }
 
@@ -667,6 +741,48 @@ fun PodcastsScreen(
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+    }
+}
+
+@Composable
+private fun PodcastEmptyStateCard(
+    title: String,
+    message: String,
+    onRetry: (() -> Unit)? = null
+) {
+    Surface(
+        shape = AbsoluteSmoothCornerShape(20.dp, 60),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 22.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                text = title,
+                fontFamily = GoogleSansRounded,
+                fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            if (onRetry != null) {
+                Spacer(modifier = Modifier.height(6.dp))
+                FilledTonalButton(onClick = onRetry, shape = CircleShape) {
+                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Retry", fontFamily = GoogleSansRounded, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
