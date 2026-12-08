@@ -19,10 +19,12 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -47,21 +49,17 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FloatingActionButtonMenu
 import androidx.compose.material3.FloatingActionButtonMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.ToggleFloatingActionButton
-import androidx.compose.material3.ToggleFloatingActionButtonDefaults
-import androidx.compose.material3.ToggleFloatingActionButtonDefaults.animateIcon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -75,7 +73,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
@@ -313,7 +310,7 @@ fun HomeShuffleFab(
         }
 
         if (fabMode == FabMode.LIBRARY_NEW && libraryActions.isNotEmpty()) {
-            // Official Material 3 Expressive FloatingActionButtonMenu + ToggleFloatingActionButton
+            // Official Material 3 Expressive FloatingActionButtonMenu with custom morphing "+ New" pill -> circle "X" button
             FloatingActionButtonMenu(
                 expanded = isLibraryMenuExpanded,
                 modifier = Modifier
@@ -323,31 +320,72 @@ fun HomeShuffleFab(
                         end = (dynamicEndPadding - 16.dp).coerceAtLeast(0.dp)
                     ),
                 button = {
-                    ToggleFloatingActionButton(
-                        checked = isLibraryMenuExpanded,
-                        onCheckedChange = { checked ->
+                    val interactionSource = remember { MutableInteractionSource() }
+                    val isPressed by interactionSource.collectIsPressedAsState()
+                    val pressScale by animateFloatAsState(
+                        targetValue = if (isPressed) 0.94f else 1f,
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioNoBouncy,
+                            stiffness = Spring.StiffnessMedium
+                        ),
+                        label = "libraryFabPressScale"
+                    )
+
+                    Surface(
+                        onClick = {
                             if (isVisible) {
                                 hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                isLibraryMenuExpanded = checked
+                                isLibraryMenuExpanded = !isLibraryMenuExpanded
                             }
                         },
-                        containerColor = ToggleFloatingActionButtonDefaults.containerColor(),
-                        containerSize = if (navBarCompactMode) {
-                            ToggleFloatingActionButtonDefaults.containerSize()
-                        } else {
-                            ToggleFloatingActionButtonDefaults.containerSizeMedium()
-                        }
+                        interactionSource = interactionSource,
+                        shape = CircleShape,
+                        color = animatedContainerColor,
+                        contentColor = animatedContentColor,
+                        shadowElevation = 6.dp,
+                        modifier = Modifier
+                            .width(animatedMorphWidth)
+                            .height(circleSize)
+                            .graphicsLayer {
+                                scaleX = pressScale
+                                scaleY = pressScale
+                            }
                     ) {
-                        val iconVector by remember {
-                            derivedStateOf {
-                                if (checkedProgress > 0.5f) Icons.Rounded.Close else Icons.Rounded.Add
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Add,
+                                contentDescription = if (isLibraryMenuExpanded) "Close" else "New",
+                                tint = animatedContentColor,
+                                modifier = Modifier
+                                    .size(if (navBarCompactMode) 24.dp else 26.dp)
+                                    .graphicsLayer { rotationZ = plusRotation }
+                            )
+                            AnimatedVisibility(
+                                visible = !isLibraryMenuExpanded,
+                                enter = fadeIn(tween(180)) + expandHorizontally(
+                                    animationSpec = tween(220, easing = FastOutSlowInEasing)
+                                ),
+                                exit = fadeOut(tween(110)) + shrinkHorizontally(
+                                    animationSpec = tween(180, easing = FastOutSlowInEasing)
+                                )
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "New",
+                                        color = animatedContentColor,
+                                        fontFamily = GoogleSansRounded,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 15.sp,
+                                        maxLines = 1
+                                    )
+                                }
                             }
                         }
-                        Icon(
-                            painter = rememberVectorPainter(iconVector),
-                            contentDescription = if (isLibraryMenuExpanded) "Close" else "New",
-                            modifier = Modifier.animateIcon({ checkedProgress })
-                        )
                     }
                 }
             ) {
