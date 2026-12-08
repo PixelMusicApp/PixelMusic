@@ -2579,6 +2579,14 @@ constructor(
         }
     }
 
+    suspend fun subscribeArtists(artistIds: Collection<String>) {
+        if (artistIds.isEmpty()) return
+        dataStore.edit { preferences ->
+            val current = preferences[PreferencesKeys.SUBSCRIBED_ARTIST_IDS] ?: emptySet()
+            preferences[PreferencesKeys.SUBSCRIBED_ARTIST_IDS] = current + artistIds
+        }
+    }
+
     val contentLanguageFlow: Flow<String> =
         dataStore.data.map { preferences ->
             preferences[PreferencesKeys.CONTENT_LANGUAGE] ?: "en"

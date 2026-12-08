@@ -202,34 +202,6 @@ internal fun android.graphics.Canvas.drawGlassNode(node: Any) {
 }
 
 fun Modifier.glassRoot(state: GlassState, isActive: () -> Boolean = { true }): Modifier = this
-    .onGloballyPositioned { state.rootPosition = it.positionInWindow() }
-    .drawWithCache {
-        val width = size.width.toInt()
-        val height = size.height.toInt()
-        val node: Any? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && width > 0 && height > 0) {
-            glassNodeFor(state.renderNode, width, height)
-        } else null
-        state.renderNode = node
-
-        onDrawWithContent {
-            val drawContextCanvas = drawContext.canvas
-            if (node != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && isActive()) {
-                val nativeCanvas = glassNodeBeginRecording(node)
-                drawContext.canvas = ComposeCanvas(nativeCanvas)
-                try {
-                    drawContent()
-                } finally {
-                    drawContext.canvas = drawContextCanvas
-                    glassNodeEndRecording(node)
-                }
-                if (glassNodeHasContent(node)) {
-                    drawIntoCanvas { it.nativeCanvas.drawGlassNode(node) }
-                }
-            } else {
-                drawContent()
-            }
-        }
-    }
 
 internal fun glassDownscale(effectiveRadius: Float, low: Boolean = false): Int = when {
     effectiveRadius >= 20f -> 4
@@ -809,35 +781,20 @@ fun ProgressiveHeaderBackdrop(
     val clamped = alpha.coerceIn(0f, 1f)
     if (clamped <= 0.01f) return
     val scrimFactor = scrimColor.alpha
+    if (scrimFactor <= 0.01f) return
     Box(
-        modifier = modifier.graphicsLayer { this.alpha = clamped }
-    ) {
-        if (glassState != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            ProgressiveGlassBackground(
-                state = glassState,
-                maxBlurRadius = { maxBlurRadius * clamped },
-                foundationColor = if (scrimFactor > 0.01f) scrimColor.copy(alpha = 0.55f * scrimFactor) else null,
-                direction = BlurDirection.BottomToTop,
-                steps = 3,
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
-        if (scrimFactor > 0.01f) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .drawWithCache {
-                        val gradient = Brush.verticalGradient(
-                            0f to scrimColor.copy(alpha = 0.92f * scrimFactor),
-                            0.32f to scrimColor.copy(alpha = 0.62f * scrimFactor),
-                            0.68f to scrimColor.copy(alpha = 0.24f * scrimFactor),
-                            1f to Color.Transparent,
-                        )
-                        onDrawBehind { drawRect(brush = gradient) }
-                    }
-            )
-        }
-    }
+        modifier = modifier
+            .graphicsLayer { this.alpha = clamped }
+            .drawWithCache {
+                val gradient = Brush.verticalGradient(
+                    0f to scrimColor.copy(alpha = 0.96f * scrimFactor),
+                    0.40f to scrimColor.copy(alpha = 0.78f * scrimFactor),
+                    0.75f to scrimColor.copy(alpha = 0.34f * scrimFactor),
+                    1f to Color.Transparent,
+                )
+                onDrawBehind { drawRect(brush = gradient) }
+            }
+    )
 }
 
 @Composable

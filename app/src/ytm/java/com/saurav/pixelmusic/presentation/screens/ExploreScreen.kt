@@ -1692,8 +1692,9 @@ private fun ChartsPodiumAndRankedDeck(
                                     .fillMaxSize()
                                     .clip(AbsoluteSmoothCornerShape(16.dp, 60))
                             )
+                            val rankBadgeShape = remember { ExpressiveHarmonicShape(lobes1 = 8, amp1 = 0.08f) }
                             Surface(
-                                shape = ExpressiveHarmonicShape(lobes1 = 8, amp1 = 0.08f),
+                                shape = rankBadgeShape,
                                 color = colorScheme.primary,
                                 modifier = Modifier
                                     .padding(8.dp)
@@ -3768,26 +3769,6 @@ fun AnimatedSparklesIconButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val infiniteTransition = rememberInfiniteTransition(label = "sparkle_animation")
-    val scale by infiniteTransition.animateFloat(
-        initialValue = 0.92f,
-        targetValue = 1.08f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1200, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "sparkle_scale"
-    )
-    val rotation by infiniteTransition.animateFloat(
-        initialValue = -12f,
-        targetValue = 12f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1800, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "sparkle_rotation"
-    )
-
     val colors = MaterialTheme.colorScheme
     val gradientBrush = remember(colors) {
         Brush.linearGradient(
@@ -3798,11 +3779,6 @@ fun AnimatedSparklesIconButton(
     Box(
         modifier = modifier
             .size(44.dp)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-                rotationZ = rotation
-            }
             .clip(CircleShape)
             .background(gradientBrush)
             .clickable(onClick = onClick),

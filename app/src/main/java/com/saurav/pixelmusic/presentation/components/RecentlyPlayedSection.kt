@@ -260,36 +260,23 @@ private fun RecentlyPlayedPill(
     onClick: () -> Unit,
     onMoreOptionsClick: ((Song) -> Unit)? = null
 ) {
-    val isDark = LocalPixelMusicDarkTheme.current
     val isBwTheme = LocalIsBlackAndWhiteTheme.current
-    val albumColorSchemeState by remember(item.song.albumArtUriString, themeStateHolder) {
-        themeStateHolder.getAlbumColorSchemeFlow(item.song.albumArtUriString.orEmpty())
-    }.collectAsStateWithLifecycle()
-
-    val albumColorScheme = remember(albumColorSchemeState, isDark, isBwTheme) {
-        if (isBwTheme) null
-        else albumColorSchemeState?.let { if (isDark) it.dark else it.light }
-    }
-
-    val fallbackContainer = if (isCurrentSong) {
+    // Use solid Material 3 tonal surfaces instead of eagerly decoding 15 album bitmaps for palette extraction on Home
+    val targetContainerColor = if (isCurrentSong) {
         MaterialTheme.colorScheme.primaryContainer
     } else {
-        if (isBwTheme) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainer
+        if (isBwTheme) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainerHigh
     }
-    val fallbackTitle = if (isCurrentSong) {
+    val targetTitleColor = if (isCurrentSong) {
         MaterialTheme.colorScheme.onPrimaryContainer
     } else {
         MaterialTheme.colorScheme.onSurface
     }
-    val fallbackArtist = if (isCurrentSong) {
+    val targetArtistColor = if (isCurrentSong) {
         MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.80f)
     } else {
         MaterialTheme.colorScheme.onSurfaceVariant
     }
-
-    val targetContainerColor = if (isBwTheme) fallbackContainer else (albumColorScheme?.primaryContainer ?: fallbackContainer)
-    val targetTitleColor = if (isBwTheme) fallbackTitle else (albumColorScheme?.onPrimaryContainer ?: fallbackTitle)
-    val targetArtistColor = if (isBwTheme) fallbackArtist else (albumColorScheme?.onPrimaryContainer?.copy(alpha = 0.80f) ?: fallbackArtist)
 
     // The corner radius only changes slightly if it's the actively playing song
     val animatedCorner by animateDpAsState(

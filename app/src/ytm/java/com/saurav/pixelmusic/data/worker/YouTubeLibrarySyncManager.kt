@@ -1,11 +1,13 @@
 package com.saurav.pixelmusic.data.worker
 
 import android.content.Context
+import androidx.room.withTransaction
 import com.saurav.pixelmusic.data.database.AlbumEntity
 import com.saurav.pixelmusic.data.database.ArtistEntity
 import com.saurav.pixelmusic.data.database.FavoritesDao
 import com.saurav.pixelmusic.data.database.FavoritesEntity
 import com.saurav.pixelmusic.data.database.MusicDao
+import com.saurav.pixelmusic.data.database.PixelMusicDatabase
 import com.saurav.pixelmusic.data.database.youtube.AppDatabase
 import com.saurav.pixelmusic.data.model.youtube.PlaylistInfo
 import com.saurav.pixelmusic.data.preferences.UserPreferencesRepository
@@ -38,6 +40,7 @@ import kotlin.math.absoluteValue
 @Singleton
 class YouTubeLibrarySyncManager @Inject constructor(
     @ApplicationContext private val context: Context,
+    private val pixelMusicDatabase: PixelMusicDatabase,
     private val musicDao: MusicDao,
     private val favoritesDao: FavoritesDao,
     private val musicRepository: MusicRepository,
@@ -149,26 +152,27 @@ class YouTubeLibrarySyncManager @Inject constructor(
             )
         }
 
-        // Upsert (updates existing artist rows with fresh imageUrl, channelId, and inLibrary = true)
-        if (entities.isNotEmpty()) {
-            musicDao.insertArtists(entities)
-        }
-
-        // Reconcile membership: clear in_library for all YT artists, then re-mark the active set
-        musicDao.clearAllYoutubeArtistsInLibrary()
         val activeIds = entities.map { it.id }.distinct()
-        activeIds.chunked(SQL_CHUNK_SIZE).forEach { chunk ->
-            musicDao.markArtistsInLibrary(chunk)
-        }
-
-        // Keep subscribedArtistIdsFlow aligned with the account
-        dedupedArtists.forEach { item ->
-            val numericId = ytArtistId(item.title).toString()
-            userPreferencesRepository.subscribeArtist(numericId, true)
-            if (item.id.isNotBlank()) {
-                userPreferencesRepository.subscribeArtist(item.id, true)
+        pixelMusicDatabase.withTransaction {
+            if (entities.isNotEmpty()) {
+                musicDao.insertArtists(entities)
+            }
+            musicDao.clearAllYoutubeArtistsInLibrary()
+            activeIds.chunked(SQL_CHUNK_SIZE).forEach { chunk ->
+                musicDao.markArtistsInLibrary(chunk)
             }
         }
+
+        // Batch subscribed artist IDs into a single DataStore write instead of per-artist writes
+        val subscribedIds = buildSet(dedupedArtists.size * 2) {
+            dedupedArtists.forEach { item ->
+                add(ytArtistId(item.title).toString())
+                if (item.id.isNotBlank()) {
+                    add(item.id)
+                }
+            }
+        }
+        userPreferencesRepository.subscribeArtists(subscribedIds)
 
         Timber.tag(TAG).d("Reconciled ${activeIds.size} subscribed artists in DB")
         if (emitBeacon) {
@@ -239,38 +243,40 @@ class YouTubeLibrarySyncManager @Inject constructor(
         val likedNumericIds = likedItems.map { ytSongId(it.id) }.distinct()
         val libraryNumericIds = libraryItems.map { ytSongId(it.id) }.distinct()
 
-        // Reconcile favorites (only when LM succeeded)
-        if (lmSucceeded) {
-            val baseTimestamp = System.currentTimeMillis()
-            val favoriteEntities = likedNumericIds.mapIndexed { index, numericId ->
-                FavoritesEntity(
-                    songId = numericId,
-                    isFavorite = true,
-                    timestamp = baseTimestamp - index
-                )
-            }
-            favoritesDao.deleteAllYoutubeFavorites()
-            if (favoriteEntities.isNotEmpty()) {
-                favoriteEntities.chunked(SQL_CHUNK_SIZE).forEach { chunk ->
-                    favoritesDao.insertAll(chunk)
+        val allAccountLibrarySongIds = (likedNumericIds + libraryNumericIds).distinct()
+        pixelMusicDatabase.withTransaction {
+            // Reconcile favorites (only when LM succeeded)
+            if (lmSucceeded) {
+                val baseTimestamp = System.currentTimeMillis()
+                val favoriteEntities = likedNumericIds.mapIndexed { index, numericId ->
+                    FavoritesEntity(
+                        songId = numericId,
+                        isFavorite = true,
+                        timestamp = baseTimestamp - index
+                    )
+                }
+                favoritesDao.deleteAllYoutubeFavorites()
+                if (favoriteEntities.isNotEmpty()) {
+                    favoriteEntities.chunked(SQL_CHUNK_SIZE).forEach { chunk ->
+                        favoritesDao.insertAll(chunk)
+                    }
+                }
+                musicDao.clearAllYoutubeSongsFavoriteFlag()
+                likedNumericIds.chunked(SQL_CHUNK_SIZE).forEach { chunk ->
+                    musicDao.markSongsFavoriteFlag(chunk)
                 }
             }
-            musicDao.clearAllYoutubeSongsFavoriteFlag()
-            likedNumericIds.chunked(SQL_CHUNK_SIZE).forEach { chunk ->
-                musicDao.markSongsFavoriteFlag(chunk)
-            }
-            Timber.tag(TAG).d("Reconciled ${likedNumericIds.size} liked songs in DB")
-        }
 
-        // Reconcile in_library membership for songs
-        // Note: if both corpora succeeded, we know the exact account library set;
-        // if only one succeeded, still mark fetched items in_library = 1 without wiping the other corpus.
-        val allAccountLibrarySongIds = (likedNumericIds + libraryNumericIds).distinct()
-        if (lmSucceeded || libSucceeded) {
-            musicDao.clearAllYoutubeSongsInLibrary()
+            // Reconcile in_library membership for songs
+            if (lmSucceeded || libSucceeded) {
+                musicDao.clearAllYoutubeSongsInLibrary()
+            }
+            allAccountLibrarySongIds.chunked(SQL_CHUNK_SIZE).forEach { chunk ->
+                musicDao.markSongsInLibrary(chunk)
+            }
         }
-        allAccountLibrarySongIds.chunked(SQL_CHUNK_SIZE).forEach { chunk ->
-            musicDao.markSongsInLibrary(chunk)
+        if (lmSucceeded) {
+            Timber.tag(TAG).d("Reconciled ${likedNumericIds.size} liked songs in DB")
         }
         Timber.tag(TAG).d("Reconciled ${allAccountLibrarySongIds.size} total library songs (LM=${likedNumericIds.size}, Library=${libraryNumericIds.size})")
         if (emitBeacon && (lmSucceeded || libSucceeded)) {
@@ -323,13 +329,15 @@ class YouTubeLibrarySyncManager @Inject constructor(
             )
         }
 
-        if (entities.isNotEmpty()) {
-            musicDao.insertAlbums(entities)
-        }
-        musicDao.clearAllYoutubeAlbumsInLibrary()
         val activeIds = entities.map { it.id }.distinct()
-        activeIds.chunked(SQL_CHUNK_SIZE).forEach { chunk ->
-            musicDao.markAlbumsInLibrary(chunk)
+        pixelMusicDatabase.withTransaction {
+            if (entities.isNotEmpty()) {
+                musicDao.insertAlbums(entities)
+            }
+            musicDao.clearAllYoutubeAlbumsInLibrary()
+            activeIds.chunked(SQL_CHUNK_SIZE).forEach { chunk ->
+                musicDao.markAlbumsInLibrary(chunk)
+            }
         }
         Timber.tag(TAG).d("Reconciled ${activeIds.size} saved albums in DB")
         if (emitBeacon) {
@@ -415,8 +423,10 @@ class YouTubeLibrarySyncManager @Inject constructor(
             }
         }
 
-        // Hydrate tracks for each synced playlist so song counts & contents appear immediately
+        // Hydrate tracks for each synced playlist and batch native song inserts once at the end
+        // to avoid triggering full-library Room invalidations on every playlist.
         val songDataSource = AppDatabase.getInstance(context).songRepository()
+        val allPlaylistNativeSongs = mutableListOf<com.saurav.pixelmusic.data.model.Song>()
         activeCleanIds.forEach { cleanId ->
             runCatching {
                 val page = YouTube.playlist(cleanId).getOrNull() ?: return@runCatching
@@ -432,7 +442,7 @@ class YouTubeLibrarySyncManager @Inject constructor(
                 }
                 val nativeSongs = allSongItems.map { it.toNativeSong() }
                 if (nativeSongs.isNotEmpty()) {
-                    musicRepository.insertYoutubeSongs(nativeSongs)
+                    allPlaylistNativeSongs += nativeSongs
                 }
                 val ytSongs = nativeSongs.map { s ->
                     com.saurav.pixelmusic.data.model.youtube.Song(
@@ -464,6 +474,9 @@ class YouTubeLibrarySyncManager @Inject constructor(
                     )
                 }
             }
+        }
+        if (allPlaylistNativeSongs.isNotEmpty()) {
+            musicRepository.insertYoutubeSongs(allPlaylistNativeSongs.distinctBy { it.id })
         }
 
         Timber.tag(TAG).d("Reconciled & hydrated ${activeCleanIds.size} library playlists & podcasts")

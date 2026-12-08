@@ -38,7 +38,23 @@ val LocalMotionBlurIntensity = compositionLocalOf { 1f }
  * Whether motion blur is enabled globally. Provided at the app root from user
  * preferences; screens without direct SettingsViewModel access can use this.
  */
-val LocalMotionBlurEnabled = compositionLocalOf { true }
+val LocalMotionBlurEnabled = compositionLocalOf { false }
+
+private fun getCachedBlurEffect(
+    cache: MutableMap<Int, androidx.compose.ui.graphics.RenderEffect>,
+    radius: Float,
+    isHorizontal: Boolean
+): androidx.compose.ui.graphics.RenderEffect? {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || radius <= 0.5f) return null
+    val bucket = (radius * 2f).toInt().coerceIn(1, 100)
+    val key = if (isHorizontal) bucket else -bucket
+    return cache.getOrPut(key) {
+        val r = bucket / 2f
+        val blurX = if (isHorizontal) r else 0.1f
+        val blurY = if (isHorizontal) 0.1f else r
+        RenderEffect.createBlurEffect(blurX, blurY, Shader.TileMode.DECAL).asComposeRenderEffect()
+    }
+}
 
 /**
  * Modifier that applies a dynamic vertical or horizontal blur based on scroll speed.
@@ -62,6 +78,7 @@ fun Modifier.scrollMotionBlur(
     var previousPosition by remember { mutableIntStateOf(scrollState.value) }
     var previousTime by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val blurRadius = remember { Animatable(0f) }
+    val effectCache = remember { HashMap<Int, androidx.compose.ui.graphics.RenderEffect>(32) }
 
     LaunchedEffect(scrollState) {
         snapshotFlow { scrollState.value }.collectLatest { currentPosition ->
@@ -92,18 +109,7 @@ fun Modifier.scrollMotionBlur(
     }
 
     this.graphicsLayer {
-        val radius = blurRadius.value
-        if (radius > 0.5f) {
-            val blurX = if (isHorizontal) radius else 0.1f
-            val blurY = if (isHorizontal) 0.1f else radius
-            renderEffect = RenderEffect.createBlurEffect(
-                blurX,
-                blurY,
-                Shader.TileMode.DECAL
-            ).asComposeRenderEffect()
-        } else {
-            renderEffect = null
-        }
+        renderEffect = getCachedBlurEffect(effectCache, blurRadius.value, isHorizontal)
     }
 }
 
@@ -130,6 +136,7 @@ fun Modifier.scrollMotionBlur(
     var previousOffset by remember { mutableIntStateOf(lazyListState.firstVisibleItemScrollOffset) }
     var previousTime by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val blurRadius = remember { Animatable(0f) }
+    val effectCache = remember { HashMap<Int, androidx.compose.ui.graphics.RenderEffect>(32) }
 
     LaunchedEffect(lazyListState) {
         snapshotFlow {
@@ -168,18 +175,7 @@ fun Modifier.scrollMotionBlur(
     }
 
     this.graphicsLayer {
-        val radius = blurRadius.value
-        if (radius > 0.5f) {
-            val blurX = if (isHorizontal) radius else 0.1f
-            val blurY = if (isHorizontal) 0.1f else radius
-            renderEffect = RenderEffect.createBlurEffect(
-                blurX,
-                blurY,
-                Shader.TileMode.DECAL
-            ).asComposeRenderEffect()
-        } else {
-            renderEffect = null
-        }
+        renderEffect = getCachedBlurEffect(effectCache, blurRadius.value, isHorizontal)
     }
 }
 
@@ -205,6 +201,7 @@ fun Modifier.scrollMotionBlur(
     var previousOffset by remember { mutableIntStateOf(gridState.firstVisibleItemScrollOffset) }
     var previousTime by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val blurRadius = remember { Animatable(0f) }
+    val effectCache = remember { HashMap<Int, androidx.compose.ui.graphics.RenderEffect>(32) }
 
     LaunchedEffect(gridState) {
         snapshotFlow {
@@ -241,16 +238,7 @@ fun Modifier.scrollMotionBlur(
     }
 
     this.graphicsLayer {
-        val radius = blurRadius.value
-        if (radius > 0.5f) {
-            renderEffect = RenderEffect.createBlurEffect(
-                0.1f,
-                radius,
-                Shader.TileMode.DECAL
-            ).asComposeRenderEffect()
-        } else {
-            renderEffect = null
-        }
+        renderEffect = getCachedBlurEffect(effectCache, blurRadius.value, isHorizontal = false)
     }
 }
 
@@ -276,6 +264,7 @@ fun Modifier.scrollMotionBlur(
     var previousOffset by remember { mutableIntStateOf(lazyStaggeredGridState.firstVisibleItemScrollOffset) }
     var previousTime by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val blurRadius = remember { Animatable(0f) }
+    val effectCache = remember { HashMap<Int, androidx.compose.ui.graphics.RenderEffect>(32) }
 
     LaunchedEffect(lazyStaggeredGridState) {
         snapshotFlow {
@@ -312,16 +301,7 @@ fun Modifier.scrollMotionBlur(
     }
 
     this.graphicsLayer {
-        val radius = blurRadius.value
-        if (radius > 0.5f) {
-            renderEffect = RenderEffect.createBlurEffect(
-                0.1f,
-                radius,
-                Shader.TileMode.DECAL
-            ).asComposeRenderEffect()
-        } else {
-            renderEffect = null
-        }
+        renderEffect = getCachedBlurEffect(effectCache, blurRadius.value, isHorizontal = false)
     }
 }
 
@@ -346,6 +326,7 @@ fun Modifier.scrollMotionBlur(
     var previousOffset by remember { mutableFloatStateOf(pagerState.currentPageOffsetFraction) }
     var previousTime by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val blurRadius = remember { Animatable(0f) }
+    val effectCache = remember { HashMap<Int, androidx.compose.ui.graphics.RenderEffect>(32) }
 
     LaunchedEffect(pagerState) {
         snapshotFlow {
@@ -379,15 +360,6 @@ fun Modifier.scrollMotionBlur(
     }
 
     this.graphicsLayer {
-        val radius = blurRadius.value
-        if (radius > 0.5f) {
-            renderEffect = RenderEffect.createBlurEffect(
-                radius,
-                0.1f,
-                Shader.TileMode.DECAL
-            ).asComposeRenderEffect()
-        } else {
-            renderEffect = null
-        }
+        renderEffect = getCachedBlurEffect(effectCache, blurRadius.value, isHorizontal = true)
     }
 }

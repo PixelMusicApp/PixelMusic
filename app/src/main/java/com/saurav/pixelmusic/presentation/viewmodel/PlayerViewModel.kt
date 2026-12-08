@@ -2525,6 +2525,9 @@ class PlayerViewModel @Inject constructor(
 
     private fun connectMediaController(force: Boolean = false) {
         val now = System.currentTimeMillis()
+        val inFlight = activeMediaControllerFuture
+        // Avoid cancelling and recreating an already in-flight connection during rapid startup calls
+        if (inFlight != null && !inFlight.isDone && now - lastConnectionAttempt < 2000L) return
         // Prevent rapid overlapping connection requests unless forced
         if (!force && now - lastConnectionAttempt < 500L) return
         lastConnectionAttempt = now

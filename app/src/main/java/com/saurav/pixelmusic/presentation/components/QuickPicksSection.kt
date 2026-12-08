@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -137,21 +139,19 @@ fun QuickPicksSection(
                 currentSongId = currentSongId
             )
         } else if (displayMode == QuickPicksDisplayMode.CARD) {
-            val topScrollState = rememberScrollState()
-            val bottomScrollState = rememberScrollState()
+            val topRowSongs = remember(songs) { songs.take(10) }
+            val bottomRowSongs = remember(songs) { songs.drop(10).take(10) }
 
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(topScrollState)
-                        .padding(horizontal = 14.dp),
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(horizontal = 14.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    songs.take(10).forEach { song ->
+                    items(items = topRowSongs, key = { it.id }) { song ->
                         QuickPickCard(
                             song = song,
                             isPlaying = song.id == currentSongId,
@@ -161,16 +161,13 @@ fun QuickPicksSection(
                     }
                 }
 
-                val bottomRowSongs = songs.drop(10).take(10)
                 if (bottomRowSongs.isNotEmpty()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(bottomScrollState)
-                            .padding(horizontal = 14.dp),
+                    LazyRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentPadding = PaddingValues(horizontal = 14.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        bottomRowSongs.forEach { song ->
+                        items(items = bottomRowSongs, key = { it.id }) { song ->
                             QuickPickCard(
                                 song = song,
                                 isPlaying = song.id == currentSongId,

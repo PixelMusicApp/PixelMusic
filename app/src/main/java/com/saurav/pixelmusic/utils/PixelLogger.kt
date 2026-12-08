@@ -6,6 +6,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -64,6 +65,7 @@ object PixelLogger {
     private val writeChannel = Channel<Entry>(capacity = Channel.UNLIMITED)
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val started = AtomicBoolean(false)
+    private val entriesPublishPending = AtomicBoolean(false)
 
     private var logDir: File? = null
     private var currentLogFile: File? = null
@@ -193,7 +195,18 @@ object PixelLogger {
         synchronized(buffer) {
             if (buffer.size >= MAX_BUFFER) buffer.removeFirst()
             buffer.addLast(entry)
-            _entries.value = buffer.toList()
+        }
+
+        // Only snapshot and publish to UI when a collector is actively observing, throttled to avoid
+        // copying up to 5,000 entries on every log call.
+        if (_entries.subscriptionCount.value > 0 && entriesPublishPending.compareAndSet(false, true)) {
+            ioScope.launch {
+                delay(250L)
+                entriesPublishPending.set(false)
+                if (_entries.subscriptionCount.value > 0) {
+                    _entries.value = synchronized(buffer) { buffer.toList() }
+                }
+            }
         }
 
         writeChannel.trySend(entry)
