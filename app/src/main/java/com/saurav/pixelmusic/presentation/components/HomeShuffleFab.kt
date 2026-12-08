@@ -41,6 +41,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -49,9 +50,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FloatingActionButtonMenu
-import androidx.compose.material3.FloatingActionButtonMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -71,6 +69,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -112,7 +111,6 @@ data class LibraryFabAction(
     val onClick: () -> Unit
 )
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun HomeShuffleFab(
     isShuffleEnabled: Boolean,
@@ -295,8 +293,8 @@ fun HomeShuffleFab(
         // Subtle scrim when Library + New speed-dial menu is open
         AnimatedVisibility(
             visible = isLibraryMenuExpanded && fabMode == FabMode.LIBRARY_NEW,
-            enter = fadeIn(tween(240)),
-            exit = fadeOut(tween(200))
+            enter = fadeIn(tween(280, easing = FastOutSlowInEasing)),
+            exit = fadeOut(tween(320, easing = FastOutSlowInEasing))
         ) {
             Box(
                 modifier = Modifier
@@ -310,77 +308,119 @@ fun HomeShuffleFab(
         }
 
         if (fabMode == FabMode.LIBRARY_NEW && libraryActions.isNotEmpty()) {
-            // Official Material 3 Expressive FloatingActionButtonMenu with custom morphing "+ New" pill -> circle "X" button
-            FloatingActionButtonMenu(
-                expanded = isLibraryMenuExpanded,
+            // Keep menu items composed until the full staggered close animation completes (no sudden snap)
+            var renderMenuItems by remember { mutableStateOf(false) }
+            val staggerStepMs = 45
+            val itemAnimDurationMs = 300
+            val slideOffsetPx = with(density) { 26.dp.toPx() }
+
+            LaunchedEffect(isLibraryMenuExpanded, libraryActions.size) {
+                if (isLibraryMenuExpanded) {
+                    renderMenuItems = true
+                } else if (renderMenuItems) {
+                    val totalCloseMs = itemAnimDurationMs + (libraryActions.size * staggerStepMs) + 40
+                    delay(totalCloseMs.toLong())
+                    renderMenuItems = false
+                }
+            }
+
+            Column(
+                horizontalAlignment = Alignment.End,
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(
-                        bottom = (animatedBottomOffset - 16.dp).coerceAtLeast(0.dp),
-                        end = (dynamicEndPadding - 16.dp).coerceAtLeast(0.dp)
-                    ),
-                button = {
-                    val interactionSource = remember { MutableInteractionSource() }
-                    val isPressed by interactionSource.collectIsPressedAsState()
-                    val pressScale by animateFloatAsState(
-                        targetValue = if (isPressed) 0.94f else 1f,
-                        animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioNoBouncy,
-                            stiffness = Spring.StiffnessMedium
-                        ),
-                        label = "libraryFabPressScale"
+                        bottom = animatedBottomOffset.coerceAtLeast(0.dp),
+                        end = dynamicEndPadding
                     )
-
-                    Surface(
-                        onClick = {
-                            if (isVisible) {
-                                hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                isLibraryMenuExpanded = !isLibraryMenuExpanded
-                            }
-                        },
-                        interactionSource = interactionSource,
-                        shape = CircleShape,
-                        color = animatedContainerColor,
-                        contentColor = animatedContentColor,
-                        shadowElevation = 6.dp,
-                        modifier = Modifier
-                            .width(animatedMorphWidth)
-                            .height(circleSize)
-                            .graphicsLayer {
-                                scaleX = pressScale
-                                scaleY = pressScale
-                            }
+            ) {
+                if (renderMenuItems) {
+                    Column(
+                        horizontalAlignment = Alignment.End,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(bottom = 12.dp)
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center,
-                            modifier = Modifier.fillMaxSize()
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Add,
-                                contentDescription = if (isLibraryMenuExpanded) "Close" else "New",
-                                tint = animatedContentColor,
+                        val lastIndex = libraryActions.lastIndex
+                        libraryActions.forEachIndexed { index, action ->
+                            // Open: bottom item first (stagger upward); Close: top item first (stagger downward)
+                            val openDelayMs = (lastIndex - index) * staggerStepMs
+                            val closeDelayMs = index * staggerStepMs
+                            val progress = remember(action.id) { Animatable(0f) }
+
+                            LaunchedEffect(isLibraryMenuExpanded) {
+                                if (isLibraryMenuExpanded) {
+                                    delay(openDelayMs.toLong())
+                                    progress.animateTo(
+                                        targetValue = 1f,
+                                        animationSpec = tween(
+                                            durationMillis = itemAnimDurationMs,
+                                            easing = FastOutSlowInEasing
+                                        )
+                                    )
+                                } else {
+                                    delay(closeDelayMs.toLong())
+                                    progress.animateTo(
+                                        targetValue = 0f,
+                                        animationSpec = tween(
+                                            durationMillis = itemAnimDurationMs,
+                                            easing = FastOutSlowInEasing
+                                        )
+                                    )
+                                }
+                            }
+
+                            val p = progress.value
+                            Surface(
+                                onClick = {
+                                    if (isLibraryMenuExpanded) {
+                                        hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        isLibraryMenuExpanded = false
+                                        action.onClick()
+                                    }
+                                },
+                                enabled = isLibraryMenuExpanded,
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                shadowElevation = (4f * p).dp,
                                 modifier = Modifier
-                                    .size(if (navBarCompactMode) 24.dp else 26.dp)
-                                    .graphicsLayer { rotationZ = plusRotation }
-                            )
-                            AnimatedVisibility(
-                                visible = !isLibraryMenuExpanded,
-                                enter = fadeIn(tween(180)) + expandHorizontally(
-                                    animationSpec = tween(220, easing = FastOutSlowInEasing)
-                                ),
-                                exit = fadeOut(tween(110)) + shrinkHorizontally(
-                                    animationSpec = tween(180, easing = FastOutSlowInEasing)
-                                )
+                                    .heightIn(min = 56.dp)
+                                    .graphicsLayer {
+                                        alpha = p
+                                        val s = 0.86f + (0.14f * p)
+                                        scaleX = s
+                                        scaleY = s
+                                        translationY = (1f - p) * slideOffsetPx
+                                        transformOrigin = TransformOrigin(1f, 1f)
+                                    }
                             ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Spacer(modifier = Modifier.width(6.dp))
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    modifier = Modifier.padding(start = 20.dp, end = 24.dp, top = 14.dp, bottom = 14.dp)
+                                ) {
+                                    when {
+                                        action.iconRes != null -> {
+                                            Icon(
+                                                painter = painterResource(action.iconRes),
+                                                contentDescription = null,
+                                                tint = action.tintColor ?: LocalContentColor.current,
+                                                modifier = Modifier.size(24.dp)
+                                            )
+                                        }
+                                        action.imageVector != null -> {
+                                            Icon(
+                                                imageVector = action.imageVector,
+                                                contentDescription = null,
+                                                tint = action.tintColor ?: LocalContentColor.current,
+                                                modifier = Modifier.size(24.dp)
+                                            )
+                                        }
+                                    }
                                     Text(
-                                        text = "New",
-                                        color = animatedContentColor,
+                                        text = action.label,
                                         fontFamily = GoogleSansRounded,
                                         fontWeight = FontWeight.SemiBold,
-                                        fontSize = 15.sp,
+                                        fontSize = 16.sp,
                                         maxLines = 1
                                     )
                                 }
@@ -388,43 +428,74 @@ fun HomeShuffleFab(
                         }
                     }
                 }
-            ) {
-                libraryActions.forEach { action ->
-                    FloatingActionButtonMenuItem(
-                        onClick = {
+
+                // Morphing "+ New" pill -> circle "X" button
+                val interactionSource = remember { MutableInteractionSource() }
+                val isPressed by interactionSource.collectIsPressedAsState()
+                val pressScale by animateFloatAsState(
+                    targetValue = if (isPressed) 0.94f else 1f,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessMedium
+                    ),
+                    label = "libraryFabPressScale"
+                )
+
+                Surface(
+                    onClick = {
+                        if (isVisible) {
                             hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            isLibraryMenuExpanded = false
-                            action.onClick()
-                        },
-                        icon = {
-                            when {
-                                action.iconRes != null -> {
-                                    Icon(
-                                        painter = painterResource(action.iconRes),
-                                        contentDescription = null,
-                                        tint = action.tintColor ?: LocalContentColor.current,
-                                        modifier = Modifier.size(24.dp)
-                                    )
-                                }
-                                action.imageVector != null -> {
-                                    Icon(
-                                        imageVector = action.imageVector,
-                                        contentDescription = null,
-                                        tint = action.tintColor ?: LocalContentColor.current,
-                                        modifier = Modifier.size(24.dp)
-                                    )
-                                }
-                            }
-                        },
-                        text = {
-                            Text(
-                                text = action.label,
-                                fontFamily = GoogleSansRounded,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1
-                            )
+                            isLibraryMenuExpanded = !isLibraryMenuExpanded
                         }
-                    )
+                    },
+                    interactionSource = interactionSource,
+                    shape = CircleShape,
+                    color = animatedContainerColor,
+                    contentColor = animatedContentColor,
+                    shadowElevation = 6.dp,
+                    modifier = Modifier
+                        .width(animatedMorphWidth)
+                        .height(circleSize)
+                        .graphicsLayer {
+                            scaleX = pressScale
+                            scaleY = pressScale
+                        }
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Add,
+                            contentDescription = if (isLibraryMenuExpanded) "Close" else "New",
+                            tint = animatedContentColor,
+                            modifier = Modifier
+                                .size(if (navBarCompactMode) 24.dp else 26.dp)
+                                .graphicsLayer { rotationZ = plusRotation }
+                        )
+                        AnimatedVisibility(
+                            visible = !isLibraryMenuExpanded,
+                            enter = fadeIn(tween(220, easing = FastOutSlowInEasing)) + expandHorizontally(
+                                animationSpec = tween(260, easing = FastOutSlowInEasing)
+                            ),
+                            exit = fadeOut(tween(160, easing = FastOutSlowInEasing)) + shrinkHorizontally(
+                                animationSpec = tween(220, easing = FastOutSlowInEasing)
+                            )
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "New",
+                                    color = animatedContentColor,
+                                    fontFamily = GoogleSansRounded,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 15.sp,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
                 }
             }
         } else {
