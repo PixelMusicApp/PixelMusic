@@ -82,7 +82,7 @@ class LastFmWebClient @Inject constructor(
                 return source.mapNotNull { (name, value) ->
                     runCatching {
                         Cookie.Builder()
-                            .domain("www.last.fm")
+                            .domain("last.fm")
                             .path("/")
                             .name(name)
                             .value(value)
@@ -411,9 +411,12 @@ class LastFmWebClient @Inject constructor(
             Triple(resp.request.url.toString(), resp.code, resp.body.string())
         }
 
-        if (requireAuth && (code == 401 || code == 403 || finalUrl.contains("/login", ignoreCase = true))) {
-            sessionStore.markSessionExpired()
-            throw SessionExpiredException()
+        if (code == 403) {
+            throw ParseException("Last.fm temporarily blocked the web request (HTTP 403).")
+        }
+
+        if (requireAuth && (code == 401 || finalUrl.contains("/login", ignoreCase = true))) {
+            throw ParseException("Last.fm web session was redirected to login.")
         }
 
         if (code == 404) {
@@ -427,22 +430,7 @@ class LastFmWebClient @Inject constructor(
         val doc = Jsoup.parse(html, finalUrl)
 
         if (doc.title().equals("Client Challenge", ignoreCase = true)) {
-            if (requireAuth) {
-                sessionStore.markSessionExpired()
-                throw SessionExpiredException("Last.fm requested a security check. Please log in again in Settings.")
-            } else {
-                throw ParseException("Last.fm requested a security check while loading this page.")
-            }
-        }
-
-        if (requireAuth) {
-            val hasLoginForm = doc.selectFirst("form[action*=/login] input[name=password]") != null
-            val hasLoggedOutNav = doc.selectFirst("a.site-auth-control[href^=/login], a[href^=/login].auth-link") != null &&
-                doc.selectFirst("a.auth-dropdown-menu-item[href^=/user/], .auth-avatar-desktop") == null
-            if (hasLoginForm || hasLoggedOutNav) {
-                sessionStore.markSessionExpired()
-                throw SessionExpiredException()
-            }
+            throw ParseException("Last.fm requested a security check while loading this page.")
         }
 
         return doc
@@ -450,9 +438,14 @@ class LastFmWebClient @Inject constructor(
 
     suspend fun getRecentTracks(username: String, limit: Int = 50, page: Int = 1): Result<List<LastFmTrack>> =
         withContext(Dispatchers.IO) {
+            if (LastFM.isInitialized()) {
+                LastFM.getRecentTracks(username, limit, page).getOrNull()?.let {
+                    return@withContext Result.success(it)
+                }
+            }
             runCatching {
                 val user = username.trim()
-                val doc = fetchDocument("$BASE_URL/user/${encodeSegment(user)}/library?page=$page", requireAuth = true)
+                val doc = fetchDocument("$BASE_URL/user/${encodeSegment(user)}/library?page=$page", requireAuth = false)
                 parseChartlistTracks(doc, fallbackArtist = null, contextLabel = "recent tracks").take(limit)
             }
         }
@@ -463,12 +456,17 @@ class LastFmWebClient @Inject constructor(
         limit: Int = 50,
         page: Int = 1
     ): Result<List<LastFmTrack>> = withContext(Dispatchers.IO) {
+        if (LastFM.isInitialized()) {
+            LastFM.getTopTracks(username, period, limit, page).getOrNull()?.let {
+                return@withContext Result.success(it)
+            }
+        }
         runCatching {
             val user = username.trim()
             val preset = mapPeriodToDatePreset(period)
             val doc = fetchDocument(
                 "$BASE_URL/user/${encodeSegment(user)}/library/tracks?date_preset=$preset&page=$page",
-                requireAuth = true
+                requireAuth = false
             )
             parseChartlistTracks(doc, fallbackArtist = null, contextLabel = "top tracks").take(limit)
         }
@@ -480,12 +478,17 @@ class LastFmWebClient @Inject constructor(
         limit: Int = 30,
         page: Int = 1
     ): Result<List<String>> = withContext(Dispatchers.IO) {
+        if (LastFM.isInitialized()) {
+            LastFM.getTopArtists(username, period, limit, page).getOrNull()?.let {
+                return@withContext Result.success(it)
+            }
+        }
         runCatching {
             val user = username.trim()
             val preset = mapPeriodToDatePreset(period)
             val doc = fetchDocument(
                 "$BASE_URL/user/${encodeSegment(user)}/library/artists?date_preset=$preset&page=$page",
-                requireAuth = true
+                requireAuth = false
             )
             parseChartlistNames(doc, contextLabel = "top artists").take(limit)
         }
@@ -493,9 +496,14 @@ class LastFmWebClient @Inject constructor(
 
     suspend fun getTopTags(username: String, limit: Int = 15): Result<List<String>> =
         withContext(Dispatchers.IO) {
+            if (LastFM.isInitialized()) {
+                LastFM.getTopTags(username, limit).getOrNull()?.let {
+                    return@withContext Result.success(it)
+                }
+            }
             runCatching {
                 val user = username.trim()
-                val doc = fetchDocument("$BASE_URL/user/${encodeSegment(user)}/tags", requireAuth = true)
+                val doc = fetchDocument("$BASE_URL/user/${encodeSegment(user)}/tags", requireAuth = false)
                 val tags = doc.select(
                     ".tags-list a[href^=/tag/], .tag-list a[href^=/tag/], .user-tags a[href^=/tag/], main a[href^=/tag/]"
                 ).mapNotNull { el ->
@@ -507,15 +515,25 @@ class LastFmWebClient @Inject constructor(
 
     suspend fun getLovedTracks(username: String, limit: Int = 50, page: Int = 1): Result<List<LastFmTrack>> =
         withContext(Dispatchers.IO) {
+            if (LastFM.isInitialized()) {
+                LastFM.getLovedTracks(username, limit, page).getOrNull()?.let {
+                    return@withContext Result.success(it)
+                }
+            }
             runCatching {
                 val user = username.trim()
-                val doc = fetchDocument("$BASE_URL/user/${encodeSegment(user)}/loved?page=$page", requireAuth = true)
+                val doc = fetchDocument("$BASE_URL/user/${encodeSegment(user)}/loved?page=$page", requireAuth = false)
                 parseChartlistTracks(doc, fallbackArtist = null, contextLabel = "loved tracks").take(limit)
             }
         }
 
     suspend fun getSimilarArtists(artist: String, limit: Int = 20): Result<List<String>> =
         withContext(Dispatchers.IO) {
+            if (LastFM.isInitialized()) {
+                LastFM.getSimilarArtists(artist, limit).getOrNull()?.let {
+                    return@withContext Result.success(it)
+                }
+            }
             runCatching {
                 val doc = fetchDocument(
                     "$BASE_URL/music/${encodeLastFmPath(artist)}/+similar",
@@ -532,6 +550,11 @@ class LastFmWebClient @Inject constructor(
 
     suspend fun getSimilarTracks(artist: String, track: String, limit: Int = 30): Result<List<LastFmTrack>> =
         withContext(Dispatchers.IO) {
+            if (LastFM.isInitialized()) {
+                LastFM.getSimilarTracks(artist, track, limit).getOrNull()?.let {
+                    return@withContext Result.success(it)
+                }
+            }
             runCatching {
                 val doc = fetchDocument(
                     "$BASE_URL/music/${encodeLastFmPath(artist)}/_/${encodeLastFmPath(track)}/+similar",
@@ -555,6 +578,11 @@ class LastFmWebClient @Inject constructor(
 
     suspend fun searchTracks(track: String, artist: String = "", limit: Int = 15): Result<List<LastFmTrack>> =
         withContext(Dispatchers.IO) {
+            if (LastFM.isInitialized()) {
+                LastFM.searchTracks(track, artist, limit).getOrNull()?.let {
+                    return@withContext Result.success(it)
+                }
+            }
             runCatching {
                 val q = if (artist.isNotBlank()) "$artist $track" else track
                 val doc = fetchDocument("$BASE_URL/search/tracks?q=${encodeQuery(q)}", requireAuth = false)
@@ -564,6 +592,11 @@ class LastFmWebClient @Inject constructor(
 
     suspend fun searchArtists(artist: String, limit: Int = 15): Result<List<String>> =
         withContext(Dispatchers.IO) {
+            if (LastFM.isInitialized()) {
+                LastFM.searchArtists(artist, limit).getOrNull()?.let {
+                    return@withContext Result.success(it)
+                }
+            }
             runCatching {
                 val doc = fetchDocument("$BASE_URL/search/artists?q=${encodeQuery(artist)}", requireAuth = false)
                 val artists = doc.select(
@@ -577,6 +610,11 @@ class LastFmWebClient @Inject constructor(
 
     suspend fun getTagTopTracks(tag: String, limit: Int = 50, page: Int = 1): Result<List<LastFmTrack>> =
         withContext(Dispatchers.IO) {
+            if (LastFM.isInitialized()) {
+                LastFM.getTagTopTracks(tag, limit, page).getOrNull()?.let {
+                    return@withContext Result.success(it)
+                }
+            }
             runCatching {
                 val doc = fetchDocument(
                     "$BASE_URL/tag/${encodeLastFmPath(tag)}/tracks?page=$page",
@@ -588,6 +626,11 @@ class LastFmWebClient @Inject constructor(
 
     suspend fun getArtistTopTracks(artist: String, limit: Int = 20, page: Int = 1): Result<List<LastFmTrack>> =
         withContext(Dispatchers.IO) {
+            if (LastFM.isInitialized()) {
+                LastFM.getArtistTopTracks(artist, limit, page).getOrNull()?.let {
+                    return@withContext Result.success(it)
+                }
+            }
             runCatching {
                 val doc = fetchDocument(
                     "$BASE_URL/music/${encodeLastFmPath(artist)}/+tracks?page=$page",
