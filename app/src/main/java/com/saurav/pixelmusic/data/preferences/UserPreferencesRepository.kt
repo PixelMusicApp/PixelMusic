@@ -267,6 +267,7 @@ val LanguageCodeToName = mapOf(
 )
 
 val CountryCodeToName = mapOf(
+    "IN" to "India",
     "US" to "United States",
     "GB" to "United Kingdom",
     "CA" to "Canada",
@@ -275,10 +276,44 @@ val CountryCodeToName = mapOf(
     "FR" to "France",
     "JP" to "Japan",
     "KR" to "South Korea",
-    "IN" to "India",
     "BR" to "Brazil",
-    "RU" to "Russia"
+    "RU" to "Russia",
+    "ID" to "Indonesia",
+    "PH" to "Philippines",
+    "MX" to "Mexico",
+    "ES" to "Spain",
+    "IT" to "Italy",
+    "NL" to "Netherlands",
+    "SE" to "Sweden",
+    "PL" to "Poland",
+    "TR" to "Turkey",
+    "VN" to "Vietnam",
+    "TH" to "Thailand",
+    "MY" to "Malaysia",
+    "SG" to "Singapore",
+    "PK" to "Pakistan",
+    "BD" to "Bangladesh",
+    "ZA" to "South Africa",
+    "NG" to "Nigeria",
+    "EG" to "Egypt",
+    "SA" to "Saudi Arabia",
+    "AE" to "United Arab Emirates",
+    "AR" to "Argentina",
+    "CO" to "Colombia",
+    "CL" to "Chile",
+    "NZ" to "New Zealand",
+    "IE" to "Ireland",
+    "UA" to "Ukraine",
+    "TW" to "Taiwan",
+    "HK" to "Hong Kong"
 )
+
+fun defaultDeviceCountryCode(): String =
+    java.util.Locale.getDefault().country
+        .trim()
+        .uppercase(java.util.Locale.US)
+        .takeIf { it.length == 2 && it.all { ch -> ch in 'A'..'Z' } }
+        ?: "US"
 
 
 @Singleton
@@ -2605,12 +2640,25 @@ constructor(
 
     val contentCountryFlow: Flow<String> =
         dataStore.data.map { preferences ->
-            preferences[PreferencesKeys.CONTENT_COUNTRY] ?: "US"
+            preferences[PreferencesKeys.CONTENT_COUNTRY]
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() }
+                ?: defaultDeviceCountryCode()
         }.distinctUntilChanged()
 
     suspend fun setContentCountry(country: String) {
         dataStore.edit { preferences ->
-            preferences[PreferencesKeys.CONTENT_COUNTRY] = country
+            preferences[PreferencesKeys.CONTENT_COUNTRY] = country.trim().uppercase(java.util.Locale.US)
+        }
+    }
+
+    suspend fun setContentCountryIfUnset(country: String) {
+        val clean = country.trim().uppercase(java.util.Locale.US)
+        if (clean.length != 2) return
+        dataStore.edit { preferences ->
+            if (preferences[PreferencesKeys.CONTENT_COUNTRY].isNullOrBlank()) {
+                preferences[PreferencesKeys.CONTENT_COUNTRY] = clean
+            }
         }
     }
 
@@ -2680,13 +2728,8 @@ constructor(
     }
 
     val quickPicksDisplayModeFlow: Flow<QuickPicksDisplayMode> =
-        dataStore.data.map { preferences ->
-            val stored = preferences[PreferencesKeys.QUICK_PICKS_DISPLAY_MODE]
-            try {
-                if (stored != null) QuickPicksDisplayMode.valueOf(stored) else QuickPicksDisplayMode.CARD
-            } catch (e: Exception) {
-                QuickPicksDisplayMode.CARD
-            }
+        dataStore.data.map {
+            QuickPicksDisplayMode.CARD
         }.distinctUntilChanged()
 
     suspend fun setQuickPicksDisplayMode(mode: QuickPicksDisplayMode) {

@@ -82,7 +82,7 @@ fun QuickPicksSection(
     onSongClick: (Song) -> Unit,
     onSeeAllClick: (() -> Unit)? = null,
     currentSongId: String? = null,
-    displayMode: QuickPicksDisplayMode = QuickPicksDisplayMode.LIST,
+    displayMode: QuickPicksDisplayMode = QuickPicksDisplayMode.CARD,
     sectionStyle: QuickPicksSectionStyle = QuickPicksSectionStyle.CURRENT,
     onMoreOptionsClick: ((Song) -> Unit)? = null,
     modifier: Modifier = Modifier

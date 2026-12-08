@@ -93,6 +93,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
@@ -177,18 +178,10 @@ fun LyricStagePlayerLayout(
         albumArtQuality = params.albumArtQuality
     )
 
-    // Rich deep dynamic tonal canvas inspired by Material 3 Expressive album-tinted surfaces
-    val rawCanvasColor = remember(baseTheme) {
-        val seed = lerpColor(baseTheme.primaryContainer, baseTheme.primary, 0.34f)
-        if (seed.luminance() > 0.36f) {
-            lerpColor(seed, Color(0xFF1D1626), 0.42f)
-        } else {
-            lerpColor(seed, baseTheme.surface, 0.14f)
-        }
-    }
+    // Follow the active player/app Material 3 color scheme (Dynamic Album Art, App Theme, Light & Dark)
     val canvasColor by animateColorAsState(
-        targetValue = rawCanvasColor,
-        animationSpec = tween(durationMillis = 480, easing = FastOutSlowInEasing),
+        targetValue = baseTheme.primaryContainer,
+        animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing),
         label = "lyricStageCanvas"
     )
     val miniSheetSurfaceColor = baseTheme.primaryContainer
@@ -198,16 +191,36 @@ fun LyricStagePlayerLayout(
     val miniSkipBgColor = baseTheme.onPrimary
     val miniSkipContentColor = baseTheme.primary
 
-    val onCanvasColor = Color.White
-    val onCanvasMuted = Color.White.copy(alpha = 0.72f)
-    val tonalSurfaceColor = Color.White.copy(alpha = 0.15f)
-    val tonalActiveColor = Color.White.copy(alpha = 0.30f)
-    val playPillBg = Color.White
-    val playPillTextColor by animateColorAsState(
-        targetValue = lerpColor(canvasColor, Color(0xFF1C1624), 0.25f),
-        animationSpec = tween(durationMillis = 400),
-        label = "lyricStagePlayText"
+    val onCanvasColor by animateColorAsState(
+        targetValue = baseTheme.onPrimaryContainer,
+        animationSpec = tween(durationMillis = 360),
+        label = "lyricStageOnCanvas"
     )
+    val onCanvasMuted = onCanvasColor.copy(alpha = 0.68f)
+    val accentColor by animateColorAsState(
+        targetValue = baseTheme.primary,
+        animationSpec = tween(durationMillis = 360),
+        label = "lyricStageAccent"
+    )
+    val onAccentColor by animateColorAsState(
+        targetValue = baseTheme.onPrimary,
+        animationSpec = tween(durationMillis = 360),
+        label = "lyricStageOnAccent"
+    )
+    val skipContainerColor by animateColorAsState(
+        targetValue = baseTheme.secondaryContainer,
+        animationSpec = tween(durationMillis = 360),
+        label = "lyricStageSkipBg"
+    )
+    val skipIconTint by animateColorAsState(
+        targetValue = baseTheme.onSecondaryContainer,
+        animationSpec = tween(durationMillis = 360),
+        label = "lyricStageSkipTint"
+    )
+    val tonalSurfaceColor = onCanvasColor.copy(alpha = 0.11f)
+    val tonalActiveColor = accentColor
+    val playPillBg = accentColor
+    val playPillTextColor = onAccentColor
 
     val skipCookieShape = MaterialShapes.Cookie9Sided.toShape()
     val artworkCookieShape = MaterialShapes.Cookie9Sided.toShape()
@@ -306,7 +319,9 @@ fun LyricStagePlayerLayout(
                         miniPlayContentColor = miniPlayContentColor,
                         miniSkipBgColor = miniSkipBgColor,
                         miniSkipContentColor = miniSkipContentColor,
-                        tonalSurfaceColor = tonalSurfaceColor,
+                        skipContainerColor = skipContainerColor,
+                        skipIconTint = skipIconTint,
+                        accentColor = accentColor,
                         onCanvasColor = onCanvasColor,
                         onCanvasMuted = onCanvasMuted,
                         cookieShape = skipCookieShape,
@@ -324,6 +339,7 @@ fun LyricStagePlayerLayout(
                         tonalSurfaceColor = tonalSurfaceColor,
                         tonalActiveColor = tonalActiveColor,
                         onCanvasColor = onCanvasColor,
+                        onActiveColor = onAccentColor,
                         morphTracker = morphTracker,
                         expansionFractionProvider = params.expansionFractionProvider,
                         aodTransitionProgressProvider = params.aodTransitionProgressProvider,
@@ -414,7 +430,9 @@ fun LyricStagePlayerLayout(
                     miniPlayContentColor = miniPlayContentColor,
                     miniSkipBgColor = miniSkipBgColor,
                     miniSkipContentColor = miniSkipContentColor,
-                    tonalSurfaceColor = tonalSurfaceColor,
+                    skipContainerColor = skipContainerColor,
+                    skipIconTint = skipIconTint,
+                    accentColor = accentColor,
                     onCanvasColor = onCanvasColor,
                     onCanvasMuted = onCanvasMuted,
                     cookieShape = skipCookieShape,
@@ -435,6 +453,7 @@ fun LyricStagePlayerLayout(
                     tonalSurfaceColor = tonalSurfaceColor,
                     tonalActiveColor = tonalActiveColor,
                     onCanvasColor = onCanvasColor,
+                    onActiveColor = onAccentColor,
                     morphTracker = morphTracker,
                     expansionFractionProvider = params.expansionFractionProvider,
                     aodTransitionProgressProvider = params.aodTransitionProgressProvider,
@@ -858,7 +877,9 @@ private fun LyricStageControlGrid(
     miniPlayContentColor: Color,
     miniSkipBgColor: Color,
     miniSkipContentColor: Color,
-    tonalSurfaceColor: Color,
+    skipContainerColor: Color,
+    skipIconTint: Color,
+    accentColor: Color,
     onCanvasColor: Color,
     onCanvasMuted: Color,
     cookieShape: Shape,
@@ -924,8 +945,8 @@ private fun LyricStageControlGrid(
                 contentDescription = "Next",
                 shape = cookieShape,
                 size = buttonHeight,
-                containerColor = tonalSurfaceColor,
-                iconTint = onCanvasColor,
+                containerColor = skipContainerColor,
+                iconTint = skipIconTint,
                 miniContainerColor = miniSkipBgColor,
                 miniIconTint = miniSkipContentColor,
                 slot = MiniTransportSlot.NEXT,
@@ -957,8 +978,8 @@ private fun LyricStageControlGrid(
                 contentDescription = "Previous",
                 shape = cookieShape,
                 size = buttonHeight,
-                containerColor = tonalSurfaceColor,
-                iconTint = onCanvasColor,
+                containerColor = skipContainerColor,
+                iconTint = skipIconTint,
                 miniContainerColor = miniSkipBgColor,
                 miniIconTint = miniSkipContentColor,
                 slot = MiniTransportSlot.PREVIOUS,
@@ -982,9 +1003,9 @@ private fun LyricStageControlGrid(
                 params = params,
                 rootCoordsHolder = rootCoordsHolder,
                 morphTracker = morphTracker,
-                activeDotColor = onCanvasColor,
-                inactiveDotColor = onCanvasColor.copy(alpha = 0.28f),
-                thumbColor = onCanvasColor,
+                activeDotColor = accentColor,
+                inactiveDotColor = onCanvasColor.copy(alpha = 0.24f),
+                thumbColor = accentColor,
                 timeTextColor = onCanvasMuted,
                 modifier = Modifier.weight(1f)
             )
@@ -1189,11 +1210,25 @@ private fun LyricStageCookieSkipButton(
     val density = LocalDensity.current
     val fullBtnPx = remember(density, size) { with(density) { size.toPx().coerceAtLeast(1f) } }
     val fullIconPx = remember(density) { with(density) { 28.dp.toPx().coerceAtLeast(1f) } }
+    val currentOnClick by rememberUpdatedState(onClick)
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (isPressed) 0.90f else 1f,
+        animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing),
+        label = "cookieSkipPressScale"
+    )
 
     Box(
         modifier = Modifier
             .size(size)
             .captureUntransformedBounds(rootCoordsHolder, elementBounds)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                role = Role.Button,
+                onClick = { currentOnClick() }
+            )
             .graphicsLayer {
                 val s = morphTracker.evaluate(expansionFractionProvider())
                 val cw = rootCoordsHolder.widthPx.takeIf { it > 0f } ?: screenWidthPx
@@ -1205,10 +1240,11 @@ private fun LyricStageCookieSkipButton(
                 val destY = elementBounds.offset.y
                 val curSize = lerp(miniBtnSizePx, this.size.width, s.sizeT)
                 val baseScale = if (this.size.width > 0f) (curSize / this.size.width).coerceAtLeast(0.01f) else 1f
+                val finalScale = baseScale * pressScale
 
-                transformOrigin = TransformOrigin(0f, 0f)
-                scaleX = baseScale
-                scaleY = baseScale
+                transformOrigin = if (s.sizeT >= 0.98f) TransformOrigin.Center else TransformOrigin(0f, 0f)
+                scaleX = finalScale
+                scaleY = finalScale
                 translationX = (miniLeftPx - destX) * (1f - s.posT)
                 translationY = (miniBtnTopPx - destY) * (1f - s.posT)
                 this.shape = if (s.sizeT < 0.22f) CircleShape else shape
@@ -1217,16 +1253,7 @@ private fun LyricStageCookieSkipButton(
             .drawBehind {
                 val t = morphTracker.evaluate(expansionFractionProvider()).sizeT.coerceIn(0f, 1f)
                 drawRect(lerpColor(miniContainerColor, containerColor, t))
-            }
-            .expressiveTapColorWave(
-                waveColor = iconTint.copy(alpha = 0.25f),
-                shape = shape
-            )
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onClick
-            ),
+            },
         contentAlignment = Alignment.Center
     ) {
         val iconVector = ImageVector.vectorResource(iconRes)
@@ -1476,6 +1503,7 @@ private fun LyricStageConnectedBottomDock(
     tonalSurfaceColor: Color,
     tonalActiveColor: Color,
     onCanvasColor: Color,
+    onActiveColor: Color,
     morphTracker: ArtworkMorphTracker,
     expansionFractionProvider: () -> Float,
     aodTransitionProgressProvider: () -> Float,
@@ -1513,7 +1541,8 @@ private fun LyricStageConnectedBottomDock(
             isLast = false,
             activeBg = tonalActiveColor,
             inactiveBg = tonalSurfaceColor,
-            iconTint = onCanvasColor,
+            activeIconTint = onActiveColor,
+            inactiveIconTint = onCanvasColor,
             onClick = onLyricsClick,
             modifier = Modifier
                 .weight(1f)
@@ -1528,7 +1557,8 @@ private fun LyricStageConnectedBottomDock(
             isLast = false,
             activeBg = tonalActiveColor,
             inactiveBg = tonalSurfaceColor,
-            iconTint = onCanvasColor,
+            activeIconTint = onActiveColor,
+            inactiveIconTint = onCanvasColor,
             onClick = onFavoriteToggle,
             modifier = Modifier
                 .weight(1f)
@@ -1543,7 +1573,8 @@ private fun LyricStageConnectedBottomDock(
             isLast = false,
             activeBg = tonalActiveColor,
             inactiveBg = tonalSurfaceColor,
-            iconTint = onCanvasColor,
+            activeIconTint = onActiveColor,
+            inactiveIconTint = onCanvasColor,
             onClick = onCastClick,
             modifier = Modifier
                 .weight(1f)
@@ -1558,7 +1589,8 @@ private fun LyricStageConnectedBottomDock(
             isLast = false,
             activeBg = tonalActiveColor,
             inactiveBg = tonalSurfaceColor,
-            iconTint = onCanvasColor,
+            activeIconTint = onActiveColor,
+            inactiveIconTint = onCanvasColor,
             onClick = onQueueClick,
             modifier = Modifier
                 .weight(1f)
@@ -1573,7 +1605,8 @@ private fun LyricStageConnectedBottomDock(
             isLast = true,
             activeBg = tonalActiveColor,
             inactiveBg = tonalSurfaceColor,
-            iconTint = onCanvasColor,
+            activeIconTint = onActiveColor,
+            inactiveIconTint = onCanvasColor,
             onClick = onMoreClick,
             modifier = Modifier
                 .weight(1f)
@@ -1591,7 +1624,8 @@ private fun ConnectedDockSegment(
     isLast: Boolean,
     activeBg: Color,
     inactiveBg: Color,
-    iconTint: Color,
+    activeIconTint: Color,
+    inactiveIconTint: Color,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -1599,6 +1633,11 @@ private fun ConnectedDockSegment(
         targetValue = if (isActive) activeBg else inactiveBg,
         animationSpec = tween(220),
         label = "dockSegBg"
+    )
+    val iconTint by animateColorAsState(
+        targetValue = if (isActive) activeIconTint else inactiveIconTint,
+        animationSpec = tween(220),
+        label = "dockSegTint"
     )
     val iconScale by animateFloatAsState(
         targetValue = if (isActive) 1.08f else 1f,

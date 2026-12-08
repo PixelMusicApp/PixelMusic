@@ -205,7 +205,21 @@ class YtmEditionHooks @Inject constructor(
         startupScope.launch(Dispatchers.IO) {
             userPreferencesRepository.explicitContentCountryFlow.collect { explicitCountry ->
                 val resolvedGl = explicitCountry?.uppercase()?.takeIf { it.isNotBlank() && it != "AUTO" }
+                    ?: com.saurav.pixelmusic.data.remote.youtube.ContentCountryDetector.detectDeviceCountryCode(app)
                 YouTube.locale = YouTube.locale.copy(gl = resolvedGl)
+            }
+        }
+        startupScope.launch(Dispatchers.IO) {
+            runCatching {
+                val explicit = userPreferencesRepository.explicitContentCountryFlow.first()
+                if (explicit.isNullOrBlank()) {
+                    val rawCookie = runCatching { datastoreRepository.settings.first().cookies.toRawCookie() }.getOrNull()
+                    val detected = com.saurav.pixelmusic.data.remote.youtube.ContentCountryDetector.detectCountryCode(app, rawCookie)
+                    if (!detected.isNullOrBlank()) {
+                        userPreferencesRepository.setContentCountryIfUnset(detected)
+                        YouTube.locale = YouTube.locale.copy(gl = detected)
+                    }
+                }
             }
         }
         startupScope.launch(Dispatchers.IO) {

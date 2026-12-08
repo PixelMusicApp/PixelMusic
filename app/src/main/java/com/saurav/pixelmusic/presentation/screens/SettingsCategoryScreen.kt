@@ -561,23 +561,6 @@ fun SettingsCategoryScreen(
                                             Icon(painterResource(R.drawable.rounded_auto_awesome_24), null, tint = MaterialTheme.colorScheme.secondary)
                                         }
                                     )
-                                    ThemeSelectorItem(
-                                        label = stringResource(R.string.settings_quick_picks_mode_title),
-                                        description = stringResource(R.string.settings_quick_picks_mode_desc),
-                                        options = mapOf(
-                                            com.saurav.pixelmusic.data.preferences.QuickPicksDisplayMode.CARD.name to "Card Carousel",
-                                            com.saurav.pixelmusic.data.preferences.QuickPicksDisplayMode.LIST.name to "List Grid"
-                                        ),
-                                        selectedKey = uiState.quickPicksDisplayMode.name,
-                                        onSelectionChanged = { key ->
-                                            settingsViewModel.setQuickPicksDisplayMode(
-                                                com.saurav.pixelmusic.data.preferences.QuickPicksDisplayMode.valueOf(key)
-                                            )
-                                        },
-                                        leadingIcon = {
-                                            Icon(painterResource(R.drawable.rounded_grid_view_24), null, tint = MaterialTheme.colorScheme.secondary)
-                                        }
-                                    )
                                 }
                                 }
 

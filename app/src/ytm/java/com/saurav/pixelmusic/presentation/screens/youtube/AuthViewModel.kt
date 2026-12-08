@@ -7,8 +7,12 @@ import com.saurav.pixelmusic.data.remote.youtube.Constants
 import com.saurav.pixelmusic.data.remote.youtube.DatastoreRepository
 import com.saurav.pixelmusic.data.remote.youtube.MAX_YT_ACCOUNTS
 import com.saurav.pixelmusic.data.model.youtube.Cookies
+import android.content.Context
+import com.saurav.pixelmusic.data.preferences.UserPreferencesRepository
+import com.saurav.pixelmusic.data.remote.youtube.ContentCountryDetector
 import com.saurav.pixelmusic.data.worker.SyncManager
 import com.saurav.pixelmusic.data.worker.YouTubeLibrarySyncManager
+import dagger.hilt.android.qualifiers.ApplicationContext
 import saurav.shru.pixelmusic.innertube.YouTube
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -24,7 +28,9 @@ import kotlinx.coroutines.flow.first
 
 @HiltViewModel
 class AuthViewModel @Inject constructor(
+    @ApplicationContext private val context: Context,
     private val datastoreRepository: DatastoreRepository,
+    private val userPreferencesRepository: UserPreferencesRepository,
     private val syncManager: SyncManager,
     private val youtubeLibrarySyncManager: YouTubeLibrarySyncManager
 ) : ViewModel() {
@@ -190,14 +196,22 @@ class AuthViewModel @Inject constructor(
                         YouTube.snapshotAccountAuth()
                     }
                 }
-                val info = YouTube.accountInfo().getOrNull() ?: return@runCatching
-                if (info.name.isNotBlank()) {
+                val info = YouTube.accountInfo().getOrNull()
+                if (info != null && info.name.isNotBlank()) {
                     datastoreRepository.updateYtAccountProfile(
                         slot = slot,
                         name = info.name,
                         handle = info.channelHandle.orEmpty(),
                         avatarUrl = info.thumbnailUrl.orEmpty()
                     )
+                }
+                // Auto-detect content country from the newly signed-in YouTube account / IP if user hasn't manually set one
+                if (userPreferencesRepository.explicitContentCountryFlow.first().isNullOrBlank()) {
+                    val detectedCountry = ContentCountryDetector.detectCountryCode(context, YouTube.cookie)
+                    if (!detectedCountry.isNullOrBlank()) {
+                        userPreferencesRepository.setContentCountryIfUnset(detectedCountry)
+                        YouTube.locale = YouTube.locale.copy(gl = detectedCountry)
+                    }
                 }
             }
         }
