@@ -383,9 +383,6 @@ object SettingsSearchCatalog {
             SettingsCategory.DEVELOPER, Screen.FeatureCompatibility.route),
 
         // ─── Developer & Experimental ───────────────────────────────────────────────
-        SearchableSetting("Rescan library", "Scan local storage for new or updated audio files",
-            listOf("rescan", "rescan library", "scan", "refresh", "storage", "audio files", "developer"),
-            SettingsCategory.DEVELOPER, Screen.SettingsCategory.createRoute(SettingsCategory.DEVELOPER.id)),
         SearchableSetting("Test Setup Flow", "Re-launch the onboarding and initial setup flow",
             listOf("setup", "onboarding", "welcome", "test setup", "wizard", "developer"),
             SettingsCategory.DEVELOPER, Screen.SettingsCategory.createRoute(SettingsCategory.DEVELOPER.id)),

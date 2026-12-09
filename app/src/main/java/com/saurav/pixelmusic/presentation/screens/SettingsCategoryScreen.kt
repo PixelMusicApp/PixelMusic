@@ -1933,24 +1933,6 @@ fun SettingsCategoryScreen(
                             }
 
                             SettingsCategory.DEVELOPER -> {
-                                SettingsSubsection(title = "Library") {
-                                    SettingsItem(
-                                        title = "Rescan library",
-                                        subtitle = "Scan local storage for new or updated audio files",
-                                        leadingIcon = {
-                                            Icon(
-                                                painter = painterResource(R.drawable.rounded_sync_24),
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.secondary
-                                            )
-                                        },
-                                        onClick = {
-                                            settingsViewModel.refreshLibrary()
-                                            Toast.makeText(context, "Scanning library…", Toast.LENGTH_SHORT).show()
-                                        }
-                                    )
-                                }
-
                                 SettingsSubsection(title = stringResource(R.string.setcat_experiments)) {
                                     SettingsItem(
                                         title = stringResource(R.string.setcat_experimental_title),
