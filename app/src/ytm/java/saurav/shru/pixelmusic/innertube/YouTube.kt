@@ -1117,7 +1117,7 @@ suspend fun artist(browseId: String): Result<ArtistPage> = runCatching {
                                 ) ?: sub
                                 val thumb = bestThumbnailUrl(multiRow["thumbnail"]).orEmpty()
                                 val artists = when {
-                                    headerAuthor != null -> listOf(headerAuthor!!)
+                                    headerAuthor != null -> listOf(headerAuthor)
                                     sub.isNotBlank() -> listOf(Artist(name = sub, id = null))
                                     else -> emptyList()
                                 }
@@ -1146,7 +1146,7 @@ suspend fun artist(browseId: String): Result<ArtistPage> = runCatching {
                                 ?.get("text")?.let { it as? JsonObject }
                                 ?.let { runsText(it) }
                             if (!vid.isNullOrBlank() && !itemTitle.isNullOrBlank() && seenVideoIds.add(vid)) {
-                                val sub = (flexCols?.getOrNull(1) as? JsonObject)
+                                val sub = (flexCols.getOrNull(1) as? JsonObject)
                                     ?.get("musicResponsiveListItemFlexColumnRenderer")?.let { it as? JsonObject }
                                     ?.get("text")?.let { it as? JsonObject }
                                     ?.let { runsText(it) }
@@ -1159,7 +1159,7 @@ suspend fun artist(browseId: String): Result<ArtistPage> = runCatching {
                                 val thumb = bestThumbnailUrl(respItem["thumbnail"]).orEmpty()
                                 val artists = when {
                                     sub.isNotBlank() -> listOf(Artist(name = sub, id = null))
-                                    headerAuthor != null -> listOf(headerAuthor!!)
+                                    headerAuthor != null -> listOf(headerAuthor)
                                     else -> emptyList()
                                 }
                                 songs.add(
@@ -1369,7 +1369,7 @@ suspend fun artist(browseId: String): Result<ArtistPage> = runCatching {
             val videoId = renderer.onTap?.watchEndpoint?.videoId
                 ?: renderer.overlay?.musicItemThumbnailOverlayRenderer?.content?.musicPlayButtonRenderer?.playNavigationEndpoint?.watchEndpoint?.videoId
                 ?: renderer.onTap?.browseEndpoint?.browseId?.takeIf { it.startsWith("MPED") }?.removePrefix("MPED")?.takeIf { it.isNotBlank() }
-                ?: renderer.title.runs?.firstNotNullOfOrNull {
+                ?: renderer.title.runs.firstNotNullOfOrNull {
                     it.navigationEndpoint?.watchEndpoint?.videoId
                         ?: it.navigationEndpoint?.browseEndpoint?.browseId?.takeIf { id -> id.startsWith("MPED") }?.removePrefix("MPED")?.takeIf { id -> id.isNotBlank() }
                 }

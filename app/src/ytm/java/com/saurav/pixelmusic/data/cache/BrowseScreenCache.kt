@@ -225,7 +225,6 @@ object BrowseScreenCache {
                 is AlbumItem -> "album"
                 is ArtistItem -> "artist"
                 is PlaylistItem -> "playlist"
-                else -> "unknown"
             }
             obj.addProperty("_yt_type", typeTag)
             return obj
