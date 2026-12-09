@@ -1921,22 +1921,22 @@ fun YourMixShuffleCookieButton(
                 buttonScale.snapTo(0.92f)
                 buttonScale.animateTo(
                     targetValue = 1f,
-                    animationSpec = spring(dampingRatio = 0.52f, stiffness = 360f)
+                    animationSpec = spring(dampingRatio = 0.62f, stiffness = 200f)
                 )
             }
             coroutineScope.launch {
                 arrowAProgress.snapTo(0f)
                 arrowAProgress.animateTo(
                     targetValue = 1f,
-                    animationSpec = spring(dampingRatio = 0.58f, stiffness = 230f)
+                    animationSpec = spring(dampingRatio = 0.68f, stiffness = 70f)
                 )
             }
             coroutineScope.launch {
                 arrowBProgress.snapTo(0f)
-                delay(45L)
+                delay(110L)
                 arrowBProgress.animateTo(
                     targetValue = 1f,
-                    animationSpec = spring(dampingRatio = 0.58f, stiffness = 230f)
+                    animationSpec = spring(dampingRatio = 0.68f, stiffness = 70f)
                 )
             }
             onClick()

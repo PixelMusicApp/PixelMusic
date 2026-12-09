@@ -76,7 +76,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -179,7 +178,7 @@ fun HomeShuffleFab(
 
     var isLibraryMenuExpanded by remember { mutableStateOf(false) }
 
-    // Plays the Pulse Ripple (#2) 3-dot bounce -> listening wave intro once after splash screen finishes
+    // Plays the Domino Cascade (#5) 3-dot bounce -> left-to-right wave sweep once after splash screen finishes
     val isSplashActive = SplashTransitionState.isSplashActive
     val homeLaunchIntroProgress = remember { Animatable(0f) }
     var hasPlayedHomeLaunchIntro by remember { mutableStateOf(false) }
@@ -551,7 +550,7 @@ fun HomeShuffleFab(
                                 )
                             }
                             mode == FabMode.HOME_RECOGNITION -> {
-                                FabRecognitionPulseRippleIcon(
+                                FabRecognitionDominoCascadeIcon(
                                     color = animatedContentColor,
                                     progress = homeLaunchIntroProgress.value,
                                     modifier = Modifier.size(if (navBarCompactMode) 26.dp else 30.dp)
@@ -760,12 +759,12 @@ private fun fabEaseOutBack(t: Float, s: Float = 1.1f): Float {
 }
 
 /**
- * Pulse Ripple (#2) launch animation for the Home Music Recognition FAB:
- * 3 bouncing dots emit a soft listening pulse ring and morph smoothly into the
- * symmetrical 5-bar listening equalizer icon.
+ * Domino Cascade (#5) launch animation for the Home Music Recognition FAB:
+ * 3 dots bounce left-to-right, then a fluid left-to-right wave sequentially turns
+ * each of the 5 slots into the symmetrical listening equalizer icon.
  */
 @Composable
-private fun FabRecognitionPulseRippleIcon(
+private fun FabRecognitionDominoCascadeIcon(
     color: Color,
     progress: Float,
     modifier: Modifier = Modifier
@@ -773,13 +772,14 @@ private fun FabRecognitionPulseRippleIcon(
     val barX = remember { floatArrayOf(4.0f, 8.0f, 12.0f, 16.0f, 20.0f) }
     val restH = remember { floatArrayOf(5.2f, 11.4f, 17.6f, 11.4f, 5.2f) }
     val dotStartX = remember { floatArrayOf(6.8f, 12.0f, 17.2f) }
-    val delays = remember { floatArrayOf(0.0f, 0.08f, 0.16f) }
+    val delays = remember { floatArrayOf(0.0f, 0.075f, 0.15f) }
 
     Canvas(modifier = modifier) {
         val t = fabClamp01(progress)
         val unit = size.minDimension / 24f
         val barW = 2.45f
         val dotR = 3.2f
+        val sweepStart = 0.38f
 
         fun drawCapsule(cx: Float, cy: Float, w: Float, h: Float, alpha: Float) {
             if (alpha <= 0.005f || w <= 0.05f || h <= 0.05f) return
@@ -794,48 +794,27 @@ private fun FabRecognitionPulseRippleIcon(
             )
         }
 
-        val morphT = fabSmoothstep((t - 0.42f) / 0.34f)
-        val settleEnv = sin(fabClamp01((t - 0.45f) / 0.55f) * PI).toFloat()
+        for (i in 0..4) {
+            val slotStart = sweepStart + i * 0.075f
+            val slotT = fabClamp01((t - slotStart) / 0.34f)
+            val rise = fabEaseOutBack(slotT, 1.25f)
+            val waveBump = sin(slotT * PI).toFloat() * 3.4f
 
-        // Expanding soft listening pulse ring
-        if (t > 0.36f && t < 0.92f) {
-            val ringT = fabClamp01((t - 0.36f) / 0.54f)
-            val radius = fabLerp(2.5f, 11.4f, fabEaseOutCubic(ringT)) * unit
-            val ringAlpha = sin(ringT * PI).toFloat() * 0.34f
-            val strokeW = fabLerp(1.6f, 0.5f, ringT) * unit
-            drawCircle(
-                color = color.copy(alpha = fabClamp01(ringAlpha)),
-                radius = radius,
-                center = Offset(12f * unit, 12f * unit),
-                style = Stroke(width = strokeW)
-            )
-        }
-
-        // Inner 3 bars originating from the 3 bouncing dots
-        for (d in 0..2) {
-            val barIdx = d + 1
-            val localT = fabClamp01((t - delays[d]) / 0.34f)
-            val arc = if (localT > 0f && localT < 1f) sin(localT * PI).toFloat() else 0f
-            val lift = arc * 5.0f * (1f - morphT)
-
-            val x = fabLerp(dotStartX[d], barX[barIdx], fabEaseInOutCubic(morphT))
-            val y = 12f - lift
-            val w = fabLerp(dotR, barW, morphT)
-            val pulse = sin(t * 16.0f - barIdx * 1.1f) * 2.9f * settleEnv
-            val h = fabLerp(dotR, restH[barIdx] + pulse, fabEaseOutBack(morphT, 1.0f))
-            drawCapsule(x, y, w, maxOf(barW, h), 1f)
-        }
-
-        // Outer 2 bars blooming symmetrically from the inner neighbors
-        if (t > 0.46f) {
-            val rawO = fabClamp01((t - 0.46f) / 0.30f)
-            val alpha = fabSmoothstep(rawO * 1.4f)
-            val hOuter = maxOf(
-                barW,
-                fabLerp(barW, restH[0] + sin(t * 16.0f) * 1.8f * settleEnv, fabEaseOutBack(rawO, 1.1f))
-            )
-            drawCapsule(fabLerp(barX[1], barX[0], fabEaseOutCubic(rawO)), 12f, barW, hOuter, alpha)
-            drawCapsule(fabLerp(barX[3], barX[4], fabEaseOutCubic(rawO)), 12f, barW, hOuter, alpha)
+            if (i in 1..3) {
+                val d = i - 1
+                val bT = fabClamp01((t - delays[d]) / 0.34f)
+                val bounceLift = (if (bT > 0f && bT < 1f) sin(bT * PI).toFloat() * 5.0f else 0f) *
+                    (1f - fabSmoothstep(slotT * 1.4f))
+                val x = fabLerp(dotStartX[d], barX[i], fabSmoothstep(slotT))
+                val w = fabLerp(dotR, barW, fabSmoothstep(slotT))
+                val h = fabLerp(dotR, restH[i] + waveBump, fabClamp01(rise))
+                drawCapsule(x, 12f - bounceLift, w, maxOf(barW, h), 1f)
+            } else {
+                val alpha = fabSmoothstep(slotT * 1.8f)
+                val h = fabLerp(barW, restH[i] + waveBump * 0.75f, fabClamp01(rise))
+                val yOffset = (1f - fabSmoothstep(slotT)) * 2.5f
+                drawCapsule(barX[i], 12f + yOffset, barW, maxOf(barW, h), alpha)
+            }
         }
     }
 }
