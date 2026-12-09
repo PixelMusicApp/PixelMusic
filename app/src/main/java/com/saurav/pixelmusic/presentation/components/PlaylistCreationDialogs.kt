@@ -78,7 +78,10 @@ import androidx.compose.foundation.lazy.grid.LazyHorizontalGrid
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -1899,21 +1902,191 @@ fun YourMixShuffleCookieButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val coroutineScope = rememberCoroutineScope()
+    val arrowAProgress = remember { Animatable(1f) }
+    val arrowBProgress = remember { Animatable(1f) }
+    val buttonScale = remember { Animatable(1f) }
+    val contentDesc = stringResource(R.string.cd_shuffle_play)
+    val iconColor = MaterialTheme.colorScheme.onPrimaryContainer
+
     Surface(
-        modifier = modifier.size(72.dp),
-        onClick = onClick,
+        modifier = modifier
+            .size(84.dp)
+            .graphicsLayer {
+                scaleX = buttonScale.value
+                scaleY = buttonScale.value
+            },
+        onClick = {
+            coroutineScope.launch {
+                buttonScale.snapTo(0.92f)
+                buttonScale.animateTo(
+                    targetValue = 1f,
+                    animationSpec = spring(dampingRatio = 0.52f, stiffness = 360f)
+                )
+            }
+            coroutineScope.launch {
+                arrowAProgress.snapTo(0f)
+                arrowAProgress.animateTo(
+                    targetValue = 1f,
+                    animationSpec = spring(dampingRatio = 0.58f, stiffness = 230f)
+                )
+            }
+            coroutineScope.launch {
+                arrowBProgress.snapTo(0f)
+                delay(45L)
+                arrowBProgress.animateTo(
+                    targetValue = 1f,
+                    animationSpec = spring(dampingRatio = 0.58f, stiffness = 230f)
+                )
+            }
+            onClick()
+        },
         shape = CircleShape,
         color = MaterialTheme.colorScheme.primaryContainer,
-        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        contentColor = iconColor,
         tonalElevation = 0.dp,
         shadowElevation = 0.dp
     ) {
         Box(contentAlignment = Alignment.Center) {
-            Icon(
-                painter = painterResource(R.drawable.rounded_shuffle_24),
-                contentDescription = stringResource(R.string.cd_shuffle_play),
-                modifier = Modifier.size(32.dp)
+            YourMixAnimatedShuffleIcon(
+                color = iconColor,
+                arrowAProgress = arrowAProgress.value,
+                arrowBProgress = arrowBProgress.value,
+                contentDescription = contentDesc,
+                modifier = Modifier.size(38.dp)
             )
+        }
+    }
+}
+
+/**
+ * Animated shuffle icon matching rounded_shuffle_24.xml (960x960 viewport).
+ * On tap, both diagonal arrows launch forward from their respective corners
+ * (bottom-left -> top-right and top-left -> bottom-right) and intercept each other
+ * at the center before settling cleanly into their resting pose.
+ */
+@Composable
+private fun YourMixAnimatedShuffleIcon(
+    color: Color,
+    arrowAProgress: Float,
+    arrowBProgress: Float,
+    contentDescription: String,
+    modifier: Modifier = Modifier
+) {
+    // Arrow A: continuous diagonal arrow from bottom-left (172,788) to top-right (760,200)
+    val arrowAPath = remember {
+        Path().apply {
+            moveTo(172f, 788f)
+            quadraticTo(161f, 777f, 161f, 760f)
+            quadraticTo(161f, 743f, 172f, 732f)
+            lineTo(664f, 240f)
+            lineTo(600f, 240f)
+            quadraticTo(583f, 240f, 571.5f, 228.5f)
+            quadraticTo(560f, 217f, 560f, 200f)
+            quadraticTo(560f, 183f, 571.5f, 171.5f)
+            quadraticTo(583f, 160f, 600f, 160f)
+            lineTo(760f, 160f)
+            quadraticTo(777f, 160f, 788.5f, 171.5f)
+            quadraticTo(800f, 183f, 800f, 200f)
+            lineTo(800f, 360f)
+            quadraticTo(800f, 377f, 788.5f, 388.5f)
+            quadraticTo(777f, 400f, 760f, 400f)
+            quadraticTo(743f, 400f, 731.5f, 388.5f)
+            quadraticTo(720f, 377f, 720f, 360f)
+            lineTo(720f, 296f)
+            lineTo(228f, 788f)
+            quadraticTo(217f, 799f, 200f, 799f)
+            quadraticTo(183f, 799f, 172f, 788f)
+            close()
+        }
+    }
+
+    // Arrow B (upper-left tail): top-left (171,228) toward center (395,395)
+    val arrowBUpperTailPath = remember {
+        Path().apply {
+            moveTo(171f, 228f)
+            quadraticTo(160f, 217f, 160f, 200f)
+            quadraticTo(160f, 183f, 171f, 172f)
+            quadraticTo(182f, 161f, 198.5f, 161f)
+            quadraticTo(215f, 161f, 227f, 172f)
+            lineTo(395f, 339f)
+            quadraticTo(406f, 350f, 406.5f, 366.5f)
+            quadraticTo(407f, 383f, 395f, 395f)
+            quadraticTo(384f, 406f, 367f, 406f)
+            quadraticTo(350f, 406f, 339f, 395f)
+            lineTo(171f, 228f)
+            close()
+        }
+    }
+
+    // Arrow B (lower-right shaft + arrowhead): center (565,621) to bottom-right (760,760)
+    val arrowBLowerHeadPath = remember {
+        Path().apply {
+            moveTo(600f, 800f)
+            quadraticTo(583f, 800f, 571.5f, 788.5f)
+            quadraticTo(560f, 777f, 560f, 760f)
+            quadraticTo(560f, 743f, 571.5f, 731.5f)
+            quadraticTo(583f, 720f, 600f, 720f)
+            lineTo(664f, 720f)
+            lineTo(565f, 621f)
+            quadraticTo(553f, 609f, 553.5f, 592.5f)
+            quadraticTo(554f, 576f, 566f, 564f)
+            quadraticTo(578f, 552f, 594.5f, 552f)
+            quadraticTo(611f, 552f, 623f, 564f)
+            lineTo(720f, 662f)
+            lineTo(720f, 600f)
+            quadraticTo(720f, 583f, 731.5f, 571.5f)
+            quadraticTo(743f, 560f, 760f, 560f)
+            quadraticTo(777f, 560f, 788.5f, 571.5f)
+            quadraticTo(800f, 583f, 800f, 600f)
+            lineTo(800f, 760f)
+            quadraticTo(800f, 777f, 788.5f, 788.5f)
+            quadraticTo(777f, 800f, 760f, 800f)
+            lineTo(600f, 800f)
+            close()
+        }
+    }
+
+    Canvas(
+        modifier = modifier.semantics {
+            this.contentDescription = contentDescription
+        }
+    ) {
+        val unit = size.minDimension / 960f
+        val travel = 520f
+
+        val txA = -travel * (1f - arrowAProgress)
+        val tyA = travel * (1f - arrowAProgress)
+        val alphaA = (arrowAProgress * 2.2f).coerceIn(0f, 1f)
+
+        val txB = -travel * (1f - arrowBProgress)
+        val tyB = -travel * (1f - arrowBProgress)
+        val alphaB = (arrowBProgress * 2.2f).coerceIn(0f, 1f)
+
+        clipRect {
+            withTransform({
+                scale(unit, unit, pivot = Offset.Zero)
+            }) {
+                // Arrow B (top-left -> bottom-right)
+                if (alphaB > 0.005f) {
+                    withTransform({
+                        translate(left = txB, top = tyB)
+                    }) {
+                        val cB = color.copy(alpha = alphaB)
+                        drawPath(path = arrowBUpperTailPath, color = cB)
+                        drawPath(path = arrowBLowerHeadPath, color = cB)
+                    }
+                }
+
+                // Arrow A (bottom-left -> top-right) crossing over Arrow B
+                if (alphaA > 0.005f) {
+                    withTransform({
+                        translate(left = txA, top = tyA)
+                    }) {
+                        drawPath(path = arrowAPath, color = color.copy(alpha = alphaA))
+                    }
+                }
+            }
         }
     }
 }

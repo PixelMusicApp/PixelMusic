@@ -95,6 +95,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.saurav.pixelmusic.BuildConfig
 import com.saurav.pixelmusic.R
+import com.saurav.pixelmusic.presentation.screens.SplashTransitionState
 import com.saurav.pixelmusic.ui.theme.GoogleSansRounded
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
@@ -178,14 +179,15 @@ fun HomeShuffleFab(
 
     var isLibraryMenuExpanded by remember { mutableStateOf(false) }
 
-    // Plays the Pulse Ripple (#2) 3-dot bounce -> listening wave intro once on every app launch
+    // Plays the Pulse Ripple (#2) 3-dot bounce -> listening wave intro once after splash screen finishes
+    val isSplashActive = SplashTransitionState.isSplashActive
     val homeLaunchIntroProgress = remember { Animatable(0f) }
     var hasPlayedHomeLaunchIntro by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        if (!hasPlayedHomeLaunchIntro) {
+    LaunchedEffect(isSplashActive) {
+        if (!isSplashActive && !hasPlayedHomeLaunchIntro) {
             hasPlayedHomeLaunchIntro = true
             homeLaunchIntroProgress.snapTo(0f)
-            delay(140L)
+            delay(120L)
             homeLaunchIntroProgress.animateTo(
                 targetValue = 1f,
                 animationSpec = tween(durationMillis = 1600, easing = LinearEasing)
@@ -193,7 +195,7 @@ fun HomeShuffleFab(
         }
     }
 
-    // Plays the Explore PixelJam "person behind stepping forward" animation every time user switches to Explore
+    // Plays the Explore PixelJam spring animation every time user switches to Explore
     val exploreJamIntroProgress = remember { Animatable(1f) }
     LaunchedEffect(fabMode) {
         if (fabMode != FabMode.LIBRARY_NEW) {
@@ -201,10 +203,13 @@ fun HomeShuffleFab(
         }
         if (fabMode == FabMode.EXPLORE_PIXELJAM) {
             exploreJamIntroProgress.snapTo(0f)
-            delay(80L)
+            delay(60L)
             exploreJamIntroProgress.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(durationMillis = 680, easing = FastOutSlowInEasing)
+                animationSpec = spring(
+                    dampingRatio = 0.50f,
+                    stiffness = 260f
+                )
             )
         }
     }
@@ -904,24 +909,22 @@ private fun FabPixelJamAnimatedIcon(
     }
 
     Canvas(modifier = modifier) {
-        val p = fabClamp01(progress)
         val unit = size.minDimension / 960f
 
-        // Person behind smoothly steps forward from tucked behind the front person
-        val backEase = fabEaseOutBack(fabClamp01((p - 0.08f) / 0.92f), 0.75f)
-        val backAlpha = fabSmoothstep(p * 1.45f)
-        val backTx = fabLerp(-145f, 0f, backEase)
-        val backTy = fabLerp(55f, 0f, backEase)
-        val backScale = fabLerp(0.74f, 1f, backEase)
+        // Unclamped spring progress lets the back person step forward with lively overshoot & settle
+        val backAlpha = fabSmoothstep(progress * 1.6f)
+        val backTx = fabLerp(-165f, 0f, progress)
+        val backTy = fabLerp(64f, 0f, progress)
+        val backScale = fabLerp(0.70f, 1f, progress)
 
-        // Front person settles gently with a subtle welcoming presence
-        val frontEase = fabEaseOutCubic(fabClamp01(p / 0.65f))
-        val frontScale = fabLerp(0.92f, 1f, frontEase)
+        // Complementary subtle spring pop on the front person so the group moves cohesively
+        val frontScale = fabLerp(0.88f, 1f, progress)
+        val frontTx = fabLerp(26f, 0f, progress)
 
         withTransform({
             scale(unit, unit, pivot = Offset.Zero)
         }) {
-            // Back person emerging from behind
+            // Back person springing forward from behind
             if (backAlpha > 0.005f) {
                 withTransform({
                     translate(left = backTx, top = backTy)
@@ -935,6 +938,7 @@ private fun FabPixelJamAnimatedIcon(
 
             // Front person on top
             withTransform({
+                translate(left = frontTx, top = 0f)
                 scale(frontScale, frontScale, pivot = Offset(360f, 520f))
             }) {
                 drawCircle(
