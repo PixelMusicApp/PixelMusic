@@ -317,7 +317,7 @@ object YoutubeHelper {
         )
     }
 
-    private suspend fun getActiveStreamingQuality(context: Context): StreamingAudioQuality {
+    suspend fun getActiveStreamingQuality(context: Context): StreamingAudioQuality {
         return try {
             val entryPoint = dagger.hilt.android.EntryPointAccessors.fromApplication<YoutubeHelperEntryPoint>(
                 context.applicationContext,
@@ -373,7 +373,7 @@ object YoutubeHelper {
                             else -> if (isMetered) 128 else 0
                         }
                     }
-                    StreamingAudioQuality.HIGH -> 0
+                    StreamingAudioQuality.HIGH, StreamingAudioQuality.LOSSLESS -> 0
                     else -> targetQuality.maxBitrateKbps
                 }
             }
@@ -533,7 +533,7 @@ object YoutubeHelper {
         }
 
         val activeQuality = getActiveStreamingQuality(context)
-        val isBestQuality = (activeQuality == StreamingAudioQuality.HIGH)
+        val isBestQuality = (activeQuality == StreamingAudioQuality.HIGH || activeQuality == StreamingAudioQuality.LOSSLESS)
         val maxBitrate = getTargetBitrateCeiling(context)
         val cacheKey = when {
             isBestQuality -> "${videoId}_best"

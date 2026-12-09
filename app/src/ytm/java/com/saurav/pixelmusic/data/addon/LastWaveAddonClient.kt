@@ -424,6 +424,15 @@ class LastWaveAddonClient @Inject constructor(
 
     fun isAddonStreamUri(url: String): Boolean = activeAddonUris.contains(url)
 
+    fun clearCaches() {
+        streamCache.evictAll()
+        activeQualityById.clear()
+        activeMimeById.clear()
+        activeHeadersByUri.clear()
+        activeAddonUris.clear()
+        failedTrackCooldown.clear()
+    }
+
     fun invalidateAndMarkFailed(youtubeId: String) {
         val cleanId = youtubeId.removePrefix("youtube://").removePrefix("youtube_")
         val hadAddon = activeQualityById.remove(cleanId) != null || activeMimeById.remove(cleanId) != null

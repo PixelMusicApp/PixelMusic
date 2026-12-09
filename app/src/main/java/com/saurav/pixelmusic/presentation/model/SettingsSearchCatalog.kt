@@ -375,8 +375,8 @@ object SettingsSearchCatalog {
             SettingsCategory.LASTFM, Screen.SettingsCategory.createRoute(SettingsCategory.LASTFM.id)),
 
         // ─── Sources (Add-ons) ───────────────────────────────────────────────────────
-        SearchableSetting("Add-on Sources", "Configure LastWave-compatible audio add-on URLs for lossless playback",
-            listOf("sources", "addon", "add-on", "lastwave", "lossless", "flac", "hires", "manifest"),
+        SearchableSetting("Add-on Sources", "Configure external audio add-on URLs for PixelMusic lossless playback",
+            listOf("sources", "addon", "add-on", "pixelmusic", "lossless", "flac", "hires", "manifest"),
             SettingsCategory.SOURCES, Screen.SettingsCategory.createRoute(SettingsCategory.SOURCES.id)),
 
         // ─── Device Capabilities & Compatibility ────────────────────────────────────

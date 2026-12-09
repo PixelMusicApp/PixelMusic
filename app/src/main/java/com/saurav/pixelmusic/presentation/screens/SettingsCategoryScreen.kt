@@ -1595,7 +1595,9 @@ fun SettingsCategoryScreen(
                                     ThemeSelectorItem(
                                         label = "Download Audio Quality",
                                         description = "Select the default audio quality for offline music downloads.",
-                                        options = StreamingAudioQuality.entries.associate { it.name to it.label },
+                                        options = StreamingAudioQuality.entries
+                                            .filter { it != StreamingAudioQuality.LOSSLESS }
+                                            .associate { it.name to it.label },
                                         selectedKey = uiState.downloadAudioQuality.name,
                                         onSelectionChanged = { key ->
                                             settingsViewModel.setDownloadAudioQuality(StreamingAudioQuality.valueOf(key))

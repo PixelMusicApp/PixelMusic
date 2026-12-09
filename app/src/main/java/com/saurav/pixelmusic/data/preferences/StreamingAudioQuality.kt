@@ -15,7 +15,8 @@ enum class StreamingAudioQuality(val maxBitrateKbps: Int, val label: String) {
     AUTO(0, "Auto — Dynamic (Recommended)"),
     LOW(64, "Low (64 kbps) — Saves data"),
     MEDIUM(128, "Medium (128 kbps) — Balanced"),
-    HIGH(256, "High (256 kbps) — Best quality");
+    HIGH(256, "High (256 kbps) — Best quality"),
+    LOSSLESS(0, "Lossless (Add-on) — Best available");
 
     companion object {
         fun fromName(name: String?): StreamingAudioQuality {

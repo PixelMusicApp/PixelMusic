@@ -474,7 +474,8 @@ object InnerTubeXPlayer {
 
     private fun StreamingAudioQuality.toInnerTubeX(connectivityManager: ConnectivityManager): InnerTubeXAudioQuality =
         when (this) {
-            StreamingAudioQuality.HIGH -> InnerTubeXAudioQuality.HIGH
+            StreamingAudioQuality.HIGH,
+            StreamingAudioQuality.LOSSLESS -> InnerTubeXAudioQuality.HIGH
             StreamingAudioQuality.LOW -> InnerTubeXAudioQuality.LOW
             StreamingAudioQuality.MEDIUM -> InnerTubeXAudioQuality.AUTO
             StreamingAudioQuality.AUTO ->

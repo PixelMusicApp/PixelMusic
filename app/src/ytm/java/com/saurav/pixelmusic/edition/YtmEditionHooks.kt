@@ -636,6 +636,7 @@ class YtmEditionHooks @Inject constructor(
     }
 
     override fun clearAllYoutubeStreamCaches() {
+        lastWaveAddonClient.clearCaches()
         YoutubeHelper.clearAllStreamCaches()
         exoCache.clearAllCache()
     }
@@ -667,11 +668,14 @@ class YtmEditionHooks @Inject constructor(
                 }
             }
             if (title.isNotBlank()) {
-                val addonStream = runCatching {
-                    lastWaveAddonClient.resolveStreamForTrack(youtubeId, title, artist)
-                }.getOrNull()
-                if (addonStream != null && addonStream.playableUri.isNotBlank()) {
-                    return@runCatching addonStream.playableUri
+                val activeQuality = YoutubeHelper.getActiveStreamingQuality(context)
+                if (activeQuality == com.saurav.pixelmusic.data.preferences.StreamingAudioQuality.LOSSLESS) {
+                    val addonStream = runCatching {
+                        lastWaveAddonClient.resolveStreamForTrack(youtubeId, title, artist)
+                    }.getOrNull()
+                    if (addonStream != null && addonStream.playableUri.isNotBlank()) {
+                        return@runCatching addonStream.playableUri
+                    }
                 }
             }
             val ytSong = com.saurav.pixelmusic.data.model.youtube.Song(
