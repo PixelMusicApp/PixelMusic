@@ -9,6 +9,7 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
@@ -26,6 +27,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -68,8 +70,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -93,7 +101,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
+import kotlin.math.PI
+import kotlin.math.pow
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 enum class FabMode {
     HOME_RECOGNITION,
@@ -167,9 +178,34 @@ fun HomeShuffleFab(
 
     var isLibraryMenuExpanded by remember { mutableStateOf(false) }
 
+    // Plays the Pulse Ripple (#2) 3-dot bounce -> listening wave intro once on every app launch
+    val homeLaunchIntroProgress = remember { Animatable(0f) }
+    var hasPlayedHomeLaunchIntro by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (!hasPlayedHomeLaunchIntro) {
+            hasPlayedHomeLaunchIntro = true
+            homeLaunchIntroProgress.snapTo(0f)
+            delay(140L)
+            homeLaunchIntroProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 1600, easing = LinearEasing)
+            )
+        }
+    }
+
+    // Plays the Explore PixelJam "person behind stepping forward" animation every time user switches to Explore
+    val exploreJamIntroProgress = remember { Animatable(1f) }
     LaunchedEffect(fabMode) {
         if (fabMode != FabMode.LIBRARY_NEW) {
             isLibraryMenuExpanded = false
+        }
+        if (fabMode == FabMode.EXPLORE_PIXELJAM) {
+            exploreJamIntroProgress.snapTo(0f)
+            delay(80L)
+            exploreJamIntroProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 680, easing = FastOutSlowInEasing)
+            )
         }
     }
 
@@ -510,10 +546,9 @@ fun HomeShuffleFab(
                                 )
                             }
                             mode == FabMode.HOME_RECOGNITION -> {
-                                Icon(
-                                    painter = painterResource(R.drawable.rounded_graphic_eq_24),
-                                    contentDescription = "Recognize music",
-                                    tint = animatedContentColor,
+                                FabRecognitionPulseRippleIcon(
+                                    color = animatedContentColor,
+                                    progress = homeLaunchIntroProgress.value,
                                     modifier = Modifier.size(if (navBarCompactMode) 26.dp else 30.dp)
                                 )
                             }
@@ -525,10 +560,9 @@ fun HomeShuffleFab(
                                         modifier = Modifier.size(28.dp)
                                     )
                                 } else {
-                                    Icon(
-                                        painter = painterResource(R.drawable.rounded_group_24),
-                                        contentDescription = stringResource(R.string.listen_together),
-                                        tint = animatedContentColor,
+                                    FabPixelJamAnimatedIcon(
+                                        color = animatedContentColor,
+                                        progress = exploreJamIntroProgress.value,
                                         modifier = Modifier.size(if (navBarCompactMode) 26.dp else 30.dp)
                                     )
                                 }
@@ -700,6 +734,216 @@ private fun FabEqualizerBars(
                     .clip(RoundedCornerShape(2.dp))
                     .background(color)
             )
+        }
+    }
+}
+
+private fun fabClamp01(v: Float): Float = v.coerceIn(0f, 1f)
+private fun fabLerp(a: Float, b: Float, t: Float): Float = a + (b - a) * t
+private fun fabSmoothstep(t: Float): Float {
+    val x = fabClamp01(t)
+    return x * x * (3f - 2f * x)
+}
+private fun fabEaseOutCubic(t: Float): Float = 1f - (1f - fabClamp01(t)).pow(3)
+private fun fabEaseInOutCubic(t: Float): Float {
+    val x = fabClamp01(t)
+    return if (x < 0.5f) 4f * x * x * x else 1f - (-2f * x + 2f).pow(3) / 2f
+}
+private fun fabEaseOutBack(t: Float, s: Float = 1.1f): Float {
+    val x = fabClamp01(t) - 1f
+    return 1f + (s + 1f) * x * x * x + s * x * x
+}
+
+/**
+ * Pulse Ripple (#2) launch animation for the Home Music Recognition FAB:
+ * 3 bouncing dots emit a soft listening pulse ring and morph smoothly into the
+ * symmetrical 5-bar listening equalizer icon.
+ */
+@Composable
+private fun FabRecognitionPulseRippleIcon(
+    color: Color,
+    progress: Float,
+    modifier: Modifier = Modifier
+) {
+    val barX = remember { floatArrayOf(4.0f, 8.0f, 12.0f, 16.0f, 20.0f) }
+    val restH = remember { floatArrayOf(5.2f, 11.4f, 17.6f, 11.4f, 5.2f) }
+    val dotStartX = remember { floatArrayOf(6.8f, 12.0f, 17.2f) }
+    val delays = remember { floatArrayOf(0.0f, 0.08f, 0.16f) }
+
+    Canvas(modifier = modifier) {
+        val t = fabClamp01(progress)
+        val unit = size.minDimension / 24f
+        val barW = 2.45f
+        val dotR = 3.2f
+
+        fun drawCapsule(cx: Float, cy: Float, w: Float, h: Float, alpha: Float) {
+            if (alpha <= 0.005f || w <= 0.05f || h <= 0.05f) return
+            val wPx = w * unit
+            val hPx = h * unit
+            val rPx = minOf(wPx, hPx) / 2f
+            drawRoundRect(
+                color = color.copy(alpha = fabClamp01(alpha)),
+                topLeft = Offset(cx * unit - wPx / 2f, cy * unit - hPx / 2f),
+                size = Size(wPx, hPx),
+                cornerRadius = CornerRadius(rPx, rPx)
+            )
+        }
+
+        val morphT = fabSmoothstep((t - 0.42f) / 0.34f)
+        val settleEnv = sin(fabClamp01((t - 0.45f) / 0.55f) * PI).toFloat()
+
+        // Expanding soft listening pulse ring
+        if (t > 0.36f && t < 0.92f) {
+            val ringT = fabClamp01((t - 0.36f) / 0.54f)
+            val radius = fabLerp(2.5f, 11.4f, fabEaseOutCubic(ringT)) * unit
+            val ringAlpha = sin(ringT * PI).toFloat() * 0.34f
+            val strokeW = fabLerp(1.6f, 0.5f, ringT) * unit
+            drawCircle(
+                color = color.copy(alpha = fabClamp01(ringAlpha)),
+                radius = radius,
+                center = Offset(12f * unit, 12f * unit),
+                style = Stroke(width = strokeW)
+            )
+        }
+
+        // Inner 3 bars originating from the 3 bouncing dots
+        for (d in 0..2) {
+            val barIdx = d + 1
+            val localT = fabClamp01((t - delays[d]) / 0.34f)
+            val arc = if (localT > 0f && localT < 1f) sin(localT * PI).toFloat() else 0f
+            val lift = arc * 5.0f * (1f - morphT)
+
+            val x = fabLerp(dotStartX[d], barX[barIdx], fabEaseInOutCubic(morphT))
+            val y = 12f - lift
+            val w = fabLerp(dotR, barW, morphT)
+            val pulse = sin(t * 16.0f - barIdx * 1.1f) * 2.9f * settleEnv
+            val h = fabLerp(dotR, restH[barIdx] + pulse, fabEaseOutBack(morphT, 1.0f))
+            drawCapsule(x, y, w, maxOf(barW, h), 1f)
+        }
+
+        // Outer 2 bars blooming symmetrically from the inner neighbors
+        if (t > 0.46f) {
+            val rawO = fabClamp01((t - 0.46f) / 0.30f)
+            val alpha = fabSmoothstep(rawO * 1.4f)
+            val hOuter = maxOf(
+                barW,
+                fabLerp(barW, restH[0] + sin(t * 16.0f) * 1.8f * settleEnv, fabEaseOutBack(rawO, 1.1f))
+            )
+            drawCapsule(fabLerp(barX[1], barX[0], fabEaseOutCubic(rawO)), 12f, barW, hOuter, alpha)
+            drawCapsule(fabLerp(barX[3], barX[4], fabEaseOutCubic(rawO)), 12f, barW, hOuter, alpha)
+        }
+    }
+}
+
+/**
+ * Animated PixelJam (group) icon for the Explore FAB:
+ * Matches rounded_group_24.xml (960x960 viewport) and animates the person behind
+ * smoothly stepping forward from behind the front person every time Explore is selected.
+ */
+@Composable
+private fun FabPixelJamAnimatedIcon(
+    color: Color,
+    progress: Float,
+    modifier: Modifier = Modifier
+) {
+    val frontBodyPath = remember {
+        Path().apply {
+            moveTo(40f, 688f)
+            quadraticTo(40f, 654f, 57.5f, 625.5f)
+            quadraticTo(75f, 597f, 104f, 582f)
+            quadraticTo(166f, 551f, 230f, 535.5f)
+            quadraticTo(294f, 520f, 360f, 520f)
+            quadraticTo(426f, 520f, 490f, 535.5f)
+            quadraticTo(554f, 551f, 616f, 582f)
+            quadraticTo(645f, 597f, 662.5f, 625.5f)
+            quadraticTo(680f, 654f, 680f, 688f)
+            lineTo(680f, 720f)
+            quadraticTo(680f, 753f, 656.5f, 776.5f)
+            quadraticTo(633f, 800f, 600f, 800f)
+            lineTo(120f, 800f)
+            quadraticTo(87f, 800f, 63.5f, 776.5f)
+            quadraticTo(40f, 753f, 40f, 720f)
+            close()
+        }
+    }
+    val backHeadPath = remember {
+        Path().apply {
+            moveTo(713f, 433f)
+            quadraticTo(666f, 480f, 600f, 480f)
+            quadraticTo(589f, 480f, 572f, 477.5f)
+            quadraticTo(555f, 475f, 544f, 472f)
+            quadraticTo(571f, 440f, 585.5f, 401f)
+            quadraticTo(600f, 362f, 600f, 320f)
+            quadraticTo(600f, 278f, 585.5f, 239f)
+            quadraticTo(571f, 200f, 544f, 168f)
+            quadraticTo(558f, 163f, 572f, 161.5f)
+            quadraticTo(586f, 160f, 600f, 160f)
+            quadraticTo(666f, 160f, 713f, 207f)
+            quadraticTo(760f, 254f, 760f, 320f)
+            quadraticTo(760f, 386f, 713f, 433f)
+            close()
+        }
+    }
+    val backBodyPath = remember {
+        Path().apply {
+            moveTo(738f, 800f)
+            quadraticTo(749f, 782f, 754.5f, 761.5f)
+            quadraticTo(760f, 741f, 760f, 720f)
+            lineTo(760f, 680f)
+            quadraticTo(760f, 636f, 735.5f, 595.5f)
+            quadraticTo(711f, 555f, 666f, 526f)
+            quadraticTo(717f, 532f, 762f, 546.5f)
+            quadraticTo(807f, 561f, 846f, 582f)
+            quadraticTo(882f, 602f, 901f, 626.5f)
+            quadraticTo(920f, 651f, 920f, 680f)
+            lineTo(920f, 720f)
+            quadraticTo(920f, 753f, 896.5f, 776.5f)
+            quadraticTo(873f, 800f, 840f, 800f)
+            close()
+        }
+    }
+
+    Canvas(modifier = modifier) {
+        val p = fabClamp01(progress)
+        val unit = size.minDimension / 960f
+
+        // Person behind smoothly steps forward from tucked behind the front person
+        val backEase = fabEaseOutBack(fabClamp01((p - 0.08f) / 0.92f), 0.75f)
+        val backAlpha = fabSmoothstep(p * 1.45f)
+        val backTx = fabLerp(-145f, 0f, backEase)
+        val backTy = fabLerp(55f, 0f, backEase)
+        val backScale = fabLerp(0.74f, 1f, backEase)
+
+        // Front person settles gently with a subtle welcoming presence
+        val frontEase = fabEaseOutCubic(fabClamp01(p / 0.65f))
+        val frontScale = fabLerp(0.92f, 1f, frontEase)
+
+        withTransform({
+            scale(unit, unit, pivot = Offset.Zero)
+        }) {
+            // Back person emerging from behind
+            if (backAlpha > 0.005f) {
+                withTransform({
+                    translate(left = backTx, top = backTy)
+                    scale(backScale, backScale, pivot = Offset(620f, 520f))
+                }) {
+                    val backColor = color.copy(alpha = backAlpha)
+                    drawPath(path = backHeadPath, color = backColor)
+                    drawPath(path = backBodyPath, color = backColor)
+                }
+            }
+
+            // Front person on top
+            withTransform({
+                scale(frontScale, frontScale, pivot = Offset(360f, 520f))
+            }) {
+                drawCircle(
+                    color = color,
+                    radius = 160f,
+                    center = Offset(360f, 320f)
+                )
+                drawPath(path = frontBodyPath, color = color)
+            }
         }
     }
 }

@@ -1899,26 +1899,22 @@ fun YourMixShuffleCookieButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val starShape = remember {
-        RoundedStarShape(
-            sides = 8,
-            curve = 0.05,
-            rotation = 0f
-        )
-    }
-
-    LargeExtendedFloatingActionButton(
-        modifier = modifier,
+    Surface(
+        modifier = modifier.size(72.dp),
         onClick = onClick,
-        shape = starShape,
-        containerColor = MaterialTheme.colorScheme.primaryContainer,
-        elevation = FloatingActionButtonDefaults.elevation()
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.primaryContainer,
+        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp
     ) {
-        Icon(
-            painter = painterResource(R.drawable.rounded_shuffle_24),
-            contentDescription = stringResource(R.string.cd_shuffle_play),
-            modifier = Modifier.size(36.dp)
-        )
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                painter = painterResource(R.drawable.rounded_shuffle_24),
+                contentDescription = stringResource(R.string.cd_shuffle_play),
+                modifier = Modifier.size(32.dp)
+            )
+        }
     }
 }
 
