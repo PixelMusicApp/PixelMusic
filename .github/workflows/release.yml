@@ -46,7 +46,7 @@ jobs:
   build:
     name: Build ${{ matrix.edition }} Release APK
     needs: prepare
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2404
     permissions:
       contents: read
 

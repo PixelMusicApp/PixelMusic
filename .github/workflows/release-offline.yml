@@ -11,7 +11,7 @@ on:
 jobs:
   build:
     name: Build Signed Offline Release APK
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2404
 
     permissions:
       contents: write
