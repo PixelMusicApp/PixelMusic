@@ -208,12 +208,12 @@ fun LyricStagePlayerLayout(
         label = "lyricStageOnAccent"
     )
     val skipContainerColor by animateColorAsState(
-        targetValue = baseTheme.secondaryContainer,
+        targetValue = lerpColor(baseTheme.primaryContainer, baseTheme.onPrimaryContainer, 0.14f),
         animationSpec = tween(durationMillis = 360),
         label = "lyricStageSkipBg"
     )
     val skipIconTint by animateColorAsState(
-        targetValue = baseTheme.onSecondaryContainer,
+        targetValue = baseTheme.onPrimaryContainer,
         animationSpec = tween(durationMillis = 360),
         label = "lyricStageSkipTint"
     )

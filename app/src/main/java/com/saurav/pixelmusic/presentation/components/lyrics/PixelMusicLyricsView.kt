@@ -284,6 +284,7 @@ private class LyricsClock(
     private var lastSample = Long.MIN_VALUE
     private var anchorMs = 0L
     private var anchorNanos = 0L
+    private var lastReturnedMs = Long.MIN_VALUE
 
     fun now(): Long {
         val value = sample()
@@ -292,24 +293,34 @@ private class LyricsClock(
             lastSample = value
             anchorMs = value
             anchorNanos = t
+            lastReturnedMs = value
             return value
         }
         if (lastSample == Long.MIN_VALUE) {
             lastSample = value
             anchorMs = value
             anchorNanos = t
+            lastReturnedMs = value
             return value
         }
         val extrapolated = anchorMs + ((t - anchorNanos) / 1_000_000L).coerceIn(0L, 350L)
         if (value != lastSample) {
             lastSample = value
             val drift = value - extrapolated
-            // Blend small poll jitter smoothly; snap immediately on real seeks or track jumps
-            anchorMs = if (abs(drift) <= 60L) extrapolated + (drift / 2L) else value
+            // Keep monotonic on small poll jitter so waves/sweeps never hitch backwards;
+            // snap immediately on genuine seeks or track jumps.
+            anchorMs = when {
+                abs(drift) > 200L -> value
+                drift < 0L -> maxOf(lastReturnedMs, extrapolated)
+                else -> extrapolated + (drift / 2L)
+            }
             anchorNanos = t
+            lastReturnedMs = anchorMs
             return anchorMs
         }
-        return extrapolated
+        val out = if (lastReturnedMs != Long.MIN_VALUE) maxOf(lastReturnedMs, extrapolated) else extrapolated
+        lastReturnedMs = out
+        return out
     }
 }
 

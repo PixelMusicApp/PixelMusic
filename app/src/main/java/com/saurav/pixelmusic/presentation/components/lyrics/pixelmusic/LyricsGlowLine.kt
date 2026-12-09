@@ -778,12 +778,12 @@ private fun androidx.compose.ui.unit.Density.fontPx(layout: TextLayoutResult): F
 
 private const val EdgeLeadPx = 6f
 
-private const val WaveCharsBehind = 4f
-private const val WaveCharsAhead = 3f
+private const val WaveCharsBehind = 5.5f
+private const val WaveCharsAhead = 4.5f
 
-// Style 2 (legacy) wave: a lift-and-zoom bell that rides the head across the letters.
-private const val LegacyWaveLiftPx = 4.5f
-private const val LegacyWaveZoom = 0.09f
+// Style 2 (legacy) wave: a fluid lift-and-zoom cosine bell that rides the head across the letters.
+private const val LegacyWaveLiftEm = 0.14f
+private const val LegacyWaveZoom = 0.05f
 
 // Style 1 motion. The line is drawn a letter at a time, each letter clipped to its own slot and
 // then moved - so a letter can rise without dragging a sliver of the line above or below with it
@@ -1026,8 +1026,7 @@ half4 main(float2 coord) {
 
     float span = dx < 0.0 ? spanBehind : spanAhead;
     float a = min(1.0, abs(dx) / max(span, 1.0));
-    float w = 1.0 - a;
-    float bell = w * w * (3.0 - 2.0 * w) * onLine;
+    float bell = (0.5 + 0.5 * cos(3.14159265 * a)) * onLine;
 
     // sampling from below the output pixel is what makes the letter appear to
     float2 p = coord;
@@ -1309,13 +1308,36 @@ internal fun TextLayoutResult.shownLineFor(offset: Int): Int = getLineForOffset(
 internal fun TextLayoutResult.isRtlLine(line: Int): Boolean =
     getParagraphDirection(getLineStart(line)) == androidx.compose.ui.text.style.ResolvedTextDirection.Rtl
 
-// the head's x on screen. an rtl line starts at its right edge, so a finished one ends at its left
+// the head's x on screen. an rtl line starts at its right edge, so a finished one ends at its left.
+// Interpolates across visual glyph clusters so zero-width combining marks (e.g. Devanagari matras,
+// halant, Arabic diacritics) never freeze and lurch the sweep or wave.
 internal fun TextLayoutResult.sweepHeadX(h: Float, headOffset: Int, headLine: Int, len: Int, rtl: Boolean): Float {
     if (headOffset >= len) return if (rtl) getLineLeft(headLine) else getLineRight(headLine)
-    val x0 = getHorizontalPosition(headOffset, true)
-    val x1 = getHorizontalPosition((headOffset + 1).coerceAtMost(len), true)
+    val lineStart = getLineStart(headLine)
+    val lineEnd = getLineEnd(headLine, visibleEnd = true).coerceIn(lineStart, len)
+    if (lineEnd <= lineStart) return if (rtl) getLineRight(headLine) else getLineLeft(headLine)
+
+    val clamped = headOffset.coerceIn(lineStart, (lineEnd - 1).coerceAtLeast(lineStart))
+    var aIdx = clamped
+    while (aIdx > lineStart &&
+        kotlin.math.abs(getHorizontalPosition((aIdx + 1).coerceAtMost(lineEnd), true) - getHorizontalPosition(aIdx, true)) < 0.01f
+    ) {
+        aIdx--
+    }
+    var bIdx = (clamped + 1).coerceAtMost(lineEnd)
+    while (bIdx < lineEnd &&
+        kotlin.math.abs(getHorizontalPosition((bIdx + 1).coerceAtMost(lineEnd), true) - getHorizontalPosition(bIdx, true)) < 0.01f
+    ) {
+        bIdx++
+    }
+    val x0 = getHorizontalPosition(aIdx, true)
+    val x1 = getHorizontalPosition(bIdx, true)
     val forward = if (rtl) x1 <= x0 else x1 >= x0
-    return if (forward) x0 + (x1 - x0) * (h - headOffset) else x0
+    return if (forward && bIdx > aIdx) {
+        x0 + (x1 - x0) * ((h - aIdx) / (bIdx - aIdx)).coerceIn(0f, 1f)
+    } else {
+        x0
+    }
 }
 
 // where reading starts and stops on a line, on screen
@@ -1755,12 +1777,14 @@ private fun rememberLegacyWaveModifier(
 
         val lineStart = layout.getLineStart(headLine)
         val lineEnd = layout.getLineEnd(headLine, visibleEnd = true)
-        // capped at a latin letter: a line of kanji averages a whole em a character, and its glow trailed twice as far as on latin
+        val fontSizePx = fontPx(layout)
+        // Bounded to a sensible visual glyph width so combining-mark scripts (e.g. Devanagari)
+        // don't collapse the wave span into a sharp spike, and CJK doesn't over-stretch it.
         val charWidth = if (lineEnd > lineStart) {
             ((layout.getLineRight(headLine) - layout.getLineLeft(headLine)) / (lineEnd - lineStart))
-                .coerceAtMost(fontPx(layout) * LatinLetterEm)
+                .coerceIn(fontSizePx * 0.48f, fontSizePx * LatinLetterEm)
         } else {
-            LyricsFontSize.toPx() * 0.5f
+            fontSizePx * 0.5f
         }
 
         // The layer is [MotionBleed] bigger than the text on every side; the text starts at o.
@@ -1770,7 +1794,7 @@ private fun rememberLegacyWaveModifier(
         shader.setAgslUniform("headX", headX + o)
         shader.setAgslUniform("spanBehind", charWidth * WaveCharsBehind)
         shader.setAgslUniform("spanAhead", charWidth * WaveCharsAhead)
-        shader.setAgslUniform("liftPx", LegacyWaveLiftPx * amp)
+        shader.setAgslUniform("liftPx", fontSizePx * LegacyWaveLiftEm * amp)
         shader.setAgslUniform("zoomAmt", LegacyWaveZoom * amp)
         shader.setAgslUniform("baseY", layout.getLineBaseline(headLine) + o)
         shader.setAgslUniform("lineTop", layout.getLineTop(headLine) + o)
@@ -1805,11 +1829,11 @@ private fun rememberLegacyWaveModifier(
 
 private const val WaveCutoff = 0.02f
 
-private const val WaveHeadStepPx = 0.75f
+private const val WaveHeadStepPx = 0.25f
 private const val WaveAmpStep = 0.01f
 
 // how long Style 2's wave takes to catch up with the sweep head; hides the jump across each space and the speed change between words
-private const val WaveFollowSec = 0.06f
+private const val WaveFollowSec = 0.11f
 
 private class WaveEffectCache {
     private var lastHead = Int.MIN_VALUE
@@ -2219,7 +2243,7 @@ internal fun KaraokeHead.advance(
         // this word's time instead, so the sweep glides across it.
         val following = timed.getOrNull(index + 1)
         val tail = if (
-            wordMotion && following != null &&
+            following != null &&
             following.startTime - word.endTime <= NoGapSec &&
             following.start > word.end
         ) {
@@ -2266,7 +2290,8 @@ internal fun KaraokeHead.advance(
     val waveNow = waveOffset.floatValue
     val waveGap = next - waveNow
     val waveNext = when {
-        next <= 0f || waveGap < 0f -> next
+        next <= 0f || waveGap < -3f -> next
+        waveGap <= 0f -> waveNow
         waveGap < 0.002f -> next
         else -> waveNow + waveGap * (1f - kotlin.math.exp(-dt / WaveFollowSec))
     }
