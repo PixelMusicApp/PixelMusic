@@ -512,7 +512,7 @@ fun HomeShuffleFab(
                             mode == FabMode.HOME_RECOGNITION -> {
                                 Icon(
                                     painter = painterResource(R.drawable.rounded_graphic_eq_24),
-                                    contentDescription = stringResource(R.string.cd_recognize_music),
+                                    contentDescription = "Recognize music",
                                     tint = animatedContentColor,
                                     modifier = Modifier.size(if (navBarCompactMode) 26.dp else 30.dp)
                                 )
