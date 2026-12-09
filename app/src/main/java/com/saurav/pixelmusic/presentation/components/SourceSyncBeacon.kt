@@ -340,18 +340,16 @@ fun Modifier.sourceSyncAirDropEffect(): Modifier = composed {
         }
     }
 
-    this.graphicsLayer {
-        if (!SourceSyncBeacon.liveActive) {
-            renderEffect = null
-            return@graphicsLayer
-        }
+    // Only attach the RenderEffect graphicsLayer while a Source Sync wave is actually active
+    if (!SourceSyncBeacon.liveActive || shockwaveShader == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+        return@composed this
+    }
 
+    this.graphicsLayer {
         val progress = SourceSyncBeacon.liveProgress.coerceIn(0f, 1f)
         val isUpload = SourceSyncBeacon.liveIsUpload
 
         if (
-            shockwaveShader != null &&
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             size.width > 1f &&
             size.height > 1f &&
             progress > 0.001f &&

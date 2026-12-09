@@ -41,6 +41,7 @@ import com.saurav.pixelmusic.presentation.components.HomeShuffleFab
 import com.saurav.pixelmusic.presentation.components.PixelToastHost
 import com.saurav.pixelmusic.presentation.components.SourceSyncBeacon
 import com.saurav.pixelmusic.presentation.components.SourceSyncBeaconHost
+import com.saurav.pixelmusic.presentation.components.sourceSyncAirDropEffect
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.compose.animation.slideInVertically
@@ -1139,6 +1140,7 @@ class MainActivity : ComponentActivity() {
                             clip = cornerRadiusPx > 0.5f
                             shadowElevation = 0f
                         }
+                        .sourceSyncAirDropEffect()
                         .background(MaterialTheme.colorScheme.background)
                 ) {
                     val onSearchIconDoubleTapRail = remember(playerViewModel) {
