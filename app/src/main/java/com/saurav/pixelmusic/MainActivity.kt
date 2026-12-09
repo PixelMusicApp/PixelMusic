@@ -1511,10 +1511,25 @@ class MainActivity : ComponentActivity() {
                             )
                         }
                         val fabMode = when {
-                            currentRoute == Screen.Home.route -> com.saurav.pixelmusic.presentation.components.FabMode.HOME_SHUFFLE
-                            currentRoute == Screen.Explore.route -> com.saurav.pixelmusic.presentation.components.FabMode.EXPLORE_PIXELJAM
-                            currentRoute in fabLibraryRoutes -> com.saurav.pixelmusic.presentation.components.FabMode.LIBRARY_NEW
+                            currentRoute == Screen.Home.route && !com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION ->
+                                com.saurav.pixelmusic.presentation.components.FabMode.HOME_RECOGNITION
+                            currentRoute == Screen.Explore.route ->
+                                com.saurav.pixelmusic.presentation.components.FabMode.EXPLORE_PIXELJAM
+                            currentRoute in fabLibraryRoutes ->
+                                com.saurav.pixelmusic.presentation.components.FabMode.LIBRARY_NEW
                             else -> null
+                        }
+                        var lastFabMode by remember {
+                            mutableStateOf(
+                                if (com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
+                                    com.saurav.pixelmusic.presentation.components.FabMode.LIBRARY_NEW
+                                } else {
+                                    com.saurav.pixelmusic.presentation.components.FabMode.HOME_RECOGNITION
+                                }
+                            )
+                        }
+                        if (fabMode != null) {
+                            lastFabMode = fabMode
                         }
                         val isFabRouteVisible by remember(fabMode, isSearchBarActive) {
                             derivedStateOf { fabMode != null && !isSearchBarActive }
@@ -1535,7 +1550,7 @@ class MainActivity : ComponentActivity() {
                                     translationY = (1f - t) * 14.dp.toPx()
                                 }
                         ) {
-                            val activeFabMode = fabMode ?: com.saurav.pixelmusic.presentation.components.FabMode.HOME_SHUFFLE
+                            val activeFabMode = fabMode ?: lastFabMode
                             val initialSong = remember { playerViewModel.stablePlayerState.value.currentSong }
                             val currentSong by remember {
                                 playerViewModel.stablePlayerState
@@ -1615,18 +1630,18 @@ class MainActivity : ComponentActivity() {
                                                 playerViewModel.openPixelJamSheet()
                                             }
                                         }
-                                        com.saurav.pixelmusic.presentation.components.FabMode.HOME_SHUFFLE -> {
-                                            val yourMix = playerViewModel.yourMixSongs.value
-                                            if (yourMix.isNotEmpty()) {
-                                                playerViewModel.playSongsShuffled(yourMix, "Your Mix")
-                                            } else {
-                                                playerViewModel.playRandomSong()
+                                        com.saurav.pixelmusic.presentation.components.FabMode.HOME_RECOGNITION -> {
+                                            if (!com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
+                                                showRecognitionDialog = true
                                             }
                                         }
                                         com.saurav.pixelmusic.presentation.components.FabMode.LIBRARY_NEW -> Unit
                                     }
                                 },
-                                onSwipeUp = if (com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
+                                onSwipeUp = if (
+                                    com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION ||
+                                    activeFabMode != com.saurav.pixelmusic.presentation.components.FabMode.EXPLORE_PIXELJAM
+                                ) {
                                     null
                                 } else {
                                     { showRecognitionDialog = true }

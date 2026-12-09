@@ -150,7 +150,7 @@ import com.saurav.pixelmusic.presentation.model.collectRecentlyPlayedSongIds
 import com.saurav.pixelmusic.presentation.model.mapRecentlyPlayedSongs
 import com.saurav.pixelmusic.presentation.components.PixelToast as Toast
 import androidx.compose.material3.ButtonDefaults
-import com.saurav.pixelmusic.presentation.components.AiMixCookieButton
+import com.saurav.pixelmusic.presentation.components.YourMixShuffleCookieButton
 import com.saurav.pixelmusic.presentation.components.CreateAiPlaylistDialog
 import com.saurav.pixelmusic.presentation.navigation.Screen
 import com.saurav.pixelmusic.presentation.navigation.navigateSafely
@@ -756,17 +756,11 @@ fun HomeScreen(
                             key = "your_mix_landscape_row",
                             contentType = "your_mix_landscape_row"
                         ) {
-                            val onAiCreateMixClick: () -> Unit = {
-                                if (hasActiveAiProviderApiKey) {
-                                    playerViewModel.clearAiPlaylistError()
-                                    showCreateAiPlaylistDialog = true
+                            val onShuffleYourMixClick: () -> Unit = {
+                                if (filteredYourMixSongs.isNotEmpty()) {
+                                    playerViewModel.playSongsShuffled(filteredYourMixSongs, "Your Mix")
                                 } else {
-                                    Toast.makeText(
-                                        context,
-                                        context.getString(R.string.toast_set_ai_provider_api_key_first),
-                                        Toast.LENGTH_SHORT
-                                    ).show()
-                                    navController.navigateSafely(Screen.SettingsCategory.createRoute("ai"))
+                                    playerViewModel.playRandomSong()
                                 }
                             }
                             Row(
@@ -779,7 +773,7 @@ fun HomeScreen(
                                 Box(modifier = Modifier.weight(0.42f)) {
                                     YourMixHeader(
                                         subtitle = yourMixSong,
-                                        onAiCreateClick = onAiCreateMixClick,
+                                        onShuffleClick = onShuffleYourMixClick,
                                         horizontalPadding = 0.dp
                                     )
                                 }
@@ -806,17 +800,11 @@ fun HomeScreen(
                         ) {
                             YourMixHeader(
                                 subtitle = yourMixSong,
-                                onAiCreateClick = {
-                                    if (hasActiveAiProviderApiKey) {
-                                        playerViewModel.clearAiPlaylistError()
-                                        showCreateAiPlaylistDialog = true
+                                onShuffleClick = {
+                                    if (filteredYourMixSongs.isNotEmpty()) {
+                                        playerViewModel.playSongsShuffled(filteredYourMixSongs, "Your Mix")
                                     } else {
-                                        Toast.makeText(
-                                            context,
-                                            context.getString(R.string.toast_set_ai_provider_api_key_first),
-                                            Toast.LENGTH_SHORT
-                                        ).show()
-                                        navController.navigateSafely(Screen.SettingsCategory.createRoute("ai"))
+                                        playerViewModel.playRandomSong()
                                     }
                                 }
                             )
@@ -1494,7 +1482,7 @@ fun YourMixHeader(
     subtitle: String,
     featuredSong: Song? = null,
     onSongClick: (() -> Unit)? = null,
-    onAiCreateClick: (() -> Unit)? = null,
+    onShuffleClick: (() -> Unit)? = null,
     horizontalPadding: Dp = 24.dp
 ) {
     val titleStyle = YourMixTitleStyle
@@ -1529,9 +1517,9 @@ fun YourMixHeader(
             )
         }
 
-        if (onAiCreateClick != null) {
-            AiMixCookieButton(
-                onClick = onAiCreateClick
+        if (onShuffleClick != null) {
+            YourMixShuffleCookieButton(
+                onClick = onShuffleClick
             )
         }
     }

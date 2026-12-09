@@ -96,7 +96,7 @@ import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
 import kotlin.math.roundToInt
 
 enum class FabMode {
-    HOME_SHUFFLE,
+    HOME_RECOGNITION,
     EXPLORE_PIXELJAM,
     LIBRARY_NEW
 }
@@ -118,7 +118,7 @@ fun HomeShuffleFab(
     baseBottomOffset: Dp,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    fabMode: FabMode = FabMode.HOME_SHUFFLE,
+    fabMode: FabMode = FabMode.HOME_RECOGNITION,
     navBarCompactMode: Boolean = false,
     navBarHorizontalPadding: Dp = 0.dp,
     isSessionActive: Boolean = false,
@@ -221,7 +221,7 @@ fun HomeShuffleFab(
         label = "fabDragOffset"
     )
 
-    val effectiveSwipeUp = if (fabMode != FabMode.LIBRARY_NEW && isVisible) onSwipeUp else null
+    val effectiveSwipeUp = if (fabMode == FabMode.EXPLORE_PIXELJAM && isVisible) onSwipeUp else null
     val fabDragModifier = if (effectiveSwipeUp != null) {
         Modifier.pointerInput(maxPullPx, swipeThresholdPx) {
             detectVerticalDragGestures(
@@ -307,190 +307,121 @@ fun HomeShuffleFab(
             )
         }
 
-        if (fabMode == FabMode.LIBRARY_NEW && libraryActions.isNotEmpty()) {
-            // Keep menu items composed until the full staggered close animation completes (no sudden snap)
-            var renderMenuItems by remember { mutableStateOf(false) }
-            val staggerStepMs = 45
-            val itemAnimDurationMs = 300
-            val slideOffsetPx = with(density) { 26.dp.toPx() }
+        // Keep menu items composed until the full staggered close animation completes (no sudden snap)
+        var renderMenuItems by remember { mutableStateOf(false) }
+        val staggerStepMs = 45
+        val itemAnimDurationMs = 300
+        val slideOffsetPx = with(density) { 26.dp.toPx() }
 
-            LaunchedEffect(isLibraryMenuExpanded, libraryActions.size) {
-                if (isLibraryMenuExpanded) {
-                    renderMenuItems = true
-                } else if (renderMenuItems) {
-                    val totalCloseMs = itemAnimDurationMs + (libraryActions.size * staggerStepMs) + 40
-                    delay(totalCloseMs.toLong())
-                    renderMenuItems = false
-                }
+        LaunchedEffect(isLibraryMenuExpanded, libraryActions.size, fabMode) {
+            if (isLibraryMenuExpanded && fabMode == FabMode.LIBRARY_NEW && libraryActions.isNotEmpty()) {
+                renderMenuItems = true
+            } else if (renderMenuItems) {
+                val totalCloseMs = itemAnimDurationMs + (libraryActions.size * staggerStepMs) + 40
+                delay(totalCloseMs.toLong())
+                renderMenuItems = false
             }
+        }
 
-            Column(
-                horizontalAlignment = Alignment.End,
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(
-                        bottom = animatedBottomOffset.coerceAtLeast(0.dp),
-                        end = dynamicEndPadding
-                    )
-            ) {
-                if (renderMenuItems) {
-                    Column(
-                        horizontalAlignment = Alignment.End,
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.padding(bottom = 12.dp)
-                    ) {
-                        val lastIndex = libraryActions.lastIndex
-                        libraryActions.forEachIndexed { index, action ->
-                            // Open: bottom item first (stagger upward); Close: top item first (stagger downward)
-                            val openDelayMs = (lastIndex - index) * staggerStepMs
-                            val closeDelayMs = index * staggerStepMs
-                            val progress = remember(action.id) { Animatable(0f) }
-
-                            LaunchedEffect(isLibraryMenuExpanded) {
-                                if (isLibraryMenuExpanded) {
-                                    delay(openDelayMs.toLong())
-                                    progress.animateTo(
-                                        targetValue = 1f,
-                                        animationSpec = tween(
-                                            durationMillis = itemAnimDurationMs,
-                                            easing = FastOutSlowInEasing
-                                        )
-                                    )
-                                } else {
-                                    delay(closeDelayMs.toLong())
-                                    progress.animateTo(
-                                        targetValue = 0f,
-                                        animationSpec = tween(
-                                            durationMillis = itemAnimDurationMs,
-                                            easing = FastOutSlowInEasing
-                                        )
-                                    )
-                                }
-                            }
-
-                            val p = progress.value
-                            Surface(
-                                onClick = {
-                                    if (isLibraryMenuExpanded) {
-                                        hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        isLibraryMenuExpanded = false
-                                        action.onClick()
-                                    }
-                                },
-                                enabled = isLibraryMenuExpanded,
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.primaryContainer,
-                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                shadowElevation = (4f * p).dp,
-                                modifier = Modifier
-                                    .heightIn(min = 56.dp)
-                                    .graphicsLayer {
-                                        alpha = p
-                                        val s = 0.86f + (0.14f * p)
-                                        scaleX = s
-                                        scaleY = s
-                                        translationY = (1f - p) * slideOffsetPx
-                                        transformOrigin = TransformOrigin(1f, 1f)
-                                    }
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    modifier = Modifier.padding(start = 20.dp, end = 24.dp, top = 14.dp, bottom = 14.dp)
-                                ) {
-                                    when {
-                                        action.iconRes != null -> {
-                                            Icon(
-                                                painter = painterResource(action.iconRes),
-                                                contentDescription = null,
-                                                tint = action.tintColor ?: LocalContentColor.current,
-                                                modifier = Modifier.size(24.dp)
-                                            )
-                                        }
-                                        action.imageVector != null -> {
-                                            Icon(
-                                                imageVector = action.imageVector,
-                                                contentDescription = null,
-                                                tint = action.tintColor ?: LocalContentColor.current,
-                                                modifier = Modifier.size(24.dp)
-                                            )
-                                        }
-                                    }
-                                    Text(
-                                        text = action.label,
-                                        fontFamily = GoogleSansRounded,
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 16.sp,
-                                        maxLines = 1
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Morphing "+ New" pill -> circle "X" button
-                val interactionSource = remember { MutableInteractionSource() }
-                val isPressed by interactionSource.collectIsPressedAsState()
-                val pressScale by animateFloatAsState(
-                    targetValue = if (isPressed) 0.94f else 1f,
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioNoBouncy,
-                        stiffness = Spring.StiffnessMedium
-                    ),
-                    label = "libraryFabPressScale"
+        // Single unified Column + Surface across Home, Explore, and Library so the FAB smoothly
+        // morphs width, icon, and "+ New" label without destroying/remounting between tabs.
+        Column(
+            horizontalAlignment = Alignment.End,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(
+                    bottom = animatedBottomOffset.coerceAtLeast(0.dp),
+                    end = dynamicEndPadding
                 )
-
-                Surface(
-                    onClick = {
-                        if (isVisible) {
-                            hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            isLibraryMenuExpanded = !isLibraryMenuExpanded
-                        }
-                    },
-                    interactionSource = interactionSource,
-                    shape = CircleShape,
-                    color = animatedContainerColor,
-                    contentColor = animatedContentColor,
-                    shadowElevation = 6.dp,
-                    modifier = Modifier
-                        .width(animatedMorphWidth)
-                        .height(circleSize)
-                        .graphicsLayer {
-                            scaleX = pressScale
-                            scaleY = pressScale
-                        }
+        ) {
+            if (renderMenuItems && libraryActions.isNotEmpty()) {
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(bottom = 12.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center,
-                        modifier = Modifier.fillMaxSize()
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Add,
-                            contentDescription = if (isLibraryMenuExpanded) "Close" else "New",
-                            tint = animatedContentColor,
+                    val lastIndex = libraryActions.lastIndex
+                    libraryActions.forEachIndexed { index, action ->
+                        // Open: bottom item first (stagger upward); Close: top item first (stagger downward)
+                        val openDelayMs = (lastIndex - index) * staggerStepMs
+                        val closeDelayMs = index * staggerStepMs
+                        val progress = remember(action.id) { Animatable(0f) }
+
+                        LaunchedEffect(isLibraryMenuExpanded, fabMode) {
+                            if (isLibraryMenuExpanded && fabMode == FabMode.LIBRARY_NEW) {
+                                delay(openDelayMs.toLong())
+                                progress.animateTo(
+                                    targetValue = 1f,
+                                    animationSpec = tween(
+                                        durationMillis = itemAnimDurationMs,
+                                        easing = FastOutSlowInEasing
+                                    )
+                                )
+                            } else {
+                                delay(closeDelayMs.toLong())
+                                progress.animateTo(
+                                    targetValue = 0f,
+                                    animationSpec = tween(
+                                        durationMillis = itemAnimDurationMs,
+                                        easing = FastOutSlowInEasing
+                                    )
+                                )
+                            }
+                        }
+
+                        val p = progress.value
+                        Surface(
+                            onClick = {
+                                if (isLibraryMenuExpanded) {
+                                    hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    isLibraryMenuExpanded = false
+                                    action.onClick()
+                                }
+                            },
+                            enabled = isLibraryMenuExpanded,
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            shadowElevation = (4f * p).dp,
                             modifier = Modifier
-                                .size(if (navBarCompactMode) 24.dp else 26.dp)
-                                .graphicsLayer { rotationZ = plusRotation }
-                        )
-                        AnimatedVisibility(
-                            visible = !isLibraryMenuExpanded,
-                            enter = fadeIn(tween(220, easing = FastOutSlowInEasing)) + expandHorizontally(
-                                animationSpec = tween(260, easing = FastOutSlowInEasing)
-                            ),
-                            exit = fadeOut(tween(160, easing = FastOutSlowInEasing)) + shrinkHorizontally(
-                                animationSpec = tween(220, easing = FastOutSlowInEasing)
-                            )
+                                .heightIn(min = 56.dp)
+                                .graphicsLayer {
+                                    alpha = p
+                                    val s = 0.86f + (0.14f * p)
+                                    scaleX = s
+                                    scaleY = s
+                                    translationY = (1f - p) * slideOffsetPx
+                                    transformOrigin = TransformOrigin(1f, 1f)
+                                }
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Spacer(modifier = Modifier.width(6.dp))
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.padding(start = 20.dp, end = 24.dp, top = 14.dp, bottom = 14.dp)
+                            ) {
+                                when {
+                                    action.iconRes != null -> {
+                                        Icon(
+                                            painter = painterResource(action.iconRes),
+                                            contentDescription = null,
+                                            tint = action.tintColor ?: LocalContentColor.current,
+                                            modifier = Modifier.size(24.dp)
+                                        )
+                                    }
+                                    action.imageVector != null -> {
+                                        Icon(
+                                            imageVector = action.imageVector,
+                                            contentDescription = null,
+                                            tint = action.tintColor ?: LocalContentColor.current,
+                                            modifier = Modifier.size(24.dp)
+                                        )
+                                    }
+                                }
                                 Text(
-                                    text = "New",
-                                    color = animatedContentColor,
+                                    text = action.label,
                                     fontFamily = GoogleSansRounded,
                                     fontWeight = FontWeight.SemiBold,
-                                    fontSize = 15.sp,
+                                    fontSize = 16.sp,
                                     maxLines = 1
                                 )
                             }
@@ -498,31 +429,27 @@ fun HomeShuffleFab(
                     }
                 }
             }
-        } else {
-            Column(
-                horizontalAlignment = Alignment.End,
-                modifier = Modifier
-                    .padding(bottom = animatedBottomOffset.coerceAtLeast(0.dp), end = dynamicEndPadding)
-            ) {
-                // ── Primary Morphing FAB (Circle on Home/Explore) ──
-                val coroutineScope = rememberCoroutineScope()
-                val pressAnim = remember { Animatable(0f) }
 
-                Box(
-                    modifier = Modifier
-                        .offset { IntOffset(0, animatedOffsetY.roundToInt()) }
-                        .width(animatedMorphWidth)
-                        .height(circleSize)
-                        .graphicsLayer {
-                            val s = 1f - (pressAnim.value * 0.05f)
-                            scaleX = s
-                            scaleY = s
-                        }
-                        .clip(CircleShape)
-                        .background(animatedContainerColor)
-                        .then(fabDragModifier)
-                        .then(
-                            if (!isVisible) Modifier else Modifier.pointerInput(fabMode, onClick, onLongClick, isLibraryMenuExpanded) {
+            val coroutineScope = rememberCoroutineScope()
+            val pressAnim = remember { Animatable(0f) }
+
+            Surface(
+                shape = CircleShape,
+                color = animatedContainerColor,
+                contentColor = animatedContentColor,
+                shadowElevation = 6.dp,
+                modifier = Modifier
+                    .offset { IntOffset(0, animatedOffsetY.roundToInt()) }
+                    .width(animatedMorphWidth)
+                    .height(circleSize)
+                    .graphicsLayer {
+                        val s = 1f - (pressAnim.value * 0.05f)
+                        scaleX = s
+                        scaleY = s
+                    }
+                    .then(fabDragModifier)
+                    .then(
+                        if (!isVisible) Modifier else Modifier.pointerInput(fabMode, onClick, onLongClick, libraryActions.isNotEmpty()) {
                             val pressSpec = spring<Float>(
                                 dampingRatio = Spring.DampingRatioNoBouncy,
                                 stiffness = Spring.StiffnessMedium
@@ -542,30 +469,38 @@ fun HomeShuffleFab(
                                 coroutineScope.launch { pressAnim.animateTo(0f, pressSpec) }
                                 if (up != null && !isDragging) {
                                     hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onClick()
-                                } else if (isLongPress && !isDragging && onLongClick != null) {
+                                    if (fabMode == FabMode.LIBRARY_NEW && libraryActions.isNotEmpty()) {
+                                        isLibraryMenuExpanded = !isLibraryMenuExpanded
+                                    } else {
+                                        onClick()
+                                    }
+                                } else if (isLongPress && !isDragging && onLongClick != null && fabMode != FabMode.LIBRARY_NEW) {
                                     hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
                                     onLongClick.invoke()
                                     waitForUpOrCancellation()
                                 }
                             }
                         }
-                        ),
-                    contentAlignment = Alignment.Center
+                    )
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                    modifier = Modifier.fillMaxSize()
                 ) {
                     AnimatedContent(
-                        targetState = Triple(isDragging, fabMode, isLibraryMenuExpanded),
+                        targetState = Triple(isDragging, fabMode, isSessionActive),
                         transitionSpec = {
-                            (fadeIn(tween(200)) + scaleIn(
-                                initialScale = 0.85f,
-                                animationSpec = tween(240, easing = FastOutSlowInEasing)
-                            )) togetherWith (fadeOut(tween(140)) + scaleOut(
-                                targetScale = 0.85f,
-                                animationSpec = tween(160)
+                            (fadeIn(tween(220, easing = FastOutSlowInEasing)) + scaleIn(
+                                initialScale = 0.82f,
+                                animationSpec = tween(260, easing = FastOutSlowInEasing)
+                            )) togetherWith (fadeOut(tween(140, easing = FastOutSlowInEasing)) + scaleOut(
+                                targetScale = 0.82f,
+                                animationSpec = tween(160, easing = FastOutSlowInEasing)
                             ))
                         },
-                        label = "fabContentMorph"
-                    ) { (dragging, mode, _) ->
+                        label = "fabIconMorph"
+                    ) { (dragging, mode, sessionActive) ->
                         when {
                             dragging -> {
                                 FabRecognitionWave(
@@ -574,16 +509,16 @@ fun HomeShuffleFab(
                                     modifier = Modifier.size(34.dp)
                                 )
                             }
-                            mode == FabMode.HOME_SHUFFLE -> {
+                            mode == FabMode.HOME_RECOGNITION -> {
                                 Icon(
-                                    painter = painterResource(R.drawable.rounded_shuffle_24),
-                                    contentDescription = stringResource(R.string.cd_shuffle_play),
+                                    painter = painterResource(R.drawable.rounded_graphic_eq_24),
+                                    contentDescription = stringResource(R.string.cd_recognize_music),
                                     tint = animatedContentColor,
                                     modifier = Modifier.size(if (navBarCompactMode) 26.dp else 30.dp)
                                 )
                             }
                             mode == FabMode.EXPLORE_PIXELJAM -> {
-                                if (isSessionActive) {
+                                if (sessionActive) {
                                     FabEqualizerBars(
                                         color = animatedContentColor,
                                         isActive = isVisible,
@@ -598,7 +533,38 @@ fun HomeShuffleFab(
                                     )
                                 }
                             }
-                            else -> Unit
+                            mode == FabMode.LIBRARY_NEW -> {
+                                Icon(
+                                    imageVector = Icons.Rounded.Add,
+                                    contentDescription = if (isLibraryMenuExpanded) "Close" else "New",
+                                    tint = animatedContentColor,
+                                    modifier = Modifier
+                                        .size(if (navBarCompactMode) 24.dp else 26.dp)
+                                        .graphicsLayer { rotationZ = plusRotation }
+                                )
+                            }
+                        }
+                    }
+
+                    AnimatedVisibility(
+                        visible = fabMode == FabMode.LIBRARY_NEW && !isLibraryMenuExpanded && !isDragging,
+                        enter = fadeIn(tween(220, delayMillis = 40, easing = FastOutSlowInEasing)) + expandHorizontally(
+                            animationSpec = tween(260, easing = FastOutSlowInEasing)
+                        ),
+                        exit = fadeOut(tween(140, easing = FastOutSlowInEasing)) + shrinkHorizontally(
+                            animationSpec = tween(220, easing = FastOutSlowInEasing)
+                        )
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "New",
+                                color = animatedContentColor,
+                                fontFamily = GoogleSansRounded,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 15.sp,
+                                maxLines = 1
+                            )
                         }
                     }
                 }

@@ -811,25 +811,7 @@ fun LibraryScreen(
                                             )
                                         }
                                     }
-                                    Surface(
-                                        onClick = {
-                                            navController.navigateSafely(Screen.SmartMix.route)
-                                        },
-                                        shape = CircleShape,
-                                        color = libraryHeaderPillColor,
-                                        tonalElevation = 0.dp,
-                                        shadowElevation = 0.dp,
-                                        modifier = Modifier.size(44.dp)
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Icon(
-                                                painter = painterResource(R.drawable.rounded_auto_awesome_24),
-                                                contentDescription = "Smart Mix",
-                                                tint = MaterialTheme.colorScheme.primary,
-                                                modifier = Modifier.size(22.dp)
-                                            )
-                                        }
-                                    }
+
                                 }
                                 val libraryAvatarName = userProfile.effectiveDisplayName(ytUsername, "Guest")
                                 Surface(

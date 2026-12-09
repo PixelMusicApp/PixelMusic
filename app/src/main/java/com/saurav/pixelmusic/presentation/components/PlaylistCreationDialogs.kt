@@ -1894,6 +1894,34 @@ fun AiMixCookieButton(
     }
 }
 
+@Composable
+fun YourMixShuffleCookieButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val starShape = remember {
+        RoundedStarShape(
+            sides = 8,
+            curve = 0.05,
+            rotation = 0f
+        )
+    }
+
+    LargeExtendedFloatingActionButton(
+        modifier = modifier,
+        onClick = onClick,
+        shape = starShape,
+        containerColor = MaterialTheme.colorScheme.primaryContainer,
+        elevation = FloatingActionButtonDefaults.elevation()
+    ) {
+        Icon(
+            painter = painterResource(R.drawable.rounded_shuffle_24),
+            contentDescription = stringResource(R.string.cd_shuffle_play),
+            modifier = Modifier.size(36.dp)
+        )
+    }
+}
+
 /** Picks the shape a floating hero blob takes for a given vibe variant (0 = its resting shape). */
 private fun aiHeroShapeFor(spec: AiFloatingShapeSpec, index: Int, variant: Int): AiExpressiveShapeType {
     if (variant == 0) return spec.shapeType
