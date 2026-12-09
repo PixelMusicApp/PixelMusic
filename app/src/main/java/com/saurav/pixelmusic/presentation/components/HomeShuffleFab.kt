@@ -112,6 +112,10 @@ enum class FabMode {
     LIBRARY_NEW
 }
 
+// Tracks whether the one-time app-launch Domino Cascade intro has already played this session
+// so unmounting/remounting the FAB when opening and closing the Now Playing sheet does not replay it.
+private var hasPlayedHomeLaunchIntroThisSession: Boolean = false
+
 @Immutable
 data class LibraryFabAction(
     val id: String,
@@ -180,11 +184,12 @@ fun HomeShuffleFab(
 
     // Plays the Domino Cascade (#5) 3-dot bounce -> left-to-right wave sweep once after splash screen finishes
     val isSplashActive = SplashTransitionState.isSplashActive
-    val homeLaunchIntroProgress = remember { Animatable(0f) }
-    var hasPlayedHomeLaunchIntro by remember { mutableStateOf(false) }
+    val homeLaunchIntroProgress = remember {
+        Animatable(if (hasPlayedHomeLaunchIntroThisSession) 1f else 0f)
+    }
     LaunchedEffect(isSplashActive) {
-        if (!isSplashActive && !hasPlayedHomeLaunchIntro) {
-            hasPlayedHomeLaunchIntro = true
+        if (!isSplashActive && !hasPlayedHomeLaunchIntroThisSession) {
+            hasPlayedHomeLaunchIntroThisSession = true
             homeLaunchIntroProgress.snapTo(0f)
             delay(120L)
             homeLaunchIntroProgress.animateTo(

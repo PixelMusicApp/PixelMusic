@@ -1536,9 +1536,12 @@ class MainActivity : ComponentActivity() {
                         val isFabRouteVisible by remember(fabMode, isSearchBarActive) {
                             derivedStateOf { fabMode != null && !isSearchBarActive }
                         }
+                        val isFabHiddenByPlayer by remember {
+                            derivedStateOf { playerViewModel.playerContentExpansionFraction.value > 0.30f }
+                        }
                         val isFabVisible = isFabRouteVisible && !isExpandedOrExpanding
                         androidx.compose.animation.AnimatedVisibility(
-                            visible = isFabRouteVisible,
+                            visible = isFabRouteVisible && !isFabHiddenByPlayer,
                             enter = fadeIn(animationSpec = tween(220)) + scaleIn(initialScale = 0.88f, animationSpec = tween(220)),
                             exit = fadeOut(animationSpec = tween(160)) + scaleOut(targetScale = 0.88f, animationSpec = tween(160)),
                             modifier = Modifier
