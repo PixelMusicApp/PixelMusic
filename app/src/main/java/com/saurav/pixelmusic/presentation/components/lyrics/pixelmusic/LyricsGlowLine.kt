@@ -843,7 +843,7 @@ private const val SwellReleaseFraction = 0.12f
  * line dropping - was sliced off at the edge, and only while the bloom was on, so the cut flickered
  * in and out with held notes.
  */
-private val MotionBleed = 10.dp
+private val MotionBleed = 14.dp
 
 /** Room around a row for its zoom, lift and glow, so the row's damage boundary never cuts them. */
 private val DamageBleed = 24.dp
@@ -1649,11 +1649,14 @@ private fun rememberBloomModifier(
         }
 
         // The layer is [MotionBleed] bigger than the text on every side; the text starts at o.
+        // Extend the first line's top and last line's bottom into the bleed room so lifted/glowing
+        // ascenders and matras are never sliced off at the text box edge.
         val o = MotionBleed.roundToPx().toFloat()
+        val lastLine = layout.lineCount - 1
         shader.setAgslUniform("layerSize", size.width, size.height)
         shader.setAgslUniform("headX", headX + o)
-        shader.setAgslUniform("lineTop", layout.getLineTop(headLine) + o)
-        shader.setAgslUniform("lineBottom", layout.getLineBottom(headLine) + o)
+        shader.setAgslUniform("lineTop", if (headLine == 0) 0f else layout.getLineTop(headLine) + o)
+        shader.setAgslUniform("lineBottom", if (headLine == lastLine) size.height else layout.getLineBottom(headLine) + o)
         shader.setAgslUniform("lineStart", layout.lineStartX(headLine, rtl) + o)
         shader.setAgslUniform("flowDir", if (rtl) -1f else 1f)
         shader.setAgslUniform("bloom", bloom)
@@ -1662,10 +1665,11 @@ private fun rememberBloomModifier(
         shader.setAgslUniform("bloomSpan", charWidth * BloomSpanChars)
         shader.setAgslUniform("highQuality", if (highBloom) 1f else 0f)
         if (headLine > 0) {
+            val prevLine = headLine - 1
             shader.setAgslUniform("hasPrev", 1f)
-            shader.setAgslUniform("prevTop", layout.getLineTop(headLine - 1) + o)
-            shader.setAgslUniform("prevBottom", layout.getLineBottom(headLine - 1) + o)
-            shader.setAgslUniform("prevEnd", layout.lineEndX(headLine - 1, rtl) + o)
+            shader.setAgslUniform("prevTop", if (prevLine == 0) 0f else layout.getLineTop(prevLine) + o)
+            shader.setAgslUniform("prevBottom", layout.getLineBottom(prevLine) + o)
+            shader.setAgslUniform("prevEnd", layout.lineEndX(prevLine, rtl) + o)
         } else {
             shader.setAgslUniform("hasPrev", 0f)
             shader.setAgslUniform("prevTop", 0f)
@@ -1788,8 +1792,10 @@ private fun rememberLegacyWaveModifier(
         }
 
         // The layer is [MotionBleed] bigger than the text on every side; the text starts at o.
-        // Only the coordinates move - the shader and its look are untouched.
+        // Extend the first line's top and last line's bottom into the bleed room so lifted
+        // ascenders, descenders, and matras (e.g. Devanagari े/ी) are never clipped flat.
         val o = MotionBleed.roundToPx().toFloat()
+        val lastLine = layout.lineCount - 1
         shader.setAgslUniform("layerSize", size.width, size.height)
         shader.setAgslUniform("headX", headX + o)
         shader.setAgslUniform("spanBehind", charWidth * WaveCharsBehind)
@@ -1797,8 +1803,8 @@ private fun rememberLegacyWaveModifier(
         shader.setAgslUniform("liftPx", fontSizePx * LegacyWaveLiftEm * amp)
         shader.setAgslUniform("zoomAmt", LegacyWaveZoom * amp)
         shader.setAgslUniform("baseY", layout.getLineBaseline(headLine) + o)
-        shader.setAgslUniform("lineTop", layout.getLineTop(headLine) + o)
-        shader.setAgslUniform("lineBottom", layout.getLineBottom(headLine) + o)
+        shader.setAgslUniform("lineTop", if (headLine == 0) 0f else layout.getLineTop(headLine) + o)
+        shader.setAgslUniform("lineBottom", if (headLine == lastLine) size.height else layout.getLineBottom(headLine) + o)
         shader.setAgslUniform("bloom", BloomStrength * head.glow.floatValue * amp)
         shader.setAgslUniform("bloomR", BloomRadiusPx)
         shader.setAgslUniform("bloomLag", charWidth * BloomLagChars)
@@ -1810,11 +1816,12 @@ private fun rememberLegacyWaveModifier(
         // Let the trailing glow continue onto the line the sweep just wrapped off, instead of
         // being clipped at the line break.
         if (headLine > 0) {
+            val prevLine = headLine - 1
             shader.setAgslUniform("hasPrev", 1f)
-            shader.setAgslUniform("prevTop", layout.getLineTop(headLine - 1) + o)
-            shader.setAgslUniform("prevBottom", layout.getLineBottom(headLine - 1) + o)
-            shader.setAgslUniform("prevEnd", layout.lineEndX(headLine - 1, rtl) + o)
-            shader.setAgslUniform("prevBaseY", layout.getLineBaseline(headLine - 1) + o)
+            shader.setAgslUniform("prevTop", if (prevLine == 0) 0f else layout.getLineTop(prevLine) + o)
+            shader.setAgslUniform("prevBottom", layout.getLineBottom(prevLine) + o)
+            shader.setAgslUniform("prevEnd", layout.lineEndX(prevLine, rtl) + o)
+            shader.setAgslUniform("prevBaseY", layout.getLineBaseline(prevLine) + o)
         } else {
             shader.setAgslUniform("hasPrev", 0f)
             shader.setAgslUniform("prevTop", 0f)
