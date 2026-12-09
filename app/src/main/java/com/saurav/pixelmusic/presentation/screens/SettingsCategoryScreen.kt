@@ -2109,6 +2109,10 @@ fun SettingsCategoryScreen(
                                 // Device Capabilities has its own screen
                             }
 
+                            SettingsCategory.SOURCES -> {
+                                playerViewModel.editionUiBridge.SourcesSettingsHost()
+                            }
+
                             SettingsCategory.LASTFM -> {
                                 var showLastFmLoginDialog by remember { mutableStateOf(false) }
                                 var loginUsernameInput by remember { mutableStateOf(uiState.lastfmUsername) }

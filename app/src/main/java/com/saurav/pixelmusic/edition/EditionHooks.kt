@@ -536,7 +536,20 @@ interface EditionHooks {
         localArtists: List<Artist>,
         localEventCount: Int
     ): YoutubeWrappedDataResult = YoutubeWrappedDataResult()
+
+    fun getAddonStreamQuality(mediaId: String?): AddonStreamQualityInfo? = null
+
+    fun getAddonStreamHeaders(url: String): Map<String, String> = emptyMap()
+
+    fun isAddonStreamUri(url: String): Boolean = false
 }
+
+data class AddonStreamQualityInfo(
+    val format: String? = null,
+    val bitDepth: Int? = null,
+    val sampleRate: Int? = null,
+    val sourceName: String? = null
+)
 
 data class YoutubeWrappedDataResult(
     val songs: List<Song> = emptyList(),

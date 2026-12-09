@@ -748,6 +748,9 @@ fun FullPlayerContent(
             playbackMetadataMimeType = playbackAudioMetadata.mimeType,
             playbackMetadataBitrate = playbackAudioMetadata.bitrate,
             playbackMetadataSampleRate = playbackAudioMetadata.sampleRate,
+            playbackMetadataAddonFormat = playbackAudioMetadata.addonFormat,
+            playbackMetadataAddonBitDepth = playbackAudioMetadata.addonBitDepth,
+            playbackMetadataAddonSampleRate = playbackAudioMetadata.addonSampleRate,
             currentPositionProvider = currentPositionProvider,
             totalDurationValue = totalDurationValue,
             showPlayerFileInfo = showPlayerFileInfo,
@@ -1365,6 +1368,10 @@ fun FullPlayerContent(
 
             if (isComplex) {
                 val isComplexMetadataForCurrent = playbackAudioMetadata.mediaId == null || playbackAudioMetadata.mediaId == song.id
+                val complexAddonFormat = if (isComplexMetadataForCurrent) playbackAudioMetadata.addonFormat else null
+                val complexAddonBitDepth = if (isComplexMetadataForCurrent) playbackAudioMetadata.addonBitDepth else null
+                val complexAddonSampleRate = if (isComplexMetadataForCurrent) playbackAudioMetadata.addonSampleRate else null
+                val hasComplexAddonBadge = complexAddonFormat != null || complexAddonBitDepth != null || complexAddonSampleRate != null
                 val complexAudioMetaLabel = remember(
                     showPlayerFileInfo,
                     song.id,
@@ -1374,13 +1381,19 @@ fun FullPlayerContent(
                     isComplexMetadataForCurrent,
                     playbackAudioMetadata.mimeType,
                     playbackAudioMetadata.bitrate,
-                    playbackAudioMetadata.sampleRate
+                    playbackAudioMetadata.sampleRate,
+                    complexAddonFormat,
+                    complexAddonBitDepth,
+                    complexAddonSampleRate
                 ) {
-                    if (showPlayerFileInfo) {
+                    if (hasComplexAddonBadge || showPlayerFileInfo) {
                         formatAudioMetaLabel(
                             mimeType = if (isComplexMetadataForCurrent) playbackAudioMetadata.mimeType ?: song.mimeType else song.mimeType,
                             bitrate = if (isComplexMetadataForCurrent) playbackAudioMetadata.bitrate ?: song.bitrate else song.bitrate,
-                            sampleRate = if (isComplexMetadataForCurrent) playbackAudioMetadata.sampleRate ?: song.sampleRate else song.sampleRate
+                            sampleRate = if (isComplexMetadataForCurrent) playbackAudioMetadata.sampleRate ?: song.sampleRate else song.sampleRate,
+                            addonFormat = complexAddonFormat,
+                            addonBitDepth = complexAddonBitDepth,
+                            addonSampleRate = complexAddonSampleRate
                         )
                     } else {
                         null
@@ -1426,6 +1439,10 @@ fun FullPlayerContent(
                 )
             } else if (isCustomStyle) {
                 val isCustomMetadataForCurrent = playbackAudioMetadata.mediaId == null || playbackAudioMetadata.mediaId == song.id
+                val customAddonFormat = if (isCustomMetadataForCurrent) playbackAudioMetadata.addonFormat else null
+                val customAddonBitDepth = if (isCustomMetadataForCurrent) playbackAudioMetadata.addonBitDepth else null
+                val customAddonSampleRate = if (isCustomMetadataForCurrent) playbackAudioMetadata.addonSampleRate else null
+                val hasCustomAddonBadge = customAddonFormat != null || customAddonBitDepth != null || customAddonSampleRate != null
                 val customAudioMetaLabel = remember(
                     showPlayerFileInfo,
                     song.id,
@@ -1435,13 +1452,19 @@ fun FullPlayerContent(
                     isCustomMetadataForCurrent,
                     playbackAudioMetadata.mimeType,
                     playbackAudioMetadata.bitrate,
-                    playbackAudioMetadata.sampleRate
+                    playbackAudioMetadata.sampleRate,
+                    customAddonFormat,
+                    customAddonBitDepth,
+                    customAddonSampleRate
                 ) {
-                    if (showPlayerFileInfo) {
+                    if (hasCustomAddonBadge || showPlayerFileInfo) {
                         formatAudioMetaLabel(
                             mimeType = if (isCustomMetadataForCurrent) playbackAudioMetadata.mimeType ?: song.mimeType else song.mimeType,
                             bitrate = if (isCustomMetadataForCurrent) playbackAudioMetadata.bitrate ?: song.bitrate else song.bitrate,
-                            sampleRate = if (isCustomMetadataForCurrent) playbackAudioMetadata.sampleRate ?: song.sampleRate else song.sampleRate
+                            sampleRate = if (isCustomMetadataForCurrent) playbackAudioMetadata.sampleRate ?: song.sampleRate else song.sampleRate,
+                            addonFormat = customAddonFormat,
+                            addonBitDepth = customAddonBitDepth,
+                            addonSampleRate = customAddonSampleRate
                         )
                     } else {
                         null
@@ -2792,6 +2815,9 @@ private fun FullPlayerProgressSection(
     playbackMetadataMimeType: String?,
     playbackMetadataBitrate: Int?,
     playbackMetadataSampleRate: Int?,
+    playbackMetadataAddonFormat: String?,
+    playbackMetadataAddonBitDepth: Int?,
+    playbackMetadataAddonSampleRate: Int?,
     currentPositionProvider: () -> Long,
     totalDurationValue: Long,
     showPlayerFileInfo: Boolean,
@@ -2825,6 +2851,10 @@ private fun FullPlayerProgressSection(
     } else {
         song.sampleRate
     }
+    val addonFormat = if (isMetadataForCurrentSong) playbackMetadataAddonFormat else null
+    val addonBitDepth = if (isMetadataForCurrentSong) playbackMetadataAddonBitDepth else null
+    val addonSampleRate = if (isMetadataForCurrentSong) playbackMetadataAddonSampleRate else null
+    val hasAddonQuality = addonFormat != null || addonBitDepth != null || addonSampleRate != null
 
     PlayerProgressBarSection(
         songId = song.id,
@@ -2834,7 +2864,10 @@ private fun FullPlayerProgressSection(
         audioMimeType = audioMimeType,
         audioBitrate = audioBitrate,
         audioSampleRate = audioSampleRate,
-        showAudioFileInfo = showPlayerFileInfo,
+        addonFormat = addonFormat,
+        addonBitDepth = addonBitDepth,
+        addonSampleRate = addonSampleRate,
+        showAudioFileInfo = showPlayerFileInfo || hasAddonQuality,
         onSeek = onSeek,
         expansionFractionProvider = expansionFractionProvider,
         isPlayingProvider = isPlayingProvider,
@@ -3352,7 +3385,35 @@ private fun SongMetadataDisplaySection(
     }
 }
 
-private fun formatAudioMetaLabel(mimeType: String?, bitrate: Int?, sampleRate: Int?): String? {
+private fun formatSampleRateKhz(sampleRateHz: Int): String {
+    val khz = sampleRateHz / 1000.0
+    return if (sampleRateHz % 1000 == 0) {
+        String.format(Locale.US, "%.0f kHz", khz)
+    } else {
+        String.format(Locale.US, "%.1f kHz", khz)
+    }
+}
+
+private fun formatAudioMetaLabel(
+    mimeType: String?,
+    bitrate: Int?,
+    sampleRate: Int?,
+    addonFormat: String? = null,
+    addonBitDepth: Int? = null,
+    addonSampleRate: Int? = null
+): String? {
+    if (addonFormat != null || addonBitDepth != null || addonSampleRate != null) {
+        val effectiveFormat = (addonFormat ?: mimeTypeToFormat(mimeType).takeIf { it != "-" })
+            ?.uppercase(Locale.getDefault())
+        val effectiveSampleRate = addonSampleRate?.takeIf { it > 0 } ?: sampleRate?.takeIf { it > 0 }
+        val addonParts = buildList {
+            effectiveFormat?.let { add(it) }
+            addonBitDepth?.takeIf { it > 0 }?.let { add("${it}-bit") }
+            effectiveSampleRate?.let { add(formatSampleRateKhz(it)) }
+        }
+        return addonParts.takeIf { it.isNotEmpty() }?.joinToString(" \u2022 ")
+    }
+
     val formatLabel = mimeTypeToFormat(mimeType)
         .takeIf { it != "-" }
         ?.uppercase(Locale.getDefault())
@@ -3380,6 +3441,9 @@ private fun PlayerProgressBarSection(
     audioMimeType: String?,
     audioBitrate: Int?,
     audioSampleRate: Int?,
+    addonFormat: String? = null,
+    addonBitDepth: Int? = null,
+    addonSampleRate: Int? = null,
     showAudioFileInfo: Boolean,
     onSeek: (Long) -> Unit,
     expansionFractionProvider: () -> Float,
@@ -3418,12 +3482,23 @@ private fun PlayerProgressBarSection(
         kotlin.math.abs(reportedDuration - hintDuration) <= 1500L -> reportedDuration
         else -> minOf(reportedDuration, hintDuration)
     }
-    val audioMetaLabel = remember(showAudioFileInfo, audioMimeType, audioBitrate, audioSampleRate) {
+    val audioMetaLabel = remember(
+        showAudioFileInfo,
+        audioMimeType,
+        audioBitrate,
+        audioSampleRate,
+        addonFormat,
+        addonBitDepth,
+        addonSampleRate
+    ) {
         if (showAudioFileInfo) {
             formatAudioMetaLabel(
                 mimeType = audioMimeType,
                 bitrate = audioBitrate,
-                sampleRate = audioSampleRate
+                sampleRate = audioSampleRate,
+                addonFormat = addonFormat,
+                addonBitDepth = addonBitDepth,
+                addonSampleRate = addonSampleRate
             )
         } else {
             null

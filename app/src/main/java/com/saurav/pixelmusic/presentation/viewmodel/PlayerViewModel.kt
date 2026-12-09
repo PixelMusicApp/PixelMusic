@@ -224,7 +224,11 @@ data class PlaybackAudioMetadata(
     val bitrate: Int? = null,
     val sampleRate: Int? = null,
     val channelCount: Int? = null,
-    val bitDepth: Int? = null
+    val bitDepth: Int? = null,
+    val addonFormat: String? = null,
+    val addonBitDepth: Int? = null,
+    val addonSampleRate: Int? = null,
+    val addonSourceName: String? = null
 )
 
 private data class SortOptionsSnapshot(
@@ -3765,6 +3769,7 @@ class PlayerViewModel @Inject constructor(
                 }
                 .firstOrNull()
 
+            val addonQuality = editionHooks.getAddonStreamQuality(mediaId)
             val current = _playbackAudioMetadata.value.takeIf { it.mediaId == mediaId }
             val metadata = PlaybackAudioMetadata(
                 mediaId = mediaId,
@@ -3776,7 +3781,11 @@ class PlayerViewModel @Inject constructor(
                 sampleRate = selectedAudioFormat?.sampleRate?.takeIf { it > 0 }
                     ?: current?.sampleRate,
                 channelCount = selectedAudioFormat?.channelCount?.takeIf { it > 0 } ?: current?.channelCount,
-                bitDepth = selectedAudioFormat?.pcmEncoding?.let(::extractBitDepthFromPcmEncoding) ?: current?.bitDepth
+                bitDepth = selectedAudioFormat?.pcmEncoding?.let(::extractBitDepthFromPcmEncoding) ?: current?.bitDepth,
+                addonFormat = addonQuality?.format ?: current?.addonFormat,
+                addonBitDepth = addonQuality?.bitDepth ?: current?.addonBitDepth,
+                addonSampleRate = addonQuality?.sampleRate ?: current?.addonSampleRate,
+                addonSourceName = addonQuality?.sourceName ?: current?.addonSourceName
             )
 
             _playbackAudioMetadata.value = metadata

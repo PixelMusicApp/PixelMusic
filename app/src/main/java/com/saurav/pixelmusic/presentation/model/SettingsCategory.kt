@@ -79,6 +79,12 @@ enum class SettingsCategory(
         subtitleRes = R.string.settings_category_about_subtitle,
         icon = Icons.Rounded.Info
     ),
+    SOURCES(
+        id = "sources",
+        titleRes = R.string.settings_category_sources_title,
+        subtitleRes = R.string.settings_category_sources_subtitle,
+        iconRes = R.drawable.rounded_audio_file_24
+    ),
     LASTFM(
         id = "lastfm",
         titleRes = R.string.lastfm_integration,

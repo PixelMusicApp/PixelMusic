@@ -293,7 +293,7 @@ fun SettingsScreen(
                         it != SettingsCategory.DEVICE_CAPABILITIES &&
                         it != SettingsCategory.LASTFM &&
                         it != SettingsCategory.CONTENT &&
-                        (!com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION || it != SettingsCategory.PIXEL_JAM)
+                        (!com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION || (it != SettingsCategory.PIXEL_JAM && it != SettingsCategory.SOURCES))
                     }
 
                     val totalItems = mainCategories.size + 1
@@ -674,6 +674,7 @@ private fun getCategoryColors(category: SettingsCategory, isDark: Boolean): Pair
             SettingsCategory.DEVELOPER -> Color(0xFF324F34) to Color(0xFFCBEFD0) 
             SettingsCategory.EQUALIZER -> Color(0xFF6E4E13) to Color(0xFFFFDEAC) 
             SettingsCategory.DEVICE_CAPABILITIES -> Color(0xFF004D61) to Color(0xFFACEFEE)
+            SettingsCategory.SOURCES -> Color(0xFF004F58) to Color(0xFF97F0FF)
             SettingsCategory.ABOUT -> Color(0xFF3F474D) to Color(0xFFDEE3EB) 
             SettingsCategory.LASTFM -> Color(0xFF6E1B1B) to Color(0xFFFFDAD9)
         }
@@ -689,6 +690,7 @@ private fun getCategoryColors(category: SettingsCategory, isDark: Boolean): Pair
             SettingsCategory.DEVELOPER -> Color(0xFFCBEFD0) to Color(0xFF042106)
             SettingsCategory.EQUALIZER -> Color(0xFFFFDEAC) to Color(0xFF281900)
             SettingsCategory.DEVICE_CAPABILITIES -> Color(0xFFACEFEE) to Color(0xFF002022)
+            SettingsCategory.SOURCES -> Color(0xFF97F0FF) to Color(0xFF00363D)
             SettingsCategory.ABOUT -> Color(0xFFEFF1F7) to Color(0xFF44474F)
             SettingsCategory.LASTFM -> Color(0xFFFFDAD9) to Color(0xFF6E1B1B)
         }

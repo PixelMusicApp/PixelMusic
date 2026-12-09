@@ -65,6 +65,9 @@ interface EditionUiBridge {
     fun openYtmMixScreen(navController: NavController)
 
     @Composable
+    fun SourcesSettingsHost() {}
+
+    @Composable
     fun HomeQuickPicksHost(
         navController: NavController,
         playerViewModel: PlayerViewModel,

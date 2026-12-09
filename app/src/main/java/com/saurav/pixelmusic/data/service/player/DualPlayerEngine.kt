@@ -1015,18 +1015,25 @@ class DualPlayerEngine @Inject constructor(
                             if (headers.isNotEmpty()) {
                                 this.setHttpRequestHeaders(headers)
                             }
+                        } else {
+                            val addonHeaders = editionHooks.getAddonStreamHeaders(urlStr)
+                            if (addonHeaders.isNotEmpty()) {
+                                this.setHttpRequestHeaders(addonHeaders)
+                            }
                         }
                     }
                     return this
                 }
 
                 fun streamCacheKeyFor(resolvedUri: Uri): String {
-                    val rawBase = (effectiveCacheKey ?: resolvedUri.toString()).removeSuffix("_saavn")
+                    val rawBase = (effectiveCacheKey ?: resolvedUri.toString())
+                        .removeSuffix("_saavn")
+                        .removeSuffix("_addon")
                     val s = resolvedUri.toString()
-                    return if (s.contains("saavncdn.com", ignoreCase = true) || s.contains("jiosaavn.com", ignoreCase = true)) {
-                        "${rawBase}_saavn"
-                    } else {
-                        rawBase
+                    return when {
+                        s.contains("saavncdn.com", ignoreCase = true) || s.contains("jiosaavn.com", ignoreCase = true) -> "${rawBase}_saavn"
+                        editionHooks.isAddonStreamUri(s) -> "${rawBase}_addon"
+                        else -> rawBase
                     }
                 }
 

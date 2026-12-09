@@ -12,6 +12,7 @@ import com.saurav.pixelmusic.data.database.FavoritesDao
 import com.saurav.pixelmusic.data.database.MusicDao
 import com.saurav.pixelmusic.data.database.youtube.AppDatabase
 import com.saurav.pixelmusic.BuildConfig
+import com.saurav.pixelmusic.data.addon.LastWaveAddonClient
 import com.saurav.pixelmusic.data.lastfm.LastFM
 import com.saurav.pixelmusic.data.lastfm.LastFmWebClient
 import com.saurav.pixelmusic.data.lastfm.LastFmWebSessionStore
@@ -115,7 +116,8 @@ class YtmEditionHooks @Inject constructor(
     private val engagementDao: EngagementDao,
     private val userPreferencesRepository: UserPreferencesRepository,
     private val lastFmWebClient: LastFmWebClient,
-    private val lastFmWebSessionStore: LastFmWebSessionStore
+    private val lastFmWebSessionStore: LastFmWebSessionStore,
+    private val lastWaveAddonClient: LastWaveAddonClient
 ) : EditionHooks {
 
     companion object {
@@ -607,11 +609,20 @@ class YtmEditionHooks @Inject constructor(
 
     override fun getYoutubeStreamHeaders(url: String): Map<String, String> = emptyMap()
 
+    override fun getAddonStreamHeaders(url: String): Map<String, String> =
+        lastWaveAddonClient.getHeadersForUri(url)
+
+    override fun isAddonStreamUri(url: String): Boolean =
+        lastWaveAddonClient.isAddonStreamUri(url)
+
+    override fun getAddonStreamQuality(mediaId: String?): AddonStreamQualityInfo? =
+        lastWaveAddonClient.getCachedQuality(mediaId)
+
     override fun getStreamCacheKeySuffix(url: String): String =
-        if (url.contains("saavncdn.com", ignoreCase = true) || url.contains("jiosaavn.com", ignoreCase = true)) {
-            "_saavn"
-        } else {
-            ""
+        when {
+            url.contains("saavncdn.com", ignoreCase = true) || url.contains("jiosaavn.com", ignoreCase = true) -> "_saavn"
+            lastWaveAddonClient.isAddonStreamUri(url) -> "_addon"
+            else -> ""
         }
 
     override fun evictExoCacheSpans(cleanYtId: String) {
@@ -630,6 +641,7 @@ class YtmEditionHooks @Inject constructor(
     }
 
     override fun invalidateYoutubeStreamCache(ytId: String) {
+        lastWaveAddonClient.invalidateAndMarkFailed(ytId)
         YoutubeHelper.invalidateStreamCache(ytId)
     }
 
@@ -647,6 +659,21 @@ class YtmEditionHooks @Inject constructor(
         allowLocal: Boolean
     ): String? = withContext(Dispatchers.IO) {
         runCatching {
+            if (allowLocal) {
+                val localPath = AppDatabase.getInstance(context).songRepository()
+                    .getSong(youtubeId)?.audioFilePath
+                if (!localPath.isNullOrBlank() && File(localPath).exists()) {
+                    return@runCatching localPath
+                }
+            }
+            if (title.isNotBlank()) {
+                val addonStream = runCatching {
+                    lastWaveAddonClient.resolveStreamForTrack(youtubeId, title, artist)
+                }.getOrNull()
+                if (addonStream != null && addonStream.playableUri.isNotBlank()) {
+                    return@runCatching addonStream.playableUri
+                }
+            }
             val ytSong = com.saurav.pixelmusic.data.model.youtube.Song(
                 youtubeId = youtubeId,
                 title = title,
@@ -697,7 +724,7 @@ class YtmEditionHooks @Inject constructor(
     }
 
     override fun getCachedStreamMimeType(videoId: String): String? =
-        YoutubeHelper.getMimeTypeForCachedUrl(videoId)
+        lastWaveAddonClient.getCachedMimeType(videoId) ?: YoutubeHelper.getMimeTypeForCachedUrl(videoId)
 
     override fun getHighResThumbnailUrl(url: String?): String? =
         YoutubeHelper.getHighResThumbnailUrl(url)

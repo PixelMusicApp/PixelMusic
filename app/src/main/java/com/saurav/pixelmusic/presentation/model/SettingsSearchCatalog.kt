@@ -374,6 +374,11 @@ object SettingsSearchCatalog {
             listOf("lastfm", "smart mix", "retention", "playlist", "delete", "keep"),
             SettingsCategory.LASTFM, Screen.SettingsCategory.createRoute(SettingsCategory.LASTFM.id)),
 
+        // ─── Sources (Add-ons) ───────────────────────────────────────────────────────
+        SearchableSetting("Add-on Sources", "Configure LastWave-compatible audio add-on URLs for lossless playback",
+            listOf("sources", "addon", "add-on", "lastwave", "lossless", "flac", "hires", "manifest"),
+            SettingsCategory.SOURCES, Screen.SettingsCategory.createRoute(SettingsCategory.SOURCES.id)),
+
         // ─── Device Capabilities & Compatibility ────────────────────────────────────
         SearchableSetting("Device Capabilities", "Audio specs, hardware codecs, PCM float, offload formats, and decoder info",
             listOf("device", "capabilities", "hardware", "audio", "specs", "dsp", "dac", "codecs", "offload", "pcm float"),

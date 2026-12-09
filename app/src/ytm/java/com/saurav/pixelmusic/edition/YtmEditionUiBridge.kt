@@ -47,7 +47,10 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import com.saurav.pixelmusic.data.addon.AddonSourcesStore
+import com.saurav.pixelmusic.data.addon.LastWaveAddonClient
 import com.saurav.pixelmusic.presentation.screens.SmartMixScreen
+import com.saurav.pixelmusic.presentation.screens.SourcesSettingsContent
 import com.saurav.pixelmusic.presentation.screens.YtmMixScreen
 
 import com.saurav.pixelmusic.presentation.screens.youtube.AuthScreen
@@ -62,7 +65,10 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 @Singleton
-class YtmEditionUiBridge @Inject constructor() : EditionUiBridge {
+class YtmEditionUiBridge @Inject constructor(
+    private val lastWaveAddonClient: LastWaveAddonClient,
+    private val addonSourcesStore: AddonSourcesStore
+) : EditionUiBridge {
     override fun registerYtmRoutes(
         builder: NavGraphBuilder,
         navController: NavHostController,
@@ -420,6 +426,14 @@ class YtmEditionUiBridge @Inject constructor() : EditionUiBridge {
             },
             onLoadTopTracks = { smartMixViewModel.loadTopTracksForSeed() },
             onLoadTopArtists = { smartMixViewModel.loadTopArtistsForSeed() }
+        )
+    }
+
+    @Composable
+    override fun SourcesSettingsHost() {
+        SourcesSettingsContent(
+            addonClient = lastWaveAddonClient,
+            sourcesStore = addonSourcesStore
         )
     }
 
