@@ -148,8 +148,8 @@ fun AudioLabPage(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(min = viewport - headerDp + SheetCorner)
-                                .clip(RoundedCornerShape(topStart = SheetCorner, topEnd = SheetCorner))
-                                .background(sheetColor),
+                                // Use shaped background without .clip() to avoid Compose hit-test drop on tall asymmetric rounded containers (b/353427707)
+                                .background(sheetColor, RoundedCornerShape(topStart = SheetCorner, topEnd = SheetCorner)),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
                             Column(

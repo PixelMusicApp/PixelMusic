@@ -1,6 +1,5 @@
 package com.saurav.pixelmusic.presentation.components.player
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
@@ -57,25 +56,16 @@ fun AudioQualityBadge(
     containerColor: Color? = null,
 ) {
     val tier = remember(label) { detectAudioQualityTier(label) }
-    val resolvedBg = containerColor ?: when (tier) {
-        AudioQualityTier.HI_RES -> Color(0xFFD4A017).copy(alpha = 0.22f)
-        AudioQualityTier.LOSSLESS -> contentColor.copy(alpha = 0.18f)
-        AudioQualityTier.HIGH -> contentColor.copy(alpha = 0.15f)
-        AudioQualityTier.STANDARD -> contentColor.copy(alpha = 0.12f)
-    }
-    val resolvedBorder = when (tier) {
-        AudioQualityTier.HI_RES -> Color(0xFFE5B84B).copy(alpha = 0.55f)
-        AudioQualityTier.LOSSLESS -> contentColor.copy(alpha = 0.30f)
-        AudioQualityTier.HIGH -> contentColor.copy(alpha = 0.20f)
-        AudioQualityTier.STANDARD -> contentColor.copy(alpha = 0.16f)
-    }
-    val resolvedFg = when (tier) {
-        AudioQualityTier.HI_RES -> contentColor
-        else -> contentColor.copy(alpha = 0.96f)
-    }
-    val iconTint = when (tier) {
-        AudioQualityTier.HI_RES -> Color(0xFFF2C94C)
-        else -> resolvedFg.copy(alpha = 0.88f)
+    val colorScheme = MaterialTheme.colorScheme
+    val (resolvedBg, resolvedFg) = if (containerColor != null) {
+        containerColor to contentColor
+    } else {
+        when (tier) {
+            AudioQualityTier.HI_RES -> colorScheme.primary to colorScheme.onPrimary
+            AudioQualityTier.LOSSLESS -> colorScheme.tertiaryContainer to colorScheme.onTertiaryContainer
+            AudioQualityTier.HIGH -> colorScheme.secondaryContainer to colorScheme.onSecondaryContainer
+            AudioQualityTier.STANDARD -> colorScheme.surfaceContainerHighest to colorScheme.onSurfaceVariant
+        }
     }
     val iconRes = when (tier) {
         AudioQualityTier.HI_RES -> R.drawable.rounded_auto_awesome_24
@@ -87,19 +77,18 @@ fun AudioQualityBadge(
         shape = RoundedCornerShape(999.dp),
         color = resolvedBg,
         contentColor = resolvedFg,
-        border = BorderStroke(0.75.dp, resolvedBorder),
         tonalElevation = 0.dp,
         shadowElevation = 0.dp,
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.5.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Icon(
                 painter = painterResource(iconRes),
                 contentDescription = null,
-                tint = iconTint,
+                tint = resolvedFg,
                 modifier = Modifier.size(12.dp),
             )
             Text(
