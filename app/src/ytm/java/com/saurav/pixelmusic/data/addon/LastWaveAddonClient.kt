@@ -27,7 +27,8 @@ import javax.inject.Singleton
 @Singleton
 class LastWaveAddonClient @Inject constructor(
     @ApplicationContext private val context: Context,
-    private val sourcesStore: AddonSourcesStore
+    private val sourcesStore: AddonSourcesStore,
+    private val matchStore: AddonMatchStore
 ) {
     companion object {
         private const val TAG = "LastWaveAddonClient"
@@ -155,19 +156,24 @@ class LastWaveAddonClient @Inject constructor(
         val enabledSources = sourcesStore.getEnabledSources()
         if (enabledSources.isEmpty()) return@withContext null
 
-        val failedUntil = failedTrackCooldown[youtubeId]
+        val cleanId = youtubeId.removePrefix("youtube://").removePrefix("youtube_")
+        val failedUntil = failedTrackCooldown[cleanId]
         if (failedUntil != null) {
             if (System.currentTimeMillis() < failedUntil) {
                 return@withContext null
             } else {
-                failedTrackCooldown.remove(youtubeId)
+                failedTrackCooldown.remove(cleanId)
             }
         }
 
-        val cached = streamCache.get(youtubeId)
-        if (cached != null && (System.currentTimeMillis() - cached.cachedAtMs) < STREAM_CACHE_TTL_MS) {
+        val enabledSourceIds = enabledSources.map { it.id }.toSet()
+        val cached = streamCache.get(cleanId)
+        if (cached != null &&
+            cached.result.sourceId in enabledSourceIds &&
+            (System.currentTimeMillis() - cached.cachedAtMs) < STREAM_CACHE_TTL_MS
+        ) {
             if (!cached.result.isDashManifest || File(Uri.parse(cached.result.playableUri).path.orEmpty()).exists()) {
-                registerActiveMetadata(youtubeId, cached.result)
+                registerActiveMetadata(cleanId, cached.result)
                 return@withContext cached.result
             }
         }
@@ -178,19 +184,18 @@ class LastWaveAddonClient @Inject constructor(
             .filter { it.isNotBlank() }
             .joinToString(" ")
             .trim()
-        if (searchQuery.isBlank()) return@withContext null
 
         withTimeoutOrNull(PLAYBACK_RESOLUTION_BUDGET_MS) {
             for (source in enabledSources) {
                 val result = runCatching {
-                    querySourceForTrack(source, youtubeId, searchQuery, cleanTitle, cleanArtist)
+                    resolveFromSource(source, cleanId, searchQuery, cleanTitle, cleanArtist)
                 }.onFailure { err ->
                     Timber.tag(TAG).d(err, "Add-on %s failed; continuing fallback", source.name)
                 }.getOrNull()
 
                 if (result != null) {
-                    streamCache.put(youtubeId, CachedStreamEntry(result, System.currentTimeMillis()))
-                    registerActiveMetadata(youtubeId, result)
+                    streamCache.put(cleanId, CachedStreamEntry(result, System.currentTimeMillis()))
+                    registerActiveMetadata(cleanId, result)
                     return@withTimeoutOrNull result
                 }
             }
@@ -198,19 +203,82 @@ class LastWaveAddonClient @Inject constructor(
         }
     }
 
-    private fun querySourceForTrack(
+    private fun resolveFromSource(
         source: AddonSource,
         youtubeId: String,
         searchQuery: String,
         cleanTitle: String,
         cleanArtist: String
     ): AddonStreamResult? {
-        val candidates = searchTracks(source.rootUrl, searchQuery)
-        if (candidates.isEmpty()) return null
+        val now = System.currentTimeMillis()
+        when (val stored = matchStore.getMatch(source.storageKey, youtubeId)) {
+            is AddonMatchRecord.Matched -> {
+                val directResult = runCatching {
+                    fetchStream(source, youtubeId, stored.trackId)
+                }.getOrNull()
+                if (directResult != null) {
+                    val merged = directResult.copy(
+                        format = directResult.format ?: stored.format,
+                        bitDepth = directResult.bitDepth ?: stored.bitDepth,
+                        sampleRate = directResult.sampleRate ?: stored.sampleRate
+                    )
+                    if (merged.format != stored.format ||
+                        merged.bitDepth != stored.bitDepth ||
+                        merged.sampleRate != stored.sampleRate
+                    ) {
+                        matchStore.saveMatch(
+                            source.storageKey,
+                            youtubeId,
+                            stored.copy(
+                                format = merged.format,
+                                bitDepth = merged.bitDepth,
+                                sampleRate = merged.sampleRate,
+                                sourceName = merged.sourceName
+                            )
+                        )
+                    }
+                    return merged
+                }
+                // Stored match failed to fetch stream: fall back to one fresh search and update stored match.
+                if (searchQuery.isBlank()) return null
+                return searchAndFetchFromSource(source, youtubeId, searchQuery, cleanTitle, cleanArtist)
+            }
 
-        val bestMatch = findBestMatch(cleanTitle, cleanArtist, candidates) ?: return null
+            is AddonMatchRecord.NoMatch -> {
+                if (now - stored.checkedAtMs < AddonMatchStore.NO_MATCH_RETRY_INTERVAL_MS) {
+                    return null
+                }
+                if (searchQuery.isBlank()) return null
+                return searchAndFetchFromSource(source, youtubeId, searchQuery, cleanTitle, cleanArtist)
+            }
 
-        return fetchStream(source, youtubeId, bestMatch.id)
+            null -> {
+                if (searchQuery.isBlank()) return null
+                return searchAndFetchFromSource(source, youtubeId, searchQuery, cleanTitle, cleanArtist)
+            }
+        }
+    }
+
+    private fun searchAndFetchFromSource(
+        source: AddonSource,
+        youtubeId: String,
+        searchQuery: String,
+        cleanTitle: String,
+        cleanArtist: String
+    ): AddonStreamResult? {
+        val candidates = searchTracks(source.rootUrl, searchQuery) ?: return null
+        if (candidates.isEmpty()) {
+            matchStore.saveNoMatch(source.storageKey, youtubeId)
+            return null
+        }
+
+        val bestMatch = findBestMatch(cleanTitle, cleanArtist, candidates)
+        if (bestMatch == null) {
+            matchStore.saveNoMatch(source.storageKey, youtubeId)
+            return null
+        }
+
+        val streamResult = fetchStream(source, youtubeId, bestMatch.id)
             ?: bestMatch.streamUrl?.takeIf { it.startsWith("http") }?.let { directUrl ->
                 AddonStreamResult(
                     playableUri = directUrl,
@@ -225,9 +293,25 @@ class LastWaveAddonClient @Inject constructor(
                     isDashManifest = false
                 )
             }
+
+        if (streamResult != null) {
+            matchStore.saveMatch(
+                source.storageKey,
+                youtubeId,
+                AddonMatchRecord.Matched(
+                    trackId = bestMatch.id,
+                    format = streamResult.format,
+                    bitDepth = streamResult.bitDepth,
+                    sampleRate = streamResult.sampleRate,
+                    sourceName = streamResult.sourceName,
+                    matchedAtMs = System.currentTimeMillis()
+                )
+            )
+        }
+        return streamResult
     }
 
-    private fun searchTracks(rootUrl: String, query: String): List<AddonSearchTrack> {
+    private fun searchTracks(rootUrl: String, query: String): List<AddonSearchTrack>? {
         val searchUrl = buildEndpointUrl(
             rootUrl = rootUrl,
             extraPathSegments = listOf("search"),
@@ -240,7 +324,7 @@ class LastWaveAddonClient @Inject constructor(
             .build()
 
         playbackHttpClient.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) return emptyList()
+            if (!response.isSuccessful) return null
             val body = response.body?.string()?.trim().orEmpty()
             if (body.isBlank()) return emptyList()
 

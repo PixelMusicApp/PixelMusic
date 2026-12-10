@@ -42,6 +42,14 @@ object AutoQueueManager {
     private const val TARGET_QUEUE_SIZE = 45 // Targets exactly 45 upcoming songs
     private const val MAX_HISTORY = 60  // Reduced: avoid over-filtering all candidates
     private const val DECAY_LAMBDA = 1.15e-9 // 7-day half-life decay parameter
+    private const val MAX_AUTO_QUEUE_DURATION_MS = 9 * 60 * 1000L // Skip long mixes/compilations (> 9 min)
+    private const val MAX_AUTO_QUEUE_DURATION_SEC = 9 * 60
+
+    private fun isTooLongForAutoQueue(durationMs: Long): Boolean =
+        durationMs > MAX_AUTO_QUEUE_DURATION_MS
+
+    private fun isTooLongSecondsForAutoQueue(durationSec: Int?): Boolean =
+        durationSec != null && durationSec > MAX_AUTO_QUEUE_DURATION_SEC
 
     private var fetchJob: Job? = null
     private var lastFetchedVideoId: String? = null
@@ -629,7 +637,7 @@ object AutoQueueManager {
             val matchesArtist = (currentArtist != null && song.artist.equals(currentArtist, ignoreCase = true)) || 
                                 (currentArtistId != null && currentArtistId != -1L && song.artistId == currentArtistId)
 
-            !isAlreadyInQueue && !isAvoid && (matchesGenre || matchesArtist)
+            !isTooLongForAutoQueue(song.duration) && !isAlreadyInQueue && !isAvoid && (matchesGenre || matchesArtist)
         }
 
         return contextualMatches.take(15)
@@ -637,10 +645,9 @@ object AutoQueueManager {
 
     suspend fun buildMixQueue(seedSong: Song, onlineRelated: List<Song>): List<Song> {
         val minDuration = minSongDurationMs
-        val filteredOnline = if (minDuration > 0) {
-            onlineRelated.filter { it.duration <= 0L || it.duration >= minDuration }
-        } else {
-            onlineRelated
+        val filteredOnline = onlineRelated.filter { song ->
+            !isTooLongForAutoQueue(song.duration) &&
+                (minDuration <= 0 || song.duration <= 0L || song.duration >= minDuration)
         }
         if (filteredOnline.isNotEmpty()) {
             val seedTitleClean = seedSong.title.lowercase().trim()
@@ -776,6 +783,7 @@ object AutoQueueManager {
         // Helper to check artist limits and session mood to ensure acoustic consistency & diversity
         val activeMood = getActiveSessionMood()
         fun canAddSong(song: Song): Boolean {
+            if (isTooLongForAutoQueue(song.duration)) return false
             val songIdStr = song.id
             val isInQueue = currentQueueIds.any { isSameSong(it, songIdStr) }
             val isAvoid = avoidIds.any { isSameSong(it, songIdStr) }
@@ -926,6 +934,7 @@ object AutoQueueManager {
         if (finalSongsToAdd.size < targetBatchSize) {
             val remainingCandidates = (discovered + sameGenreSongs + familiarSongs).distinctBy { it.id }
             for (s in remainingCandidates) {
+                if (isTooLongForAutoQueue(s.duration)) continue
                 val songIdStr = s.id
                 val isInQueue = currentQueueIds.any { isSameSong(it, songIdStr) }
                 val isAlreadyAdded = finalSongsToAdd.any { isSameSong(it.id, songIdStr) }
@@ -1137,7 +1146,7 @@ object AutoQueueManager {
             var discovered = emptyList<Song>()
             
             if (isOnline && !isLocal && resolvedVideoId.isNotBlank()) {
-                val related = fetchOnlineRelated(resolvedVideoId)
+                val related = fetchOnlineRelated(resolvedVideoId).filterNot { isTooLongForAutoQueue(it.duration) }
                 if (related.isNotEmpty()) {
                     saveRelatedSongsToDb(resolvedVideoId, related, player)
                     discovered = related
@@ -1180,6 +1189,7 @@ object AutoQueueManager {
             // Helper to check artist limits and session mood to ensure acoustic consistency & diversity
             val activeMood = getActiveSessionMood()
             fun canAddSong(song: Song): Boolean {
+                if (isTooLongForAutoQueue(song.duration)) return false
                 if (minSongDurationMs > 0 && song.duration > 0 && song.duration < minSongDurationMs) return false
                 val songIdStr = song.id
                 val isNotInterested = synchronized(notInterestedSongIds) {
@@ -1344,6 +1354,7 @@ object AutoQueueManager {
             if (finalSongsToAdd.size < 6) {
                 val remainingCandidates = (discovered + sameGenreSongs + familiarSongs).distinctBy { it.id }
                 for (s in remainingCandidates) {
+                    if (isTooLongForAutoQueue(s.duration)) continue
                     val songIdStr = s.id
                     val isInQueue = currentQueueIds.any { isSameSong(it, songIdStr) }
                     val isAlreadyAdded = finalSongsToAdd.any { isSameSong(it.id, songIdStr) }
@@ -1379,6 +1390,7 @@ object AutoQueueManager {
                 val recyclePool = dao.getAllSongsList()
                     .map { it.toSong() }
                     .filter { song ->
+                        if (isTooLongForAutoQueue(song.duration)) return@filter false
                         if (minSongDurationMs > 0 && song.duration > 0 && song.duration < minSongDurationMs) return@filter false
                         val songIdStr = song.id
                         val isNotInterested = synchronized(notInterestedSongIds) {
@@ -1457,6 +1469,7 @@ object AutoQueueManager {
                         val rawId = item.id
                         notInterestedLocal.none { isSameSong(it, rawId) }
                     }
+                    .filter { !isTooLongSecondsForAutoQueue(it.duration) }
                     .filter { minDurationSec <= 0 || it.duration == null || it.duration >= minDurationSec }
                     .filter { item ->
                         val cleanTitle = item.title.lowercase().trim()
@@ -1500,7 +1513,9 @@ object AutoQueueManager {
                             val relatedSongs = relatedPage?.songs
                                 ?.filterOutPodcasts()
                                 ?.filter {
-                                    it.id !in addedVideoIdsLocal && (minDurationSec <= 0 || it.duration == null || it.duration >= minDurationSec)
+                                    it.id !in addedVideoIdsLocal &&
+                                        !isTooLongSecondsForAutoQueue(it.duration) &&
+                                        (minDurationSec <= 0 || it.duration == null || it.duration >= minDurationSec)
                                 }.orEmpty()
                             if (relatedSongs.isNotEmpty()) {
                                 for (item in relatedSongs) {
@@ -1601,7 +1616,7 @@ object AutoQueueManager {
                     val isAlreadyAdded = synchronized(addedVideoIds) {
                         addedVideoIds.any { isSameSong(it, entityIdStr) }
                     }
-                    !isInQueue && !isAlreadyAdded
+                    !isTooLongForAutoQueue(entity.duration) && !isInQueue && !isAlreadyAdded
                 }
             }
             
@@ -1644,7 +1659,7 @@ object AutoQueueManager {
                         addedVideoIds.any { isSameSong(it, entityIdStr) }
                     }
                     val isCurrent = entity.id == currentSong.id
-                    !isInQueue && !isAlreadyAdded && !isCurrent
+                    !isTooLongForAutoQueue(entity.duration) && !isInQueue && !isAlreadyAdded && !isCurrent
                 }.sortedByDescending { calculateFallbackScore(it) }
                  .take(30)
                  

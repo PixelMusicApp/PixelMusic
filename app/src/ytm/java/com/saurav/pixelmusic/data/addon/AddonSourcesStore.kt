@@ -18,7 +18,8 @@ import javax.inject.Singleton
 
 @Singleton
 class AddonSourcesStore @Inject constructor(
-    @ApplicationContext private val context: Context
+    @ApplicationContext private val context: Context,
+    private val matchStore: AddonMatchStore
 ) {
     companion object {
         private const val PREFS_NAME = "addon_sources_secure"
@@ -109,12 +110,16 @@ class AddonSourcesStore @Inject constructor(
     fun removeSource(storageKey: String) {
         val updated = _sourcesFlow.value.filterNot { it.storageKey == storageKey }
         persistSources(updated)
+        matchStore.removeMatchesForSource(storageKey)
     }
 
     @Synchronized
     fun clear() {
+        val existingKeys = _sourcesFlow.value.map { it.storageKey }
         prefs.edit().remove(KEY_SOURCES_JSON).apply()
         _sourcesFlow.value = emptyList()
+        existingKeys.forEach { matchStore.removeMatchesForSource(it) }
+        matchStore.clearAll()
     }
 
     private fun persistSources(sources: List<AddonSource>) {
