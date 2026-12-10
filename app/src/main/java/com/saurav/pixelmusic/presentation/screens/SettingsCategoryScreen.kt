@@ -1596,7 +1596,6 @@ fun SettingsCategoryScreen(
                                         label = "Download Audio Quality",
                                         description = "Select the default audio quality for offline music downloads.",
                                         options = StreamingAudioQuality.entries
-                                            .filter { it != StreamingAudioQuality.LOSSLESS }
                                             .associate { it.name to it.label },
                                         selectedKey = uiState.downloadAudioQuality.name,
                                         onSelectionChanged = { key ->

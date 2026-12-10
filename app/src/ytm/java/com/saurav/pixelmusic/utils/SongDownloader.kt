@@ -206,9 +206,24 @@ object SongDownloader {
             }
             if (streamUrl.isBlank()) throw Exception("Could not resolve stream URL")
 
+            val editionHooks = com.saurav.pixelmusic.edition.EditionHooksRegistry.instance
+            val isAddonStream = editionHooks?.isAddonStreamUri(streamUrl) == true
+            val addonHeaders = if (isAddonStream) editionHooks?.getAddonStreamHeaders(streamUrl).orEmpty() else emptyMap()
+            val streamMime = if (isAddonStream) editionHooks?.getCachedStreamMimeType(ytSong.youtubeId) else null
+            val lowerMime = streamMime?.lowercase(Locale.US).orEmpty()
+            val lowerUrl = streamUrl.substringBefore('?').lowercase(Locale.US)
+            val (fileExtension, mediaStoreMimeType, shouldRemuxMp4) = when {
+                lowerMime.contains("flac") || lowerUrl.endsWith(".flac") -> Triple("flac", "audio/flac", false)
+                lowerMime.contains("wav") || lowerUrl.endsWith(".wav") -> Triple("wav", "audio/wav", false)
+                lowerMime.contains("mpeg") || lowerUrl.endsWith(".mp3") -> Triple("mp3", "audio/mpeg", false)
+                lowerMime.contains("opus") || lowerUrl.endsWith(".opus") -> Triple("opus", "audio/ogg", false)
+                lowerMime.contains("alac") -> Triple("m4a", "audio/mp4", false)
+                else -> Triple("m4a", "audio/mp4", true)
+            }
+
             val cleanTitle = song.title.replace(Regex("[\\\\/:*?\"<>|]"), "_")
             val cleanArtist = song.displayArtist.replace(Regex("[\\\\/:*?\"<>|]"), "_")
-            val fileName = "$cleanTitle - $cleanArtist.m4a"
+            val fileName = "$cleanTitle - $cleanArtist.$fileExtension"
 
             tempAudioFile = File(context.cacheDir, "raw_$fileName")
             tempRemuxedFile = File(context.cacheDir, "clean_$fileName")
@@ -310,7 +325,7 @@ object SongDownloader {
                 }
             }
 
-            var totalBytes = probeTotalBytes(streamUrl)
+            var totalBytes = probeTotalBytes(streamUrl, addonHeaders)
             if (totalBytes <= 0L && streamUrl.contains("saavncdn.com", ignoreCase = true)) {
                 if (streamUrl.contains("_320.mp4")) {
                     val fallback160 = streamUrl.replace("_320.mp4", "_160.mp4")
@@ -447,7 +462,7 @@ object SongDownloader {
                             try {
                                 when (p) {
                                     NetworkProvider.OKHTTP_PRIMARY -> {
-                                        downloadRangeOkHttp(downloadOkHttpClient, activeStreamUrl.get(), startByte, endByte, buffer) { data, len ->
+                                        downloadRangeOkHttp(downloadOkHttpClient, activeStreamUrl.get(), startByte, endByte, buffer, addonHeaders) { data, len ->
                                             output.write(data, 0, len)
                                             chunkReadTotal += len
                                             val d = totalDownloaded.addAndGet(len.toLong())
@@ -456,7 +471,7 @@ object SongDownloader {
                                         }
                                     }
                                     NetworkProvider.HTTP_URL_CONNECTION -> {
-                                        downloadRangeHttpUrlConnection(activeStreamUrl.get(), startByte, endByte, buffer) { data, len ->
+                                        downloadRangeHttpUrlConnection(activeStreamUrl.get(), startByte, endByte, buffer, addonHeaders) { data, len ->
                                             output.write(data, 0, len)
                                             chunkReadTotal += len
                                             val d = totalDownloaded.addAndGet(len.toLong())
@@ -465,7 +480,7 @@ object SongDownloader {
                                         }
                                     }
                                     NetworkProvider.OKHTTP_SECONDARY -> {
-                                        downloadRangeOkHttp(secondaryOkHttpClient, activeStreamUrl.get(), startByte, endByte, buffer) { data, len ->
+                                        downloadRangeOkHttp(secondaryOkHttpClient, activeStreamUrl.get(), startByte, endByte, buffer, addonHeaders) { data, len ->
                                             output.write(data, 0, len)
                                             chunkReadTotal += len
                                             val d = totalDownloaded.addAndGet(len.toLong())
@@ -501,54 +516,56 @@ object SongDownloader {
                 .clearActions()
             updateNotification(notificationManager, notificationId, notificationBuilder)
 
-            val extractor = MediaExtractor().apply {
-                setDataSource(tempAudioFile.absolutePath)
-            }
-
-            var audioTrackIndex = -1
-            for (i in 0 until extractor.trackCount) {
-                val format = extractor.getTrackFormat(i)
-                val mime = format.getString(MediaFormat.KEY_MIME) ?: ""
-                if (mime.startsWith("audio/")) {
-                    audioTrackIndex = i
-                    break
-                }
-            }
-
             var remuxSuccess = false
-            if (audioTrackIndex >= 0) {
-                try {
-                    extractor.selectTrack(audioTrackIndex)
-                    val format = extractor.getTrackFormat(audioTrackIndex)
+            if (shouldRemuxMp4) {
+                val extractor = MediaExtractor().apply {
+                    setDataSource(tempAudioFile.absolutePath)
+                }
 
-                    val muxer = MediaMuxer(tempRemuxedFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
-                    val muxerTrackIndex = muxer.addTrack(format)
-                    muxer.start()
-
-                    val buffer = ByteBuffer.allocateDirect(1024 * 1024)
-                    val bufferInfo = MediaCodec.BufferInfo()
-
-                    while (true) {
-                        val sampleSize = extractor.readSampleData(buffer, 0)
-                        if (sampleSize <= 0) break
-                        bufferInfo.offset = 0
-                        bufferInfo.size = sampleSize
-                        bufferInfo.flags = extractor.sampleFlags
-                        bufferInfo.presentationTimeUs = extractor.sampleTime
-                        muxer.writeSampleData(muxerTrackIndex, buffer, bufferInfo)
-                        if (!extractor.advance()) break
+                var audioTrackIndex = -1
+                for (i in 0 until extractor.trackCount) {
+                    val format = extractor.getTrackFormat(i)
+                    val mime = format.getString(MediaFormat.KEY_MIME) ?: ""
+                    if (mime.startsWith("audio/")) {
+                        audioTrackIndex = i
+                        break
                     }
+                }
 
-                    muxer.stop()
-                    muxer.release()
-                    remuxSuccess = true
-                } catch (_: Exception) {
-                    remuxSuccess = false
-                } finally {
+                if (audioTrackIndex >= 0) {
+                    try {
+                        extractor.selectTrack(audioTrackIndex)
+                        val format = extractor.getTrackFormat(audioTrackIndex)
+
+                        val muxer = MediaMuxer(tempRemuxedFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+                        val muxerTrackIndex = muxer.addTrack(format)
+                        muxer.start()
+
+                        val buffer = ByteBuffer.allocateDirect(1024 * 1024)
+                        val bufferInfo = MediaCodec.BufferInfo()
+
+                        while (true) {
+                            val sampleSize = extractor.readSampleData(buffer, 0)
+                            if (sampleSize <= 0) break
+                            bufferInfo.offset = 0
+                            bufferInfo.size = sampleSize
+                            bufferInfo.flags = extractor.sampleFlags
+                            bufferInfo.presentationTimeUs = extractor.sampleTime
+                            muxer.writeSampleData(muxerTrackIndex, buffer, bufferInfo)
+                            if (!extractor.advance()) break
+                        }
+
+                        muxer.stop()
+                        muxer.release()
+                        remuxSuccess = true
+                    } catch (_: Exception) {
+                        remuxSuccess = false
+                    } finally {
+                        extractor.release()
+                    }
+                } else {
                     extractor.release()
                 }
-            } else {
-                extractor.release()
             }
 
             if (!remuxSuccess || !tempRemuxedFile.exists() || tempRemuxedFile.length() == 0L) {
@@ -641,7 +658,7 @@ try {
             
             val contentValues = ContentValues().apply {
                 put(MediaStore.Audio.Media.DISPLAY_NAME, fileName)
-                put(MediaStore.Audio.Media.MIME_TYPE, "audio/mp4")
+                put(MediaStore.Audio.Media.MIME_TYPE, mediaStoreMimeType)
                 put(MediaStore.Audio.Media.TITLE, song.title)
                 put(MediaStore.Audio.Media.ARTIST, song.displayArtist)
                 if (!song.album.isNullOrBlank()) {
@@ -820,7 +837,7 @@ try {
         }
     }
 
-    private fun probeTotalBytes(url: String): Long {
+    private fun probeTotalBytes(url: String, headers: Map<String, String> = emptyMap()): Long {
         var total = parseTotalBytesFromUrl(url)
         if (total > 0L) return total
 
@@ -834,6 +851,7 @@ try {
                     .header("Origin", "https://music.youtube.com")
                     .header("Referer", "https://music.youtube.com/")
             }
+            headers.forEach { (k, v) -> reqBuilder.header(k, v) }
             val req = reqBuilder.build()
             downloadOkHttpClient.newCall(req).execute().use { resp ->
                 val range = resp.header("Content-Range")
@@ -859,6 +877,7 @@ try {
                     setRequestProperty("Origin", "https://music.youtube.com")
                     setRequestProperty("Referer", "https://music.youtube.com/")
                 }
+                headers.forEach { (k, v) -> setRequestProperty(k, v) }
             }
             val range = conn.getHeaderField("Content-Range")
             if (range != null && range.contains("/")) {
@@ -876,6 +895,7 @@ try {
         startByte: Long,
         endByte: Long,
         buffer: ByteArray,
+        headers: Map<String, String> = emptyMap(),
         onBytesRead: (ByteArray, Int) -> Unit
     ): Long {
         val requestBuilder = okhttp3.Request.Builder()
@@ -887,6 +907,7 @@ try {
                 .header("Origin", "https://music.youtube.com")
                 .header("Referer", "https://music.youtube.com/")
         }
+        headers.forEach { (k, v) -> requestBuilder.header(k, v) }
         val request = requestBuilder.build()
 
         client.newCall(request).execute().use { response ->
@@ -912,6 +933,7 @@ try {
         startByte: Long,
         endByte: Long,
         buffer: ByteArray,
+        headers: Map<String, String> = emptyMap(),
         onBytesRead: (ByteArray, Int) -> Unit
     ): Long {
         val connection = (URL(url).openConnection() as HttpURLConnection).apply {
@@ -924,6 +946,7 @@ try {
                 setRequestProperty("Origin", "https://music.youtube.com")
                 setRequestProperty("Referer", "https://music.youtube.com/")
             }
+            headers.forEach { (k, v) -> setRequestProperty(k, v) }
             instanceFollowRedirects = true
         }
 

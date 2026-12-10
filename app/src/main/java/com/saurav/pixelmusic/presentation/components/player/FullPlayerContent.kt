@@ -3417,10 +3417,12 @@ private fun formatAudioMetaLabel(
     val formatLabel = mimeTypeToFormat(mimeType)
         .takeIf { it != "-" }
         ?.uppercase(Locale.getDefault())
+    val isLosslessFormat = formatLabel in setOf("FLAC", "ALAC", "WAV")
+    val effectiveBitrate = bitrate?.takeIf { it > 0 && (!isLosslessFormat || it > 350_000) }
 
     val parts = buildList {
         sampleRate?.takeIf { it > 0 }?.let { add(String.format(Locale.US, "%.1f kHz", it / 1000.0)) }
-        bitrate?.takeIf { it > 0 }?.let { bitrateValue ->
+        effectiveBitrate?.let { bitrateValue ->
             val kbpsLabel = "${bitrateValue / 1000} kbps"
             if (formatLabel != null) {
                 add("$kbpsLabel \u2022 $formatLabel")

@@ -615,8 +615,9 @@ class YtmEditionHooks @Inject constructor(
     override fun isAddonStreamUri(url: String): Boolean =
         lastWaveAddonClient.isAddonStreamUri(url)
 
-    override fun getAddonStreamQuality(mediaId: String?): AddonStreamQualityInfo? =
+    override fun getAddonStreamQuality(mediaId: String?, uri: String?): AddonStreamQualityInfo? =
         lastWaveAddonClient.getCachedQuality(mediaId)
+            ?: lastWaveAddonClient.getCachedQuality(uri)
 
     override fun getStreamCacheKeySuffix(url: String): String =
         when {

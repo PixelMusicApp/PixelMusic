@@ -411,6 +411,7 @@ class LastWaveAddonClient @Inject constructor(
 
     fun getCachedQuality(mediaIdOrYoutubeId: String?): AddonStreamQualityInfo? {
         if (mediaIdOrYoutubeId.isNullOrBlank()) return null
+        activeQualityById[mediaIdOrYoutubeId]?.let { return it }
         val cleanId = mediaIdOrYoutubeId.removePrefix("youtube://").removePrefix("youtube_")
         return activeQualityById[cleanId]
     }
@@ -444,12 +445,14 @@ class LastWaveAddonClient @Inject constructor(
 
     private fun registerActiveMetadata(youtubeId: String, result: AddonStreamResult) {
         val cleanId = youtubeId.removePrefix("youtube://").removePrefix("youtube_")
-        activeQualityById[cleanId] = AddonStreamQualityInfo(
+        val qualityInfo = AddonStreamQualityInfo(
             format = result.format,
             bitDepth = result.bitDepth,
             sampleRate = result.sampleRate,
             sourceName = result.sourceName
         )
+        activeQualityById[cleanId] = qualityInfo
+        activeQualityById[result.playableUri] = qualityInfo
         result.mimeType?.let { activeMimeById[cleanId] = it }
         activeAddonUris.add(result.playableUri)
         if (result.headers.isNotEmpty()) {

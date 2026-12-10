@@ -537,7 +537,7 @@ interface EditionHooks {
         localEventCount: Int
     ): YoutubeWrappedDataResult = YoutubeWrappedDataResult()
 
-    fun getAddonStreamQuality(mediaId: String?): AddonStreamQualityInfo? = null
+    fun getAddonStreamQuality(mediaId: String?, uri: String? = null): AddonStreamQualityInfo? = null
 
     fun getAddonStreamHeaders(url: String): Map<String, String> = emptyMap()
 

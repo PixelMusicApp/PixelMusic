@@ -467,26 +467,45 @@ object YoutubeHelper {
         val enrichedSong = resolveSongMetadataIfNeeded(context, song)
         val durationMs = JioSaavnHelper.parseDurationToMs(enrichedSong.duration)
 
-        val newUri = if (targetQuality == StreamingAudioQuality.HIGH) {
-            // When Best quality is selected for downloads, search JioSaavn first in 320 kbps
-            val saavnUrl = JioSaavnHelper.getFallbackStreamUrl(
-                youtubeId = videoId,
-                title = enrichedSong.title,
-                artist = enrichedSong.artist,
-                durationMs = durationMs,
-                preferKbps = 320
-            )
-            if (!saavnUrl.isNullOrBlank()) {
-                saavnUrl
+        val newUri = if (targetQuality == StreamingAudioQuality.LOSSLESS || targetQuality == StreamingAudioQuality.HIGH) {
+            val addonUrl = if (targetQuality == StreamingAudioQuality.LOSSLESS && enrichedSong.title.isNotBlank()) {
+                runCatching {
+                    entryPoint.lastWaveAddonClient().resolveStreamForTrack(
+                        youtubeId = videoId,
+                        title = enrichedSong.title,
+                        artist = enrichedSong.artist
+                    )
+                }.getOrNull()
+                    ?.takeIf { !it.isDashManifest && it.playableUri.startsWith("http", ignoreCase = true) }
+                    ?.also { addon ->
+                        addon.mimeType?.let { streamMimeTypeLruCache.put(cacheKey, it) }
+                    }
+                    ?.playableUri
+            } else null
+
+            if (!addonUrl.isNullOrBlank()) {
+                addonUrl
             } else {
-                getSongUrlFromYoutube(
-                    context = context,
-                    song = enrichedSong,
-                    lowQuality = false,
-                    maxBitrateKbps = targetQuality.maxBitrateKbps,
-                    requireM4a = true,
-                    explicitQuality = targetQuality
-                ).first
+                // When Best/Lossless quality falls back, search JioSaavn first in 320 kbps
+                val saavnUrl = JioSaavnHelper.getFallbackStreamUrl(
+                    youtubeId = videoId,
+                    title = enrichedSong.title,
+                    artist = enrichedSong.artist,
+                    durationMs = durationMs,
+                    preferKbps = 320
+                )
+                if (!saavnUrl.isNullOrBlank()) {
+                    saavnUrl
+                } else {
+                    getSongUrlFromYoutube(
+                        context = context,
+                        song = enrichedSong,
+                        lowQuality = false,
+                        maxBitrateKbps = targetQuality.maxBitrateKbps,
+                        requireM4a = true,
+                        explicitQuality = targetQuality
+                    ).first
+                }
             }
         } else {
             // For other qualities (Auto, Low, Medium), use YouTube first and fall back to JioSaavn
@@ -1041,4 +1060,5 @@ data class ArtistItem(
 interface YoutubeHelperEntryPoint {
     fun connectivityStateHolder(): ConnectivityStateHolder
     fun userPreferencesRepository(): UserPreferencesRepository
+    fun lastWaveAddonClient(): com.saurav.pixelmusic.data.addon.LastWaveAddonClient
 }

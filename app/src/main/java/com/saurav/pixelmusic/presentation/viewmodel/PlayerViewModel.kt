@@ -3752,7 +3752,8 @@ class PlayerViewModel @Inject constructor(
 
     private fun refreshPlaybackAudioMetadata(player: Player, tracks: Tracks = player.currentTracks) {
         runCatching {
-            val mediaId = player.currentMediaItem?.mediaId
+            val mediaItem = player.currentMediaItem
+            val mediaId = mediaItem?.mediaId
             if (mediaId == null) {
                 resetPlaybackAudioMetadata()
                 return@runCatching
@@ -3769,7 +3770,11 @@ class PlayerViewModel @Inject constructor(
                 }
                 .firstOrNull()
 
-            val addonQuality = editionHooks.getAddonStreamQuality(mediaId)
+            val uriString = mediaItem.localConfiguration?.uri?.toString()
+            val extraYtId = mediaItem.mediaMetadata.extras
+                ?.getString(com.saurav.pixelmusic.utils.MediaItemBuilder.EXTERNAL_EXTRA_YOUTUBE_ID)
+            val addonQuality = editionHooks.getAddonStreamQuality(mediaId, uriString)
+                ?: extraYtId?.let { editionHooks.getAddonStreamQuality(it, uriString) }
             val current = _playbackAudioMetadata.value.takeIf { it.mediaId == mediaId }
             val metadata = PlaybackAudioMetadata(
                 mediaId = mediaId,
@@ -3799,6 +3804,10 @@ class PlayerViewModel @Inject constructor(
         player: Player,
         metadata: PlaybackAudioMetadata
     ) {
+        val hasAddonQuality = metadata.addonFormat != null || metadata.addonBitDepth != null || metadata.addonSampleRate != null
+        if (hasAddonQuality) return
+        val lowerMime = metadata.mimeType?.lowercase(Locale.US).orEmpty()
+        if (lowerMime.contains("flac") || lowerMime.contains("alac") || lowerMime.contains("wav")) return
         val shouldProbe = metadata.mimeType.isNullOrBlank() || metadata.bitrate == null || metadata.sampleRate == null
         if (!shouldProbe) return
 
