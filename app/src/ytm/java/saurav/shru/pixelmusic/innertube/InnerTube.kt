@@ -35,11 +35,17 @@ import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.Json
 import java.net.Proxy
 import java.io.IOException
+import okhttp3.ConnectionPool
+import okhttp3.Dispatcher
 import okhttp3.Dns
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
 import okhttp3.dnsoverhttps.DnsOverHttps
+import java.net.Inet6Address
 import java.net.InetAddress
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.delay
 import java.util.*
 import kotlin.io.encoding.Base64
@@ -113,48 +119,73 @@ class InnerTube {
         }
     }
 
+    private val dohFallbackCache = ConcurrentHashMap<String, Pair<Long, List<InetAddress>>>()
+    private val dohBootstrapClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(3, TimeUnit.SECONDS)
+            .readTimeout(3, TimeUnit.SECONDS)
+            .callTimeout(4, TimeUnit.SECONDS)
+            .fastFallback(true)
+            .build()
+    }
+
     private val cloudflareDns by lazy {
-        val bootstrapClient = OkHttpClient.Builder().build()
         val dnsIps = listOfNotNull(
             safelyGetInetAddress("1.1.1.1"),
-            safelyGetInetAddress("1.0.0.1"),
-            safelyGetInetAddress("2606:4700:4700::1111"),
-            safelyGetInetAddress("2606:4700:4700::1001")
+            safelyGetInetAddress("1.0.0.1")
         )
         DnsOverHttps.Builder()
-            .client(bootstrapClient)
+            .client(dohBootstrapClient)
             .url("https://cloudflare-dns.com/dns-query".toHttpUrl())
             .bootstrapDnsHosts(dnsIps)
+            .includeIPv6(false)
             .build()
     }
 
     private val googleDns by lazy {
-        val bootstrapClient = OkHttpClient.Builder().build()
         val dnsIps = listOfNotNull(
             safelyGetInetAddress("8.8.8.8"),
-            safelyGetInetAddress("8.8.4.4"),
-            safelyGetInetAddress("2001:4860:4860::8888"),
-            safelyGetInetAddress("2001:4860:4860::8844")
+            safelyGetInetAddress("8.8.4.4")
         )
         DnsOverHttps.Builder()
-            .client(bootstrapClient)
+            .client(dohBootstrapClient)
             .url("https://dns.google/dns-query".toHttpUrl())
             .bootstrapDnsHosts(dnsIps)
+            .includeIPv6(false)
             .build()
+    }
+
+    private fun lookupWithDohFallback(hostname: String): List<InetAddress> {
+        val now = System.currentTimeMillis()
+        dohFallbackCache[hostname]?.let { (expiresAt, addresses) ->
+            if (now < expiresAt && addresses.isNotEmpty()) {
+                return addresses
+            }
+        }
+        val resolved = try {
+            cloudflareDns.lookup(hostname)
+        } catch (_: Exception) {
+            googleDns.lookup(hostname)
+        }
+        if (resolved.isNotEmpty()) {
+            if (dohFallbackCache.size >= 64) {
+                dohFallbackCache.entries.removeIf { it.value.first <= now }
+            }
+            dohFallbackCache[hostname] = (now + 5 * 60 * 1000L) to resolved
+        }
+        return resolved
     }
 
     var dns: Dns = Dns { hostname ->
         try {
-            cloudflareDns.lookup(hostname)
-        } catch (e: Exception) {
+            // Prefer Android's cached System DNS for lowest latency and optimal ISP CDN routing,
+            // ordering IPv4 ahead of IPv6 to avoid dual-stack stalls on mobile/Wi-Fi networks.
+            Dns.SYSTEM.lookup(hostname).sortedBy { it is Inet6Address }
+        } catch (systemError: Exception) {
             try {
-                googleDns.lookup(hostname)
-            } catch (ex: Exception) {
-                try {
-                    Dns.SYSTEM.lookup(hostname)
-                } catch (ey: Exception) {
-                    throw ex
-                }
+                lookupWithDohFallback(hostname)
+            } catch (_: Exception) {
+                throw systemError
             }
         }
     }
@@ -190,14 +221,22 @@ class InnerTube {
         }
 
         install(HttpTimeout) {
-            requestTimeoutMillis = 35_000
-            connectTimeoutMillis = 20_000
-            socketTimeoutMillis = 30_000
+            requestTimeoutMillis = 30_000
+            connectTimeoutMillis = 12_000
+            socketTimeoutMillis = 20_000
         }
 
         engine {
             config {
                 dns(this@InnerTube.dns)
+                connectionPool(ConnectionPool(16, 5, TimeUnit.MINUTES))
+                dispatcher(Dispatcher().apply {
+                    maxRequests = 64
+                    maxRequestsPerHost = 16
+                })
+                protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
+                fastFallback(true)
+                retryOnConnectionFailure(true)
                 if (this@InnerTube.proxy != null && !proxyUsername.isNullOrBlank() && !proxyPassword.isNullOrBlank()) {
                     proxyAuthenticator { _, response ->
                         val credential = okhttp3.Credentials.basic(proxyUsername!!, proxyPassword!!)

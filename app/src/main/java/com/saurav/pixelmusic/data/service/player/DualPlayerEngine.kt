@@ -20,8 +20,8 @@ import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
-import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.ResolvingDataSource
+import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
@@ -108,6 +108,26 @@ class DualPlayerEngine @Inject constructor(
     private var activePlayerUsesWindowedQueue = false
     private var preparedWindowStartIndex = 0
     private var preparedPlayerUsesWindowedQueue = false
+
+    private val streamOkHttpClient: okhttp3.OkHttpClient by lazy {
+        okhttp3.OkHttpClient.Builder()
+            .dns(okhttp3.Dns { hostname ->
+                okhttp3.Dns.SYSTEM.lookup(hostname).sortedBy { it is java.net.Inet6Address }
+            })
+            .connectionPool(okhttp3.ConnectionPool(12, 5, java.util.concurrent.TimeUnit.MINUTES))
+            .dispatcher(okhttp3.Dispatcher().apply {
+                maxRequests = 32
+                maxRequestsPerHost = 12
+            })
+            .connectTimeout(8, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+            .protocols(listOf(okhttp3.Protocol.HTTP_2, okhttp3.Protocol.HTTP_1_1))
+            .fastFallback(true)
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .retryOnConnectionFailure(true)
+            .build()
+    }
 
     private lateinit var playerA: ExoPlayer
     // Lazily allocated only when a crossfade transition is prepared, and released after 30s idle.
@@ -1190,10 +1210,7 @@ class DualPlayerEngine @Inject constructor(
             }
         }
         
-        val httpDataSourceFactory = DefaultHttpDataSource.Factory()
-            .setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(8000)
-            .setReadTimeoutMs(8000)
+        val httpDataSourceFactory = OkHttpDataSource.Factory(streamOkHttpClient)
             
         val baseDataSourceFactory = DefaultDataSource.Factory(context, httpDataSourceFactory)
         val exoCache = editionHooks.getExoCacheOrNull()
