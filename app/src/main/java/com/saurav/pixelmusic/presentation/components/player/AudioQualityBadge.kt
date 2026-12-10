@@ -6,9 +6,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -18,10 +15,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.saurav.pixelmusic.R
 import com.saurav.pixelmusic.ui.theme.GoogleSansRounded
 import java.util.Locale
 
@@ -78,9 +77,9 @@ fun AudioQualityBadge(
         AudioQualityTier.HI_RES -> Color(0xFFF2C94C)
         else -> resolvedFg.copy(alpha = 0.88f)
     }
-    val icon = when (tier) {
-        AudioQualityTier.HI_RES, AudioQualityTier.LOSSLESS -> Icons.Rounded.HighQuality
-        AudioQualityTier.HIGH, AudioQualityTier.STANDARD -> Icons.Rounded.GraphicEq
+    val iconRes = when (tier) {
+        AudioQualityTier.HI_RES -> R.drawable.rounded_auto_awesome_24
+        AudioQualityTier.LOSSLESS, AudioQualityTier.HIGH, AudioQualityTier.STANDARD -> R.drawable.rounded_graphic_eq_24
     }
 
     Surface(
@@ -98,7 +97,7 @@ fun AudioQualityBadge(
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Icon(
-                imageVector = icon,
+                painter = painterResource(iconRes),
                 contentDescription = null,
                 tint = iconTint,
                 modifier = Modifier.size(12.dp),

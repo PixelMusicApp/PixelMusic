@@ -185,6 +185,21 @@ class YtmEditionHooks @Inject constructor(
     val pixelJamSyncDriftMs: StateFlow<Long> = _pixelJamSyncDriftMs.asStateFlow()
     val pixelJamSavedDisplayName: StateFlow<String> = pixelJamManager.savedDisplayName
 
+    private val wifiStreamingQuality: StateFlow<com.saurav.pixelmusic.data.preferences.StreamingAudioQuality> =
+        userPreferencesRepository.streamingAudioQualityWifiFlow
+            .stateIn(hooksScope, SharingStarted.Eagerly, com.saurav.pixelmusic.data.preferences.StreamingAudioQuality.AUTO)
+
+    private val mobileStreamingQuality: StateFlow<com.saurav.pixelmusic.data.preferences.StreamingAudioQuality> =
+        userPreferencesRepository.streamingAudioQualityMobileFlow
+            .stateIn(hooksScope, SharingStarted.Eagerly, com.saurav.pixelmusic.data.preferences.StreamingAudioQuality.AUTO)
+
+    private fun isLosslessStreamingActive(): Boolean {
+        val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
+        val isMetered = runCatching { cm?.isActiveNetworkMetered == true }.getOrDefault(false)
+        val activeQuality = if (isMetered) mobileStreamingQuality.value else wifiStreamingQuality.value
+        return activeQuality == com.saurav.pixelmusic.data.preferences.StreamingAudioQuality.LOSSLESS
+    }
+
     override val isPixelJamInRoom: StateFlow<Boolean> = pixelJamManager.uiState
         .map { it is PixelJamUiState.InRoom }
         .stateIn(hooksScope, SharingStarted.Eagerly, pixelJamManager.uiState.value is PixelJamUiState.InRoom)
@@ -621,8 +636,7 @@ class YtmEditionHooks @Inject constructor(
             return lastWaveAddonClient.getCachedQuality(uri)
                 ?: lastWaveAddonClient.getCachedQuality(mediaId)
         }
-        val activeQuality = YoutubeHelper.getActiveStreamingQuality(context)
-        if (activeQuality != com.saurav.pixelmusic.data.preferences.StreamingAudioQuality.LOSSLESS) {
+        if (!isLosslessStreamingActive()) {
             return null
         }
         return lastWaveAddonClient.getCachedQuality(mediaId)
@@ -738,8 +752,7 @@ class YtmEditionHooks @Inject constructor(
     }
 
     override fun getCachedStreamMimeType(videoId: String): String? {
-        val activeQuality = YoutubeHelper.getActiveStreamingQuality(context)
-        val addonMime = if (activeQuality == com.saurav.pixelmusic.data.preferences.StreamingAudioQuality.LOSSLESS) {
+        val addonMime = if (isLosslessStreamingActive()) {
             lastWaveAddonClient.getCachedMimeType(videoId)
         } else {
             null
