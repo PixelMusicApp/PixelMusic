@@ -442,14 +442,28 @@ object LyricsUtils {
      * @return A string in LRC format.
      */
     fun syncedToLrcString(syncedLines: List<SyncedLine>): String {
+        fun fmtTs(ms: Int): String {
+            val safe = ms.coerceAtLeast(0)
+            val minutes = safe / 60000
+            val seconds = (safe % 60000) / 1000
+            val hundredths = (safe % 1000) / 10
+            return String.format(java.util.Locale.US, "%02d:%02d.%02d", minutes, seconds, hundredths)
+        }
         return syncedLines.sortedBy { it.time }.flatMap { line ->
-            val totalMs = line.time
-            val minutes = totalMs / 60000
-            val seconds = (totalMs % 60000) / 1000
-            val hundredths = (totalMs % 1000) / 10
-            val timestamp = "[%02d:%02d.%02d]".format(minutes, seconds, hundredths)
+            val timestamp = "[${fmtTs(line.time)}]"
+            val words = line.words
+            val body = if (!words.isNullOrEmpty()) {
+                buildString {
+                    words.forEachIndexed { idx, w ->
+                        if (idx > 0 && w.startsNewWord) append(' ')
+                        append('<').append(fmtTs(w.time)).append('>').append(w.word)
+                    }
+                }
+            } else {
+                line.line
+            }
             buildList {
-                add("$timestamp${line.line}")
+                add("$timestamp$body")
                 if (!line.translation.isNullOrBlank()) {
                     line.translation
                         .lines()

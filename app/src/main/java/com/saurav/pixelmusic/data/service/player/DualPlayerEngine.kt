@@ -132,6 +132,18 @@ class DualPlayerEngine @Inject constructor(
 
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private var audioFocusRequest: AudioFocusRequest? = null
+    private var volumeReceiverRegistered = false
+    private val volumeChangeReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(ctx: Context?, intent: android.content.Intent?) {
+            syncSystemVolumeFraction()
+        }
+    }
+
+    private fun syncSystemVolumeFraction() {
+        val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        val curVol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).coerceIn(0, maxVol)
+        audioLabStore.setSystemVolume(curVol.toFloat() / maxVol.toFloat())
+    }
     private var isFocusLossPause = false
     private var lastPlayWhenReadyAtMs: Long = 0L
     private var lastPlayingAtMs: Long = 0L
@@ -637,6 +649,16 @@ class DualPlayerEngine @Inject constructor(
     }
 
     init {
+        syncSystemVolumeFraction()
+        runCatching {
+            val filter = android.content.IntentFilter("android.media.VOLUME_CHANGED_ACTION")
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                context.registerReceiver(volumeChangeReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                context.registerReceiver(volumeChangeReceiver, filter)
+            }
+            volumeReceiverRegistered = true
+        }
         initialize()
         scope.launch {
             kotlinx.coroutines.flow.combine(
@@ -700,6 +722,8 @@ class DualPlayerEngine @Inject constructor(
         releasePlayerBNow()
 
         playerA = buildPlayer(enableOffload = audioOffloadEnabled)
+        val initialPb = audioLabStore.playback.value
+        runCatching { playerA.playbackParameters = PlaybackParameters(initialPb.speed, initialPb.pitch) }
 
         playerA.addListener(masterPlayerListener)
         playerA.addAnalyticsListener(masterPlayerListener)
@@ -929,6 +953,7 @@ class DualPlayerEngine @Inject constructor(
                             com.saurav.pixelmusic.audiolab.audio.ReverbAudioProcessor(audioFxService),
                             com.saurav.pixelmusic.audiolab.audio.LoudnessAudioProcessor(audioFxService),
                             com.saurav.pixelmusic.audiolab.audio.EightDAudioProcessor(audioFxService),
+                            com.saurav.pixelmusic.audiolab.audio.VolumeCurveAudioProcessor(audioFxService),
                         )
                     )
                     .build()
@@ -1799,6 +1824,10 @@ private val inFlightResolutions = java.util.concurrent.ConcurrentHashMap<String,
     }
 
     fun release() {
+        if (volumeReceiverRegistered) {
+            runCatching { context.unregisterReceiver(volumeChangeReceiver) }
+            volumeReceiverRegistered = false
+        }
         transitionJob?.cancel()
         preResolutionJob?.cancel()
         cancelAudioOffloadFallback()

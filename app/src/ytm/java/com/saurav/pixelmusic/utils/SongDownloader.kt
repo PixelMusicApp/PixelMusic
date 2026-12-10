@@ -206,8 +206,18 @@ object SongDownloader {
             }
             if (streamUrl.isBlank()) throw Exception("Could not resolve stream URL")
 
+            val entryPoint = try {
+                dagger.hilt.android.EntryPointAccessors.fromApplication(
+                    context.applicationContext,
+                    DownloaderEntryPoint::class.java
+                )
+            } catch (_: Exception) { null }
+            val downloadQuality = entryPoint?.userPreferencesRepository()?.downloadAudioQualityFlow?.first()
+            val isEmbedFullMetadata = entryPoint?.userPreferencesRepository()?.isEmbedFullMetadataOnDownloadFlow?.first() ?: true
+
             val editionHooks = com.saurav.pixelmusic.edition.EditionHooksRegistry.instance
-            val isAddonStream = editionHooks?.isAddonStreamUri(streamUrl) == true
+            val isAddonStream = downloadQuality == com.saurav.pixelmusic.data.preferences.StreamingAudioQuality.LOSSLESS &&
+                editionHooks?.isAddonStreamUri(streamUrl) == true
             val addonHeaders = if (isAddonStream) editionHooks?.getAddonStreamHeaders(streamUrl).orEmpty() else emptyMap()
             val streamMime = if (isAddonStream) editionHooks?.getCachedStreamMimeType(ytSong.youtubeId) else null
             val lowerMime = streamMime?.lowercase(Locale.US).orEmpty()
@@ -229,29 +239,18 @@ object SongDownloader {
             tempRemuxedFile = File(context.cacheDir, "clean_$fileName")
             tempImageFile = File(context.cacheDir, "temp_cover_${System.currentTimeMillis()}.jpg")
 
-            val entryPoint = try {
-                dagger.hilt.android.EntryPointAccessors.fromApplication(
-                    context.applicationContext,
-                    DownloaderEntryPoint::class.java
-                )
-            } catch (_: Exception) { null }
-            val isEmbedFullMetadata = entryPoint?.userPreferencesRepository()?.isEmbedFullMetadataOnDownloadFlow?.first() ?: true
-
-            var resolvedLyrics = lyricsText
-            if (resolvedLyrics.isNullOrBlank() && isEmbedFullMetadata) {
+            val hasLrcTimestamps = { text: String? ->
+                !text.isNullOrBlank() && Regex("""\[\d{1,2}:\d{2}[.:]\d{2,3}\]""").containsMatchIn(text)
+            }
+            var resolvedLyrics = lyricsText?.takeIf { it.isNotBlank() }
+            if (!hasLrcTimestamps(resolvedLyrics) && isEmbedFullMetadata) {
                 try {
                     val lyricsRepo = entryPoint?.lyricsRepository()
                     val lyricsObj = lyricsRepo?.getLyrics(song)
                     if (lyricsObj != null) {
-                        resolvedLyrics = if (!lyricsObj.synced.isNullOrEmpty()) {
-                            lyricsObj.synced.joinToString("\n") { line ->
-                                val minutes = line.time / 60000
-                                val seconds = (line.time % 60000) / 1000
-                                val hundredths = (line.time % 1000) / 10
-                                String.format(Locale.US, "[%02d:%02d.%02d]%s", minutes, seconds, hundredths, line.line)
-                            }
-                        } else {
-                            lyricsObj.plain?.joinToString("\n")
+                        val formatted = LyricsUtils.toLrcString(lyricsObj, preferSynced = true)
+                        if (hasLrcTimestamps(formatted) || resolvedLyrics.isNullOrBlank()) {
+                            resolvedLyrics = formatted.takeIf { it.isNotBlank() } ?: resolvedLyrics
                         }
                     }
                 } catch (_: Exception) {}
@@ -615,8 +614,8 @@ try {
             }
             propertyMap["COMMENT"] = arrayOf("Downloaded via PixelMusic")
         } else {
-            if (!lyricsText.isNullOrBlank()) {
-                propertyMap["LYRICS"] = arrayOf(lyricsText)
+            if (!resolvedLyrics.isNullOrBlank()) {
+                propertyMap["LYRICS"] = arrayOf(resolvedLyrics)
             }
         }
 
@@ -646,7 +645,9 @@ try {
         if (isEmbedFullMetadata) {
             if (song.year > 0) tag.setField(org.jaudiotagger.tag.FieldKey.YEAR, song.year.toString())
             if (!song.genre.isNullOrBlank()) tag.setField(org.jaudiotagger.tag.FieldKey.GENRE, song.genre)
-            if (!resolvedLyrics.isNullOrBlank()) tag.setField(org.jaudiotagger.tag.FieldKey.LYRICS, resolvedLyrics)
+        }
+        if (!resolvedLyrics.isNullOrBlank()) {
+            tag.setField(org.jaudiotagger.tag.FieldKey.LYRICS, resolvedLyrics)
         }
         if (tempImageFile.exists() && tempImageFile.length() > 0) {
             val artwork = org.jaudiotagger.tag.images.StandardArtwork.createArtworkFromFile(tempImageFile)

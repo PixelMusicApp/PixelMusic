@@ -2335,11 +2335,9 @@ fun FullPlayerContent(
                                                             currentLyricsObj = playerViewModel.stablePlayerState.value.lyrics
                                                         }
 
-                                                        val lyricsText = if (!currentLyricsObj?.synced.isNullOrEmpty()) {
-                                                            currentLyricsObj.synced.joinToString("\n") { it.line }
-                                                        } else {
-                                                            currentLyricsObj?.plain?.toString()
-                                                        }
+                                                        val lyricsText = currentLyricsObj?.let {
+                                                            com.saurav.pixelmusic.utils.LyricsUtils.toLrcString(it, preferSynced = true)
+                                                        }?.takeIf { it.isNotBlank() }
 
                                                         if (lyricsText.isNullOrBlank()) {
                                                             withContext(kotlinx.coroutines.Dispatchers.Main) {
@@ -3417,19 +3415,21 @@ private fun formatAudioMetaLabel(
     val formatLabel = mimeTypeToFormat(mimeType)
         .takeIf { it != "-" }
         ?.uppercase(Locale.getDefault())
-    val isLosslessFormat = formatLabel in setOf("FLAC", "ALAC", "WAV")
+    val isLosslessFormat = formatLabel in setOf("FLAC", "ALAC", "WAV", "AIFF")
     val effectiveBitrate = bitrate?.takeIf { it > 0 && (!isLosslessFormat || it > 350_000) }
 
     val parts = buildList {
-        sampleRate?.takeIf { it > 0 }?.let { add(String.format(Locale.US, "%.1f kHz", it / 1000.0)) }
-        effectiveBitrate?.let { bitrateValue ->
-            val kbpsLabel = "${bitrateValue / 1000} kbps"
-            if (formatLabel != null) {
-                add("$kbpsLabel \u2022 $formatLabel")
-            } else {
-                add(kbpsLabel)
+        if (isLosslessFormat) {
+            formatLabel?.let { add(it) }
+            sampleRate?.takeIf { it > 0 }?.let { add(formatSampleRateKhz(it)) }
+            effectiveBitrate?.let { add("${it / 1000} kbps") }
+        } else {
+            formatLabel?.let { add(it) }
+            effectiveBitrate?.let { add("${it / 1000} kbps") }
+            if (effectiveBitrate == null) {
+                sampleRate?.takeIf { it > 0 }?.let { add(formatSampleRateKhz(it)) }
             }
-        } ?: formatLabel?.let { add(it) }
+        }
     }
     return parts.takeIf { it.isNotEmpty() }?.joinToString(" \u2022 ")
 }
@@ -3763,25 +3763,13 @@ private fun EfficientTimeLabels(
         }
 
         if (!audioMetaLabel.isNullOrBlank()) {
-            Surface(
+            AudioQualityBadge(
+                label = audioMetaLabel,
+                contentColor = textColor,
                 modifier = Modifier
                     .align(Alignment.Center)
-                    .padding(horizontal = 58.dp),
-                shape = RoundedCornerShape(999.dp),
-                color = textColor.copy(alpha = 0.14f),
-                contentColor = textColor.copy(alpha = 0.96f)
-            ) {
-                Text(
-                    text = audioMetaLabel,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontWeight = FontWeight.Medium,
-                        fontSize = 11.sp
-                    ),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
-                )
-            }
+                    .padding(horizontal = 54.dp),
+            )
         }
     }
 }

@@ -214,6 +214,15 @@ class AudioLabStore @Inject constructor(
     private val _volume = MutableStateFlow(load("volume") ?: VolumeSettings())
     val volume: StateFlow<VolumeSettings> = _volume.asStateFlow()
 
+    private val _systemVolume = MutableStateFlow(1f)
+    val systemVolume: StateFlow<Float> = _systemVolume.asStateFlow()
+
+    fun setSystemVolume(fraction: Float) {
+        val clamped = fraction.coerceIn(0f, 1f)
+        audioFx.systemVolumeFraction = clamped
+        _systemVolume.value = clamped
+    }
+
     private val _normalize = MutableStateFlow(load("normalize") ?: NormalizeSettings())
     val normalize: StateFlow<NormalizeSettings> = _normalize.asStateFlow()
 
@@ -241,7 +250,11 @@ class AudioLabStore @Inject constructor(
         },
         stage,
         eightD,
-    ) { others, stage, eightD -> others || stage.enabled || eightD.enabled }.distinctUntilChanged()
+        playback,
+        volume,
+    ) { others, stage, eightD, playback, volume ->
+        others || stage.enabled || eightD.enabled || !playback.isNormal || volume.enabled
+    }.distinctUntilChanged()
 
     init {
         migrateLegacyEqualizer()

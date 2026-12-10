@@ -827,22 +827,10 @@ fun ComplexPlayerLayout(
                                 translationY = (1f - a) * (slideOffsetPx * 0.6f)
                             }
                     ) {
-                        Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = contentColor.copy(alpha = 0.14f),
-                            contentColor = contentColor.copy(alpha = 0.96f)
-                        ) {
-                            Text(
-                                text = audioMetaLabel,
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.Medium,
-                                    fontSize = 11.sp
-                                ),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
-                            )
-                        }
+                        AudioQualityBadge(
+                            label = audioMetaLabel,
+                            contentColor = contentColor,
+                        )
                     }
                 }
 

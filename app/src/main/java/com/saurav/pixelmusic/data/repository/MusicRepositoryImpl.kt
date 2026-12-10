@@ -1643,11 +1643,8 @@ private fun handleDownloadOnLike(song: Song, isFavorite: Boolean) {
                         if (!targetFile.exists()) {
                             val lyricsText = if (!song.lyrics.isNullOrBlank()) {
                                 val parsed = com.saurav.pixelmusic.utils.LyricsUtils.parseLyrics(song.lyrics)
-                                if (!parsed.synced.isNullOrEmpty()) {
-                                    parsed.synced.joinToString("\n") { it.line }
-                                } else {
-                                    parsed.plain?.joinToString("\n")
-                                }
+                                com.saurav.pixelmusic.utils.LyricsUtils.toLrcString(parsed, preferSynced = true)
+                                    .takeIf { it.isNotBlank() }
                             } else null
 
                             com.saurav.pixelmusic.utils.SongDownloader.downloadAndTagSong(

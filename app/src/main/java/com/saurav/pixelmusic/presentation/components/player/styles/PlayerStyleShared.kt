@@ -520,23 +520,10 @@ internal fun StyleProgressSection(
             )
 
             if (!params.audioMetaLabel.isNullOrBlank()) {
-                Surface(
-                    shape = RoundedCornerShape(999.dp),
-                    color = metaPillBgColor,
-                    contentColor = metaPillTextColor
-                ) {
-                    Text(
-                        text = params.audioMetaLabel,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontFamily = GoogleSansRounded,
-                            fontWeight = FontWeight.Medium,
-                            fontSize = 11.sp
-                        ),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
-                    )
-                }
+                com.saurav.pixelmusic.presentation.components.player.AudioQualityBadge(
+                    label = params.audioMetaLabel,
+                    contentColor = metaPillTextColor,
+                )
             }
 
             Text(

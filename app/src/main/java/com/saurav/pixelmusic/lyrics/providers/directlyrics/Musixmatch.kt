@@ -63,10 +63,49 @@ object Musixmatch {
             ?.get("macro_calls")?.jsonObject
             ?: throw IllegalStateException("Musixmatch macro_calls missing")
 
+        // Verify matcher.track.get actually matched the requested song (blocks decoy/gibberish tracks)
+        if (!matchesRequestedTrack(calls, title, artist)) {
+            throw IllegalStateException("Musixmatch returned mismatched or decoy track")
+        }
+
         parseRichSync(calls)
             ?: parseSubtitleLrc(calls)
             ?: parsePlainLyrics(calls)
             ?: throw IllegalStateException("Musixmatch has no lyrics for this track")
+    }
+
+    private fun matchesRequestedTrack(calls: JsonObject, requestedTitle: String, requestedArtist: String): Boolean {
+        val track = calls["matcher.track.get"]?.jsonObject
+            ?.get("message")?.jsonObject
+            ?.get("body")?.jsonObject
+            ?.get("track")?.jsonObject
+            ?: return false
+        val returnedTitle = track["track_name"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        val returnedArtist = track["artist_name"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        if (returnedTitle.isBlank()) return false
+
+        fun tokens(s: String): Set<String> = s.lowercase()
+            .replace(Regex("""[^\p{L}\p{N}\s]"""), " ")
+            .split(Regex("""\s+"""))
+            .filter { it.length >= 2 }
+            .toSet()
+
+        val reqTitleTokens = tokens(requestedTitle)
+        val retTitleTokens = tokens(returnedTitle)
+        val titleMatch = if (reqTitleTokens.isEmpty() || retTitleTokens.isEmpty()) {
+            returnedTitle.equals(requestedTitle, ignoreCase = true)
+        } else {
+            val overlap = reqTitleTokens.intersect(retTitleTokens).size
+            overlap > 0 && overlap * 2 >= minOf(reqTitleTokens.size, retTitleTokens.size)
+        }
+        if (!titleMatch) return false
+
+        val reqArtistTokens = tokens(requestedArtist)
+        val retArtistTokens = tokens(returnedArtist)
+        if (reqArtistTokens.isNotEmpty() && retArtistTokens.isNotEmpty()) {
+            if (reqArtistTokens.intersect(retArtistTokens).isEmpty()) return false
+        }
+        return true
     }
 
     private fun parseRichSync(calls: JsonObject): String? {
@@ -154,8 +193,13 @@ object Musixmatch {
         val token = root["message"]?.jsonObject
             ?.get("body")?.jsonObject
             ?.get("user_token")?.jsonPrimitive?.contentOrNull
-            ?.takeIf { it.isNotBlank() && it != "UpgradeOnlyUpgradeOnlyUpgradeOnlyUpgradeOnly" }
-            ?: throw IllegalStateException("Failed to obtain Musixmatch token")
+            ?.trim()
+            ?.takeIf { candidate ->
+                candidate.length >= 20 &&
+                    candidate != "UpgradeOnlyUpgradeOnlyUpgradeOnlyUpgradeOnly" &&
+                    !candidate.all { it == '0' }
+            }
+            ?: throw IllegalStateException("Failed to obtain valid Musixmatch token")
 
         cachedToken = token
         tokenExpiresAt = System.currentTimeMillis() + TokenLifetimeMs

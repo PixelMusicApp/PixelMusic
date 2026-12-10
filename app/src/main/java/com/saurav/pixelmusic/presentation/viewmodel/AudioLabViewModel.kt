@@ -70,6 +70,7 @@ class AudioLabViewModel @Inject constructor(
     val eightD = store.eightD
     val playback = store.playback
     val volume = store.volume
+    val systemVolume = store.systemVolume
     val normalize = store.normalize
     val stage = store.stage
     val stageOutput = store.stageOutput

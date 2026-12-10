@@ -615,9 +615,18 @@ class YtmEditionHooks @Inject constructor(
     override fun isAddonStreamUri(url: String): Boolean =
         lastWaveAddonClient.isAddonStreamUri(url)
 
-    override fun getAddonStreamQuality(mediaId: String?, uri: String?): AddonStreamQualityInfo? =
-        lastWaveAddonClient.getCachedQuality(mediaId)
-            ?: lastWaveAddonClient.getCachedQuality(uri)
+    override fun getAddonStreamQuality(mediaId: String?, uri: String?): AddonStreamQualityInfo? {
+        if (!uri.isNullOrBlank()) {
+            if (!lastWaveAddonClient.isAddonStreamUri(uri)) return null
+            return lastWaveAddonClient.getCachedQuality(uri)
+                ?: lastWaveAddonClient.getCachedQuality(mediaId)
+        }
+        val activeQuality = YoutubeHelper.getActiveStreamingQuality(context)
+        if (activeQuality != com.saurav.pixelmusic.data.preferences.StreamingAudioQuality.LOSSLESS) {
+            return null
+        }
+        return lastWaveAddonClient.getCachedQuality(mediaId)
+    }
 
     override fun getStreamCacheKeySuffix(url: String): String =
         when {
@@ -728,8 +737,15 @@ class YtmEditionHooks @Inject constructor(
         YoutubeHelper.registerLocalFilePath(youtubeId, path)
     }
 
-    override fun getCachedStreamMimeType(videoId: String): String? =
-        lastWaveAddonClient.getCachedMimeType(videoId) ?: YoutubeHelper.getMimeTypeForCachedUrl(videoId)
+    override fun getCachedStreamMimeType(videoId: String): String? {
+        val activeQuality = YoutubeHelper.getActiveStreamingQuality(context)
+        val addonMime = if (activeQuality == com.saurav.pixelmusic.data.preferences.StreamingAudioQuality.LOSSLESS) {
+            lastWaveAddonClient.getCachedMimeType(videoId)
+        } else {
+            null
+        }
+        return addonMime ?: YoutubeHelper.getMimeTypeForCachedUrl(videoId)
+    }
 
     override fun getHighResThumbnailUrl(url: String?): String? =
         YoutubeHelper.getHighResThumbnailUrl(url)

@@ -392,6 +392,7 @@ private val SpeedPresets = listOf(
 private fun SpeedCard(viewModel: AudioLabViewModel) {
     val playback by viewModel.playback.collectAsStateWithLifecycle()
     val reverb by viewModel.reverb.collectAsStateWithLifecycle()
+    val isSlowedReverbActive = playback.speed == 0.85f && !playback.preservePitch && reverb.enabled
     EffectCard(
         picture = { SpeedPicture(playback) },
         header = {
@@ -425,13 +426,18 @@ private fun SpeedCard(viewModel: AudioLabViewModel) {
                     }?.key
                 },
                 onSelect = { key ->
+                    if (key == "slowed_reverb" && isSlowedReverbActive) {
+                        viewModel.updatePlayback { PlaybackSettings() }
+                        viewModel.updateReverb { it.copy(enabled = false) }
+                        return@LabChips
+                    }
                     val p = SpeedPresets.first { it.key == key }
                     viewModel.updatePlayback { it.copy(speed = p.speed, preservePitch = p.preservePitch, pitchSemitones = 0f) }
                     if (p.withReverb) {
                         ReverbPresets.All.firstOrNull { it.id == "hall" }?.let { hall ->
                             viewModel.updateReverb { it.withPreset(hall).copy(enabled = true) }
                         }
-                    } else if (key == "slowed" && reverb.enabled) {
+                    } else if (isSlowedReverbActive || (key == "slowed" && reverb.enabled)) {
                         viewModel.updateReverb { it.copy(enabled = false) }
                     }
                 },
@@ -457,8 +463,11 @@ private fun SpeedCard(viewModel: AudioLabViewModel) {
             }
             Spacer(Modifier.height(8.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                LabTextAction(stringResource(R.string.fx_reset), R.drawable.ic_lab_refresh, enabled = !playback.isNormal) {
+                LabTextAction(stringResource(R.string.fx_reset), R.drawable.ic_lab_refresh, enabled = !playback.isNormal || isSlowedReverbActive) {
                     viewModel.updatePlayback { PlaybackSettings() }
+                    if (isSlowedReverbActive) {
+                        viewModel.updateReverb { it.copy(enabled = false) }
+                    }
                 }
             }
         },
@@ -468,10 +477,10 @@ private fun SpeedCard(viewModel: AudioLabViewModel) {
 @Composable
 private fun StepButton(label: String, onClick: () -> Unit) {
     Box(
-        modifier = Modifier.size(32.dp).clip(CircleShape).background(LabColors.Row).clickable(onClick = onClick),
+        modifier = Modifier.size(40.dp).clip(CircleShape).background(LabColors.Row).clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Text(label, fontFamily = InterFontFamily, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = LabColors.Primary)
+        Text(label, fontFamily = InterFontFamily, fontWeight = FontWeight.Bold, fontSize = 18.sp, color = LabColors.Primary)
     }
 }
 
@@ -486,8 +495,9 @@ private val CurveShapes = listOf(
 @Composable
 private fun VolumeCard(viewModel: AudioLabViewModel) {
     val volume by viewModel.volume.collectAsStateWithLifecycle()
+    val systemVolume by viewModel.systemVolume.collectAsStateWithLifecycle()
     EffectCard(
-        picture = { VolumeCurvePicture(volume, 0.7f) },
+        picture = { VolumeCurvePicture(volume, systemVolume) },
         header = {
             LabToggleRow(stringResource(R.string.fx_volume_title), stringResource(R.string.fx_volume_sub), volume.enabled,
                 { on -> viewModel.updateVolume { it.copy(enabled = on) } })
