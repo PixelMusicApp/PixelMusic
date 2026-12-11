@@ -79,10 +79,7 @@ object SongDownloader {
     )
 
     private fun createDownloadOkHttpClient(): OkHttpClient {
-        return OkHttpClient.Builder()
-            .dns(okhttp3.Dns { hostname ->
-                okhttp3.Dns.SYSTEM.lookup(hostname).sortedBy { it is java.net.Inet6Address }
-            })
+        return com.saurav.pixelmusic.data.network.NetworkProxyConfig.applyTo(OkHttpClient.Builder())
             .dispatcher(okhttp3.Dispatcher().apply {
                 maxRequests = 32
                 maxRequestsPerHost = 12
@@ -879,7 +876,8 @@ try {
         if (total > 0L) return total
 
         try {
-            val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            val javaProxy = com.saurav.pixelmusic.data.network.NetworkProxyConfig.currentJavaProxy()
+            val conn = ((if (javaProxy != null) URL(url).openConnection(javaProxy) else URL(url).openConnection()) as HttpURLConnection).apply {
                 connectTimeout = 15_000
                 readTimeout = 15_000
                 requestMethod = "GET"
@@ -948,7 +946,8 @@ try {
         headers: Map<String, String> = emptyMap(),
         onBytesRead: (ByteArray, Int) -> Unit
     ): Long {
-        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+        val javaProxy = com.saurav.pixelmusic.data.network.NetworkProxyConfig.currentJavaProxy()
+        val connection = ((if (javaProxy != null) URL(url).openConnection(javaProxy) else URL(url).openConnection()) as HttpURLConnection).apply {
             connectTimeout = 30_000
             readTimeout = 60_000
             requestMethod = "GET"

@@ -398,13 +398,7 @@ object AppModule {
             timeUnit = java.util.concurrent.TimeUnit.MINUTES
         )
 
-        // Prefer IPv4 addresses first to avoid mobile-carrier IPv6 routing stalls
-        val ipv4FirstDns = okhttp3.Dns { hostname ->
-            okhttp3.Dns.SYSTEM.lookup(hostname).sortedBy { it is java.net.Inet6Address }
-        }
-
-        return OkHttpClient.Builder()
-            .dns(ipv4FirstDns)
+        return com.saurav.pixelmusic.data.network.NetworkProxyConfig.applyTo(OkHttpClient.Builder())
             .connectionPool(connectionPool)
             .dispatcher(okhttp3.Dispatcher().apply {
                 maxRequests = 64
@@ -446,12 +440,7 @@ object AppModule {
             timeUnit = java.util.concurrent.TimeUnit.MINUTES
         )
 
-        val dns = okhttp3.Dns { hostname ->
-            okhttp3.Dns.SYSTEM.lookup(hostname).sortedBy { it is java.net.Inet6Address }
-        }
-
-        return OkHttpClient.Builder()
-            .dns(dns)
+        return com.saurav.pixelmusic.data.network.NetworkProxyConfig.applyTo(OkHttpClient.Builder())
             .connectionPool(connectionPool)
             .dispatcher(okhttp3.Dispatcher().apply {
                 maxRequests = 48

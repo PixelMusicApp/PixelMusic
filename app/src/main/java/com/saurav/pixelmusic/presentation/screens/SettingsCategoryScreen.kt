@@ -1491,6 +1491,159 @@ fun SettingsCategoryScreen(
                                     )
                                 }
 
+                                SettingsSubsection(title = "Network & Proxy") {
+                                    var showProxySheet by rememberSaveable { mutableStateOf(false) }
+                                    val proxySettings = uiState.networkProxySettings
+                                    val proxySummary = if (proxySettings.isProxyActive) {
+                                        "${proxySettings.proxyType.label} · ${proxySettings.proxyHost}:${proxySettings.proxyPort}"
+                                    } else {
+                                        "Off (Direct connection)"
+                                    }
+
+                                    SwitchSettingItem(
+                                        title = "Encrypted DNS (Cloudflare DoH)",
+                                        subtitle = "Bypass ISP DNS throttling and blocks using Cloudflare 1.1.1.1 without a VPN.",
+                                        checked = proxySettings.dohEnabled,
+                                        onCheckedChange = { settingsViewModel.setDohEnabled(it) },
+                                        leadingIcon = {
+                                            Icon(painterResource(R.drawable.rounded_wifi_24), null, tint = MaterialTheme.colorScheme.secondary)
+                                        }
+                                    )
+                                    SettingsItem(
+                                        title = "Network Proxy",
+                                        subtitle = proxySummary,
+                                        onClick = { showProxySheet = true },
+                                        leadingIcon = {
+                                            Icon(painterResource(R.drawable.rounded_public_24), null, tint = MaterialTheme.colorScheme.secondary)
+                                        },
+                                        trailingIcon = {
+                                            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, stringResource(R.string.cd_open), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                    )
+
+                                    if (showProxySheet) {
+                                        com.saurav.pixelmusic.presentation.components.SmoothModalBottomSheet(
+                                            onDismissRequest = { showProxySheet = false },
+                                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                                            contentColor = MaterialTheme.colorScheme.onSurface,
+                                            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+                                        ) {
+                                            var selectedType by remember(proxySettings) { mutableStateOf(proxySettings.proxyType) }
+                                            var hostText by remember(proxySettings) { mutableStateOf(proxySettings.proxyHost) }
+                                            var portText by remember(proxySettings) { mutableStateOf(proxySettings.proxyPort.toString()) }
+                                            var usernameText by remember(proxySettings) { mutableStateOf(proxySettings.proxyUsername) }
+                                            var passwordText by remember(proxySettings) { mutableStateOf(proxySettings.proxyPassword) }
+
+                                            Column(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .verticalScroll(rememberScrollState())
+                                                    .navigationBarsPadding()
+                                                    .padding(horizontal = 20.dp)
+                                                    .padding(bottom = 24.dp),
+                                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                                            ) {
+                                                Text(
+                                                    text = "Network Proxy",
+                                                    style = MaterialTheme.typography.headlineSmall,
+                                                    fontWeight = FontWeight.Bold,
+                                                    modifier = Modifier.padding(top = 6.dp)
+                                                )
+                                                Text(
+                                                    text = "Route streaming, downloads, and add-on traffic through a custom HTTP or SOCKS5 proxy.",
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                ) {
+                                                    com.saurav.pixelmusic.data.network.AppProxyType.entries.forEach { type ->
+                                                        val isSelected = selectedType == type
+                                                        Surface(
+                                                            shape = RoundedCornerShape(16.dp),
+                                                            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                                            modifier = Modifier
+                                                                .weight(1f)
+                                                                .clip(RoundedCornerShape(16.dp))
+                                                                .clickable { selectedType = type }
+                                                        ) {
+                                                            Text(
+                                                                text = type.label,
+                                                                style = MaterialTheme.typography.labelMedium,
+                                                                fontWeight = FontWeight.SemiBold,
+                                                                color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                                                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                                                modifier = Modifier.padding(vertical = 12.dp, horizontal = 6.dp)
+                                                            )
+                                                        }
+                                                    }
+                                                }
+
+                                                if (selectedType != com.saurav.pixelmusic.data.network.AppProxyType.NONE) {
+                                                    androidx.compose.material3.OutlinedTextField(
+                                                        value = hostText,
+                                                        onValueChange = { hostText = it },
+                                                        label = { Text("Proxy Host / IP") },
+                                                        placeholder = { Text("127.0.0.1") },
+                                                        singleLine = true,
+                                                        modifier = Modifier.fillMaxWidth()
+                                                    )
+                                                    androidx.compose.material3.OutlinedTextField(
+                                                        value = portText,
+                                                        onValueChange = { portText = it.filter { ch -> ch.isDigit() } },
+                                                        label = { Text("Port") },
+                                                        placeholder = { Text("8080") },
+                                                        singleLine = true,
+                                                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                                                            keyboardType = androidx.compose.ui.text.input.KeyboardType.Number
+                                                        ),
+                                                        modifier = Modifier.fillMaxWidth()
+                                                    )
+                                                    androidx.compose.material3.OutlinedTextField(
+                                                        value = usernameText,
+                                                        onValueChange = { usernameText = it },
+                                                        label = { Text("Username (optional)") },
+                                                        singleLine = true,
+                                                        modifier = Modifier.fillMaxWidth()
+                                                    )
+                                                    androidx.compose.material3.OutlinedTextField(
+                                                        value = passwordText,
+                                                        onValueChange = { passwordText = it },
+                                                        label = { Text("Password (optional)") },
+                                                        singleLine = true,
+                                                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                                                        modifier = Modifier.fillMaxWidth()
+                                                    )
+                                                }
+
+                                                androidx.compose.material3.Button(
+                                                    onClick = {
+                                                        val parsedPort = portText.toIntOrNull()?.coerceIn(1, 65535) ?: 8080
+                                                        settingsViewModel.setNetworkProxySettings(
+                                                            proxySettings.copy(
+                                                                proxyType = selectedType,
+                                                                proxyHost = hostText.trim(),
+                                                                proxyPort = parsedPort,
+                                                                proxyUsername = usernameText.trim(),
+                                                                proxyPassword = passwordText
+                                                            )
+                                                        )
+                                                        showProxySheet = false
+                                                    },
+                                                    enabled = selectedType == com.saurav.pixelmusic.data.network.AppProxyType.NONE ||
+                                                        (hostText.isNotBlank() && (portText.toIntOrNull() in 1..65535)),
+                                                    shape = RoundedCornerShape(16.dp),
+                                                    modifier = Modifier.fillMaxWidth()
+                                                ) {
+                                                    Text("Save Proxy Settings")
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
                                 SettingsSubsection(
                                     title = stringResource(R.string.presentation_batch_f_exp_visual_quality)
                                 ) {

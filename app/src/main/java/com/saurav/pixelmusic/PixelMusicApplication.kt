@@ -130,6 +130,17 @@ startupScope.launch {
     }
 }
 
+// 3. Keep live DNS-over-HTTPS and Proxy settings synced across all OkHttp clients
+startupScope.launch {
+    try {
+        userPreferencesRepository.get().networkProxySettingsFlow.collect { proxySettings ->
+            com.saurav.pixelmusic.data.network.NetworkProxyConfig.settings = proxySettings
+        }
+    } catch (t: Throwable) {
+        android.util.Log.e("PM-BOOT", "networkProxySettings collector crashed", t)
+    }
+}
+
     MediaItemBuilder.initialize(this)
 
     com.saurav.pixelmusic.data.service.wallpaper.MusicLiveWallpaperStateHolder.initialize(this)

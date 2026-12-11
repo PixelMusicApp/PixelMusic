@@ -397,6 +397,12 @@ constructor(
         val USE_SMOOTH_CORNERS = booleanPreferencesKey("use_smooth_corners")
         val SOURCE_SYNC_ANIMATION_ENABLED = booleanPreferencesKey("source_sync_animation_enabled")
         val ADDON_SOURCES_ENABLED = booleanPreferencesKey("addon_sources_enabled")
+        val NETWORK_DOH_ENABLED = booleanPreferencesKey("network_doh_enabled")
+        val NETWORK_PROXY_TYPE = stringPreferencesKey("network_proxy_type")
+        val NETWORK_PROXY_HOST = stringPreferencesKey("network_proxy_host")
+        val NETWORK_PROXY_PORT = intPreferencesKey("network_proxy_port")
+        val NETWORK_PROXY_USERNAME = stringPreferencesKey("network_proxy_username")
+        val NETWORK_PROXY_PASSWORD = stringPreferencesKey("network_proxy_password")
         val AOD_SCREEN_ENABLED = booleanPreferencesKey("aod_screen_enabled")
         val AOD_SCREEN_STYLE = stringPreferencesKey("aod_screen_style")
         val KEEP_PLAYING_IN_BACKGROUND = booleanPreferencesKey("keep_playing_in_background")
@@ -1366,6 +1372,32 @@ constructor(
     // ===== End ReplayGain =====
 
     // ===== Streaming & Data Optimization =====
+
+    val networkProxySettingsFlow: Flow<com.saurav.pixelmusic.data.network.NetworkProxySettings> =
+        dataStore.data.map { preferences ->
+            com.saurav.pixelmusic.data.network.NetworkProxySettings(
+                dohEnabled = preferences[PreferencesKeys.NETWORK_DOH_ENABLED] ?: true,
+                proxyType = com.saurav.pixelmusic.data.network.AppProxyType.fromName(
+                    preferences[PreferencesKeys.NETWORK_PROXY_TYPE]
+                ),
+                proxyHost = preferences[PreferencesKeys.NETWORK_PROXY_HOST] ?: "",
+                proxyPort = preferences[PreferencesKeys.NETWORK_PROXY_PORT] ?: 8080,
+                proxyUsername = preferences[PreferencesKeys.NETWORK_PROXY_USERNAME] ?: "",
+                proxyPassword = preferences[PreferencesKeys.NETWORK_PROXY_PASSWORD] ?: ""
+            )
+        }
+
+    suspend fun setNetworkProxySettings(settings: com.saurav.pixelmusic.data.network.NetworkProxySettings) {
+        com.saurav.pixelmusic.data.network.NetworkProxyConfig.settings = settings
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.NETWORK_DOH_ENABLED] = settings.dohEnabled
+            preferences[PreferencesKeys.NETWORK_PROXY_TYPE] = settings.proxyType.name
+            preferences[PreferencesKeys.NETWORK_PROXY_HOST] = settings.proxyHost.trim()
+            preferences[PreferencesKeys.NETWORK_PROXY_PORT] = settings.proxyPort
+            preferences[PreferencesKeys.NETWORK_PROXY_USERNAME] = settings.proxyUsername.trim()
+            preferences[PreferencesKeys.NETWORK_PROXY_PASSWORD] = settings.proxyPassword
+        }
+    }
 
     /** Master toggle for Add-on Sources & Lossless streaming option. Default: false. */
     val addonSourcesEnabledFlow: Flow<Boolean> =

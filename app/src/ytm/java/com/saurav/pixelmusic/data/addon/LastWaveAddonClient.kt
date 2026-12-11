@@ -54,13 +54,8 @@ class LastWaveAddonClient @Inject constructor(
         val cachedAtMs: Long
     )
 
-    private val ipv4FirstDns = okhttp3.Dns { hostname ->
-        okhttp3.Dns.SYSTEM.lookup(hostname).sortedBy { it is java.net.Inet6Address }
-    }
-
     private val playbackHttpClient: OkHttpClient by lazy {
-        OkHttpClient.Builder()
-            .dns(ipv4FirstDns)
+        com.saurav.pixelmusic.data.network.NetworkProxyConfig.applyTo(OkHttpClient.Builder())
             .connectionPool(okhttp3.ConnectionPool(8, 3, TimeUnit.MINUTES))
             .connectTimeout(8, TimeUnit.SECONDS)
             .readTimeout(12, TimeUnit.SECONDS)
@@ -72,8 +67,7 @@ class LastWaveAddonClient @Inject constructor(
     }
 
     private val testHttpClient: OkHttpClient by lazy {
-        OkHttpClient.Builder()
-            .dns(ipv4FirstDns)
+        com.saurav.pixelmusic.data.network.NetworkProxyConfig.applyTo(OkHttpClient.Builder())
             .connectionPool(okhttp3.ConnectionPool(4, 2, TimeUnit.MINUTES))
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(15, TimeUnit.SECONDS)

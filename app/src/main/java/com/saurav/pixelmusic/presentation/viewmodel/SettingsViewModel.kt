@@ -141,6 +141,8 @@ data class SettingsUiState(
     val replayGainUseAlbumGain: Boolean = false,
     val isSafeTokenLimitEnabled: Boolean = true,
     val addonSourcesEnabled: Boolean = false,
+    val networkProxySettings: com.saurav.pixelmusic.data.network.NetworkProxySettings =
+        com.saurav.pixelmusic.data.network.NetworkProxySettings(),
     val streamingAudioQualityWifi: StreamingAudioQuality = StreamingAudioQuality.AUTO,
     val streamingAudioQualityMobile: StreamingAudioQuality = StreamingAudioQuality.AUTO,
     val downloadAudioQuality: StreamingAudioQuality = StreamingAudioQuality.HIGH,
@@ -972,6 +974,12 @@ class SettingsViewModel @Inject constructor(
         }
 
         viewModelScope.launch {
+            userPreferencesRepository.networkProxySettingsFlow.collect { proxySettings ->
+                _uiState.update { it.copy(networkProxySettings = proxySettings) }
+            }
+        }
+
+        viewModelScope.launch {
             userPreferencesRepository.streamingAudioQualityWifiFlow.collect { quality ->
                 _uiState.update { it.copy(streamingAudioQualityWifi = quality) }
             }
@@ -1703,6 +1711,19 @@ class SettingsViewModel @Inject constructor(
     fun setAddonSourcesEnabled(enabled: Boolean) {
         viewModelScope.launch {
             userPreferencesRepository.setAddonSourcesEnabled(enabled)
+        }
+    }
+
+    fun setDohEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            val updated = _uiState.value.networkProxySettings.copy(dohEnabled = enabled)
+            userPreferencesRepository.setNetworkProxySettings(updated)
+        }
+    }
+
+    fun setNetworkProxySettings(settings: com.saurav.pixelmusic.data.network.NetworkProxySettings) {
+        viewModelScope.launch {
+            userPreferencesRepository.setNetworkProxySettings(settings)
         }
     }
 

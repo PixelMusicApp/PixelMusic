@@ -110,10 +110,7 @@ class DualPlayerEngine @Inject constructor(
     private var preparedPlayerUsesWindowedQueue = false
 
     private val streamOkHttpClient: okhttp3.OkHttpClient by lazy {
-        okhttp3.OkHttpClient.Builder()
-            .dns(okhttp3.Dns { hostname ->
-                okhttp3.Dns.SYSTEM.lookup(hostname).sortedBy { it is java.net.Inet6Address }
-            })
+        com.saurav.pixelmusic.data.network.NetworkProxyConfig.applyTo(okhttp3.OkHttpClient.Builder())
             .connectionPool(okhttp3.ConnectionPool(16, 5, java.util.concurrent.TimeUnit.MINUTES))
             .dispatcher(okhttp3.Dispatcher().apply {
                 maxRequests = 48
