@@ -114,13 +114,14 @@ class DualPlayerEngine @Inject constructor(
             .dns(okhttp3.Dns { hostname ->
                 okhttp3.Dns.SYSTEM.lookup(hostname).sortedBy { it is java.net.Inet6Address }
             })
-            .connectionPool(okhttp3.ConnectionPool(12, 5, java.util.concurrent.TimeUnit.MINUTES))
+            .connectionPool(okhttp3.ConnectionPool(16, 5, java.util.concurrent.TimeUnit.MINUTES))
             .dispatcher(okhttp3.Dispatcher().apply {
-                maxRequests = 32
-                maxRequestsPerHost = 12
+                maxRequests = 48
+                maxRequestsPerHost = 16
             })
-            .connectTimeout(8, java.util.concurrent.TimeUnit.SECONDS)
-            .readTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+            .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
+            .pingInterval(20, java.util.concurrent.TimeUnit.SECONDS)
             .protocols(listOf(okhttp3.Protocol.HTTP_2, okhttp3.Protocol.HTTP_1_1))
             .fastFallback(true)
             .followRedirects(true)
@@ -1140,7 +1141,7 @@ class DualPlayerEngine @Inject constructor(
                         }
                         val targetUri = if (!realYtId.isNullOrBlank() && !realYtId.startsWith("-15")) Uri.parse("youtube://$realYtId") else uri
                         val fallbackResolved = kotlinx.coroutines.runBlocking(Dispatchers.IO) {
-                            kotlinx.coroutines.withTimeoutOrNull(3500L) {
+                            kotlinx.coroutines.withTimeoutOrNull(12_000L) {
                                 resolveCloudUri(targetUri)
                             }
                         }
@@ -1174,7 +1175,7 @@ class DualPlayerEngine @Inject constructor(
                             } else {
                                 runCatching {
                                     kotlinx.coroutines.runBlocking(Dispatchers.IO) {
-                                        kotlinx.coroutines.withTimeoutOrNull(3500L) {
+                                        kotlinx.coroutines.withTimeoutOrNull(12_000L) {
                                             resolveCloudUri(canonicalUri)
                                         }
                                     }
@@ -1198,6 +1199,12 @@ class DualPlayerEngine @Inject constructor(
                     ) {
                         return dataSpec.buildUpon()
                             .setKey(streamCacheKeyFor(uri))
+                            .build()
+                    }
+                    if (editionHooks.isAddonStreamUri(uriString)) {
+                        return dataSpec.buildUpon()
+                            .setKey(streamCacheKeyFor(uri))
+                            .applyYtHeaders(uri)
                             .build()
                     }
                 }
@@ -1230,16 +1237,16 @@ class DualPlayerEngine @Inject constructor(
         val connectivityManager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
         val isMetered = connectivityManager?.isActiveNetworkMetered == true
 
-        val minBufferMs = if (isMetered) 12_000 else 30_000
-        val maxBufferMs = if (isMetered) 20_000 else 60_000
-        val backBufferMs = if (isMetered) 10_000 else 30_000
+        val minBufferMs = if (isMetered) 20_000 else 40_000
+        val maxBufferMs = if (isMetered) 35_000 else 75_000
+        val backBufferMs = if (isMetered) 15_000 else 30_000
 
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
                 minBufferMs,
                 maxBufferMs,
-                500,
-                2_000
+                1_500,
+                4_000
             )
             .setBackBuffer(backBufferMs, true)
             .build()

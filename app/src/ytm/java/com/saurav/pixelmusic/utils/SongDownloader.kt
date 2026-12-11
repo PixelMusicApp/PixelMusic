@@ -80,10 +80,19 @@ object SongDownloader {
 
     private fun createDownloadOkHttpClient(): OkHttpClient {
         return OkHttpClient.Builder()
-            .connectTimeout(30, TimeUnit.SECONDS)
+            .dns(okhttp3.Dns { hostname ->
+                okhttp3.Dns.SYSTEM.lookup(hostname).sortedBy { it is java.net.Inet6Address }
+            })
+            .dispatcher(okhttp3.Dispatcher().apply {
+                maxRequests = 32
+                maxRequestsPerHost = 12
+            })
+            .connectTimeout(20, TimeUnit.SECONDS)
             .readTimeout(60, TimeUnit.SECONDS)
             .writeTimeout(60, TimeUnit.SECONDS)
+            .pingInterval(20, java.util.concurrent.TimeUnit.SECONDS)
             .callTimeout(0, TimeUnit.SECONDS)
+            .fastFallback(true)
             .retryOnConnectionFailure(true)
             .followRedirects(true)
             .followSslRedirects(true)
@@ -377,6 +386,7 @@ object SongDownloader {
                                     chunk = chunk,
                                     preferredProvider = NetworkProvider.OKHTTP_PRIMARY,
                                     activeUrlRef = activeStreamUrl,
+                                    addonHeaders = addonHeaders,
                                     ytSong = ytSong,
                                     context = context,
                                     raf = raf,
@@ -404,6 +414,7 @@ object SongDownloader {
                                     chunk = chunk,
                                     preferredProvider = NetworkProvider.HTTP_URL_CONNECTION,
                                     activeUrlRef = activeStreamUrl,
+                                    addonHeaders = addonHeaders,
                                     ytSong = ytSong,
                                     context = context,
                                     raf = raf,
@@ -976,6 +987,7 @@ try {
         chunk: DownloadChunk,
         preferredProvider: NetworkProvider,
         activeUrlRef: AtomicReference<String>,
+        addonHeaders: Map<String, String>,
         ytSong: com.saurav.pixelmusic.data.model.youtube.Song,
         context: Context,
         raf: RandomAccessFile,
@@ -1025,7 +1037,8 @@ try {
                             url = currentUrl,
                             startByte = chunk.startByte,
                             endByte = chunk.endByte,
-                            buffer = buffer
+                            buffer = buffer,
+                            headers = addonHeaders
                         ) { data, len ->
                             synchronized(rafLock) {
                                 raf.seek(chunk.startByte + chunkBytesWritten)
@@ -1044,7 +1057,8 @@ try {
                             url = currentUrl,
                             startByte = chunk.startByte,
                             endByte = chunk.endByte,
-                            buffer = buffer
+                            buffer = buffer,
+                            headers = addonHeaders
                         ) { data, len ->
                             synchronized(rafLock) {
                                 raf.seek(chunk.startByte + chunkBytesWritten)
@@ -1064,7 +1078,8 @@ try {
                             url = currentUrl,
                             startByte = chunk.startByte,
                             endByte = chunk.endByte,
-                            buffer = buffer
+                            buffer = buffer,
+                            headers = addonHeaders
                         ) { data, len ->
                             synchronized(rafLock) {
                                 raf.seek(chunk.startByte + chunkBytesWritten)

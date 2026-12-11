@@ -391,18 +391,30 @@ object AppModule {
             redactHeader("x-goog-api-key")
         }
         
-        // Connection pool with optimized connections for better performance
+        // Connection pool with optimized connections for better reuse across mobile networks
         val connectionPool = okhttp3.ConnectionPool(
-            maxIdleConnections = 5,
-            keepAliveDuration = 30,
-            timeUnit = java.util.concurrent.TimeUnit.SECONDS
+            maxIdleConnections = 16,
+            keepAliveDuration = 3,
+            timeUnit = java.util.concurrent.TimeUnit.MINUTES
         )
-        
+
+        // Prefer IPv4 addresses first to avoid mobile-carrier IPv6 routing stalls
+        val ipv4FirstDns = okhttp3.Dns { hostname ->
+            okhttp3.Dns.SYSTEM.lookup(hostname).sortedBy { it is java.net.Inet6Address }
+        }
+
         return OkHttpClient.Builder()
+            .dns(ipv4FirstDns)
             .connectionPool(connectionPool)
-            .connectTimeout(8, java.util.concurrent.TimeUnit.SECONDS)
-            .readTimeout(8, java.util.concurrent.TimeUnit.SECONDS)
-            .writeTimeout(8, java.util.concurrent.TimeUnit.SECONDS)
+            .dispatcher(okhttp3.Dispatcher().apply {
+                maxRequests = 64
+                maxRequestsPerHost = 16
+            })
+            .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(25, java.util.concurrent.TimeUnit.SECONDS)
+            .writeTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+            .pingInterval(20, java.util.concurrent.TimeUnit.SECONDS)
+            .fastFallback(true)
             .retryOnConnectionFailure(true)
             // Add User-Agent header (required by some APIs)
             .addInterceptor { chain ->
@@ -429,35 +441,33 @@ object AppModule {
         
         // Connection pool to reuse connections for better performance
         val connectionPool = okhttp3.ConnectionPool(
-            maxIdleConnections = 5,
-            keepAliveDuration = 30,
-            timeUnit = java.util.concurrent.TimeUnit.SECONDS
+            maxIdleConnections = 12,
+            keepAliveDuration = 3,
+            timeUnit = java.util.concurrent.TimeUnit.MINUTES
         )
-        
-        // Use Cloudflare and Google DNS to avoid potential DNS issues
+
         val dns = okhttp3.Dns { hostname ->
-            try {
-                // First try system DNS
-                okhttp3.Dns.SYSTEM.lookup(hostname)
-            } catch (e: Exception) {
-                // Fallback to manual resolution if system DNS fails
-                java.net.InetAddress.getAllByName(hostname).toList()
-            }
+            okhttp3.Dns.SYSTEM.lookup(hostname).sortedBy { it is java.net.Inet6Address }
         }
 
         return OkHttpClient.Builder()
             .dns(dns)
             .connectionPool(connectionPool)
-            // Use HTTP/1.1 to avoid HTTP/2 stream issues with some servers
-            .protocols(listOf(okhttp3.Protocol.HTTP_1_1))
+            .dispatcher(okhttp3.Dispatcher().apply {
+                maxRequests = 48
+                maxRequestsPerHost = 12
+            })
+            .protocols(listOf(okhttp3.Protocol.HTTP_2, okhttp3.Protocol.HTTP_1_1))
             // Use modern TLS connection spec
             .connectionSpecs(listOf(
                 okhttp3.ConnectionSpec.MODERN_TLS,
                 okhttp3.ConnectionSpec.COMPATIBLE_TLS
             ))
-            .connectTimeout(8, java.util.concurrent.TimeUnit.SECONDS)
-            .readTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
-            .writeTimeout(8, java.util.concurrent.TimeUnit.SECONDS)
+            .connectTimeout(12, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(20, java.util.concurrent.TimeUnit.SECONDS)
+            .writeTimeout(12, java.util.concurrent.TimeUnit.SECONDS)
+            .pingInterval(20, java.util.concurrent.TimeUnit.SECONDS)
+            .fastFallback(true)
             // Enable built-in retry on connection failure
             .retryOnConnectionFailure(true)
             // Add headers

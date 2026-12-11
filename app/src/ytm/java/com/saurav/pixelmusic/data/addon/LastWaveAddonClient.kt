@@ -34,7 +34,7 @@ class LastWaveAddonClient @Inject constructor(
         private const val TAG = "LastWaveAddonClient"
         private const val STREAM_CACHE_TTL_MS = 30 * 60 * 1000L
         private const val FAILED_COOLDOWN_MS = 10 * 60 * 1000L
-        private const val PLAYBACK_RESOLUTION_BUDGET_MS = 5_500L
+        private const val PLAYBACK_RESOLUTION_BUDGET_MS = 12_000L
 
         private val TITLE_NOISE_REGEX = Regex(
             """(\s*[\(\[](?:official\s*(?:music\s*)?(?:video|audio|lyric\s*video|visualizer)|lyrics?|audio|hd|4k|hq|mv|explicit|clean\s*version)[\)\]])+""",
@@ -54,21 +54,33 @@ class LastWaveAddonClient @Inject constructor(
         val cachedAtMs: Long
     )
 
+    private val ipv4FirstDns = okhttp3.Dns { hostname ->
+        okhttp3.Dns.SYSTEM.lookup(hostname).sortedBy { it is java.net.Inet6Address }
+    }
+
     private val playbackHttpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
-            .connectTimeout(4, TimeUnit.SECONDS)
-            .readTimeout(6, TimeUnit.SECONDS)
-            .callTimeout(7, TimeUnit.SECONDS)
+            .dns(ipv4FirstDns)
+            .connectionPool(okhttp3.ConnectionPool(8, 3, TimeUnit.MINUTES))
+            .connectTimeout(8, TimeUnit.SECONDS)
+            .readTimeout(12, TimeUnit.SECONDS)
+            .callTimeout(15, TimeUnit.SECONDS)
+            .fastFallback(true)
             .followRedirects(true)
+            .retryOnConnectionFailure(true)
             .build()
     }
 
     private val testHttpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
-            .connectTimeout(6, TimeUnit.SECONDS)
-            .readTimeout(10, TimeUnit.SECONDS)
-            .callTimeout(12, TimeUnit.SECONDS)
+            .dns(ipv4FirstDns)
+            .connectionPool(okhttp3.ConnectionPool(4, 2, TimeUnit.MINUTES))
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(15, TimeUnit.SECONDS)
+            .callTimeout(18, TimeUnit.SECONDS)
+            .fastFallback(true)
             .followRedirects(true)
+            .retryOnConnectionFailure(true)
             .build()
     }
 
