@@ -185,6 +185,10 @@ class YtmEditionHooks @Inject constructor(
     val pixelJamSyncDriftMs: StateFlow<Long> = _pixelJamSyncDriftMs.asStateFlow()
     val pixelJamSavedDisplayName: StateFlow<String> = pixelJamManager.savedDisplayName
 
+    private val addonSourcesEnabled: StateFlow<Boolean> =
+        userPreferencesRepository.addonSourcesEnabledFlow
+            .stateIn(hooksScope, SharingStarted.Eagerly, false)
+
     private val wifiStreamingQuality: StateFlow<com.saurav.pixelmusic.data.preferences.StreamingAudioQuality> =
         userPreferencesRepository.streamingAudioQualityWifiFlow
             .stateIn(hooksScope, SharingStarted.Eagerly, com.saurav.pixelmusic.data.preferences.StreamingAudioQuality.AUTO)
@@ -194,6 +198,7 @@ class YtmEditionHooks @Inject constructor(
             .stateIn(hooksScope, SharingStarted.Eagerly, com.saurav.pixelmusic.data.preferences.StreamingAudioQuality.AUTO)
 
     private fun isLosslessStreamingActive(): Boolean {
+        if (!addonSourcesEnabled.value) return false
         val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
         val isMetered = runCatching { cm?.isActiveNetworkMetered == true }.getOrDefault(false)
         val activeQuality = if (isMetered) mobileStreamingQuality.value else wifiStreamingQuality.value

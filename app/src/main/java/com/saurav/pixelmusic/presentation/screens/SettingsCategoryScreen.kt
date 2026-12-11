@@ -1433,12 +1433,21 @@ fun SettingsCategoryScreen(
                                 }
 
                                 if (!com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
+                                val streamingQualityOptions = remember(uiState.addonSourcesEnabled) {
+                                    StreamingAudioQuality.entries
+                                        .filter { uiState.addonSourcesEnabled || it != StreamingAudioQuality.LOSSLESS }
+                                        .associate { it.name to it.label }
+                                }
                                 SettingsSubsection(title = stringResource(R.string.setcat_streaming_title)) {
                                     ThemeSelectorItem(
                                         label = stringResource(R.string.setcat_streaming_audio_quality_wifi_title),
                                         description = stringResource(R.string.setcat_streaming_audio_quality_wifi_desc),
-                                        options = StreamingAudioQuality.entries.associate { it.name to it.label },
-                                        selectedKey = uiState.streamingAudioQualityWifi.name,
+                                        options = streamingQualityOptions,
+                                        selectedKey = if (!uiState.addonSourcesEnabled && uiState.streamingAudioQualityWifi == StreamingAudioQuality.LOSSLESS) {
+                                            StreamingAudioQuality.AUTO.name
+                                        } else {
+                                            uiState.streamingAudioQualityWifi.name
+                                        },
                                         onSelectionChanged = { key ->
                                             settingsViewModel.setStreamingAudioQualityWifi(StreamingAudioQuality.valueOf(key))
                                         },
@@ -1449,8 +1458,12 @@ fun SettingsCategoryScreen(
                                     ThemeSelectorItem(
                                         label = stringResource(R.string.setcat_streaming_audio_quality_mobile_title),
                                         description = stringResource(R.string.setcat_streaming_audio_quality_mobile_desc),
-                                        options = StreamingAudioQuality.entries.associate { it.name to it.label },
-                                        selectedKey = uiState.streamingAudioQualityMobile.name,
+                                        options = streamingQualityOptions,
+                                        selectedKey = if (!uiState.addonSourcesEnabled && uiState.streamingAudioQualityMobile == StreamingAudioQuality.LOSSLESS) {
+                                            StreamingAudioQuality.AUTO.name
+                                        } else {
+                                            uiState.streamingAudioQualityMobile.name
+                                        },
                                         onSelectionChanged = { key ->
                                             settingsViewModel.setStreamingAudioQualityMobile(StreamingAudioQuality.valueOf(key))
                                         },
@@ -1589,13 +1602,21 @@ fun SettingsCategoryScreen(
                                 }
 
                                 if (!com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
+                                val downloadQualityOptions = remember(uiState.addonSourcesEnabled) {
+                                    StreamingAudioQuality.entries
+                                        .filter { uiState.addonSourcesEnabled || it != StreamingAudioQuality.LOSSLESS }
+                                        .associate { it.name to it.label }
+                                }
                                 SettingsSubsection(title = "Download Management") {
                                     ThemeSelectorItem(
                                         label = "Download Audio Quality",
                                         description = "Select the default audio quality for offline music downloads.",
-                                        options = StreamingAudioQuality.entries
-                                            .associate { it.name to it.label },
-                                        selectedKey = uiState.downloadAudioQuality.name,
+                                        options = downloadQualityOptions,
+                                        selectedKey = if (!uiState.addonSourcesEnabled && uiState.downloadAudioQuality == StreamingAudioQuality.LOSSLESS) {
+                                            StreamingAudioQuality.HIGH.name
+                                        } else {
+                                            uiState.downloadAudioQuality.name
+                                        },
                                         onSelectionChanged = { key ->
                                             settingsViewModel.setDownloadAudioQuality(StreamingAudioQuality.valueOf(key))
                                         },

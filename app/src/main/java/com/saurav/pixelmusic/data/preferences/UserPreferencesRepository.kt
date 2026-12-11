@@ -396,6 +396,7 @@ constructor(
         val FOLDER_BACK_GESTURE_NAVIGATION = booleanPreferencesKey("folder_back_gesture_navigation")
         val USE_SMOOTH_CORNERS = booleanPreferencesKey("use_smooth_corners")
         val SOURCE_SYNC_ANIMATION_ENABLED = booleanPreferencesKey("source_sync_animation_enabled")
+        val ADDON_SOURCES_ENABLED = booleanPreferencesKey("addon_sources_enabled")
         val AOD_SCREEN_ENABLED = booleanPreferencesKey("aod_screen_enabled")
         val AOD_SCREEN_STYLE = stringPreferencesKey("aod_screen_style")
         val KEEP_PLAYING_IN_BACKGROUND = booleanPreferencesKey("keep_playing_in_background")
@@ -1365,6 +1366,29 @@ constructor(
     // ===== End ReplayGain =====
 
     // ===== Streaming & Data Optimization =====
+
+    /** Master toggle for Add-on Sources & Lossless streaming option. Default: false. */
+    val addonSourcesEnabledFlow: Flow<Boolean> =
+        dataStore.data.map { preferences ->
+            preferences[PreferencesKeys.ADDON_SOURCES_ENABLED] ?: false
+        }
+
+    suspend fun setAddonSourcesEnabled(enabled: Boolean) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.ADDON_SOURCES_ENABLED] = enabled
+            if (!enabled) {
+                if (preferences[PreferencesKeys.STREAMING_AUDIO_QUALITY_WIFI] == StreamingAudioQuality.LOSSLESS.name) {
+                    preferences[PreferencesKeys.STREAMING_AUDIO_QUALITY_WIFI] = StreamingAudioQuality.AUTO.name
+                }
+                if (preferences[PreferencesKeys.STREAMING_AUDIO_QUALITY_MOBILE] == StreamingAudioQuality.LOSSLESS.name) {
+                    preferences[PreferencesKeys.STREAMING_AUDIO_QUALITY_MOBILE] = StreamingAudioQuality.AUTO.name
+                }
+                if (preferences[PreferencesKeys.DOWNLOAD_AUDIO_QUALITY] == StreamingAudioQuality.LOSSLESS.name) {
+                    preferences[PreferencesKeys.DOWNLOAD_AUDIO_QUALITY] = StreamingAudioQuality.HIGH.name
+                }
+            }
+        }
+    }
 
     /** Audio quality when on WiFi. Default: AUTO. */
     val streamingAudioQualityWifiFlow: Flow<StreamingAudioQuality> =

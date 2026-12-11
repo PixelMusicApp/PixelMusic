@@ -467,8 +467,12 @@ object YoutubeHelper {
         val enrichedSong = resolveSongMetadataIfNeeded(context, song)
         val durationMs = JioSaavnHelper.parseDurationToMs(enrichedSong.duration)
 
+        val addonEnabled = runCatching {
+            entryPoint.userPreferencesRepository().addonSourcesEnabledFlow.first()
+        }.getOrDefault(false)
+
         val newUri = if (targetQuality == StreamingAudioQuality.LOSSLESS || targetQuality == StreamingAudioQuality.HIGH) {
-            val addonUrl = if (targetQuality == StreamingAudioQuality.LOSSLESS && enrichedSong.title.isNotBlank()) {
+            val addonUrl = if (addonEnabled && targetQuality == StreamingAudioQuality.LOSSLESS && enrichedSong.title.isNotBlank()) {
                 runCatching {
                     entryPoint.lastWaveAddonClient().resolveStreamForTrack(
                         youtubeId = videoId,

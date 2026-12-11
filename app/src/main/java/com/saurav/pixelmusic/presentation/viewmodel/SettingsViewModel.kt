@@ -140,6 +140,7 @@ data class SettingsUiState(
     val replayGainEnabled: Boolean = false,
     val replayGainUseAlbumGain: Boolean = false,
     val isSafeTokenLimitEnabled: Boolean = true,
+    val addonSourcesEnabled: Boolean = false,
     val streamingAudioQualityWifi: StreamingAudioQuality = StreamingAudioQuality.AUTO,
     val streamingAudioQualityMobile: StreamingAudioQuality = StreamingAudioQuality.AUTO,
     val downloadAudioQuality: StreamingAudioQuality = StreamingAudioQuality.HIGH,
@@ -965,6 +966,12 @@ class SettingsViewModel @Inject constructor(
         }
 
         viewModelScope.launch {
+            userPreferencesRepository.addonSourcesEnabledFlow.collect { enabled ->
+                _uiState.update { it.copy(addonSourcesEnabled = enabled) }
+            }
+        }
+
+        viewModelScope.launch {
             userPreferencesRepository.streamingAudioQualityWifiFlow.collect { quality ->
                 _uiState.update { it.copy(streamingAudioQualityWifi = quality) }
             }
@@ -1690,6 +1697,12 @@ class SettingsViewModel @Inject constructor(
     fun setMinTracksPerAlbum(minTracks: Int) {
         viewModelScope.launch {
             userPreferencesRepository.setMinTracksPerAlbum(minTracks)
+        }
+    }
+
+    fun setAddonSourcesEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            userPreferencesRepository.setAddonSourcesEnabled(enabled)
         }
     }
 

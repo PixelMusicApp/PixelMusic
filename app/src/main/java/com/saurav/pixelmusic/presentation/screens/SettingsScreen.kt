@@ -34,8 +34,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -46,6 +52,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -87,6 +95,7 @@ import androidx.navigation.NavController
 import com.saurav.pixelmusic.R
 import com.saurav.pixelmusic.presentation.components.CollapsibleCommonTopBar
 import com.saurav.pixelmusic.presentation.components.MiniPlayerHeight
+import com.saurav.pixelmusic.presentation.components.SmoothModalBottomSheet
 import com.saurav.pixelmusic.presentation.model.SettingsCategory
 import com.saurav.pixelmusic.utils.AndroidVersionCompat
 import com.saurav.pixelmusic.presentation.navigation.Screen
@@ -286,6 +295,7 @@ fun SettingsScreen(
         )
     }
     item {
+        var showAddonSourcesSheet by rememberSaveable { mutableStateOf(false) }
         val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
                 ExpressiveSettingsGroup {
                     val mainCategories = SettingsCategory.entries.filter {
@@ -293,7 +303,8 @@ fun SettingsScreen(
                         it != SettingsCategory.DEVICE_CAPABILITIES &&
                         it != SettingsCategory.LASTFM &&
                         it != SettingsCategory.CONTENT &&
-                        (!com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION || (it != SettingsCategory.PIXEL_JAM && it != SettingsCategory.SOURCES))
+                        it != SettingsCategory.SOURCES &&
+                        (!com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION || it != SettingsCategory.PIXEL_JAM)
                     }
 
                     val totalItems = mainCategories.size + 1
@@ -344,10 +355,83 @@ fun SettingsScreen(
                         category = SettingsCategory.ABOUT,
                         customColors = if (isBw) bwCategoryColors else getCategoryColors(SettingsCategory.ABOUT, isDark),
                         onClick = { navController.navigateSafely("about") },
+                        onLongClick = if (!com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
+                            { showAddonSourcesSheet = true }
+                        } else null,
                         shape = shapeFor(itemIndex)
                     )
                 }
                 Spacer(modifier = Modifier.height(32.dp))
+
+                if (showAddonSourcesSheet && !com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
+                    SmoothModalBottomSheet(
+                        onDismissRequest = { showAddonSourcesSheet = false },
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 620.dp)
+                                .verticalScroll(rememberScrollState())
+                                .navigationBarsPadding()
+                                .padding(horizontal = 20.dp)
+                                .padding(bottom = 24.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            Text(
+                                text = "Add-on Sources",
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.padding(top = 6.dp)
+                            )
+
+                            Surface(
+                                shape = RoundedCornerShape(24.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            settingsViewModel.setAddonSourcesEnabled(!uiState.addonSourcesEnabled)
+                                        }
+                                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "Enable Add-on Mode",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Spacer(modifier = Modifier.height(2.dp))
+                                        Text(
+                                            text = "Show Lossless (Add-on) in streaming quality settings and enable add-on playback.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Switch(
+                                        checked = uiState.addonSourcesEnabled,
+                                        onCheckedChange = { settingsViewModel.setAddonSourcesEnabled(it) },
+                                        colors = SwitchDefaults.colors(
+                                            checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                                            checkedTrackColor = MaterialTheme.colorScheme.primary
+                                        )
+                                    )
+                                }
+                            }
+
+                            playerViewModel.editionUiBridge.SourcesSettingsHost()
+                        }
+                    }
+                }
             }
         }
         
@@ -578,20 +662,28 @@ fun SettingsScreen(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ExpressiveCategoryItem(
     category: SettingsCategory,
     onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
     shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(24.dp),
     customColors: Pair<Color, Color>? = null,
     subtitleOverride: String? = null,
     trailingContent: (@Composable () -> Unit)? = null
 ) {
     Surface(
-        onClick = onClick,
         shape = shape,
         color = MaterialTheme.colorScheme.surfaceContainer,
-        modifier = Modifier.fillMaxWidth().height(88.dp) 
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(88.dp)
+            .clip(shape)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
