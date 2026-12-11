@@ -16,43 +16,44 @@ class AiClientFactory @Inject constructor() {
      * @return AiClient instance
      */
     fun createClient(provider: AiProvider, apiKey: String): AiClient {
-        if (apiKey.isBlank()) {
+        val trimmedKey = apiKey.trim()
+        if (trimmedKey.isBlank()) {
             throw IllegalArgumentException("API Key cannot be blank for ${provider.displayName}")
         }
         
         return when (provider) {
-            AiProvider.GEMINI -> GeminiAiClient(apiKey)
-            AiProvider.DEEPSEEK -> DeepSeekAiClient(apiKey)
-            AiProvider.GROQ -> GroqAiClient(apiKey)
-            AiProvider.MISTRAL -> MistralAiClient(apiKey)
+            AiProvider.GEMINI -> GeminiAiClient(trimmedKey)
+            AiProvider.DEEPSEEK -> DeepSeekAiClient(trimmedKey)
+            AiProvider.GROQ -> GroqAiClient(trimmedKey)
+            AiProvider.MISTRAL -> MistralAiClient(trimmedKey)
             AiProvider.NVIDIA -> GenericOpenAiClient(
-                apiKey = apiKey,
+                apiKey = trimmedKey,
                 baseUrl = "https://integrate.api.nvidia.com/v1",
                 defaultModelId = "meta/llama-3.1-8b-instruct",
                 providerName = "NVIDIA NIM"
             )
             AiProvider.KIMI -> GenericOpenAiClient(
-                apiKey = apiKey,
+                apiKey = trimmedKey,
                 baseUrl = "https://api.moonshot.cn/v1",
                 defaultModelId = "moonshot-v1-8k",
                 providerName = "Moonshot Kimi"
             )
             AiProvider.GLM -> GenericOpenAiClient(
-                apiKey = apiKey,
+                apiKey = trimmedKey,
                 baseUrl = "https://open.bigmodel.cn/api/paas/v4",
                 defaultModelId = "glm-4",
                 providerName = "Zhipu GLM"
             )
             AiProvider.OPENAI -> GenericOpenAiClient(
-                apiKey = apiKey,
+                apiKey = trimmedKey,
                 baseUrl = "https://api.openai.com/v1",
                 defaultModelId = "gpt-4o-mini",
                 providerName = "OpenAI"
             )
             AiProvider.OPENROUTER -> GenericOpenAiClient(
-                apiKey = apiKey,
+                apiKey = trimmedKey,
                 baseUrl = "https://openrouter.ai/api/v1",
-                defaultModelId = "google/gemini-2.0-flash-lite-preview-02-05:free",
+                defaultModelId = "openrouter/auto",
                 providerName = "OpenRouter"
             )
         }

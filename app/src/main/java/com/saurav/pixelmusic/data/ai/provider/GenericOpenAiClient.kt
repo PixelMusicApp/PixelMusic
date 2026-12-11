@@ -125,26 +125,54 @@ class GenericOpenAiClient(
     
     override suspend fun getAvailableModels(apiKey: String): List<String> {
         return withContext(Dispatchers.IO) {
+            val request = Request.Builder()
+                .url("${baseUrl.trimEnd('/')}/models")
+                .addHeader("Authorization", "Bearer ${apiKey.trim()}")
+                .get()
+                .build()
+
             try {
-                val request = Request.Builder()
-                    .url("${baseUrl.trimEnd('/')}/models")
-                    .addHeader("Authorization", "Bearer $apiKey")
-                    .get()
-                    .build()
-                
-                val response = client.newCall(request).execute()
-                
-                if (!response.isSuccessful) {
-                    return@withContext listOf(defaultModelId)
-                }
-                
-                val responseBody = response.body.string()
-                val modelsResponse = json.decodeFromString<ModelsResponse>(responseBody)
-                modelsResponse.data.map { it.id }.filter { 
-                    !it.contains("whisper") && !it.contains("embed") && !it.contains("tts")
+                client.newCall(request).execute().use { response ->
+                    val responseBody = response.body.string()
+                    if (!response.isSuccessful) {
+                        throw AiProviderSupport.createException(
+                            providerName = providerName,
+                            statusCode = response.code,
+                            transportMessage = response.message,
+                            responseBody = responseBody,
+                            requestedModel = null
+                        )
+                    }
+
+                    val modelsResponse = json.decodeFromString<ModelsResponse>(responseBody)
+                    val allIds = modelsResponse.data.map { it.id.trim() }.filter { it.isNotBlank() }.distinct()
+                    val excludedKeywords = listOf(
+                        "whisper", "embed", "tts", "dall-e", "gpt-image", "sora",
+                        "moderation", "realtime", "audio", "transcribe",
+                        "babbage", "davinci", "curie", "text-similarity", "code-search",
+                        "rerank", "flux", "stable-diffusion", "sdxl", "imagen",
+                        "veo", "music", "speech"
+                    )
+                    val filtered = allIds.filter { id ->
+                        val lower = id.lowercase()
+                        excludedKeywords.none { lower.contains(it) } &&
+                            !lower.startsWith("ada") &&
+                            !lower.contains("-ada")
+                    }
+                    val result = (filtered.ifEmpty { allIds }).sorted()
+                    if (result.isEmpty()) {
+                        throw AiProviderSupport.createException(
+                            providerName = providerName,
+                            statusCode = response.code,
+                            transportMessage = "No models accessible for this API key",
+                            responseBody = responseBody,
+                            requestedModel = null
+                        )
+                    }
+                    result
                 }
             } catch (e: Exception) {
-                listOf(defaultModelId)
+                throw AiProviderSupport.wrapThrowable(providerName, e)
             }
         }
     }
@@ -155,12 +183,11 @@ class GenericOpenAiClient(
                 // Try a simple models list check as validation
                 val request = Request.Builder()
                     .url("${baseUrl.trimEnd('/')}/models")
-                    .addHeader("Authorization", "Bearer $apiKey")
+                    .addHeader("Authorization", "Bearer ${apiKey.trim()}")
                     .get()
                     .build()
                 
-                val response = client.newCall(request).execute()
-                response.isSuccessful
+                client.newCall(request).execute().use { it.isSuccessful }
             } catch (e: Exception) {
                 false
             }

@@ -118,24 +118,51 @@ class GroqAiClient(private val apiKey: String) : AiClient {
     
     override suspend fun getAvailableModels(apiKey: String): List<String> {
         return withContext(Dispatchers.IO) {
+            val request = Request.Builder()
+                .url("$BASE_URL/models")
+                .addHeader("Authorization", "Bearer ${apiKey.trim()}")
+                .get()
+                .build()
+
             try {
-                val request = Request.Builder()
-                    .url("$BASE_URL/models")
-                    .addHeader("Authorization", "Bearer $apiKey")
-                    .get()
-                    .build()
-                
-                val response = client.newCall(request).execute()
-                
-                if (!response.isSuccessful) {
-                    return@withContext getDefaultModels()
+                client.newCall(request).execute().use { response ->
+                    val responseBody = response.body.string()
+                    if (!response.isSuccessful) {
+                        throw AiProviderSupport.createException(
+                            providerName = "Groq",
+                            statusCode = response.code,
+                            transportMessage = response.message,
+                            responseBody = responseBody,
+                            requestedModel = null
+                        )
+                    }
+
+                    val modelsResponse = json.decodeFromString<ModelsResponse>(responseBody)
+                    val allIds = modelsResponse.data.map { it.id.trim() }.filter { it.isNotBlank() }.distinct()
+                    val filtered = allIds.filter { id ->
+                        val lower = id.lowercase()
+                        !lower.contains("whisper") &&
+                            !lower.contains("tts") &&
+                            !lower.contains("playai") &&
+                            !lower.contains("orpheus") &&
+                            !lower.contains("guard") &&
+                            !lower.contains("embed") &&
+                            !lower.contains("moderation")
+                    }
+                    val result = (filtered.ifEmpty { allIds }).sorted()
+                    if (result.isEmpty()) {
+                        throw AiProviderSupport.createException(
+                            providerName = "Groq",
+                            statusCode = response.code,
+                            transportMessage = "No models accessible for this API key",
+                            responseBody = responseBody,
+                            requestedModel = null
+                        )
+                    }
+                    result
                 }
-                
-                val responseBody = response.body.string()
-                val modelsResponse = json.decodeFromString<ModelsResponse>(responseBody)
-                modelsResponse.data.map { it.id }.filter { !it.contains("whisper") }
             } catch (e: Exception) {
-                getDefaultModels()
+                throw AiProviderSupport.wrapThrowable("Groq", e)
             }
         }
     }
@@ -145,12 +172,11 @@ class GroqAiClient(private val apiKey: String) : AiClient {
             try {
                 val request = Request.Builder()
                     .url("$BASE_URL/models")
-                    .addHeader("Authorization", "Bearer $apiKey")
+                    .addHeader("Authorization", "Bearer ${apiKey.trim()}")
                     .get()
                     .build()
                 
-                val response = client.newCall(request).execute()
-                response.isSuccessful
+                client.newCall(request).execute().use { it.isSuccessful }
             } catch (e: Exception) {
                 false
             }
@@ -158,13 +184,4 @@ class GroqAiClient(private val apiKey: String) : AiClient {
     }
     
     override fun getDefaultModel(): String = DEFAULT_MODEL
-    
-    private fun getDefaultModels(): List<String> {
-        return listOf(
-            "llama-3.1-8b-instant",
-            "llama-3.3-70b-versatile",
-            "mixtral-8x7b-32768",
-            "gemma2-9b-it"
-        )
-    }
 }

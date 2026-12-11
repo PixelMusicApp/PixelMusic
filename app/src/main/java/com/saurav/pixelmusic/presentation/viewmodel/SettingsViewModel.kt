@@ -107,6 +107,7 @@ data class SettingsUiState(
     val autoScanLrcFiles: Boolean = false,
     val blockedDirectories: Set<String> = emptySet(),
     val availableModels: List<GeminiModel> = emptyList(),
+    val modelsLoadedForProvider: String? = null,
     val isLoadingModels: Boolean = false,
     val modelsFetchError: String? = null,
     val appRebrandDialogShown: Boolean = false,
@@ -376,10 +377,11 @@ class SettingsViewModel @Inject constructor(
 
     fun onAiApiKeyChange(apiKey: String) {
         viewModelScope.launch {
+            val trimmedKey = apiKey.trim()
             val providerStr = aiProvider.value
             val provider = AiProvider.fromString(providerStr)
-            aiPreferencesRepository.setApiKey(provider, apiKey)
-            if (apiKey.isNotBlank()) fetchAvailableModels(apiKey, providerStr, isApiKeySave = true)
+            aiPreferencesRepository.setApiKey(provider, trimmedKey)
+            if (trimmedKey.isNotBlank()) fetchAvailableModels(trimmedKey, providerStr, isApiKeySave = true)
             else clearModelsState(providerStr)
         }
     }
@@ -1777,50 +1779,74 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
+    private var fetchModelsJob: Job? = null
+
     fun onAiProviderChange(provider: String) {
-        viewModelScope.launch {
-            aiPreferencesRepository.setAiProvider(provider)
-
-            // Clear existing models immediately to show loading state
-            _uiState.update {
-                it.copy(
-                    availableModels = emptyList(),
-                    modelsFetchError = null,
-                    isLoadingModels = false
-                )
-            }
-
-            // Small delay to let the provider preference propagate to StateFlows
-            delay(100)
-
-            // Fetch models for the newly selected provider if we have an API key
-            val apiKey = aiPreferencesRepository.getApiKey(AiProvider.fromString(provider)).first()
-
-            if (apiKey.isNotBlank()) {
-                fetchAvailableModels(apiKey, provider)
-            }
-        }
-    }
-
-    fun loadModelsForCurrentProvider() {
-        viewModelScope.launch {
-            if (_uiState.value.isLoadingModels) return@launch
-            if (_uiState.value.availableModels.isNotEmpty()) return@launch
-            
-            val provider = aiProvider.value
-            val apiKey = aiPreferencesRepository.getApiKey(AiProvider.fromString(provider)).first()
-            
-            if (apiKey.isNotBlank()) {
-                fetchAvailableModels(apiKey, provider)
-            }
-        }
-    }
-
-    private fun clearModelsState(provider: String) {
+        fetchModelsJob?.cancel()
         _uiState.update {
             it.copy(
                 availableModels = emptyList(),
-                modelsFetchError = null
+                modelsLoadedForProvider = null,
+                modelsFetchError = null,
+                isLoadingModels = false
+            )
+        }
+
+        viewModelScope.launch {
+            aiPreferencesRepository.setAiProvider(provider)
+
+            val apiKey = aiPreferencesRepository.getApiKey(AiProvider.fromString(provider)).first().trim()
+            if (apiKey.isNotBlank()) {
+                fetchAvailableModels(apiKey, provider)
+            } else {
+                _uiState.update {
+                    it.copy(
+                        availableModels = emptyList(),
+                        modelsLoadedForProvider = provider,
+                        modelsFetchError = null,
+                        isLoadingModels = false
+                    )
+                }
+            }
+        }
+    }
+
+    fun loadModelsForCurrentProvider(forceRefresh: Boolean = false) {
+        viewModelScope.launch {
+            val provider = aiProvider.value
+            val state = _uiState.value
+            if (!forceRefresh && state.modelsLoadedForProvider == provider) {
+                if (state.isLoadingModels || state.availableModels.isNotEmpty()) return@launch
+            }
+
+            val apiKey = aiPreferencesRepository.getApiKey(AiProvider.fromString(provider)).first().trim()
+            if (apiKey.isNotBlank()) {
+                fetchAvailableModels(apiKey, provider)
+            } else {
+                _uiState.update {
+                    it.copy(
+                        availableModels = emptyList(),
+                        modelsLoadedForProvider = provider,
+                        modelsFetchError = null,
+                        isLoadingModels = false
+                    )
+                }
+            }
+        }
+    }
+
+    fun refreshAvailableModels() {
+        loadModelsForCurrentProvider(forceRefresh = true)
+    }
+
+    private fun clearModelsState(provider: String) {
+        fetchModelsJob?.cancel()
+        _uiState.update {
+            it.copy(
+                availableModels = emptyList(),
+                modelsLoadedForProvider = provider,
+                modelsFetchError = null,
+                isLoadingModels = false
             )
         }
         viewModelScope.launch {
@@ -1829,24 +1855,36 @@ class SettingsViewModel @Inject constructor(
     }
 
     private fun fetchAvailableModels(apiKey: String, providerName: String, isApiKeySave: Boolean = false) {
-        viewModelScope.launch {
-            _uiState.update { it.copy(isLoadingModels = true, modelsFetchError = null) }
+        fetchModelsJob?.cancel()
+        fetchModelsJob = viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isLoadingModels = true,
+                    modelsFetchError = null,
+                    modelsLoadedForProvider = providerName
+                )
+            }
             try {
+                val trimmedKey = apiKey.trim()
                 val provider = AiProvider.fromString(providerName)
-                val aiClient = aiClientFactory.createClient(provider, apiKey)
-                val modelStrings = aiClient.getAvailableModels(apiKey)
+                val aiClient = aiClientFactory.createClient(provider, trimmedKey)
+                val modelStrings = aiClient.getAvailableModels(trimmedKey)
                 val models = modelStrings
                     .map { it.trim() }
                     .filter { it.isNotBlank() }
                     .distinct()
                     .map { com.saurav.pixelmusic.data.ai.GeminiModel(it, formatModelDisplayName(it)) }
-                
-                _uiState.update { 
+
+                // Discard stale response if the user switched providers while fetching
+                if (aiProvider.value != providerName) return@launch
+
+                _uiState.update {
                     it.copy(
-                        availableModels = models, 
+                        availableModels = models,
+                        modelsLoadedForProvider = providerName,
                         isLoadingModels = false,
                         modelsFetchError = null
-                    ) 
+                    )
                 }
 
                 val currentModel = aiPreferencesRepository.getModel(provider).first()
@@ -1854,16 +1892,20 @@ class SettingsViewModel @Inject constructor(
                 val preferredFastModel = selectPreferredFastModel(provider, models)
 
                 if (models.isNotEmpty()) {
-                    // When pasting a new API key or if nothing valid is selected, auto-select a faster model (e.g. Gemini 3.5 Flash Lite)
                     if (isApiKeySave || currentModel.isBlank() || currentModel !in availableModelNames) {
                         aiPreferencesRepository.setModel(provider, preferredFastModel)
                     }
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
+                if (aiProvider.value != providerName) return@launch
                 _uiState.update {
                     it.copy(
+                        availableModels = emptyList(),
+                        modelsLoadedForProvider = providerName,
                         isLoadingModels = false,
-                        modelsFetchError = e.message ?: context.getString(R.string.models_fetch_failed),
+                        modelsFetchError = e.message ?: context.getString(R.string.models_fetch_failed)
                     )
                 }
             }
@@ -1878,59 +1920,97 @@ class SettingsViewModel @Inject constructor(
 
         return when (provider) {
             AiProvider.GEMINI -> {
-                // Prioritize fast, lightweight models (e.g. Gemini 3.5 Flash Lite, Gemini Flash Lite)
-                models.firstOrNull { model ->
-                    val combined = (model.name + " " + model.displayName).lowercase()
-                    combined.contains("3.5") && combined.contains("flash") && combined.contains("lite")
-                }?.name
+                models.firstOrNull { it.name.equals("gemini-2.5-flash", ignoreCase = true) }?.name
                     ?: models.firstOrNull { model ->
-                        val combined = (model.name + " " + model.displayName).lowercase()
-                        combined.contains("flash") && combined.contains("lite")
+                        val lower = model.name.lowercase()
+                        lower.contains("flash") && lower.contains("lite") && !lower.contains("tts") && !lower.contains("image")
                     }?.name
                     ?: models.firstOrNull { model ->
-                        val combined = (model.name + " " + model.displayName).lowercase()
-                        combined.contains("3.5") && combined.contains("flash")
+                        val lower = model.name.lowercase()
+                        lower.contains("flash") && !lower.contains("tts") && !lower.contains("image")
                     }?.name
-                    ?: models.firstOrNull { model ->
-                        val combined = (model.name + " " + model.displayName).lowercase()
-                        combined.contains("flash") && !combined.contains("tts") && !combined.contains("image")
-                    }?.name
+                    ?: models.first().name
+            }
+            AiProvider.DEEPSEEK -> {
+                models.firstOrNull { it.name.equals("deepseek-chat", ignoreCase = true) }?.name
+                    ?: models.firstOrNull { it.name.contains("chat", ignoreCase = true) }?.name
                     ?: models.first().name
             }
             AiProvider.GROQ -> {
-                models.firstOrNull { it.name.contains("8b-instant", ignoreCase = true) }?.name
+                models.firstOrNull { it.name.equals("llama-3.1-8b-instant", ignoreCase = true) }?.name
                     ?: models.firstOrNull { it.name.contains("instant", ignoreCase = true) }?.name
                     ?: models.first().name
             }
+            AiProvider.MISTRAL -> {
+                models.firstOrNull { it.name.equals("mistral-small-latest", ignoreCase = true) }?.name
+                    ?: models.firstOrNull { it.name.contains("small", ignoreCase = true) }?.name
+                    ?: models.first().name
+            }
             AiProvider.OPENAI -> {
-                models.firstOrNull { it.name.contains("gpt-4o-mini", ignoreCase = true) }?.name
+                models.firstOrNull { it.name.equals("gpt-4o-mini", ignoreCase = true) }?.name
                     ?: models.firstOrNull { it.name.contains("mini", ignoreCase = true) }?.name
                     ?: models.first().name
             }
             AiProvider.OPENROUTER -> {
-                models.firstOrNull { it.name.contains("flash-lite", ignoreCase = true) }?.name
-                    ?: models.firstOrNull { it.name.contains("mini", ignoreCase = true) }?.name
+                models.firstOrNull { it.name.equals("openrouter/auto", ignoreCase = true) }?.name
+                    ?: models.firstOrNull { it.name.endsWith(":free", ignoreCase = true) }?.name
+                    ?: models.firstOrNull { it.name.contains("flash", ignoreCase = true) || it.name.contains("mini", ignoreCase = true) }?.name
                     ?: models.first().name
             }
-            else -> {
-                models.firstOrNull { it.name.contains("flash-lite", ignoreCase = true) }?.name
-                    ?: models.firstOrNull { it.name.contains("mini", ignoreCase = true) }?.name
-                    ?: models.firstOrNull { it.name.contains("small", ignoreCase = true) }?.name
+            AiProvider.NVIDIA -> {
+                models.firstOrNull { it.name.equals("meta/llama-3.1-8b-instruct", ignoreCase = true) }?.name
+                    ?: models.firstOrNull { it.name.contains("instruct", ignoreCase = true) }?.name
+                    ?: models.first().name
+            }
+            AiProvider.KIMI -> {
+                models.firstOrNull { it.name.equals("moonshot-v1-8k", ignoreCase = true) }?.name
+                    ?: models.firstOrNull { it.name.contains("8k", ignoreCase = true) }?.name
+                    ?: models.first().name
+            }
+            AiProvider.GLM -> {
+                models.firstOrNull { it.name.contains("glm-4-flash", ignoreCase = true) }?.name
+                    ?: models.firstOrNull { it.name.equals("glm-4", ignoreCase = true) }?.name
                     ?: models.first().name
             }
         }
     }
 
     private fun formatModelDisplayName(modelName: String): String {
-        return modelName
-            .removePrefix("models/")
-            .replace('-', ' ')
-            .replace('_', ' ')
-            .split(' ')
-            .filter { it.isNotBlank() }
-            .joinToString(" ") { token ->
-                token.lowercase().replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
-            }
+        val cleaned = modelName.removePrefix("models/").trim()
+        val segments = cleaned.split('/').filter { it.isNotBlank() }
+        val knownTokens = mapOf(
+            "deepseek" to "DeepSeek",
+            "gpt" to "GPT",
+            "openai" to "OpenAI",
+            "glm" to "GLM",
+            "ai" to "AI",
+            "r1" to "R1",
+            "v1" to "V1",
+            "v2" to "V2",
+            "v3" to "V3",
+            "v4" to "V4",
+            "o1" to "o1",
+            "o3" to "o3",
+            "o4" to "o4",
+            "it" to "IT"
+        )
+        val paramSizeRegex = Regex("""^\d+(\.\d+)?[bm]$""")
+
+        return segments.joinToString(" · ") { segment ->
+            segment
+                .replace('-', ' ')
+                .replace('_', ' ')
+                .split(' ')
+                .filter { it.isNotBlank() }
+                .joinToString(" ") { rawToken ->
+                    val lower = rawToken.lowercase()
+                    when {
+                        lower in knownTokens -> knownTokens.getValue(lower)
+                        paramSizeRegex.matches(lower) -> lower.uppercase()
+                        else -> lower.replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
+                    }
+                }
+        }
     }
 
 

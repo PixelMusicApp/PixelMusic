@@ -234,24 +234,43 @@ class GeminiAiClient(private val apiKey: String) : AiClient {
 
     override suspend fun getAvailableModels(apiKey: String): List<String> =
         withContext(Dispatchers.IO) {
-            try {
-                val url = "$BASE_URL/models?key=$apiKey"
-                val request = Request.Builder().url(url).get().build()
+            val trimmedKey = apiKey.trim()
+            val url = "$BASE_URL/models?key=$trimmedKey&pageSize=100"
+            val request = Request.Builder().url(url).get().build()
 
+            try {
                 httpClient.newCall(request).execute().use { response ->
                     val body = response.body.string()
-                    if (!response.isSuccessful) return@withContext getDefaultModels()
-                    parseModelsFromResponse(body).ifEmpty { getDefaultModels() }
+                    if (!response.isSuccessful) {
+                        throw AiProviderSupport.createException(
+                            providerName = "Gemini",
+                            statusCode = response.code,
+                            transportMessage = "HTTP ${response.code}",
+                            responseBody = body,
+                            requestedModel = null
+                        )
+                    }
+                    val models = parseModelsFromResponse(body)
+                    if (models.isEmpty()) {
+                        throw AiProviderSupport.createException(
+                            providerName = "Gemini",
+                            statusCode = response.code,
+                            transportMessage = "No compatible text generation models found for this API key",
+                            responseBody = body,
+                            requestedModel = null
+                        )
+                    }
+                    models
                 }
-            } catch (_: Exception) {
-                getDefaultModels()
+            } catch (e: Exception) {
+                throw AiProviderSupport.wrapThrowable("Gemini", e)
             }
         }
 
     override suspend fun validateApiKey(apiKey: String): Boolean =
         withContext(Dispatchers.IO) {
             try {
-                val url = "$BASE_URL/models?key=$apiKey"
+                val url = "$BASE_URL/models?key=${apiKey.trim()}"
                 val request = Request.Builder().url(url).get().build()
                 httpClient.newCall(request).execute().use { it.isSuccessful }
             } catch (_: Exception) {
@@ -289,36 +308,32 @@ class GeminiAiClient(private val apiKey: String) : AiClient {
 
             val result = mutableListOf<String>()
             for (element in models) {
-                val name = (element as? JsonObject)
-                    ?.get("name")
-                    ?.jsonPrimitive
-                    ?.contentOrNull
-                    ?: continue
-                val short = name.removePrefix("models/")
+                val obj = element as? JsonObject ?: continue
+                val name = obj["name"]?.jsonPrimitive?.contentOrNull ?: continue
+                val supportedMethods = (obj["supportedGenerationMethods"] as? JsonArray)
+                    ?.mapNotNull { it.jsonPrimitive.contentOrNull }
+                    .orEmpty()
+                if (supportedMethods.isNotEmpty() && "generateContent" !in supportedMethods) {
+                    continue
+                }
+                val short = name.removePrefix("models/").trim()
                 val lower = short.lowercase()
-                if (lower.startsWith("gemini") &&
+                if ((lower.startsWith("gemini") || lower.startsWith("gemma")) &&
                     !lower.contains("embedding") &&
                     !lower.contains("-tts") &&
                     !lower.contains("tts-") &&
                     !lower.contains("image") &&
+                    !lower.contains("imagen") &&
+                    !lower.contains("veo") &&
                     !lower.contains("robotics") &&
-                    !lower.contains("native-audio")
+                    !lower.contains("native-audio") &&
+                    !lower.contains("aqa") &&
+                    !lower.contains("lyria")
                 ) {
                     result.add(short)
                 }
             }
-            result
+            result.distinct()
         }.getOrDefault(emptyList())
     }
-
-    private fun getDefaultModels(): List<String> = listOf(
-        "gemini-3.5-flash-lite",
-        "gemini-3-flash-preview",
-        "gemini-3.1-pro-preview",
-        "gemini-3.1-flash-lite-preview",
-        "gemini-flash-latest",
-        "gemini-2.5-flash",
-        "gemini-2.5-pro",
-        "gemini-2.0-flash"
-    )
 }

@@ -117,24 +117,49 @@ class MistralAiClient(private val apiKey: String) : AiClient {
     
     override suspend fun getAvailableModels(apiKey: String): List<String> {
         return withContext(Dispatchers.IO) {
+            val request = Request.Builder()
+                .url("$BASE_URL/models")
+                .addHeader("Authorization", "Bearer ${apiKey.trim()}")
+                .get()
+                .build()
+
             try {
-                val request = Request.Builder()
-                    .url("$BASE_URL/models")
-                    .addHeader("Authorization", "Bearer $apiKey")
-                    .get()
-                    .build()
-                
-                val response = client.newCall(request).execute()
-                
-                if (!response.isSuccessful) {
-                    return@withContext getDefaultModels()
+                client.newCall(request).execute().use { response ->
+                    val responseBody = response.body.string()
+                    if (!response.isSuccessful) {
+                        throw AiProviderSupport.createException(
+                            providerName = "Mistral",
+                            statusCode = response.code,
+                            transportMessage = response.message,
+                            responseBody = responseBody,
+                            requestedModel = null
+                        )
+                    }
+
+                    val modelsResponse = json.decodeFromString<ModelsResponse>(responseBody)
+                    val allIds = modelsResponse.data.map { it.id.trim() }.filter { it.isNotBlank() }.distinct()
+                    val filtered = allIds.filter { id ->
+                        val lower = id.lowercase()
+                        !lower.contains("embed") &&
+                            !lower.contains("moderation") &&
+                            !lower.contains("ocr") &&
+                            !lower.contains("voxtral") &&
+                            !lower.contains("transcribe")
+                    }
+                    val result = (filtered.ifEmpty { allIds }).sorted()
+                    if (result.isEmpty()) {
+                        throw AiProviderSupport.createException(
+                            providerName = "Mistral",
+                            statusCode = response.code,
+                            transportMessage = "No models accessible for this API key",
+                            responseBody = responseBody,
+                            requestedModel = null
+                        )
+                    }
+                    result
                 }
-                
-                val responseBody = response.body.string()
-                val modelsResponse = json.decodeFromString<ModelsResponse>(responseBody)
-                modelsResponse.data.map { it.id }
             } catch (e: Exception) {
-                getDefaultModels()
+                throw AiProviderSupport.wrapThrowable("Mistral", e)
             }
         }
     }
@@ -144,12 +169,11 @@ class MistralAiClient(private val apiKey: String) : AiClient {
             try {
                 val request = Request.Builder()
                     .url("$BASE_URL/models")
-                    .addHeader("Authorization", "Bearer $apiKey")
+                    .addHeader("Authorization", "Bearer ${apiKey.trim()}")
                     .get()
                     .build()
                 
-                val response = client.newCall(request).execute()
-                response.isSuccessful
+                client.newCall(request).execute().use { it.isSuccessful }
             } catch (e: Exception) {
                 false
             }
@@ -157,13 +181,4 @@ class MistralAiClient(private val apiKey: String) : AiClient {
     }
     
     override fun getDefaultModel(): String = DEFAULT_MODEL
-    
-    private fun getDefaultModels(): List<String> {
-        return listOf(
-            "mistral-large-latest",
-            "mistral-small-latest",
-            "open-mixtral-8x22b",
-            "open-mixtral-8x7b"
-        )
-    }
 }

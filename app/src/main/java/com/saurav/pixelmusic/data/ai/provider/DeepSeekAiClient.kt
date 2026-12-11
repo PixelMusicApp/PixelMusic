@@ -121,24 +121,45 @@ class DeepSeekAiClient(private val apiKey: String) : AiClient {
     
     override suspend fun getAvailableModels(apiKey: String): List<String> {
         return withContext(Dispatchers.IO) {
+            val trimmedKey = apiKey.trim()
+            val request = Request.Builder()
+                .url("$BASE_URL/models")
+                .addHeader("Authorization", "Bearer $trimmedKey")
+                .get()
+                .build()
+
             try {
-                val request = Request.Builder()
-                    .url("$BASE_URL/models")
-                    .addHeader("Authorization", "Bearer $apiKey")
-                    .get()
-                    .build()
-                
-                val response = client.newCall(request).execute()
-                
-                if (!response.isSuccessful) {
-                    return@withContext getDefaultModels()
+                client.newCall(request).execute().use { response ->
+                    val responseBody = response.body.string()
+                    if (!response.isSuccessful) {
+                        throw AiProviderSupport.createException(
+                            providerName = "DeepSeek",
+                            statusCode = response.code,
+                            transportMessage = response.message,
+                            responseBody = responseBody,
+                            requestedModel = null
+                        )
+                    }
+
+                    val modelsResponse = json.decodeFromString<ModelsResponse>(responseBody)
+                    val models = modelsResponse.data
+                        .map { it.id.trim() }
+                        .filter { it.isNotBlank() }
+                        .distinct()
+
+                    if (models.isEmpty()) {
+                        throw AiProviderSupport.createException(
+                            providerName = "DeepSeek",
+                            statusCode = response.code,
+                            transportMessage = "No models accessible for this API key",
+                            responseBody = responseBody,
+                            requestedModel = null
+                        )
+                    }
+                    models
                 }
-                
-                val responseBody = response.body.string()
-                val modelsResponse = json.decodeFromString<ModelsResponse>(responseBody)
-                modelsResponse.data.map { it.id }
             } catch (e: Exception) {
-                getDefaultModels()
+                throw AiProviderSupport.wrapThrowable("DeepSeek", e)
             }
         }
     }
@@ -148,12 +169,11 @@ class DeepSeekAiClient(private val apiKey: String) : AiClient {
             try {
                 val request = Request.Builder()
                     .url("$BASE_URL/models")
-                    .addHeader("Authorization", "Bearer $apiKey")
+                    .addHeader("Authorization", "Bearer ${apiKey.trim()}")
                     .get()
                     .build()
                 
-                val response = client.newCall(request).execute()
-                response.isSuccessful
+                client.newCall(request).execute().use { it.isSuccessful }
             } catch (e: Exception) {
                 false
             }
@@ -161,11 +181,4 @@ class DeepSeekAiClient(private val apiKey: String) : AiClient {
     }
     
     override fun getDefaultModel(): String = DEFAULT_DEEPSEEK_MODEL
-    
-    private fun getDefaultModels(): List<String> {
-        return listOf(
-            "deepseek-chat",
-            "deepseek-reasoner"
-        )
-    }
 }

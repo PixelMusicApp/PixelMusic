@@ -333,11 +333,9 @@ fun SettingsCategoryScreen(
         }
     }
 
-    // Auto-load models when entering the AI settings page or when provider/key changes
+    // Auto-load models when entering the AI settings page or when provider changes
     LaunchedEffect(category, aiProvider) {
         if (category == SettingsCategory.AI_INTEGRATION) {
-            // Small delay to let StateFlows settle after navigation
-            kotlinx.coroutines.delay(200)
             settingsViewModel.loadModelsForCurrentProvider()
         }
     }
@@ -1735,34 +1733,43 @@ fun SettingsCategoryScreen(
                                                 shape = RoundedCornerShape(10.dp),
                                                 modifier = Modifier.fillMaxWidth()
                                             ) {
-                                                Text(
-                                                    text = uiState.modelsFetchError ?: stringResource(R.string.models_fetch_failed),
-                                                    style = MaterialTheme.typography.bodyMedium,
-                                                    color = MaterialTheme.colorScheme.onErrorContainer,
-                                                    modifier = Modifier.padding(16.dp)
-                                                )
+                                                Column(
+                                                    modifier = Modifier.padding(16.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                                ) {
+                                                    Text(
+                                                        text = "Couldn't load models for this API key",
+                                                        style = MaterialTheme.typography.titleSmall,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = MaterialTheme.colorScheme.onErrorContainer
+                                                    )
+                                                    Text(
+                                                        text = uiState.modelsFetchError ?: stringResource(R.string.models_fetch_failed),
+                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        color = MaterialTheme.colorScheme.onErrorContainer
+                                                    )
+                                                    androidx.compose.material3.FilledTonalButton(
+                                                        onClick = { settingsViewModel.refreshAvailableModels() },
+                                                        colors = ButtonDefaults.filledTonalButtonColors(
+                                                            containerColor = MaterialTheme.colorScheme.error,
+                                                            contentColor = MaterialTheme.colorScheme.onError
+                                                        )
+                                                    ) {
+                                                        Text("Retry")
+                                                    }
+                                                }
                                             }
                                         } else if (uiState.availableModels.isNotEmpty()) {
-                                            ThemeSelectorItem(
+                                            val effectiveModelId = currentAiModel
+                                                .takeIf { id -> id.isNotBlank() && uiState.availableModels.any { it.name == id } }
+                                                ?: uiState.availableModels.first().name
+                                            AiModelSelectorItem(
                                                 label = stringResource(R.string.setcat_ai_model_label),
                                                 description = stringResource(R.string.setcat_ai_model_desc),
-                                                options = uiState.availableModels.associate { it.name to it.displayName },
-                                                selectedKey = currentAiModel.ifEmpty {
-                                                    uiState.availableModels.firstOrNull { model ->
-                                                        val combined = (model.name + " " + model.displayName).lowercase()
-                                                        combined.contains("3.5") && combined.contains("flash") && combined.contains("lite")
-                                                    }?.name
-                                                        ?: uiState.availableModels.firstOrNull { model ->
-                                                            val combined = (model.name + " " + model.displayName).lowercase()
-                                                            combined.contains("flash") && combined.contains("lite")
-                                                        }?.name
-                                                        ?: uiState.availableModels.firstOrNull { model ->
-                                                            val combined = (model.name + " " + model.displayName).lowercase()
-                                                            combined.contains("flash") && !combined.contains("tts")
-                                                        }?.name
-                                                        ?: uiState.availableModels.firstOrNull()?.name ?: ""
-                                                },
+                                                models = uiState.availableModels,
+                                                selectedModelId = effectiveModelId,
                                                 onSelectionChanged = { settingsViewModel.onAiModelChange(it) },
+                                                onRefreshClick = { settingsViewModel.refreshAvailableModels() },
                                                 leadingIcon = {
                                                     Icon(painterResource(R.drawable.rounded_science_24), null, tint = MaterialTheme.colorScheme.secondary)
                                                 }

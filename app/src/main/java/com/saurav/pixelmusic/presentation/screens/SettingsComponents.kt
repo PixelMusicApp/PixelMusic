@@ -1231,6 +1231,243 @@ fun ThemeSelectorItem(
 
 private val SmoothPreferenceMorphEasing = CubicBezierEasing(0.32f, 0.0f, 0.18f, 1.0f)
 
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AiModelSelectorItem(
+    modifier: Modifier = Modifier,
+    label: String,
+    description: String,
+    models: List<com.saurav.pixelmusic.data.ai.GeminiModel>,
+    selectedModelId: String,
+    onSelectionChanged: (String) -> Unit,
+    onRefreshClick: () -> Unit,
+    leadingIcon: @Composable () -> Unit
+) {
+    var showSheet by remember { mutableStateOf(false) }
+    val selectedModel = remember(models, selectedModelId) {
+        models.firstOrNull { it.name == selectedModelId } ?: models.firstOrNull()
+    }
+    val selectedDisplayName = selectedModel?.displayName ?: selectedModelId
+    val effectiveModelId = selectedModel?.name ?: selectedModelId
+    val modelCountLabel = if (models.size == 1) "1 model accessible" else "${models.size} models accessible"
+
+    val highlightTitle = LocalSettingsHighlightTitle.current
+    val highlighted = highlightTitle != null && label == highlightTitle
+    val shape = RoundedCornerShape(10.dp)
+    val view = LocalView.current
+    val appHapticsConfig = LocalAppHapticsConfig.current
+    val themeTransitionController = LocalThemeTransitionController.current
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .autoBringIntoViewWhenHighlighted(highlighted)
+    ) {
+        Surface(
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .clickable { showSheet = true }
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .padding(end = 16.dp)
+                            .size(24.dp),
+                        contentAlignment = Alignment.Center
+                    ) { leadingIcon() }
+
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = description,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    FilledIconButton(
+                        onClick = onRefreshClick,
+                        colors = IconButtonDefaults.filledIconButtonColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                        ),
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = "Refresh available models",
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Row(
+                    modifier = Modifier.padding(start = 40.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                        shape = CircleShape
+                    ) {
+                        Text(
+                            text = selectedDisplayName,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Text(
+                    text = "ID: $effectiveModelId · $modelCountLabel",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(start = 40.dp)
+                )
+            }
+        }
+        if (highlighted) {
+            HighlightPulseOverlay(shape = shape)
+        }
+    }
+
+    if (showSheet) {
+        com.saurav.pixelmusic.presentation.components.SmoothModalBottomSheet(
+            onDismissRequest = { showSheet = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        ) {
+            var pendingSelectedKey by remember(effectiveModelId) { mutableStateOf(effectiveModelId) }
+            var searchQuery by remember { mutableStateOf("") }
+            val filteredModels = remember(models, searchQuery) {
+                val query = searchQuery.trim()
+                if (query.isEmpty()) models
+                else models.filter {
+                    it.displayName.contains(query, ignoreCase = true) ||
+                        it.name.contains(query, ignoreCase = true)
+                }
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(bottom = 20.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 22.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Surface(
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        shape = CircleShape
+                    ) {
+                        Text(
+                            text = "${models.size} available",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+
+                if (models.size > 8) {
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp)
+                            .padding(bottom = 12.dp),
+                        placeholder = { Text("Search models by name or ID") },
+                        singleLine = true,
+                        trailingIcon = if (searchQuery.isNotEmpty()) {
+                            {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "Clear search",
+                                    modifier = Modifier
+                                        .size(20.dp)
+                                        .clickable { searchQuery = "" }
+                                )
+                            }
+                        } else null
+                    )
+                }
+
+                if (filteredModels.isEmpty()) {
+                    Text(
+                        text = "No matching models found.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 22.dp, vertical = 16.dp)
+                    )
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .padding(horizontal = 20.dp)
+                            .heightIn(max = 440.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        itemsIndexed(filteredModels, key = { _, model -> model.name }) { idx, model ->
+                            val isSelected = model.name == pendingSelectedKey
+                            var optionCenter by remember { mutableStateOf(Offset.Zero) }
+
+                            ExpressivePreferenceOptionCard(
+                                label = model.displayName,
+                                subtitle = model.name,
+                                isSelected = isSelected,
+                                index = idx,
+                                totalCount = filteredModels.size,
+                                onPositioned = { optionCenter = it },
+                                onClick = {
+                                    performAppCompatHapticFeedback(
+                                        view,
+                                        appHapticsConfig,
+                                        HapticFeedbackConstantsCompat.GESTURE_START
+                                    )
+                                    themeTransitionController?.lastTouchOffset = optionCenter
+                                    pendingSelectedKey = model.name
+                                    onSelectionChanged(model.name)
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun ExpressivePreferenceOptionCard(
     label: String,
@@ -1238,6 +1475,7 @@ private fun ExpressivePreferenceOptionCard(
     index: Int,
     totalCount: Int,
     isBetaOption: Boolean = false,
+    subtitle: String? = null,
     onPositioned: (Offset) -> Unit = {},
     onClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -1337,15 +1575,26 @@ private fun ExpressivePreferenceOptionCard(
                 .padding(horizontal = 20.dp, vertical = 16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = contentColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false)
-            )
+            Column(modifier = Modifier.weight(1f, fill = false)) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = contentColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (!subtitle.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = contentColor.copy(alpha = 0.72f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
 
             if (isBetaOption) {
                 Spacer(modifier = Modifier.width(8.dp))
@@ -1816,7 +2065,8 @@ fun AiApiKeyItem(
     subtitle: String
 ) {
     var localApiKey by remember(apiKey) { mutableStateOf(apiKey) }
-    val hasChanges = localApiKey != apiKey
+    val trimmedLocalApiKey = localApiKey.trim()
+    val hasChanges = trimmedLocalApiKey != apiKey.trim()
     var showSaved by remember { mutableStateOf(false) }
     val highlightTitle = LocalSettingsHighlightTitle.current
     val highlighted = highlightTitle != null && (
@@ -1869,7 +2119,8 @@ fun AiApiKeyItem(
             ) {
                 FilledTonalButton(
                     onClick = {
-                        onApiKeySave(localApiKey)
+                        localApiKey = trimmedLocalApiKey
+                        onApiKeySave(trimmedLocalApiKey)
                         showSaved = true
                     },
                     enabled = hasChanges

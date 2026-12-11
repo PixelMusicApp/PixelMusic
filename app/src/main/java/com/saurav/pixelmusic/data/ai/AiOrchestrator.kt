@@ -66,13 +66,13 @@ class AiOrchestrator @Inject constructor(
         systemPrompt: String,
         prompt: String,
         temperature: Float
-    ): String {
+    ): Pair<String, String> {
         val client = clientFactory.createClient(provider, apiKey)
         val requestedModel = getModel(provider).ifBlank { client.getDefaultModel() }
 
         return try {
             // Wrap in timeout to prevent hanging requests
-            withTimeout(REQUEST_TIMEOUT_MS) {
+            val content = withTimeout(REQUEST_TIMEOUT_MS) {
                 client.generateContent(
                     requestedModel,
                     systemPrompt,
@@ -80,6 +80,7 @@ class AiOrchestrator @Inject constructor(
                     temperature
                 )
             }
+            content to requestedModel
         } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
             throw com.saurav.pixelmusic.data.ai.provider.AiProviderSupport.createException(
                 providerName = provider.displayName,
@@ -104,7 +105,7 @@ class AiOrchestrator @Inject constructor(
             ) ?: throw failure
 
             // Retry with recovered model (also with timeout)
-            withTimeout(REQUEST_TIMEOUT_MS) {
+            val content = withTimeout(REQUEST_TIMEOUT_MS) {
                 client.generateContent(
                     recoveredModel,
                     systemPrompt,
@@ -112,6 +113,7 @@ class AiOrchestrator @Inject constructor(
                     temperature
                 )
             }
+            content to recoveredModel
         }
     }
 
@@ -163,10 +165,11 @@ class AiOrchestrator @Inject constructor(
 
         // Generate combined prompt for hashing and execution
         val basePersona = getBasePersona(userProvider)
+        val userModel = getModel(userProvider)
         val combinedSystemPrompt = promptEngine.buildPrompt(basePersona, type, context)
         
-        // Cache entry is valid for a specific prompt + system instruction + provider
-        val hash = (userProvider.name + combinedSystemPrompt + prompt).sha256()
+        // Cache entry is valid for a specific prompt + system instruction + provider + model
+        val hash = (userProvider.name + "|" + userModel + "|" + combinedSystemPrompt + prompt).sha256()
 
         // Check cache with TTL — don't serve stale results
         cacheDao.getCache(hash)?.let { cached ->
@@ -200,7 +203,7 @@ class AiOrchestrator @Inject constructor(
                 val providerPersona = getBasePersona(provider)
                 val finalSystemPrompt = promptEngine.buildPrompt(providerPersona, type, context)
 
-                val response = generateWithRecovery(
+                val (response, usedModel) = generateWithRecovery(
                     provider = provider,
                     apiKey = apiKey,
                     systemPrompt = finalSystemPrompt,
@@ -216,7 +219,10 @@ class AiOrchestrator @Inject constructor(
 
                 // Low-maintenance usage tracking using highly accurate proportional estimation bounds (4 chars ~ 1 token)
                 // Models with "thinking" or "reasoning" generally output 2-3x internal tokens for complex generation
-                val isThinkingModel = finalSystemPrompt.contains("think", true) || provider.name.contains("reasoning", true)
+                val isThinkingModel = usedModel.contains("reason", true) ||
+                    usedModel.contains("think", true) ||
+                    usedModel.contains("r1", true) ||
+                    finalSystemPrompt.contains("think", true)
                 val estimatedPromptTokens = (finalSystemPrompt.length + prompt.length) / 4
                 val estimatedOutputTokens = response.length / 4
                 val estimatedThoughtTokens = if (isThinkingModel) (estimatedOutputTokens * 1.5).toInt() else 0
@@ -227,7 +233,7 @@ class AiOrchestrator @Inject constructor(
                             AiUsageEntity(
                                 timestamp = now,
                                 provider = provider.displayName,
-                                model = provider.name,
+                                model = usedModel,
                                 promptType = type.name,
                                 promptTokens = estimatedPromptTokens,
                                 outputTokens = estimatedOutputTokens,
