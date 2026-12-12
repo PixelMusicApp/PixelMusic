@@ -652,8 +652,30 @@ fun UnifiedPlayerSheetV2(
                                 shape = dynamicPlayerShape
                                 clip = true
                             }
-                            .drawBehind {
-                                drawRect(color = playerAreaBackground)
+                            .let { baseModifier ->
+                                val glassConfig = com.saurav.pixelmusic.ui.liquidglass.LocalGlassEffectConfig.current
+                                val useMiniPlayerGlass = glassConfig.isEnabledFor(
+                                    com.saurav.pixelmusic.ui.liquidglass.GlassComponent.MINI_PLAYER
+                                ) &&
+                                    com.saurav.pixelmusic.ui.liquidglass.isGlassAllowed() &&
+                                    currentSheetContentState == PlayerSheetState.COLLAPSED &&
+                                    playerContentExpansionFraction.value < 0.05f
+                                if (useMiniPlayerGlass) {
+                                    with(com.saurav.pixelmusic.ui.liquidglass.GlassEffectConfig::class) {
+                                        baseModifier
+                                    }
+                                    baseModifier.then(
+                                        com.saurav.pixelmusic.ui.liquidglass.liquidGlassModifier(
+                                            config = glassConfig,
+                                            shape = com.saurav.pixelmusic.ui.liquidglass.shapes.ContinuousRoundedRectangle(percent = 50),
+                                            outerShadow = false
+                                        )
+                                    )
+                                } else {
+                                    baseModifier.drawBehind {
+                                        drawRect(color = playerAreaBackground)
+                                    }
+                                }
                             }
                             .semantics {
                                 contentDescription = playerSheetSemanticsDescription

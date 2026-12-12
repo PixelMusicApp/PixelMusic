@@ -1103,11 +1103,24 @@ class MainActivity : ComponentActivity() {
             userPreferencesRepository.clearDeprecatedPlayerSheetPreference()
         }
 
+        val liquidGlassConfig by playerViewModel.liquidGlassConfig.collectAsStateWithLifecycle()
+        val liquidGlassAllowed = com.saurav.pixelmusic.ui.liquidglass.isGlassAllowed()
+        val floatingNavBarScrollConnection = com.saurav.pixelmusic.ui.liquidglass.floatingtabbar.rememberFloatingTabBarScrollConnection()
+        val appBackdropState = com.saurav.pixelmusic.ui.liquidglass.rememberAppBackdropState(
+            pureBlack = MaterialTheme.colorScheme.background == Color.Black,
+            currentRoute = currentRoute,
+            floatingNavBarScrollConnection = floatingNavBarScrollConnection
+        )
+
         CompositionLocalProvider(
             LocalAppHapticsConfig provides appHapticsConfig,
             LocalHapticFeedback provides scopedHapticFeedback,
             LocalMotionBlurIntensity provides motionBlurIntensity,
-            LocalMotionBlurEnabled provides motionBlurEnabled
+            LocalMotionBlurEnabled provides motionBlurEnabled,
+            com.saurav.pixelmusic.ui.liquidglass.LocalGlassEffectConfig provides liquidGlassConfig,
+            com.saurav.pixelmusic.ui.liquidglass.LocalAppBackdrop provides appBackdropState.appBackdrop,
+            com.saurav.pixelmusic.ui.liquidglass.LocalAppBackdropFrozen provides appBackdropState.frozenProvider,
+            com.saurav.pixelmusic.ui.liquidglass.LocalAppMotionFrozen provides appBackdropState.motionFrozen
         ) {
             AppSidebarDrawer(
                 drawerState = drawerState,
@@ -1285,6 +1298,10 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
 
+                            val useLiquidGlassNavBar = liquidGlassConfig.isEnabledFor(
+                                com.saurav.pixelmusic.ui.liquidglass.GlassComponent.NAV_BAR
+                            ) && liquidGlassAllowed
+
                             Box(
                                 modifier = Modifier
                                     .align(Alignment.BottomCenter)
@@ -1310,19 +1327,37 @@ class MainActivity : ComponentActivity() {
                                         translationY = playerExpansionSlide + navigationVisibilitySlide + dockBounceSlide
                                         alpha = (navBarVisibilityProgress * expansionAlpha).coerceIn(0f, 1f)
                                     }
-                                    .height(navBarHeight)
-                                    .padding(horizontal = horizontalPadding),
+                                    .then(
+                                        if (useLiquidGlassNavBar) {
+                                            Modifier
+                                        } else {
+                                            Modifier
+                                                .height(navBarHeight)
+                                                .padding(horizontal = horizontalPadding)
+                                        }
+                                    ),
                             ) {
-                                PlayerInternalNavigationBar(
-                                    navController = navController,
-                                    navItems = commonNavItems,
-                                    currentRoute = currentRoute,
-                                    navBarStyle = navBarStyle,
-                                    compactMode = navBarCompactMode,
-                                    bottomBarPadding = bottomBarPadding,
-                                    onSearchIconDoubleTap = onSearchIconDoubleTap,
-                                    modifier = Modifier.fillMaxSize()
-                                )
+                                if (useLiquidGlassNavBar) {
+                                    com.saurav.pixelmusic.ui.liquidglass.PixelLiquidNavBar(
+                                        navController = navController,
+                                        navItems = commonNavItems,
+                                        currentRoute = currentRoute,
+                                        scrollConnection = floatingNavBarScrollConnection,
+                                        onSearchIconDoubleTap = onSearchIconDoubleTap,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                } else {
+                                    PlayerInternalNavigationBar(
+                                        navController = navController,
+                                        navItems = commonNavItems,
+                                        currentRoute = currentRoute,
+                                        navBarStyle = navBarStyle,
+                                        compactMode = navBarCompactMode,
+                                        bottomBarPadding = bottomBarPadding,
+                                        onSearchIconDoubleTap = onSearchIconDoubleTap,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
                             }
                         }
                     }
@@ -1364,8 +1399,32 @@ class MainActivity : ComponentActivity() {
                         // ==========================================
                         // BASE CONTENT LAYER
                         // ==========================================
+                        val captureLiquidBackdrop = liquidGlassConfig.globalEnabled && liquidGlassAllowed
                         Box(
-                            modifier = Modifier.fillMaxSize()
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .then(
+                                    if (captureLiquidBackdrop) {
+                                        Modifier
+                                            .let { m ->
+                                                with(com.saurav.pixelmusic.ui.liquidglass.backdrop.backdrops.LayerBackdrop::class) {
+                                                    m
+                                                }
+                                            }
+                                            .run {
+                                                com.saurav.pixelmusic.ui.liquidglass.backdrop.backdrops.run {
+                                                    layerBackdrop(appBackdropState.appBackdrop)
+                                                }
+                                            }
+                                            .let { m ->
+                                                androidx.compose.ui.input.nestedscroll.run {
+                                                    m
+                                                }
+                                            }
+                                    } else {
+                                        Modifier
+                                    }
+                                )
                         ) {
                             // ==========================================
                             // GLOBAL PERSISTENT SCRIMS (BACKGROUND LAYER)

@@ -111,7 +111,13 @@ import androidx.compose.ui.draw.shadow
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.toImmutableList
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.animation.core.animateFloatAsState
+import com.saurav.pixelmusic.ui.liquidglass.GlassComponent
+import com.saurav.pixelmusic.ui.liquidglass.LocalGlassEffectConfig
+import com.saurav.pixelmusic.ui.liquidglass.isGlassAllowed
+import com.saurav.pixelmusic.ui.liquidglass.liquidGlass
+import com.saurav.pixelmusic.ui.liquidglass.shapes.ContinuousRoundedRectangle
 
 
 
@@ -446,12 +452,25 @@ fun PlayerInternalNavigationRail(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        // Main Floating Material 3 Expressive Navigation Capsule
+        val glassConfig = LocalGlassEffectConfig.current
+        val useSidePanelGlass = glassConfig.isEnabledFor(GlassComponent.SIDE_PANEL) && isGlassAllowed()
+        val isDarkTheme = MaterialTheme.colorScheme.surface.luminance() <= 0.5f
+
+        // Main Floating Material 3 Expressive Navigation Capsule (or Liquid Glass Side Panel)
         Surface(
-            shape = AbsoluteSmoothCornerShape(30.dp, 60),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            tonalElevation = 4.dp,
-            shadowElevation = 6.dp
+            shape = if (useSidePanelGlass) ContinuousRoundedRectangle(30.dp) else AbsoluteSmoothCornerShape(30.dp, 60),
+            color = if (useSidePanelGlass) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = if (useSidePanelGlass) 0.dp else 4.dp,
+            shadowElevation = if (useSidePanelGlass) 0.dp else 6.dp,
+            modifier = if (useSidePanelGlass) {
+                Modifier.liquidGlass(
+                    config = glassConfig.forSidePanel(isDarkTheme),
+                    shape = ContinuousRoundedRectangle(30.dp),
+                    outerShadow = false
+                )
+            } else {
+                Modifier
+            }
         ) {
             Column(
                 modifier = Modifier
@@ -523,6 +542,7 @@ fun PlayerInternalNavigationRail(
             label = "rail_profile_container_color"
         )
 
+        val profileGlassActive = useSidePanelGlass && !isSettingsSelected
         Surface(
             onClick = {
                 if (!latestNavigationEnabled) return@Surface
@@ -544,10 +564,10 @@ fun PlayerInternalNavigationRail(
                 }
             },
             interactionSource = profileInteractionSource,
-            shape = AbsoluteSmoothCornerShape(profileCorner, 60),
-            color = profileContainerColor,
-            tonalElevation = 4.dp,
-            shadowElevation = 6.dp,
+            shape = if (profileGlassActive) ContinuousRoundedRectangle(profileCorner) else AbsoluteSmoothCornerShape(profileCorner, 60),
+            color = if (profileGlassActive) Color.Transparent else profileContainerColor,
+            tonalElevation = if (profileGlassActive) 0.dp else 4.dp,
+            shadowElevation = if (profileGlassActive) 0.dp else 6.dp,
             modifier = Modifier
                 .size(profileButtonSize)
                 .graphicsLayer {
@@ -555,6 +575,17 @@ fun PlayerInternalNavigationRail(
                     scaleX = combinedScale
                     scaleY = combinedScale
                 }
+                .then(
+                    if (profileGlassActive) {
+                        Modifier.liquidGlass(
+                            config = glassConfig.forSidePanel(isDarkTheme),
+                            shape = ContinuousRoundedRectangle(profileCorner),
+                            outerShadow = false
+                        )
+                    } else {
+                        Modifier
+                    }
+                )
         ) {
             Box(
                 contentAlignment = Alignment.Center,
