@@ -474,7 +474,7 @@ object YoutubeHelper {
         val newUri = if (targetQuality == StreamingAudioQuality.LOSSLESS || targetQuality == StreamingAudioQuality.HIGH) {
             val addonUrl = if (addonEnabled && targetQuality == StreamingAudioQuality.LOSSLESS && enrichedSong.title.isNotBlank()) {
                 runCatching {
-                    entryPoint.lastWaveAddonClient().resolveStreamForTrack(
+                    entryPoint.pixelAddonClient().resolveStreamForTrack(
                         youtubeId = videoId,
                         title = enrichedSong.title,
                         artist = enrichedSong.artist
@@ -1064,5 +1064,5 @@ data class ArtistItem(
 interface YoutubeHelperEntryPoint {
     fun connectivityStateHolder(): ConnectivityStateHolder
     fun userPreferencesRepository(): UserPreferencesRepository
-    fun lastWaveAddonClient(): com.saurav.pixelmusic.data.addon.LastWaveAddonClient
+    fun pixelAddonClient(): com.saurav.pixelmusic.data.addon.PixelAddonClient
 }

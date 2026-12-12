@@ -43,12 +43,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.saurav.pixelmusic.R
 import com.saurav.pixelmusic.data.addon.AddonSource
 import com.saurav.pixelmusic.data.addon.AddonSourcesStore
-import com.saurav.pixelmusic.data.addon.LastWaveAddonClient
+import com.saurav.pixelmusic.data.addon.PixelAddonClient
 import kotlinx.coroutines.launch
 
 @Composable
 fun SourcesSettingsContent(
-    addonClient: LastWaveAddonClient,
+    addonClient: PixelAddonClient,
     sourcesStore: AddonSourcesStore
 ) {
     val sources by sourcesStore.sourcesFlow.collectAsStateWithLifecycle()

@@ -24,7 +24,7 @@ import androidx.compose.ui.util.fastCoerceAtMost
 import androidx.compose.ui.util.lerp
 import androidx.core.graphics.ColorUtils
 import com.saurav.pixelmusic.ui.liquidglass.backdrop.catalog.utils.InteractiveHighlight
-import com.saurav.pixelmusic.ui.liquidglass.tokens.ConvxDesignTokens
+import com.saurav.pixelmusic.ui.liquidglass.tokens.PixelGlassDesignTokens
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -35,7 +35,7 @@ import kotlin.math.tanh
 val LocalSampledChromeDark = compositionLocalOf<Boolean?> { null }
 val LocalAmbientBackgroundColor = compositionLocalOf<State<Color>> { mutableStateOf(Color.Unspecified) }
 val LocalAmbientDarkChrome = compositionLocalOf<State<Boolean>> { mutableStateOf(false) }
-val LocalAccentColor = compositionLocalOf { ConvxDesignTokens.Colors.AccentRed }
+val LocalAccentColor = compositionLocalOf { PixelGlassDesignTokens.Colors.AccentRed }
 
 fun Color.isHueless(): Boolean {
     val hsl = FloatArray(3)
@@ -84,7 +84,7 @@ internal fun rememberElasticStretch(): InteractiveHighlight {
 }
 
 /**
- * Dark counterpart to the specular rim, verbatim from Convx ModifierExt.kt.
+ * Dark counterpart to the specular rim for PixelMusic glass surfaces.
  */
 fun Modifier.outerDarkRim(
     shape: Shape,

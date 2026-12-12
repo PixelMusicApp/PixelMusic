@@ -4,8 +4,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** Brand, layout, type, and glass defaults shared by Convx clients. */
-object ConvxDesignTokens {
+/** Brand, layout, type, and Liquid Glass defaults created for PixelMusic. */
+object PixelGlassDesignTokens {
     object Colors {
         val AccentRed = Color(0xFFFA2D48)
         val Background = Color(0xFF121212)

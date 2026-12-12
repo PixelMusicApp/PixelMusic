@@ -50,12 +50,12 @@ import com.saurav.pixelmusic.ui.liquidglass.shapes.NavContinuousCapsule
 import com.saurav.pixelmusic.ui.liquidglass.tokens.GlassTintTokens
 import kotlinx.collections.immutable.ImmutableList
 
-// Exact Convx dimensions & shape from FloatingNavBar.kt
+// PixelMusic floating Liquid Glass navigation bar dimensions & shape
 private val NavBarShape = NavContinuousCapsule
 internal val LiquidNavBarRowHeight = 68.dp
 
 /**
- * Exact port of Convx's AppFloatingNavBarChrome (FoldingTabBar + FoldingTabGroup
+ * PixelMusic floating Liquid Glass navigation bar chrome (FoldingTabBar + FoldingTabGroup
  * with refractive draggable glass puck, NavContinuousCapsule, 68dp row height).
  */
 @Composable
@@ -117,7 +117,7 @@ fun PixelLiquidNavBar(
         Modifier
     }
 
-    // Convx places Search as the last entry in FoldingTabBar so it detaches cleanly on fold.
+    // Place Search as the last entry in FoldingTabBar so it detaches cleanly on fold.
     // Online commonNavItems omits Search (default nav bar detaches it), so synthesize it here
     // to match default mode and prevent the last regular tab (Library) from duplicating on fold.
     val orderedItems = remember(navItems) {

@@ -24,14 +24,17 @@ import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 
+/**
+ * PixelMusic external audio add-on client for resolving high-resolution stream sources.
+ */
 @Singleton
-class LastWaveAddonClient @Inject constructor(
+class PixelAddonClient @Inject constructor(
     @ApplicationContext private val context: Context,
     private val sourcesStore: AddonSourcesStore,
     private val matchStore: AddonMatchStore
 ) {
     companion object {
-        private const val TAG = "LastWaveAddonClient"
+        private const val TAG = "PixelAddonClient"
         private const val STREAM_CACHE_TTL_MS = 30 * 60 * 1000L
         private const val FAILED_COOLDOWN_MS = 10 * 60 * 1000L
         private const val PLAYBACK_RESOLUTION_BUDGET_MS = 12_000L
@@ -245,7 +248,6 @@ class LastWaveAddonClient @Inject constructor(
                     }
                     return merged
                 }
-                // Stored match failed to fetch stream: fall back to one fresh search and update stored match.
                 if (searchQuery.isBlank()) return null
                 return searchAndFetchFromSource(source, youtubeId, searchQuery, cleanTitle, cleanArtist)
             }

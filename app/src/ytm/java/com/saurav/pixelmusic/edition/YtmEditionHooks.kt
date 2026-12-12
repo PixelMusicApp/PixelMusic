@@ -12,7 +12,7 @@ import com.saurav.pixelmusic.data.database.FavoritesDao
 import com.saurav.pixelmusic.data.database.MusicDao
 import com.saurav.pixelmusic.data.database.youtube.AppDatabase
 import com.saurav.pixelmusic.BuildConfig
-import com.saurav.pixelmusic.data.addon.LastWaveAddonClient
+import com.saurav.pixelmusic.data.addon.PixelAddonClient
 import com.saurav.pixelmusic.data.lastfm.LastFM
 import com.saurav.pixelmusic.data.lastfm.LastFmWebClient
 import com.saurav.pixelmusic.data.lastfm.LastFmWebSessionStore
@@ -117,7 +117,7 @@ class YtmEditionHooks @Inject constructor(
     private val userPreferencesRepository: UserPreferencesRepository,
     private val lastFmWebClient: LastFmWebClient,
     private val lastFmWebSessionStore: LastFmWebSessionStore,
-    private val lastWaveAddonClient: LastWaveAddonClient
+    private val pixelAddonClient: PixelAddonClient
 ) : EditionHooks {
 
     companion object {
@@ -630,27 +630,27 @@ class YtmEditionHooks @Inject constructor(
     override fun getYoutubeStreamHeaders(url: String): Map<String, String> = emptyMap()
 
     override fun getAddonStreamHeaders(url: String): Map<String, String> =
-        lastWaveAddonClient.getHeadersForUri(url)
+        pixelAddonClient.getHeadersForUri(url)
 
     override fun isAddonStreamUri(url: String): Boolean =
-        lastWaveAddonClient.isAddonStreamUri(url)
+        pixelAddonClient.isAddonStreamUri(url)
 
     override fun getAddonStreamQuality(mediaId: String?, uri: String?): AddonStreamQualityInfo? {
         if (!uri.isNullOrBlank()) {
-            if (!lastWaveAddonClient.isAddonStreamUri(uri)) return null
-            return lastWaveAddonClient.getCachedQuality(uri)
-                ?: lastWaveAddonClient.getCachedQuality(mediaId)
+            if (!pixelAddonClient.isAddonStreamUri(uri)) return null
+            return pixelAddonClient.getCachedQuality(uri)
+                ?: pixelAddonClient.getCachedQuality(mediaId)
         }
         if (!isLosslessStreamingActive()) {
             return null
         }
-        return lastWaveAddonClient.getCachedQuality(mediaId)
+        return pixelAddonClient.getCachedQuality(mediaId)
     }
 
     override fun getStreamCacheKeySuffix(url: String): String =
         when {
             url.contains("saavncdn.com", ignoreCase = true) || url.contains("jiosaavn.com", ignoreCase = true) -> "_saavn"
-            lastWaveAddonClient.isAddonStreamUri(url) -> "_addon"
+            pixelAddonClient.isAddonStreamUri(url) -> "_addon"
             else -> ""
         }
 
@@ -665,13 +665,13 @@ class YtmEditionHooks @Inject constructor(
     }
 
     override fun clearAllYoutubeStreamCaches() {
-        lastWaveAddonClient.clearCaches()
+        pixelAddonClient.clearCaches()
         YoutubeHelper.clearAllStreamCaches()
         exoCache.clearAllCache()
     }
 
     override fun invalidateYoutubeStreamCache(ytId: String) {
-        lastWaveAddonClient.invalidateAndMarkFailed(ytId)
+        pixelAddonClient.invalidateAndMarkFailed(ytId)
         YoutubeHelper.invalidateStreamCache(ytId)
     }
 
@@ -700,7 +700,7 @@ class YtmEditionHooks @Inject constructor(
                 val activeQuality = YoutubeHelper.getActiveStreamingQuality(context)
                 if (activeQuality == com.saurav.pixelmusic.data.preferences.StreamingAudioQuality.LOSSLESS) {
                     val addonStream = runCatching {
-                        lastWaveAddonClient.resolveStreamForTrack(youtubeId, title, artist)
+                        pixelAddonClient.resolveStreamForTrack(youtubeId, title, artist)
                     }.getOrNull()
                     if (addonStream != null && addonStream.playableUri.isNotBlank()) {
                         return@runCatching addonStream.playableUri
@@ -758,7 +758,7 @@ class YtmEditionHooks @Inject constructor(
 
     override fun getCachedStreamMimeType(videoId: String): String? {
         val addonMime = if (isLosslessStreamingActive()) {
-            lastWaveAddonClient.getCachedMimeType(videoId)
+            pixelAddonClient.getCachedMimeType(videoId)
         } else {
             null
         }

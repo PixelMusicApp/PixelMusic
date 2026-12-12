@@ -2,9 +2,8 @@
  * Copyright 2026, compose-miuix-ui contributors
  * SPDX-License-Identifier: Apache-2.0
  *
- * Ported one-to-one from the reference app's DampedDragAnimation. The only Convx extension is
- * snapValue(), used when an external pager already owns the position animation;
- * it is not used by pointer drag/press/release behavior.
+ * PixelMusic damped drag animation with snapValue() pager support when an external pager
+ * already owns the position animation.
  */
 package com.saurav.pixelmusic.ui.liquidglass.backdrop.catalog.utils
 
@@ -184,7 +183,7 @@ class DampedDragAnimation(
         }
     }
 
-    /** Convx pager extension; pointer drag behavior remains identical to the reference app. */
+    /** Pager snap extension for PixelMusic glass controls. */
     suspend fun snapValue(value: Float) {
         valueAnimation.snapTo(if (value.isFinite()) value.coerceIn(valueRange) else valueAnimation.value)
     }

@@ -1,6 +1,5 @@
 /**
- * Convx Project (C) 2026
- * Licensed under GPL-3.0 | See git history for contributors
+ * PixelMusic Liquid Glass engine — created for PixelMusic.
  */
 
 package com.saurav.pixelmusic.ui.liquidglass
@@ -43,7 +42,7 @@ import com.saurav.pixelmusic.ui.liquidglass.backdrop.highlight.HighlightStyle
 import com.saurav.pixelmusic.ui.liquidglass.backdrop.isRenderEffectSupported
 import com.saurav.pixelmusic.ui.liquidglass.backdrop.poolLens
 import com.saurav.pixelmusic.ui.liquidglass.backdrop.shadow.Shadow
-import com.saurav.pixelmusic.ui.liquidglass.tokens.ConvxDesignTokens
+import com.saurav.pixelmusic.ui.liquidglass.tokens.PixelGlassDesignTokens
 import com.saurav.pixelmusic.ui.liquidglass.tokens.GlassTintTokens
 
 /**
@@ -53,10 +52,10 @@ import com.saurav.pixelmusic.ui.liquidglass.tokens.GlassTintTokens
 @Stable
 data class GlassEffectConfig(
     val globalEnabled: Boolean = false,
-    val vibrancy: Float = ConvxDesignTokens.Glass.MiniPlayerSaturation,
-    val blurRadius: Float = ConvxDesignTokens.Glass.MiniPlayerBlurDp,
-    val lensHeight: Float = ConvxDesignTokens.Glass.MiniPlayerLensHeight,
-    val lensAmount: Float = ConvxDesignTokens.Glass.MiniPlayerLensAmount,
+    val vibrancy: Float = PixelGlassDesignTokens.Glass.MiniPlayerSaturation,
+    val blurRadius: Float = PixelGlassDesignTokens.Glass.MiniPlayerBlurDp,
+    val lensHeight: Float = PixelGlassDesignTokens.Glass.MiniPlayerLensHeight,
+    val lensAmount: Float = PixelGlassDesignTokens.Glass.MiniPlayerLensAmount,
     val chromaticAberration: Boolean = false,
     val depthEffect: Boolean = false,
     val surfaceTintColor: Color = Color.Unspecified,
@@ -64,18 +63,18 @@ data class GlassEffectConfig(
     val highlightOpacity: Float = EdgeHighlightAlpha,
     val style: GlassStyle = GlassStyle.LIQUID,
     val puckColor: Color = Color.Unspecified,
-    val puckOpacity: Float = ConvxDesignTokens.Glass.DarkSelectedPuckOpacity,
+    val puckOpacity: Float = PixelGlassDesignTokens.Glass.DarkSelectedPuckOpacity,
     val surfaceOpacity: Float = 0.5f,
     val textColor: Color = Color.Unspecified,
     val miniPlayerEnabled: Boolean = true,
     val navBarEnabled: Boolean = true,
     val sidePanelEnabled: Boolean = true,
-    val sidePanelVibrancy: Float = ConvxDesignTokens.Glass.SidePanelSaturation,
-    val sidePanelBlurRadius: Float = ConvxDesignTokens.Glass.SidePanelBlurDp,
-    val sidePanelLensHeight: Float = ConvxDesignTokens.Glass.SidePanelLensHeight,
-    val sidePanelLensAmount: Float = ConvxDesignTokens.Glass.SidePanelLensAmount,
+    val sidePanelVibrancy: Float = PixelGlassDesignTokens.Glass.SidePanelSaturation,
+    val sidePanelBlurRadius: Float = PixelGlassDesignTokens.Glass.SidePanelBlurDp,
+    val sidePanelLensHeight: Float = PixelGlassDesignTokens.Glass.SidePanelLensHeight,
+    val sidePanelLensAmount: Float = PixelGlassDesignTokens.Glass.SidePanelLensAmount,
     val sidePanelColor: Color = Color.Unspecified,
-    val sidePanelSurfaceOpacity: Float = ConvxDesignTokens.Glass.SidePanelTintOpacity,
+    val sidePanelSurfaceOpacity: Float = PixelGlassDesignTokens.Glass.SidePanelTintOpacity,
     val sidePanelTextColor: Color = Color.Unspecified,
 ) {
     fun forSidePanel(isDark: Boolean? = null): GlassEffectConfig = copy(
@@ -117,7 +116,7 @@ enum class GlassComponent {
     SIDE_PANEL,
 }
 
-internal const val LENS_MAX_DP = ConvxDesignTokens.Glass.MaxLensDp
+internal const val LENS_MAX_DP = PixelGlassDesignTokens.Glass.MaxLensDp
 internal const val PLAYER_BLUR_MULTIPLIER = 4f
 internal const val MIN_GLASS_RESOLUTION_SCALE = 0.30f
 internal const val FULL_QUALITY_BLUR_DP = 2.5f

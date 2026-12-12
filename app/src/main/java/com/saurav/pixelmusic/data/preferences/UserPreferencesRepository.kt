@@ -494,7 +494,7 @@ constructor(
         val IMMERSIVE_LYRICS_ENABLED = booleanPreferencesKey("immersive_lyrics_enabled")
         val IMMERSIVE_LYRICS_TIMEOUT = longPreferencesKey("immersive_lyrics_timeout")
 
-        // Liquid Glass (Convx port)
+        // Liquid Glass (PixelMusic)
         val LIQUID_GLASS_ENABLED = booleanPreferencesKey("liquid_glass_enabled")
         val LIQUID_GLASS_NAV_BAR_ENABLED = booleanPreferencesKey("liquid_glass_nav_bar_enabled")
         val LIQUID_GLASS_MINI_PLAYER_ENABLED = booleanPreferencesKey("liquid_glass_mini_player_enabled")
@@ -2112,13 +2112,13 @@ constructor(
                     sidePanelEnabled = preferences[PreferencesKeys.LIQUID_GLASS_SIDE_PANEL_ENABLED] ?: true,
                     style = style,
                     blurRadius = preferences[PreferencesKeys.LIQUID_GLASS_BLUR_RADIUS]
-                        ?: com.saurav.pixelmusic.ui.liquidglass.tokens.ConvxDesignTokens.Glass.MiniPlayerBlurDp,
+                        ?: com.saurav.pixelmusic.ui.liquidglass.tokens.PixelGlassDesignTokens.Glass.MiniPlayerBlurDp,
                     vibrancy = preferences[PreferencesKeys.LIQUID_GLASS_VIBRANCY]
-                        ?: com.saurav.pixelmusic.ui.liquidglass.tokens.ConvxDesignTokens.Glass.MiniPlayerSaturation,
+                        ?: com.saurav.pixelmusic.ui.liquidglass.tokens.PixelGlassDesignTokens.Glass.MiniPlayerSaturation,
                     lensHeight = preferences[PreferencesKeys.LIQUID_GLASS_LENS_HEIGHT]
-                        ?: com.saurav.pixelmusic.ui.liquidglass.tokens.ConvxDesignTokens.Glass.MiniPlayerLensHeight,
+                        ?: com.saurav.pixelmusic.ui.liquidglass.tokens.PixelGlassDesignTokens.Glass.MiniPlayerLensHeight,
                     lensAmount = preferences[PreferencesKeys.LIQUID_GLASS_LENS_AMOUNT]
-                        ?: com.saurav.pixelmusic.ui.liquidglass.tokens.ConvxDesignTokens.Glass.MiniPlayerLensAmount,
+                        ?: com.saurav.pixelmusic.ui.liquidglass.tokens.PixelGlassDesignTokens.Glass.MiniPlayerLensAmount,
                     surfaceOpacity = preferences[PreferencesKeys.LIQUID_GLASS_SURFACE_OPACITY] ?: 0.5f,
                     chromaticAberration = preferences[PreferencesKeys.LIQUID_GLASS_CHROMATIC_ABERRATION] ?: false,
                     depthEffect = preferences[PreferencesKeys.LIQUID_GLASS_DEPTH_EFFECT] ?: false,
@@ -2179,10 +2179,10 @@ constructor(
             prefs[PreferencesKeys.LIQUID_GLASS_MINI_PLAYER_ENABLED] = true
             prefs[PreferencesKeys.LIQUID_GLASS_SIDE_PANEL_ENABLED] = true
             prefs[PreferencesKeys.LIQUID_GLASS_STYLE] = com.saurav.pixelmusic.ui.liquidglass.GlassStyle.LIQUID.name
-            prefs[PreferencesKeys.LIQUID_GLASS_BLUR_RADIUS] = com.saurav.pixelmusic.ui.liquidglass.tokens.ConvxDesignTokens.Glass.MiniPlayerBlurDp
-            prefs[PreferencesKeys.LIQUID_GLASS_VIBRANCY] = com.saurav.pixelmusic.ui.liquidglass.tokens.ConvxDesignTokens.Glass.MiniPlayerSaturation
-            prefs[PreferencesKeys.LIQUID_GLASS_LENS_HEIGHT] = com.saurav.pixelmusic.ui.liquidglass.tokens.ConvxDesignTokens.Glass.MiniPlayerLensHeight
-            prefs[PreferencesKeys.LIQUID_GLASS_LENS_AMOUNT] = com.saurav.pixelmusic.ui.liquidglass.tokens.ConvxDesignTokens.Glass.MiniPlayerLensAmount
+            prefs[PreferencesKeys.LIQUID_GLASS_BLUR_RADIUS] = com.saurav.pixelmusic.ui.liquidglass.tokens.PixelGlassDesignTokens.Glass.MiniPlayerBlurDp
+            prefs[PreferencesKeys.LIQUID_GLASS_VIBRANCY] = com.saurav.pixelmusic.ui.liquidglass.tokens.PixelGlassDesignTokens.Glass.MiniPlayerSaturation
+            prefs[PreferencesKeys.LIQUID_GLASS_LENS_HEIGHT] = com.saurav.pixelmusic.ui.liquidglass.tokens.PixelGlassDesignTokens.Glass.MiniPlayerLensHeight
+            prefs[PreferencesKeys.LIQUID_GLASS_LENS_AMOUNT] = com.saurav.pixelmusic.ui.liquidglass.tokens.PixelGlassDesignTokens.Glass.MiniPlayerLensAmount
             prefs[PreferencesKeys.LIQUID_GLASS_SURFACE_OPACITY] = 0.5f
             prefs[PreferencesKeys.LIQUID_GLASS_CHROMATIC_ABERRATION] = false
             prefs[PreferencesKeys.LIQUID_GLASS_DEPTH_EFFECT] = false

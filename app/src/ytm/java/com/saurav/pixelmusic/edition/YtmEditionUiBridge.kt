@@ -48,7 +48,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import com.saurav.pixelmusic.data.addon.AddonSourcesStore
-import com.saurav.pixelmusic.data.addon.LastWaveAddonClient
+import com.saurav.pixelmusic.data.addon.PixelAddonClient
 import com.saurav.pixelmusic.presentation.screens.SmartMixScreen
 import com.saurav.pixelmusic.presentation.screens.SourcesSettingsContent
 import com.saurav.pixelmusic.presentation.screens.YtmMixScreen
@@ -66,7 +66,7 @@ import javax.inject.Singleton
 
 @Singleton
 class YtmEditionUiBridge @Inject constructor(
-    private val lastWaveAddonClient: LastWaveAddonClient,
+    private val pixelAddonClient: PixelAddonClient,
     private val addonSourcesStore: AddonSourcesStore
 ) : EditionUiBridge {
     override fun registerYtmRoutes(
@@ -432,7 +432,7 @@ class YtmEditionUiBridge @Inject constructor(
     @Composable
     override fun SourcesSettingsHost() {
         SourcesSettingsContent(
-            addonClient = lastWaveAddonClient,
+            addonClient = pixelAddonClient,
             sourcesStore = addonSourcesStore
         )
     }

@@ -1175,19 +1175,24 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             ) {
-                val bottomSheetZoomProgress = com.saurav.pixelmusic.presentation.components.rememberBottomSheetZoomProgress()
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {
-                            val p = bottomSheetZoomProgress.value.coerceIn(0f, 1f)
-                            val zoomScale = androidx.compose.ui.util.lerp(1f, 0.96f, p)
-                            val cornerRadiusPx = ((28.dp.toPx() * p) * 2f).toInt() / 2f
+                            val p = com.saurav.pixelmusic.presentation.components.BottomSheetSceneController.livePresence.coerceIn(0f, 1f)
+                            val zoomScale = 1f - 0.08f * p
+                            val step = (p * com.saurav.pixelmusic.presentation.components.BottomSheetBackdropMaxStep + 0.5f)
+                                .toInt()
+                                .coerceIn(0, com.saurav.pixelmusic.presentation.components.BottomSheetBackdropMaxStep)
                             scaleX = zoomScale
                             scaleY = zoomScale
-                            translationY = -4.dp.toPx() * p
-                            shape = BottomSheetZoomClipShape(cornerRadiusPx)
-                            clip = cornerRadiusPx > 0.5f
+                            shape = com.saurav.pixelmusic.presentation.components.BottomSheetBackdropShapes[step]
+                            clip = p > 0f
+                            compositingStrategy = if (p > 0f && p < 1f) {
+                                androidx.compose.ui.graphics.CompositingStrategy.Offscreen
+                            } else {
+                                androidx.compose.ui.graphics.CompositingStrategy.Auto
+                            }
                             shadowElevation = 0f
                         }
                         .sourceSyncAirDropEffect()
@@ -2028,31 +2033,6 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         playerViewModel.checkAndReconnectMediaController()
-    }
-}
-
-private data class BottomSheetZoomClipShape(
-    val radiusPx: Float
-) : androidx.compose.ui.graphics.Shape {
-    override fun createOutline(
-        size: androidx.compose.ui.geometry.Size,
-        layoutDirection: androidx.compose.ui.unit.LayoutDirection,
-        density: androidx.compose.ui.unit.Density
-    ): androidx.compose.ui.graphics.Outline {
-        if (radiusPx <= 0.5f) {
-            return androidx.compose.ui.graphics.Outline.Rectangle(
-                androidx.compose.ui.geometry.Rect(0f, 0f, size.width, size.height)
-            )
-        }
-        return androidx.compose.ui.graphics.Outline.Rounded(
-            androidx.compose.ui.geometry.RoundRect(
-                left = 0f,
-                top = 0f,
-                right = size.width,
-                bottom = size.height,
-                cornerRadius = androidx.compose.ui.geometry.CornerRadius(radiusPx, radiusPx)
-            )
-        )
     }
 }
 
