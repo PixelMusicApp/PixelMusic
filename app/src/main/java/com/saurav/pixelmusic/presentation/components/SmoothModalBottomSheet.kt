@@ -6,10 +6,10 @@ import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -86,18 +86,20 @@ val LocalSmoothDismiss = compositionLocalOf<((() -> Unit)?) -> Unit> {
     { it?.invoke() }
 }
 
+private val SheetOpenEasing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+
 /**
- * Shared critically-damped springs for bottom sheet lift-up, slower lift-down,
+ * Pure non-spring slide tweens (zero bounce) for bottom sheet open, slower close,
  * and the synchronized background page zoom transition.
  */
-val SmoothBottomSheetSpringSpec = spring<Float>(
-    dampingRatio = 0.96f,
-    stiffness = 380f
+val SmoothBottomSheetOpenSpec: FiniteAnimationSpec<Float> = tween(
+    durationMillis = 300,
+    easing = SheetOpenEasing
 )
 
-val SmoothBottomSheetCloseSpringSpec = spring<Float>(
-    dampingRatio = 0.98f,
-    stiffness = 165f
+val SmoothBottomSheetCloseSpec: FiniteAnimationSpec<Float> = tween(
+    durationMillis = 420,
+    easing = FastOutSlowInEasing
 )
 
 /**
@@ -152,7 +154,7 @@ fun rememberBottomSheetZoomProgress(): State<Float> {
     val target = BottomSheetSceneController.targetOpenFraction
     return animateFloatAsState(
         targetValue = target,
-        animationSpec = if (target == 0f) SmoothBottomSheetCloseSpringSpec else SmoothBottomSheetSpringSpec,
+        animationSpec = if (target == 0f) SmoothBottomSheetCloseSpec else SmoothBottomSheetOpenSpec,
         label = "BottomSheetBackgroundZoom"
     )
 }
@@ -160,85 +162,85 @@ fun rememberBottomSheetZoomProgress(): State<Float> {
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 private val SmoothSheetMotionScheme = object : MotionScheme {
     override fun <T> defaultSpatialSpec(): FiniteAnimationSpec<T> =
-        spring(dampingRatio = 0.96f, stiffness = 380f)
+        tween(durationMillis = 300, easing = SheetOpenEasing)
 
     override fun <T> fastSpatialSpec(): FiniteAnimationSpec<T> =
-        spring(dampingRatio = 0.98f, stiffness = 165f)
+        tween(durationMillis = 420, easing = FastOutSlowInEasing)
 
     override fun <T> slowSpatialSpec(): FiniteAnimationSpec<T> =
-        spring(dampingRatio = 0.98f, stiffness = 165f)
+        tween(durationMillis = 420, easing = FastOutSlowInEasing)
 
     override fun <T> defaultEffectsSpec(): FiniteAnimationSpec<T> =
-        spring(dampingRatio = 0.96f, stiffness = 380f)
+        tween(durationMillis = 300, easing = SheetOpenEasing)
 
     override fun <T> fastEffectsSpec(): FiniteAnimationSpec<T> =
-        spring(dampingRatio = 0.98f, stiffness = 165f)
+        tween(durationMillis = 420, easing = FastOutSlowInEasing)
 
     override fun <T> slowEffectsSpec(): FiniteAnimationSpec<T> =
-        spring(dampingRatio = 0.98f, stiffness = 165f)
+        tween(durationMillis = 420, easing = FastOutSlowInEasing)
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 private val SmoothSheetClosingMotionScheme = object : MotionScheme {
     override fun <T> defaultSpatialSpec(): FiniteAnimationSpec<T> =
-        spring(dampingRatio = 0.98f, stiffness = 165f)
+        tween(durationMillis = 420, easing = FastOutSlowInEasing)
 
     override fun <T> fastSpatialSpec(): FiniteAnimationSpec<T> =
-        spring(dampingRatio = 0.98f, stiffness = 165f)
+        tween(durationMillis = 420, easing = FastOutSlowInEasing)
 
     override fun <T> slowSpatialSpec(): FiniteAnimationSpec<T> =
-        spring(dampingRatio = 0.98f, stiffness = 140f)
+        tween(durationMillis = 450, easing = FastOutSlowInEasing)
 
     override fun <T> defaultEffectsSpec(): FiniteAnimationSpec<T> =
-        spring(dampingRatio = 0.98f, stiffness = 165f)
+        tween(durationMillis = 420, easing = FastOutSlowInEasing)
 
     override fun <T> fastEffectsSpec(): FiniteAnimationSpec<T> =
-        spring(dampingRatio = 0.98f, stiffness = 165f)
+        tween(durationMillis = 420, easing = FastOutSlowInEasing)
 
     override fun <T> slowEffectsSpec(): FiniteAnimationSpec<T> =
-        spring(dampingRatio = 0.98f, stiffness = 140f)
+        tween(durationMillis = 450, easing = FastOutSlowInEasing)
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 private val SlowSmoothSheetMotionScheme = object : MotionScheme {
     override fun <T> defaultSpatialSpec(): FiniteAnimationSpec<T> =
-        spring(dampingRatio = 0.96f, stiffness = 200f)
+        tween(durationMillis = 400, easing = SheetOpenEasing)
 
     override fun <T> fastSpatialSpec(): FiniteAnimationSpec<T> =
-        spring(dampingRatio = 0.98f, stiffness = 120f)
+        tween(durationMillis = 500, easing = FastOutSlowInEasing)
 
     override fun <T> slowSpatialSpec(): FiniteAnimationSpec<T> =
-        spring(dampingRatio = 0.98f, stiffness = 120f)
+        tween(durationMillis = 500, easing = FastOutSlowInEasing)
 
     override fun <T> defaultEffectsSpec(): FiniteAnimationSpec<T> =
-        spring(dampingRatio = 0.96f, stiffness = 200f)
+        tween(durationMillis = 400, easing = SheetOpenEasing)
 
     override fun <T> fastEffectsSpec(): FiniteAnimationSpec<T> =
-        spring(dampingRatio = 0.98f, stiffness = 120f)
+        tween(durationMillis = 500, easing = FastOutSlowInEasing)
 
     override fun <T> slowEffectsSpec(): FiniteAnimationSpec<T> =
-        spring(dampingRatio = 0.98f, stiffness = 120f)
+        tween(durationMillis = 500, easing = FastOutSlowInEasing)
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 private val SlowSmoothSheetClosingMotionScheme = object : MotionScheme {
     override fun <T> defaultSpatialSpec(): FiniteAnimationSpec<T> =
-        spring(dampingRatio = 0.98f, stiffness = 120f)
+        tween(durationMillis = 500, easing = FastOutSlowInEasing)
 
     override fun <T> fastSpatialSpec(): FiniteAnimationSpec<T> =
-        spring(dampingRatio = 0.98f, stiffness = 120f)
+        tween(durationMillis = 500, easing = FastOutSlowInEasing)
 
     override fun <T> slowSpatialSpec(): FiniteAnimationSpec<T> =
-        spring(dampingRatio = 0.98f, stiffness = 105f)
+        tween(durationMillis = 520, easing = FastOutSlowInEasing)
 
     override fun <T> defaultEffectsSpec(): FiniteAnimationSpec<T> =
-        spring(dampingRatio = 0.98f, stiffness = 120f)
+        tween(durationMillis = 500, easing = FastOutSlowInEasing)
 
     override fun <T> fastEffectsSpec(): FiniteAnimationSpec<T> =
-        spring(dampingRatio = 0.98f, stiffness = 120f)
+        tween(durationMillis = 500, easing = FastOutSlowInEasing)
 
     override fun <T> slowEffectsSpec(): FiniteAnimationSpec<T> =
-        spring(dampingRatio = 0.98f, stiffness = 105f)
+        tween(durationMillis = 520, easing = FastOutSlowInEasing)
 }
 
 /**
@@ -290,7 +292,10 @@ fun SmoothModalBottomSheet(
         LaunchedEffect(Unit) {
             slideProgress.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing)
+                animationSpec = tween(
+                    durationMillis = if (slowAndSmooth) 400 else 300,
+                    easing = SheetOpenEasing
+                )
             )
         }
 
@@ -302,7 +307,7 @@ fun SmoothModalBottomSheet(
                     slideProgress.animateTo(
                         targetValue = 0f,
                         animationSpec = tween(
-                            durationMillis = if (slowAndSmooth) 420 else 360,
+                            durationMillis = if (slowAndSmooth) 500 else 420,
                             easing = FastOutSlowInEasing
                         )
                     )
