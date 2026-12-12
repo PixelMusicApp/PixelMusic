@@ -97,6 +97,12 @@ import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import com.saurav.pixelmusic.ui.theme.LocalPixelMusicDarkTheme
 import com.saurav.pixelmusic.ui.theme.GoogleSansRounded
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassElevation
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassSurfaceRole
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassPill
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassSurface
+import com.saurav.pixelmusic.ui.liquidglass.glassSurfaceColor
+import com.saurav.pixelmusic.ui.liquidglass.isLiquidGlassActive
 import com.saurav.pixelmusic.ui.theme.PixelMusicStatusBarStyle
 import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
@@ -483,13 +489,19 @@ fun AlbumDetailScreen(
                                         items = uiState.relatedAlbums,
                                         key = { idx, relatedAlbum -> "related_album_${relatedAlbum.id}_$idx" }
                                     ) { _, relatedAlbum ->
+                                        val relAlbumShape = AbsoluteSmoothCornerShape(16.dp, 60)
                                         Card(
                                             colors = CardDefaults.cardColors(
-                                                containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.6f)
+                                                containerColor = glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.6f))
                                             ),
-                                            shape = AbsoluteSmoothCornerShape(16.dp, 60),
+                                            shape = relAlbumShape,
                                             modifier = Modifier
                                                 .width(140.dp)
+                                                .astryxGlassSurface(
+                                                    shape = relAlbumShape,
+                                                    role = AstryxGlassSurfaceRole.Card,
+                                                    elevation = AstryxGlassElevation.Low
+                                                )
                                                 .clickable {
                                                     navController.navigateSafely(
                                                         Screen.AlbumDetail.createRoute(relatedAlbum.id)
@@ -564,13 +576,19 @@ fun AlbumDetailScreen(
                                         items = uiState.relatedArtists,
                                         key = { idx, artistItem -> "related_artist_${artistItem.id}_$idx" }
                                     ) { _, artistItem ->
+                                        val relArtistShape = AbsoluteSmoothCornerShape(16.dp, 60)
                                         Card(
                                             colors = CardDefaults.cardColors(
-                                                containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.6f)
+                                                containerColor = glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.6f))
                                             ),
-                                            shape = AbsoluteSmoothCornerShape(16.dp, 60),
+                                            shape = relArtistShape,
                                             modifier = Modifier
                                                 .width(120.dp)
+                                                .astryxGlassSurface(
+                                                    shape = relArtistShape,
+                                                    role = AstryxGlassSurfaceRole.Card,
+                                                    elevation = AstryxGlassElevation.Low
+                                                )
                                                 .clickable {
                                                     navController.navigateSafely(
                                                         Screen.ArtistDetail.createRoute(artistItem.id)
@@ -882,13 +900,18 @@ private fun SharedAlbumTopBarProbe(
                 .align(Alignment.TopCenter)
         )
 
+        val isGlassTopBar = isLiquidGlassActive()
         CollapsibleCommonTopBar(
             title = album.title,
             subtitle = "${album.artist} • ${formatSongCount(songsCount)}",
             collapseFraction = collapseFraction,
             headerHeight = headerHeight,
             onBackClick = onBackPressed,
-            containerColor = surfaceColor.copy(alpha = solidAlpha),
+            containerColor = if (isGlassTopBar) {
+                MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f * solidAlpha)
+            } else {
+                surfaceColor.copy(alpha = solidAlpha)
+            },
             collapsedTitleStartPadding = 68.dp,
             expandedTitleStartPadding = 24.dp,
             collapsedTitleEndPadding = 24.dp,
@@ -1037,9 +1060,13 @@ private fun CollapsingAlbumTopBar(
                 FilledIconButton(
                     modifier = Modifier
                         .align(Alignment.TopStart)
-                        .padding(start = 12.dp, top = 4.dp),
+                        .padding(start = 12.dp, top = 4.dp)
+                        .astryxGlassPill(
+                            role = AstryxGlassSurfaceRole.Popover,
+                            elevation = AstryxGlassElevation.Med
+                        ),
                     onClick = onBackPressed,
-                    colors = IconButtonDefaults.filledIconButtonColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+                    colors = IconButtonDefaults.filledIconButtonColors(containerColor = glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainerLow))
                 ) {
                     Icon(imageVector = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.auth_cd_back))
                 }

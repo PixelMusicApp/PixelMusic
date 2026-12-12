@@ -3,6 +3,13 @@
 package com.saurav.pixelmusic.presentation.screens
 
 import com.saurav.pixelmusic.ui.blur.ProgressiveHeaderBackdrop
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassElevation
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassSurfaceRole
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassCanvas
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassPill
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassSurface
+import com.saurav.pixelmusic.ui.liquidglass.glassSurfaceColor
+import com.saurav.pixelmusic.ui.liquidglass.isLiquidGlassActive
 
 import android.net.Uri
 import androidx.activity.compose.BackHandler
@@ -394,9 +401,14 @@ private fun CreatePlaylistContent(
                 },
                 navigationIcon = {
                     FilledIconButton(
-                        modifier = Modifier.padding(start = 6.dp),
+                        modifier = Modifier
+                            .padding(start = 6.dp)
+                            .astryxGlassPill(
+                                role = AstryxGlassSurfaceRole.Popover,
+                                elevation = AstryxGlassElevation.Med
+                            ),
                         colors = IconButtonDefaults.iconButtonColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                            containerColor = glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainerLowest),
                             contentColor = MaterialTheme.colorScheme.onSurface
                         ),
                         onClick = {
@@ -644,7 +656,8 @@ private fun CreatePlaylistContent(
                 }
             }
         },
-        containerColor = MaterialTheme.colorScheme.surface
+        modifier = if (isLiquidGlassActive()) Modifier.astryxGlassCanvas() else Modifier,
+        containerColor = glassSurfaceColor(MaterialTheme.colorScheme.surface)
     ) { paddingValues ->
         AnimatedContent(
             targetState = currentStep,
@@ -830,9 +843,14 @@ fun EditPlaylistContent(
                 },
                 navigationIcon = {
                     FilledIconButton(
-                        modifier = Modifier.padding(start = 6.dp),
+                        modifier = Modifier
+                            .padding(start = 6.dp)
+                            .astryxGlassPill(
+                                role = AstryxGlassSurfaceRole.Popover,
+                                elevation = AstryxGlassElevation.Med
+                            ),
                         colors = IconButtonDefaults.iconButtonColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                            containerColor = glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainerLowest),
                             contentColor = MaterialTheme.colorScheme.onSurface
                         ),
                         onClick = onDismiss
@@ -892,7 +910,8 @@ fun EditPlaylistContent(
                 )
             }
         },
-        containerColor = MaterialTheme.colorScheme.surface
+        modifier = if (isLiquidGlassActive()) Modifier.astryxGlassCanvas() else Modifier,
+        containerColor = glassSurfaceColor(MaterialTheme.colorScheme.surface)
     ) { paddingValues ->
          PlaylistFormContent(
              modifier = Modifier.padding(top = paddingValues.calculateTopPadding()),
@@ -1880,12 +1899,19 @@ fun ShapeParameterCard(
     valueDisplay: (Float) -> String,
     steps: Int = 0
 ) {
+    val paramShape = RoundedCornerShape(16.dp)
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .astryxGlassSurface(
+                shape = paramShape,
+                role = AstryxGlassSurfaceRole.Card,
+                elevation = AstryxGlassElevation.Low
+            ),
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+            containerColor = glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainerLow)
         ),
-        shape = RoundedCornerShape(16.dp)
+        shape = paramShape
     ) {
         Column(
             modifier = Modifier.padding(16.dp),

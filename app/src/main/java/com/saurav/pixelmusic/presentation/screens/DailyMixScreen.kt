@@ -98,6 +98,12 @@ import com.saurav.pixelmusic.presentation.viewmodel.MainViewModel
 import com.saurav.pixelmusic.presentation.viewmodel.PlayerViewModel
 import com.saurav.pixelmusic.presentation.viewmodel.PlaylistViewModel
 import com.saurav.pixelmusic.utils.formatDuration
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassElevation
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassSurfaceRole
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassCanvas
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassPill
+import com.saurav.pixelmusic.ui.liquidglass.glassSurfaceColor
+import com.saurav.pixelmusic.ui.liquidglass.isLiquidGlassActive
 import com.saurav.pixelmusic.utils.shapes.RoundedStarShape
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -264,11 +270,15 @@ fun DailyMixScreen(
     }
 
 
+    val isGlass = isLiquidGlassActive()
     val dailyMixGlassState = rememberGlassState()
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(backgroundBrush)
+            .then(
+                if (isGlass) Modifier.astryxGlassCanvas()
+                else Modifier.background(backgroundBrush)
+            )
     ) {
         if (dailyMixSongs.isEmpty()) {
             Box(
@@ -512,12 +522,16 @@ fun DailyMixScreen(
         FilledIconButton(
             onClick = { navController.popBackStack() },
             colors = IconButtonDefaults.filledIconButtonColors(
-                containerColor = MaterialTheme.colorScheme.surface,
+                containerColor = glassSurfaceColor(MaterialTheme.colorScheme.surface),
                 contentColor = MaterialTheme.colorScheme.onSurface
             ),
             modifier = Modifier
                 .statusBarsPadding()
                 .padding(start = 10.dp, top = 8.dp)
+                .astryxGlassPill(
+                    role = AstryxGlassSurfaceRole.Popover,
+                    elevation = AstryxGlassElevation.Med
+                )
                 .clip(CircleShape)
         ) {
             Icon(

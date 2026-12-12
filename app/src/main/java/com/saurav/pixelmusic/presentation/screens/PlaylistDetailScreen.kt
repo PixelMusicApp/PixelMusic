@@ -139,6 +139,10 @@ import com.saurav.pixelmusic.presentation.viewmodel.PlaylistViewModel
 import com.saurav.pixelmusic.presentation.viewmodel.PlaylistViewModel.Companion.FOLDER_PLAYLIST_PREFIX
 import com.saurav.pixelmusic.presentation.utils.LocalAppHapticsConfig
 import com.saurav.pixelmusic.presentation.utils.performAppCompatHapticFeedback
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassElevation
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassSurfaceRole
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassPill
+import com.saurav.pixelmusic.ui.liquidglass.glassSurfaceColor
 import com.saurav.pixelmusic.ui.theme.GoogleSansRounded
 import com.saurav.pixelmusic.presentation.viewmodel.PlaylistSongsOrderMode
 import com.saurav.pixelmusic.utils.formatSongCount
@@ -795,9 +799,14 @@ fun PlaylistDetailScreen(
         ) {
             CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) {
                 FilledTonalIconButton(
-                    modifier = Modifier.size(42.dp),
+                    modifier = Modifier
+                        .size(42.dp)
+                        .astryxGlassPill(
+                            role = AstryxGlassSurfaceRole.Popover,
+                            elevation = AstryxGlassElevation.Med
+                        ),
                     colors = IconButtonDefaults.filledIconButtonColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.82f),
+                        containerColor = glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.82f)),
                         contentColor = MaterialTheme.colorScheme.onSurface
                     ),
                     onClick = onBackClick
@@ -813,9 +822,14 @@ fun PlaylistDetailScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         FilledTonalIconButton(
-                            modifier = Modifier.size(42.dp),
+                            modifier = Modifier
+                                .size(42.dp)
+                                .astryxGlassPill(
+                                    role = AstryxGlassSurfaceRole.Popover,
+                                    elevation = AstryxGlassElevation.Med
+                                ),
                             colors = IconButtonDefaults.filledIconButtonColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.82f),
+                                containerColor = glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.82f)),
                                 contentColor = MaterialTheme.colorScheme.onSurface
                             ),
                             onClick = { playerViewModel.showSortingSheet() }
@@ -826,9 +840,14 @@ fun PlaylistDetailScreen(
                             )
                         }
                         FilledTonalIconButton(
-                            modifier = Modifier.size(42.dp),
+                            modifier = Modifier
+                                .size(42.dp)
+                                .astryxGlassPill(
+                                    role = AstryxGlassSurfaceRole.Popover,
+                                    elevation = AstryxGlassElevation.Med
+                                ),
                             colors = IconButtonDefaults.filledIconButtonColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.82f),
+                                containerColor = glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.82f)),
                                 contentColor = MaterialTheme.colorScheme.onSurface
                             ),
                             onClick = { showPlaylistOptionsSheet = true }

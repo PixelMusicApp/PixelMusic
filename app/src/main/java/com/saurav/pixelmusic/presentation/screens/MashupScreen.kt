@@ -24,6 +24,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.remember
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassElevation
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassSurfaceRole
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassCanvas
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassSurface
+import com.saurav.pixelmusic.ui.liquidglass.glassSurfaceColor
+import com.saurav.pixelmusic.ui.liquidglass.isLiquidGlassActive
 import com.saurav.pixelmusic.ui.modifiers.scrollMotionBlur
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
@@ -77,7 +83,10 @@ fun MashupScreen(
     val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden)
     val scope = rememberCoroutineScope()
 
+    val isGlass = isLiquidGlassActive()
     Scaffold(
+        modifier = if (isGlass) Modifier.astryxGlassCanvas() else Modifier,
+        containerColor = glassSurfaceColor(MaterialTheme.colorScheme.background),
         topBar = {
             Box {
                 ProgressiveHeaderBackdrop(
@@ -185,10 +194,19 @@ private fun DeckUi(
     onSpeedChange: (Float) -> Unit,
     onNudge: (Long) -> Unit
 ) {
+    val isGlass = isLiquidGlassActive()
+    val deckShape = MaterialTheme.shapes.large
     Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
-        elevation = CardDefaults.cardElevation(4.dp)
+        modifier = Modifier
+            .fillMaxWidth()
+            .astryxGlassSurface(
+                shape = deckShape,
+                role = AstryxGlassSurfaceRole.Card,
+                elevation = AstryxGlassElevation.Med
+            ),
+        shape = deckShape,
+        colors = CardDefaults.cardColors(containerColor = glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainerLow)),
+        elevation = CardDefaults.cardElevation(if (isGlass) 0.dp else 4.dp)
     ) {
         Box(contentAlignment = Alignment.Center) {
             Column(modifier = Modifier.padding(12.dp)) {

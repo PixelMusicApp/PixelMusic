@@ -4,6 +4,9 @@ import com.saurav.pixelmusic.presentation.components.expressiveTapColorWave
 
 import androidx.compose.ui.graphics.Color
 import com.saurav.pixelmusic.ui.blur.ProgressiveHeaderBackdrop
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassCanvas
+import com.saurav.pixelmusic.ui.liquidglass.glassSurfaceColor
+import com.saurav.pixelmusic.ui.liquidglass.isLiquidGlassActive
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -102,7 +105,10 @@ fun ArtistSongsAllScreen(
         }
     }
 
+    val isGlass = isLiquidGlassActive()
     Scaffold(
+        modifier = if (isGlass) Modifier.astryxGlassCanvas() else Modifier,
+        containerColor = glassSurfaceColor(MaterialTheme.colorScheme.background),
         topBar = {
             Box {
                 ProgressiveHeaderBackdrop(

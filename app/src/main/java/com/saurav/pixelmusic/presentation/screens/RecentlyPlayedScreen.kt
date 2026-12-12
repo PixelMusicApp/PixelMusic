@@ -5,6 +5,13 @@ import com.saurav.pixelmusic.presentation.components.expressiveTapColorWave
 import com.saurav.pixelmusic.ui.blur.ProgressiveStatusBarHeaderBackdrop
 
 import com.saurav.pixelmusic.presentation.navigation.navigateSafely
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassElevation
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassSurfaceRole
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassCanvas
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassPill
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassSurface
+import com.saurav.pixelmusic.ui.liquidglass.glassSurfaceColor
+import com.saurav.pixelmusic.ui.liquidglass.isLiquidGlassActive
 
 import android.content.res.Configuration
 import android.os.Trace
@@ -234,10 +241,14 @@ fun RecentlyPlayedScreen(
         )
     }
 
+    val isGlass = isLiquidGlassActive()
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(backgroundBrush)
+            .then(
+                if (isGlass) Modifier.astryxGlassCanvas()
+                else Modifier.background(backgroundBrush)
+            )
     ) {
         val isLoaded = if (playerViewModel.editionHooks.hasYoutubeLoginCookie()) ytHistorySongs != null && recentlyPlayedSourceSongs != null else recentlyPlayedSourceSongs != null
         if (!isLoaded) {
@@ -481,12 +492,16 @@ fun RecentlyPlayedScreen(
         FilledIconButton(
             onClick = { navController.popBackStack() },
             colors = IconButtonDefaults.filledIconButtonColors(
-                containerColor = MaterialTheme.colorScheme.surface,
+                containerColor = glassSurfaceColor(MaterialTheme.colorScheme.surface),
                 contentColor = MaterialTheme.colorScheme.onSurface
             ),
             modifier = Modifier
                 .statusBarsPadding()
                 .padding(start = 10.dp, top = 8.dp)
+                .astryxGlassPill(
+                    role = AstryxGlassSurfaceRole.Popover,
+                    elevation = AstryxGlassElevation.Med
+                )
                 .clip(CircleShape)
         ) {
             Icon(
@@ -718,18 +733,25 @@ private fun RecentlyPlayedTimestampDivider(
                     )
                 )
         )
+        val pillShape = AbsoluteSmoothCornerShape(
+            cornerRadiusTL = 22.dp,
+            smoothnessAsPercentTR = 60,
+            cornerRadiusTR = 22.dp,
+            smoothnessAsPercentBR = 60,
+            cornerRadiusBL = 22.dp,
+            smoothnessAsPercentBL = 60,
+            cornerRadiusBR = 22.dp,
+            smoothnessAsPercentTL = 60
+        )
         Surface(
-            color = chipContainer,
-            shape = AbsoluteSmoothCornerShape(
-                cornerRadiusTL = 22.dp,
-                smoothnessAsPercentTR = 60,
-                cornerRadiusTR = 22.dp,
-                smoothnessAsPercentBR = 60,
-                cornerRadiusBL = 22.dp,
-                smoothnessAsPercentBL = 60,
-                cornerRadiusBR = 22.dp,
-                smoothnessAsPercentTL = 60
-            )
+            color = glassSurfaceColor(chipContainer),
+            modifier = Modifier.astryxGlassSurface(
+                shape = pillShape,
+                role = AstryxGlassSurfaceRole.SubtleChip,
+                elevation = AstryxGlassElevation.Low,
+                tintColor = chipContainer
+            ),
+            shape = pillShape
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),

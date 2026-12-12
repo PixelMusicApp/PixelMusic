@@ -33,6 +33,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassElevation
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassSurfaceRole
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassCanvas
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassSurface
+import com.saurav.pixelmusic.ui.liquidglass.glassSurfaceColor
+import com.saurav.pixelmusic.ui.liquidglass.isLiquidGlassActive
 import com.saurav.pixelmusic.ui.modifiers.scrollMotionBlur
 
 
@@ -87,7 +93,10 @@ fun ArtistAlbumsAllScreen(
 
     val title = if (type == "singles") "Singles & EPs" else "Albums"
 
+    val isGlass = isLiquidGlassActive()
     Scaffold(
+        modifier = if (isGlass) Modifier.astryxGlassCanvas() else Modifier,
+        containerColor = glassSurfaceColor(MaterialTheme.colorScheme.background),
         topBar = {
             Box {
                 ProgressiveHeaderBackdrop(
@@ -224,13 +233,19 @@ private fun AlbumGridCard(
     section: ArtistAlbumSection,
     onClick: () -> Unit
 ) {
+    val cardShape = AbsoluteSmoothCornerShape(16.dp, 60)
     Card(
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+            containerColor = glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainerLow)
         ),
-        shape = AbsoluteSmoothCornerShape(16.dp, 60),
+        shape = cardShape,
         modifier = Modifier
             .fillMaxWidth()
+            .astryxGlassSurface(
+                shape = cardShape,
+                role = AstryxGlassSurfaceRole.Card,
+                elevation = AstryxGlassElevation.Low
+            )
             .clickable(onClick = onClick)
     ) {
         Column(

@@ -85,6 +85,12 @@ import com.saurav.pixelmusic.presentation.viewmodel.ArtistAlbumSection
 import com.saurav.pixelmusic.presentation.viewmodel.PlayerViewModel
 import com.saurav.pixelmusic.presentation.viewmodel.PlaylistViewModel
 import com.saurav.pixelmusic.utils.formatSongCount
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassElevation
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassSurfaceRole
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassPill
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassSurface
+import com.saurav.pixelmusic.ui.liquidglass.glassSurfaceColor
+import com.saurav.pixelmusic.ui.liquidglass.isLiquidGlassActive
 import com.saurav.pixelmusic.utils.shapes.RoundedStarShape
 import kotlinx.coroutines.launch
 import com.saurav.pixelmusic.presentation.components.subcomps.EnhancedSongListItem
@@ -1007,13 +1013,19 @@ private fun ArtistAlbumCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val albumCardShape = AbsoluteSmoothCornerShape(16.dp, 60)
     Card(
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.6f)
+            containerColor = glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.6f))
         ),
-        shape = AbsoluteSmoothCornerShape(16.dp, 60),
+        shape = albumCardShape,
         modifier = modifier
             .width(140.dp)
+            .astryxGlassSurface(
+                shape = albumCardShape,
+                role = AstryxGlassSurfaceRole.Card,
+                elevation = AstryxGlassElevation.Low
+            )
             .clickable(onClick = onClick)
     ) {
         Column(
@@ -1082,10 +1094,21 @@ private fun CollapsibleAlbumSectionHeader(
         AbsoluteSmoothCornerShape(24.dp, 60)
     }
 
+    val isGlass = isLiquidGlassActive()
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .background(containerColor, shape)
+            .then(
+                if (isGlass) {
+                    Modifier.astryxGlassSurface(
+                        shape = shape,
+                        role = AstryxGlassSurfaceRole.Card,
+                        elevation = AstryxGlassElevation.Low
+                    )
+                } else {
+                    Modifier.background(containerColor, shape)
+                }
+            )
     ) {
         Row(
             modifier = Modifier
@@ -1303,13 +1326,18 @@ private fun SharedArtistTopBarProbe(
                 .align(Alignment.TopCenter)
         )
 
+        val isGlassTopBar = isLiquidGlassActive()
         CollapsibleCommonTopBar(
             title = artist.name,
             subtitle = formatSongCount(songsCount),
             collapseFraction = collapseFraction,
             headerHeight = headerHeight,
             onBackClick = onBackPressed,
-            containerColor = surfaceColor.copy(alpha = solidAlpha),
+            containerColor = if (isGlassTopBar) {
+                MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f * solidAlpha)
+            } else {
+                surfaceColor.copy(alpha = solidAlpha)
+            },
             collapsedTitleStartPadding = 68.dp,
             expandedTitleStartPadding = 24.dp,
             collapsedTitleEndPadding = 88.dp,
@@ -1534,9 +1562,15 @@ private fun CustomCollapsingTopBar(
                     .statusBarsPadding()
             ) {
                 FilledIconButton(
-                    modifier = Modifier.align(Alignment.TopStart).padding(start = 12.dp, top = 4.dp),
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(start = 12.dp, top = 4.dp)
+                        .astryxGlassPill(
+                            role = AstryxGlassSurfaceRole.Popover,
+                            elevation = AstryxGlassElevation.Med
+                        ),
                     onClick = onBackPressed,
-                    colors = IconButtonDefaults.filledIconButtonColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+                    colors = IconButtonDefaults.filledIconButtonColors(containerColor = glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainerLow))
                 ) {
                     Icon(imageVector = Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.auth_cd_back))
                 }

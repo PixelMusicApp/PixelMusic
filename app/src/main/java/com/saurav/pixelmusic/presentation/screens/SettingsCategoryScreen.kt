@@ -190,6 +190,7 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassElevation
 import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassSurfaceRole
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassCanvas
 import com.saurav.pixelmusic.ui.liquidglass.astryxGlassSurface
 import com.saurav.pixelmusic.ui.liquidglass.glassContainerShape
 import com.saurav.pixelmusic.ui.liquidglass.glassSurfaceColor
@@ -3373,12 +3374,15 @@ private fun BackupSectionSelectionDialog(
                 ),
                 label = "backup_section_dialog"
             ) {
+                val dialogGlass = isLiquidGlassActive()
                 Surface(
-                    modifier = Modifier.fillMaxSize(),
-                    color = MaterialTheme.colorScheme.surfaceContainerLowest
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(if (dialogGlass) Modifier.astryxGlassCanvas() else Modifier),
+                    color = glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainerLowest)
                 ) {
                     Scaffold(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                        containerColor = glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainerLowest),
                         contentWindowInsets = WindowInsets.systemBars,
                         topBar = {
                             Box {
@@ -3985,12 +3989,15 @@ private fun ImportFileSelectionDialog(
                 exit = slideOutVertically(targetOffsetY = { it / 6 }) + fadeOut(animationSpec = tween(200)),
                 label = "import_file_selection_dialog"
             ) {
+                val importGlass = isLiquidGlassActive()
                 Surface(
-                    modifier = Modifier.fillMaxSize(),
-                    color = MaterialTheme.colorScheme.surfaceContainerLowest
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(if (importGlass) Modifier.astryxGlassCanvas() else Modifier),
+                    color = glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainerLowest)
                 ) {
                     Scaffold(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                        containerColor = glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainerLowest),
                         contentWindowInsets = WindowInsets.systemBars,
                         topBar = {
                             Box {

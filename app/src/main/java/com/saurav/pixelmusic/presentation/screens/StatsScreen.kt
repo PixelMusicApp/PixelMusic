@@ -156,6 +156,13 @@ import androidx.compose.ui.unit.sp
 import androidx.annotation.StringRes
 import androidx.compose.ui.res.stringResource
 import com.saurav.pixelmusic.presentation.stats.displayNameRes
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassElevation
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassSurfaceRole
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassCanvas
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassPill
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassSurface
+import com.saurav.pixelmusic.ui.liquidglass.glassSurfaceColor
+import com.saurav.pixelmusic.ui.liquidglass.isLiquidGlassActive
 
 private const val PULL_TO_REFRESH_MIN_DURATION_MS = 3500L
 
@@ -311,10 +318,14 @@ fun StatsScreen(
             )
         }
     ) {
+        val isGlass = isLiquidGlassActive()
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(MaterialTheme.colorScheme.surface)
+                .then(
+                    if (isGlass) Modifier.astryxGlassCanvas()
+                    else Modifier.background(MaterialTheme.colorScheme.surface)
+                )
                 .nestedScroll(nestedScrollConnection)
         ) {
             if (uiState.isLoading && summary == null) {
@@ -449,13 +460,27 @@ fun StatsScreen(
                     .zIndex(5f)
             ) {
                 val solidAlpha = (collapseFraction * 2f).coerceIn(0f, 1f)
-                val backgroundColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = solidAlpha)
+                val backgroundColor = if (isGlass) {
+                    MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.62f * solidAlpha)
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = solidAlpha)
+                }
 
                 val headerShape = RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp)
                 Column(
                     modifier = Modifier
                         .clip(headerShape)
-                        .background(backgroundColor, headerShape)
+                        .then(
+                            if (isGlass && solidAlpha > 0.05f) {
+                                Modifier.astryxGlassSurface(
+                                    shape = headerShape,
+                                    role = AstryxGlassSurfaceRole.Popover,
+                                    elevation = AstryxGlassElevation.Med
+                                )
+                            } else {
+                                Modifier.background(backgroundColor, headerShape)
+                            }
+                        )
                         .padding(bottom = 12.dp)
                 ) {
                     CollapsibleCommonTopBar(
@@ -467,11 +492,15 @@ fun StatsScreen(
                         actions = {
                             FilledIconButton(
                                 modifier = Modifier
-                                    .padding(end = 12.dp),
+                                    .padding(end = 12.dp)
+                                    .astryxGlassPill(
+                                        role = AstryxGlassSurfaceRole.Popover,
+                                        elevation = AstryxGlassElevation.Low
+                                    ),
                                 onClick = statsViewModel::requestStatsRefresh,
                                 enabled = !uiState.isLoading && !uiState.isRefreshing && !isPullRefreshAnimating,
                                 colors = IconButtonDefaults.filledIconButtonColors(
-                                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    containerColor = glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainerLow),
                                     contentColor = MaterialTheme.colorScheme.onSurface
                                 )
                             ) {
@@ -548,8 +577,14 @@ private fun StatsHeroSection(
                     val sign = if (delta >= 0) "+" else ""
                     Surface(
                         shape = CircleShape,
-                        color = MaterialTheme.colorScheme.secondaryContainer,
-                        modifier = Modifier.weight(1f)
+                        color = glassSurfaceColor(MaterialTheme.colorScheme.secondaryContainer),
+                        modifier = Modifier
+                            .weight(1f)
+                            .astryxGlassPill(
+                                role = AstryxGlassSurfaceRole.AccentCard,
+                                elevation = AstryxGlassElevation.Low,
+                                tintColor = MaterialTheme.colorScheme.secondaryContainer
+                            )
                     ) {
                         Text(
                             text = "$sign$delta% vs prior",
@@ -563,8 +598,13 @@ private fun StatsHeroSection(
                 }
                 Surface(
                     shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    modifier = Modifier.weight(1f)
+                    color = glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainerHigh),
+                    modifier = Modifier
+                        .weight(1f)
+                        .astryxGlassPill(
+                            role = AstryxGlassSurfaceRole.SubtleChip,
+                            elevation = AstryxGlassElevation.Low
+                        )
                 ) {
                     Text(
                         text = "Streak: ${summary.currentStreakDays}d (Best ${summary.longestStreakDays}d)",
@@ -600,9 +640,16 @@ private fun WrappedEntryBannerCard(
     }
     Card(
         onClick = onClick,
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .astryxGlassSurface(
+                shape = shape,
+                role = AstryxGlassSurfaceRole.AccentCard,
+                elevation = AstryxGlassElevation.Med,
+                tintColor = MaterialTheme.colorScheme.tertiaryContainer
+            ),
         shape = shape,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
+        colors = CardDefaults.cardColors(containerColor = glassSurfaceColor(MaterialTheme.colorScheme.tertiaryContainer)),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
         Row(
@@ -686,10 +733,17 @@ private fun DailyRhythmCard(
         revealed = true
     }
 
+    val rhythmShape = RoundedCornerShape(30.dp)
     Card(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(30.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)
+        modifier = modifier
+            .fillMaxWidth()
+            .astryxGlassSurface(
+                shape = rhythmShape,
+                role = AstryxGlassSurfaceRole.Card,
+                elevation = AstryxGlassElevation.Med
+            ),
+        shape = rhythmShape,
+        colors = CardDefaults.cardColors(containerColor = glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainerHigh))
     ) {
         Column(
             modifier = Modifier.padding(20.dp),
@@ -797,10 +851,17 @@ private fun DiscoveryVsRepeatCard(
         animationSpec = tween(durationMillis = 900, easing = FastOutSlowInEasing),
         label = "discovery_ratio"
     )
+    val discoveryShape = RoundedCornerShape(28.dp)
     Card(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(28.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)
+        modifier = modifier
+            .fillMaxWidth()
+            .astryxGlassSurface(
+                shape = discoveryShape,
+                role = AstryxGlassSurfaceRole.Card,
+                elevation = AstryxGlassElevation.Med
+            ),
+        shape = discoveryShape,
+        colors = CardDefaults.cardColors(containerColor = glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainerHigh))
     ) {
         Column(
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 20.dp),
@@ -872,10 +933,18 @@ private fun HeroCard(
     contentColor: Color,
     modifier: Modifier = Modifier
 ) {
+    val heroShape = RoundedCornerShape(24.dp)
+    val isGlass = isLiquidGlassActive()
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(24.dp))
-            .background(containerColor)
+            .astryxGlassSurface(
+                shape = heroShape,
+                role = AstryxGlassSurfaceRole.AccentCard,
+                elevation = AstryxGlassElevation.Med,
+                tintColor = containerColor
+            )
+            .clip(heroShape)
+            .then(if (isGlass) Modifier else Modifier.background(containerColor))
             .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
@@ -912,11 +981,18 @@ private fun StatsEmptyState(
     subtitle: String,
     modifier: Modifier = Modifier
 ) {
+    val emptyShape = RoundedCornerShape(28.dp)
+    val isGlass = isLiquidGlassActive()
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(28.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainer),
+            .astryxGlassSurface(
+                shape = emptyShape,
+                role = AstryxGlassSurfaceRole.Card,
+                elevation = AstryxGlassElevation.Low
+            )
+            .clip(emptyShape)
+            .then(if (isGlass) Modifier else Modifier.background(MaterialTheme.colorScheme.surfaceContainer)),
         contentAlignment = Alignment.Center
     ) {
         Column(
@@ -1141,10 +1217,17 @@ private fun ListeningHabitsCard(
     summary: PlaybackStatsRepository.PlaybackStatsSummary?,
     modifier: Modifier = Modifier
 ) {
+    val habitsShape = RoundedCornerShape(28.dp)
     Card(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(28.dp), // Consistent with Hero
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+        modifier = modifier
+            .fillMaxWidth()
+            .astryxGlassSurface(
+                shape = habitsShape,
+                role = AstryxGlassSurfaceRole.Card,
+                elevation = AstryxGlassElevation.Med
+            ),
+        shape = habitsShape,
+        colors = CardDefaults.cardColors(containerColor = glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainer))
     ) {
         Column(
             modifier = Modifier.padding(horizontal = 24.dp, vertical = 24.dp),
@@ -1246,10 +1329,17 @@ private fun HabitGridTile(
     value: String,
     modifier: Modifier = Modifier
 ) {
+    val tileShape = RoundedCornerShape(22.dp)
     Surface(
-        modifier = modifier.defaultMinSize(minHeight = 112.dp),
-        shape = RoundedCornerShape(22.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLowest
+        modifier = modifier
+            .defaultMinSize(minHeight = 112.dp)
+            .astryxGlassSurface(
+                shape = tileShape,
+                role = AstryxGlassSurfaceRole.SubtleChip,
+                elevation = AstryxGlassElevation.Low
+            ),
+        shape = tileShape,
+        color = glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainerLowest)
     ) {
         Column(
             modifier = Modifier
@@ -1562,9 +1652,16 @@ private fun ListeningTimelineSection(
                 StatsTimeRange.MONTH, StatsTimeRange.YEAR -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.42f)
                 StatsTimeRange.ALL -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.40f)
             }
+            val timelineShape = RoundedCornerShape(28.dp)
             Card(
-                shape = RoundedCornerShape(28.dp),
-                colors = CardDefaults.cardColors(containerColor = cardColor)
+                modifier = Modifier.astryxGlassSurface(
+                    shape = timelineShape,
+                    role = AstryxGlassSurfaceRole.AccentCard,
+                    elevation = AstryxGlassElevation.Med,
+                    tintColor = cardColor
+                ),
+                shape = timelineShape,
+                colors = CardDefaults.cardColors(containerColor = glassSurfaceColor(cardColor))
             ) {
                 Column(
                     modifier = Modifier.padding(horizontal = 0.dp, vertical = 20.dp),
@@ -1776,10 +1873,18 @@ private fun CategoryMetricsSection(
                     subtitle = stringResource(R.string.presentation_batch_g_stats_empty_no_category_subtitle)
                 )
             } else {
+                val catCardShape = RoundedCornerShape(28.dp)
                 Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(28.dp),
-                    colors = CardDefaults.cardColors(containerColor = activePalette.containerColor)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .astryxGlassSurface(
+                            shape = catCardShape,
+                            role = AstryxGlassSurfaceRole.AccentCard,
+                            elevation = AstryxGlassElevation.Med,
+                            tintColor = activePalette.containerColor
+                        ),
+                    shape = catCardShape,
+                    colors = CardDefaults.cardColors(containerColor = glassSurfaceColor(activePalette.containerColor))
                 ) {
                     Column(
                         modifier = Modifier.padding(20.dp),

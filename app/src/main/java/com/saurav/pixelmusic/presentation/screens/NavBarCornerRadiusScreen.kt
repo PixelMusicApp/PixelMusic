@@ -2,6 +2,13 @@ package com.saurav.pixelmusic.presentation.screens
 
 import androidx.compose.ui.graphics.Color
 import com.saurav.pixelmusic.ui.blur.ProgressiveHeaderBackdrop
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassElevation
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassSurfaceRole
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassCanvas
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassPill
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassSurface
+import com.saurav.pixelmusic.ui.liquidglass.glassSurfaceColor
+import com.saurav.pixelmusic.ui.liquidglass.isLiquidGlassActive
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -120,7 +127,10 @@ fun NavBarCornerRadiusContent(
         hasBeenAdjusted = sliderValue != DEFAULT_NAV_BAR_CORNER_RADIUS
     }
 
+    val isGlass = isLiquidGlassActive()
     Scaffold(
+        modifier = if (isGlass) Modifier.astryxGlassCanvas() else Modifier,
+        containerColor = glassSurfaceColor(MaterialTheme.colorScheme.background),
         topBar = {
             Box {
                 ProgressiveHeaderBackdrop(
@@ -133,11 +143,15 @@ fun NavBarCornerRadiusContent(
                     FilledIconButton(
                         modifier =
                             Modifier
-                                .padding(start = 12.dp, top = 4.dp), 
+                                .padding(start = 12.dp, top = 4.dp)
+                                .astryxGlassPill(
+                                    role = AstryxGlassSurfaceRole.Popover,
+                                    elevation = AstryxGlassElevation.Med
+                                ),
                         onClick = onBack,
                         colors =
                             IconButtonDefaults.filledIconButtonColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                                containerColor = glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainerLow)
                             )
                     ) {
                         Icon(painterResource(R.drawable.rounded_arrow_back_24), contentDescription = stringResource(R.string.auth_cd_back), tint = MaterialTheme.colorScheme.onSurface)
@@ -175,7 +189,7 @@ fun NavBarCornerRadiusContent(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background)
+                .then(if (isGlass) Modifier else Modifier.background(MaterialTheme.colorScheme.background))
                 .padding(top = paddingValues.calculateTopPadding())
                 .padding(bottom = if (isFullWidth) 0.dp else paddingValues.calculateBottomPadding())
         ) {
@@ -217,15 +231,21 @@ fun NavBarCornerRadiusContent(
             ) {
                 
                 // Controls
+                val cardShape = RoundedCornerShape(24.dp)
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp)
-                        .padding(bottom = 32.dp),
+                        .padding(bottom = 32.dp)
+                        .astryxGlassSurface(
+                            shape = cardShape,
+                            role = AstryxGlassSurfaceRole.Card,
+                            elevation = AstryxGlassElevation.Med
+                        ),
                     colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                        containerColor = glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainerLow)
                     ),
-                    shape = RoundedCornerShape(24.dp)
+                    shape = cardShape
                 ) {
                     Column(
                         modifier = Modifier.padding(14.dp),
