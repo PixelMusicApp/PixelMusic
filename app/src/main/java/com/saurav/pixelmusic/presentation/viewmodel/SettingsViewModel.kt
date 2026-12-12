@@ -1456,6 +1456,66 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
+    val liquidGlassConfig: StateFlow<com.saurav.pixelmusic.ui.liquidglass.GlassEffectConfig> =
+        userPreferencesRepository.liquidGlassConfigFlow
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000),
+                initialValue = com.saurav.pixelmusic.ui.liquidglass.GlassEffectConfig()
+            )
+
+    fun setLiquidGlassEnabled(enabled: Boolean) {
+        viewModelScope.launch { userPreferencesRepository.setLiquidGlassEnabled(enabled) }
+    }
+
+    fun setLiquidGlassNavBarEnabled(enabled: Boolean) {
+        viewModelScope.launch { userPreferencesRepository.setLiquidGlassNavBarEnabled(enabled) }
+    }
+
+    fun setLiquidGlassMiniPlayerEnabled(enabled: Boolean) {
+        viewModelScope.launch { userPreferencesRepository.setLiquidGlassMiniPlayerEnabled(enabled) }
+    }
+
+    fun setLiquidGlassSidePanelEnabled(enabled: Boolean) {
+        viewModelScope.launch { userPreferencesRepository.setLiquidGlassSidePanelEnabled(enabled) }
+    }
+
+    fun setLiquidGlassStyle(style: com.saurav.pixelmusic.ui.liquidglass.GlassStyle) {
+        viewModelScope.launch { userPreferencesRepository.setLiquidGlassStyle(style) }
+    }
+
+    fun setLiquidGlassBlurRadius(value: Float) {
+        viewModelScope.launch { userPreferencesRepository.setLiquidGlassBlurRadius(value) }
+    }
+
+    fun setLiquidGlassVibrancy(value: Float) {
+        viewModelScope.launch { userPreferencesRepository.setLiquidGlassVibrancy(value) }
+    }
+
+    fun setLiquidGlassLensHeight(value: Float) {
+        viewModelScope.launch { userPreferencesRepository.setLiquidGlassLensHeight(value) }
+    }
+
+    fun setLiquidGlassLensAmount(value: Float) {
+        viewModelScope.launch { userPreferencesRepository.setLiquidGlassLensAmount(value) }
+    }
+
+    fun setLiquidGlassSurfaceOpacity(value: Float) {
+        viewModelScope.launch { userPreferencesRepository.setLiquidGlassSurfaceOpacity(value) }
+    }
+
+    fun setLiquidGlassChromaticAberration(enabled: Boolean) {
+        viewModelScope.launch { userPreferencesRepository.setLiquidGlassChromaticAberration(enabled) }
+    }
+
+    fun setLiquidGlassDepthEffect(enabled: Boolean) {
+        viewModelScope.launch { userPreferencesRepository.setLiquidGlassDepthEffect(enabled) }
+    }
+
+    fun resetLiquidGlassDefaults() {
+        viewModelScope.launch { userPreferencesRepository.resetLiquidGlassDefaults() }
+    }
+
     fun setLibraryNavigationMode(mode: String) {
         viewModelScope.launch {
             userPreferencesRepository.setLibraryNavigationMode(mode)

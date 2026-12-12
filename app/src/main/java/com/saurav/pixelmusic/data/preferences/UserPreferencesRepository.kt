@@ -493,6 +493,20 @@ constructor(
         val HAPTICS_ENABLED = booleanPreferencesKey("haptics_enabled")
         val IMMERSIVE_LYRICS_ENABLED = booleanPreferencesKey("immersive_lyrics_enabled")
         val IMMERSIVE_LYRICS_TIMEOUT = longPreferencesKey("immersive_lyrics_timeout")
+
+        // Liquid Glass (Convx port)
+        val LIQUID_GLASS_ENABLED = booleanPreferencesKey("liquid_glass_enabled")
+        val LIQUID_GLASS_NAV_BAR_ENABLED = booleanPreferencesKey("liquid_glass_nav_bar_enabled")
+        val LIQUID_GLASS_MINI_PLAYER_ENABLED = booleanPreferencesKey("liquid_glass_mini_player_enabled")
+        val LIQUID_GLASS_SIDE_PANEL_ENABLED = booleanPreferencesKey("liquid_glass_side_panel_enabled")
+        val LIQUID_GLASS_STYLE = stringPreferencesKey("liquid_glass_style")
+        val LIQUID_GLASS_BLUR_RADIUS = androidx.datastore.preferences.core.floatPreferencesKey("liquid_glass_blur_radius")
+        val LIQUID_GLASS_VIBRANCY = androidx.datastore.preferences.core.floatPreferencesKey("liquid_glass_vibrancy")
+        val LIQUID_GLASS_LENS_HEIGHT = androidx.datastore.preferences.core.floatPreferencesKey("liquid_glass_lens_height")
+        val LIQUID_GLASS_LENS_AMOUNT = androidx.datastore.preferences.core.floatPreferencesKey("liquid_glass_lens_amount")
+        val LIQUID_GLASS_SURFACE_OPACITY = androidx.datastore.preferences.core.floatPreferencesKey("liquid_glass_surface_opacity")
+        val LIQUID_GLASS_CHROMATIC_ABERRATION = booleanPreferencesKey("liquid_glass_chromatic_aberration")
+        val LIQUID_GLASS_DEPTH_EFFECT = booleanPreferencesKey("liquid_glass_depth_effect")
         val USE_ANIMATED_LYRICS = booleanPreferencesKey("use_animated_lyrics")
         val ANIMATED_LYRICS_BLUR_ENABLED = booleanPreferencesKey("animated_lyrics_blur_enabled")
         val ANIMATED_LYRICS_BLUR_STRENGTH = androidx.datastore.preferences.core.floatPreferencesKey("animated_lyrics_blur_strength")
@@ -2082,6 +2096,96 @@ constructor(
     suspend fun setNavBarCompactMode(enabled: Boolean) {
         dataStore.edit { preferences ->
             preferences[PreferencesKeys.NAV_BAR_COMPACT_MODE] = enabled
+        }
+    }
+
+    val liquidGlassConfigFlow: Flow<com.saurav.pixelmusic.ui.liquidglass.GlassEffectConfig> =
+            dataStore.data.map { preferences ->
+                val styleName = preferences[PreferencesKeys.LIQUID_GLASS_STYLE]
+                val style = com.saurav.pixelmusic.ui.liquidglass.GlassStyle.entries
+                    .firstOrNull { it.name == styleName }
+                    ?: com.saurav.pixelmusic.ui.liquidglass.GlassStyle.LIQUID
+                com.saurav.pixelmusic.ui.liquidglass.GlassEffectConfig(
+                    globalEnabled = preferences[PreferencesKeys.LIQUID_GLASS_ENABLED] ?: false,
+                    navBarEnabled = preferences[PreferencesKeys.LIQUID_GLASS_NAV_BAR_ENABLED] ?: true,
+                    miniPlayerEnabled = preferences[PreferencesKeys.LIQUID_GLASS_MINI_PLAYER_ENABLED] ?: true,
+                    sidePanelEnabled = preferences[PreferencesKeys.LIQUID_GLASS_SIDE_PANEL_ENABLED] ?: true,
+                    style = style,
+                    blurRadius = preferences[PreferencesKeys.LIQUID_GLASS_BLUR_RADIUS]
+                        ?: com.saurav.pixelmusic.ui.liquidglass.tokens.ConvxDesignTokens.Glass.MiniPlayerBlurDp,
+                    vibrancy = preferences[PreferencesKeys.LIQUID_GLASS_VIBRANCY]
+                        ?: com.saurav.pixelmusic.ui.liquidglass.tokens.ConvxDesignTokens.Glass.MiniPlayerSaturation,
+                    lensHeight = preferences[PreferencesKeys.LIQUID_GLASS_LENS_HEIGHT]
+                        ?: com.saurav.pixelmusic.ui.liquidglass.tokens.ConvxDesignTokens.Glass.MiniPlayerLensHeight,
+                    lensAmount = preferences[PreferencesKeys.LIQUID_GLASS_LENS_AMOUNT]
+                        ?: com.saurav.pixelmusic.ui.liquidglass.tokens.ConvxDesignTokens.Glass.MiniPlayerLensAmount,
+                    surfaceOpacity = preferences[PreferencesKeys.LIQUID_GLASS_SURFACE_OPACITY] ?: 0.5f,
+                    chromaticAberration = preferences[PreferencesKeys.LIQUID_GLASS_CHROMATIC_ABERRATION] ?: false,
+                    depthEffect = preferences[PreferencesKeys.LIQUID_GLASS_DEPTH_EFFECT] ?: false,
+                )
+            }
+
+    suspend fun setLiquidGlassEnabled(enabled: Boolean) {
+        dataStore.edit { it[PreferencesKeys.LIQUID_GLASS_ENABLED] = enabled }
+    }
+
+    suspend fun setLiquidGlassNavBarEnabled(enabled: Boolean) {
+        dataStore.edit { it[PreferencesKeys.LIQUID_GLASS_NAV_BAR_ENABLED] = enabled }
+    }
+
+    suspend fun setLiquidGlassMiniPlayerEnabled(enabled: Boolean) {
+        dataStore.edit { it[PreferencesKeys.LIQUID_GLASS_MINI_PLAYER_ENABLED] = enabled }
+    }
+
+    suspend fun setLiquidGlassSidePanelEnabled(enabled: Boolean) {
+        dataStore.edit { it[PreferencesKeys.LIQUID_GLASS_SIDE_PANEL_ENABLED] = enabled }
+    }
+
+    suspend fun setLiquidGlassStyle(style: com.saurav.pixelmusic.ui.liquidglass.GlassStyle) {
+        dataStore.edit { it[PreferencesKeys.LIQUID_GLASS_STYLE] = style.name }
+    }
+
+    suspend fun setLiquidGlassBlurRadius(value: Float) {
+        dataStore.edit { it[PreferencesKeys.LIQUID_GLASS_BLUR_RADIUS] = value.coerceIn(0f, 12f) }
+    }
+
+    suspend fun setLiquidGlassVibrancy(value: Float) {
+        dataStore.edit { it[PreferencesKeys.LIQUID_GLASS_VIBRANCY] = value.coerceIn(0f, 2f) }
+    }
+
+    suspend fun setLiquidGlassLensHeight(value: Float) {
+        dataStore.edit { it[PreferencesKeys.LIQUID_GLASS_LENS_HEIGHT] = value.coerceIn(0f, 1f) }
+    }
+
+    suspend fun setLiquidGlassLensAmount(value: Float) {
+        dataStore.edit { it[PreferencesKeys.LIQUID_GLASS_LENS_AMOUNT] = value.coerceIn(0f, 1f) }
+    }
+
+    suspend fun setLiquidGlassSurfaceOpacity(value: Float) {
+        dataStore.edit { it[PreferencesKeys.LIQUID_GLASS_SURFACE_OPACITY] = value.coerceIn(0f, 1f) }
+    }
+
+    suspend fun setLiquidGlassChromaticAberration(enabled: Boolean) {
+        dataStore.edit { it[PreferencesKeys.LIQUID_GLASS_CHROMATIC_ABERRATION] = enabled }
+    }
+
+    suspend fun setLiquidGlassDepthEffect(enabled: Boolean) {
+        dataStore.edit { it[PreferencesKeys.LIQUID_GLASS_DEPTH_EFFECT] = enabled }
+    }
+
+    suspend fun resetLiquidGlassDefaults() {
+        dataStore.edit { prefs ->
+            prefs[PreferencesKeys.LIQUID_GLASS_NAV_BAR_ENABLED] = true
+            prefs[PreferencesKeys.LIQUID_GLASS_MINI_PLAYER_ENABLED] = true
+            prefs[PreferencesKeys.LIQUID_GLASS_SIDE_PANEL_ENABLED] = true
+            prefs[PreferencesKeys.LIQUID_GLASS_STYLE] = com.saurav.pixelmusic.ui.liquidglass.GlassStyle.LIQUID.name
+            prefs[PreferencesKeys.LIQUID_GLASS_BLUR_RADIUS] = com.saurav.pixelmusic.ui.liquidglass.tokens.ConvxDesignTokens.Glass.MiniPlayerBlurDp
+            prefs[PreferencesKeys.LIQUID_GLASS_VIBRANCY] = com.saurav.pixelmusic.ui.liquidglass.tokens.ConvxDesignTokens.Glass.MiniPlayerSaturation
+            prefs[PreferencesKeys.LIQUID_GLASS_LENS_HEIGHT] = com.saurav.pixelmusic.ui.liquidglass.tokens.ConvxDesignTokens.Glass.MiniPlayerLensHeight
+            prefs[PreferencesKeys.LIQUID_GLASS_LENS_AMOUNT] = com.saurav.pixelmusic.ui.liquidglass.tokens.ConvxDesignTokens.Glass.MiniPlayerLensAmount
+            prefs[PreferencesKeys.LIQUID_GLASS_SURFACE_OPACITY] = 0.5f
+            prefs[PreferencesKeys.LIQUID_GLASS_CHROMATIC_ABERRATION] = false
+            prefs[PreferencesKeys.LIQUID_GLASS_DEPTH_EFFECT] = false
         }
     }
 

@@ -652,6 +652,14 @@ class PlayerViewModel @Inject constructor(
             initialValue = false
         )
 
+    val liquidGlassConfig: StateFlow<com.saurav.pixelmusic.ui.liquidglass.GlassEffectConfig> =
+        userPreferencesRepository.liquidGlassConfigFlow
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.Eagerly,
+                initialValue = com.saurav.pixelmusic.ui.liquidglass.GlassEffectConfig()
+            )
+
     val libraryNavigationMode: StateFlow<String> = userPreferencesRepository.libraryNavigationModeFlow
         .stateIn(
             scope = viewModelScope,

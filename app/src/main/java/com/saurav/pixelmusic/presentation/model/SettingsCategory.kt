@@ -31,6 +31,12 @@ enum class SettingsCategory(
         subtitleRes = R.string.settings_category_appearance_subtitle,
         iconRes = R.drawable.rounded_palette_24
     ),
+    LIQUID_GLASS(
+        id = "liquid_glass",
+        titleRes = R.string.settings_category_liquid_glass_title,
+        subtitleRes = R.string.settings_category_liquid_glass_subtitle,
+        iconRes = R.drawable.rounded_blur_on_24
+    ),
     PLAYBACK(
         id = "playback",
         titleRes = R.string.settings_category_playback_title,

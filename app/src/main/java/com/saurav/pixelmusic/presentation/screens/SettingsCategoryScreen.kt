@@ -2698,6 +2698,151 @@ fun SettingsCategoryScreen(
 
 
                             }
+                            SettingsCategory.LIQUID_GLASS -> {
+                                val liquidGlassConfig by settingsViewModel.liquidGlassConfig.collectAsStateWithLifecycle()
+                                val glassSupported = com.saurav.pixelmusic.ui.liquidglass.isGlassAllowed()
+
+                                SettingsSubsection(title = "Liquid Glass") {
+                                    SwitchSettingItem(
+                                        title = "Enable Liquid Glass",
+                                        subtitle = if (glassSupported) {
+                                            "Apply refractive Liquid Glass across the navigation bar and player. Turn off to fall back to Material You."
+                                        } else {
+                                            "Requires Android 12 or newer (non low-RAM device)."
+                                        },
+                                        checked = liquidGlassConfig.globalEnabled,
+                                        onCheckedChange = { settingsViewModel.setLiquidGlassEnabled(it) },
+                                        leadingIcon = {
+                                            Icon(painterResource(R.drawable.rounded_blur_on_24), null, tint = MaterialTheme.colorScheme.secondary)
+                                        }
+                                    )
+                                }
+
+                                AnimatedVisibility(
+                                    visible = liquidGlassConfig.globalEnabled,
+                                    enter = expandVertically() + fadeIn(),
+                                    exit = shrinkVertically() + fadeOut()
+                                ) {
+                                    Column {
+                                        SettingsSubsection(title = "Components") {
+                                            SwitchSettingItem(
+                                                title = "Navigation Bar",
+                                                subtitle = "Floating Liquid Glass capsule with draggable refractive lens puck",
+                                                checked = liquidGlassConfig.navBarEnabled,
+                                                onCheckedChange = { settingsViewModel.setLiquidGlassNavBarEnabled(it) },
+                                                leadingIcon = {
+                                                    Icon(painterResource(R.drawable.rounded_auto_awesome_24), null, tint = MaterialTheme.colorScheme.secondary)
+                                                }
+                                            )
+                                            SwitchSettingItem(
+                                                title = "Mini Player",
+                                                subtitle = "Apply refractive Liquid Glass to the docked mini player",
+                                                checked = liquidGlassConfig.miniPlayerEnabled,
+                                                onCheckedChange = { settingsViewModel.setLiquidGlassMiniPlayerEnabled(it) },
+                                                leadingIcon = {
+                                                    Icon(painterResource(R.drawable.rounded_music_note_24), null, tint = MaterialTheme.colorScheme.secondary)
+                                                }
+                                            )
+                                            SwitchSettingItem(
+                                                title = "Landscape Side Panel",
+                                                subtitle = "Apply Liquid Glass to the landscape navigation rail",
+                                                checked = liquidGlassConfig.sidePanelEnabled,
+                                                onCheckedChange = { settingsViewModel.setLiquidGlassSidePanelEnabled(it) },
+                                                leadingIcon = {
+                                                    Icon(painterResource(R.drawable.rounded_blur_on_24), null, tint = MaterialTheme.colorScheme.secondary)
+                                                }
+                                            )
+                                        }
+
+                                        SettingsSubsection(title = "Glass Appearance") {
+                                            ThemeSelectorItem(
+                                                label = "Glass Style",
+                                                description = "Refractive liquid lens, frosted blur, or translucent tint",
+                                                options = mapOf(
+                                                    com.saurav.pixelmusic.ui.liquidglass.GlassStyle.LIQUID.name to "Liquid (Refractive)",
+                                                    com.saurav.pixelmusic.ui.liquidglass.GlassStyle.BLUR.name to "Frosted Blur",
+                                                    com.saurav.pixelmusic.ui.liquidglass.GlassStyle.TRANSPARENT.name to "Translucent"
+                                                ),
+                                                selectedKey = liquidGlassConfig.style.name,
+                                                onSelectionChanged = { key ->
+                                                    com.saurav.pixelmusic.ui.liquidglass.GlassStyle.entries
+                                                        .firstOrNull { it.name == key }
+                                                        ?.let { settingsViewModel.setLiquidGlassStyle(it) }
+                                                },
+                                                leadingIcon = {
+                                                    Icon(painterResource(R.drawable.rounded_blur_on_24), null, tint = MaterialTheme.colorScheme.secondary)
+                                                }
+                                            )
+                                            SliderSettingsItem(
+                                                label = "Blur Radius",
+                                                value = liquidGlassConfig.blurRadius,
+                                                valueRange = 0f..12f,
+                                                steps = 23,
+                                                onValueChange = { settingsViewModel.setLiquidGlassBlurRadius(it) },
+                                                valueText = { String.format(Locale.US, "%.1f dp", it) }
+                                            )
+                                            SliderSettingsItem(
+                                                label = "Vibrancy",
+                                                value = liquidGlassConfig.vibrancy,
+                                                valueRange = 0f..2f,
+                                                steps = 19,
+                                                onValueChange = { settingsViewModel.setLiquidGlassVibrancy(it) },
+                                                valueText = { "${(it * 100).toInt()}%" }
+                                            )
+                                            SliderSettingsItem(
+                                                label = "Lens Height",
+                                                value = liquidGlassConfig.lensHeight,
+                                                valueRange = 0f..1f,
+                                                steps = 19,
+                                                onValueChange = { settingsViewModel.setLiquidGlassLensHeight(it) },
+                                                valueText = { "${(it * 100).toInt()}%" }
+                                            )
+                                            SliderSettingsItem(
+                                                label = "Lens Refraction",
+                                                value = liquidGlassConfig.lensAmount,
+                                                valueRange = 0f..1f,
+                                                steps = 19,
+                                                onValueChange = { settingsViewModel.setLiquidGlassLensAmount(it) },
+                                                valueText = { "${(it * 100).toInt()}%" }
+                                            )
+                                            SliderSettingsItem(
+                                                label = "Surface Opacity",
+                                                value = liquidGlassConfig.surfaceOpacity,
+                                                valueRange = 0f..1f,
+                                                steps = 19,
+                                                onValueChange = { settingsViewModel.setLiquidGlassSurfaceOpacity(it) },
+                                                valueText = { "${(it * 100).toInt()}%" }
+                                            )
+                                            SwitchSettingItem(
+                                                title = "Chromatic Aberration",
+                                                subtitle = "Subtle RGB prism dispersion along curved glass edges",
+                                                checked = liquidGlassConfig.chromaticAberration,
+                                                onCheckedChange = { settingsViewModel.setLiquidGlassChromaticAberration(it) },
+                                                leadingIcon = {
+                                                    Icon(painterResource(R.drawable.rounded_auto_awesome_24), null, tint = MaterialTheme.colorScheme.secondary)
+                                                }
+                                            )
+                                            SwitchSettingItem(
+                                                title = "Depth Effect",
+                                                subtitle = "Radial glass curvature depth distortion",
+                                                checked = liquidGlassConfig.depthEffect,
+                                                onCheckedChange = { settingsViewModel.setLiquidGlassDepthEffect(it) },
+                                                leadingIcon = {
+                                                    Icon(painterResource(R.drawable.rounded_blur_on_24), null, tint = MaterialTheme.colorScheme.secondary)
+                                                }
+                                            )
+                                            SettingsItem(
+                                                title = "Reset to Defaults",
+                                                subtitle = "Restore exact default Liquid Glass values",
+                                                leadingIcon = {
+                                                    Icon(painterResource(R.drawable.rounded_refresh_24), null, tint = MaterialTheme.colorScheme.secondary)
+                                                },
+                                                onClick = { settingsViewModel.resetLiquidGlassDefaults() }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }

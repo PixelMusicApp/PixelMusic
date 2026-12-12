@@ -32,6 +32,8 @@
     <string name="settings_home_quick_picks_style_expressive">Material You Expressive Carousel</string>
     <string name="settings_category_appearance_title">Appearance</string>
     <string name="settings_category_appearance_subtitle">Themes, layout, and visual styles</string>
+    <string name="settings_category_liquid_glass_title">Liquid Glass</string>
+    <string name="settings_category_liquid_glass_subtitle">Refractive glass navigation bar and surfaces</string>
     <string name="settings_category_playback_title">Playback</string>
     <string name="settings_category_playback_subtitle">Audio behavior, crossfade, and background play</string>
     <string name="settings_category_behavior_title">Behavior</string>
