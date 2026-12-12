@@ -2,6 +2,10 @@ package com.saurav.pixelmusic.presentation.components
 
 import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
+import com.saurav.pixelmusic.ui.liquidglass.LocalGlassEffectConfig
+import com.saurav.pixelmusic.ui.liquidglass.isGlassAllowed
+import com.saurav.pixelmusic.ui.liquidglass.liquidGlass
+import com.saurav.pixelmusic.ui.liquidglass.shapes.ContinuousRoundedRectangle
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -477,11 +481,11 @@ fun HomeShuffleFab(
 
             val coroutineScope = rememberCoroutineScope()
             val pressAnim = remember { Animatable(0f) }
-            val glassConfig = com.saurav.pixelmusic.ui.liquidglass.LocalGlassEffectConfig.current
-            val useGlassFab = glassConfig.globalEnabled && com.saurav.pixelmusic.ui.liquidglass.isGlassAllowed()
+            val glassConfig = LocalGlassEffectConfig.current
+            val useGlassFab = glassConfig.globalEnabled && isGlassAllowed()
 
             Surface(
-                shape = if (useGlassFab) com.saurav.pixelmusic.ui.liquidglass.shapes.ContinuousRoundedRectangle(percent = 50) else CircleShape,
+                shape = if (useGlassFab) ContinuousRoundedRectangle(percent = 50) else CircleShape,
                 color = if (useGlassFab) Color.Transparent else animatedContainerColor,
                 contentColor = if (useGlassFab) MaterialTheme.colorScheme.primary else animatedContentColor,
                 shadowElevation = if (useGlassFab) 0.dp else 6.dp,
@@ -496,13 +500,11 @@ fun HomeShuffleFab(
                     }
                     .then(
                         if (useGlassFab) {
-                            com.saurav.pixelmusic.ui.liquidglass.run {
-                                Modifier.liquidGlass(
-                                    config = glassConfig,
-                                    shape = com.saurav.pixelmusic.ui.liquidglass.shapes.ContinuousRoundedRectangle(percent = 50),
-                                    outerShadow = false
-                                )
-                            }
+                            Modifier.liquidGlass(
+                                config = glassConfig,
+                                shape = ContinuousRoundedRectangle(percent = 50),
+                                outerShadow = false
+                            )
                         } else {
                             Modifier
                         }
