@@ -668,11 +668,11 @@ fun UnifiedPlayerSheetV2(
                                         .liquidGlass(
                                             config = glassConfig,
                                             shape = ContinuousRoundedRectangle(percent = 50),
-                                            frozen = { playerContentExpansionFraction.value > 0.02f || backdropFrozen() },
+                                            frozen = { playerContentExpansionFraction.value > 0.45f || backdropFrozen() },
                                             outerShadow = false
                                         )
                                         .drawBehind {
-                                            val bgAlpha = (playerContentExpansionFraction.value / 0.18f).coerceIn(0f, 1f)
+                                            val bgAlpha = (playerContentExpansionFraction.value / 0.55f).coerceIn(0f, 1f)
                                             if (bgAlpha > 0.001f) {
                                                 drawRect(color = playerAreaBackground.copy(alpha = bgAlpha))
                                             }

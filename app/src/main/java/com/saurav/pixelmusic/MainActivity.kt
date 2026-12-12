@@ -1107,7 +1107,29 @@ class MainActivity : ComponentActivity() {
 
         val liquidGlassConfig by playerViewModel.liquidGlassConfig.collectAsStateWithLifecycle()
         val liquidGlassAllowed = com.saurav.pixelmusic.ui.liquidglass.isGlassAllowed()
+        val useLiquidGlassNavBar = liquidGlassConfig.isEnabledFor(
+            com.saurav.pixelmusic.ui.liquidglass.GlassComponent.NAV_BAR
+        ) && liquidGlassAllowed
         val floatingNavBarScrollConnection = com.saurav.pixelmusic.ui.liquidglass.floatingtabbar.rememberFloatingTabBarScrollConnection()
+        val allowLiquidNavFold = currentRoute != Screen.Library.route && currentRoute != Screen.Search.route
+        LaunchedEffect(currentRoute, allowLiquidNavFold) {
+            if (!allowLiquidNavFold) {
+                floatingNavBarScrollConnection.expand()
+            }
+        }
+        val isLiquidNavFolded = useLiquidGlassNavBar &&
+            !isLandscape &&
+            shouldRenderNavigationBar &&
+            allowLiquidNavFold &&
+            floatingNavBarScrollConnection.isInline
+        val liquidDockProgress by animateFloatAsState(
+            targetValue = if (isLiquidNavFolded) 1f else 0f,
+            animationSpec = spring(
+                dampingRatio = 0.84f,
+                stiffness = 420f
+            ),
+            label = "LiquidMiniPlayerDockProgress"
+        )
         val appBackdropState = com.saurav.pixelmusic.ui.liquidglass.rememberAppBackdropState(
             pureBlack = MaterialTheme.colorScheme.background == Color.Black,
             currentRoute = currentRoute,
@@ -1300,10 +1322,6 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
 
-                            val useLiquidGlassNavBar = liquidGlassConfig.isEnabledFor(
-                                com.saurav.pixelmusic.ui.liquidglass.GlassComponent.NAV_BAR
-                            ) && liquidGlassAllowed
-
                             Box(
                                 modifier = Modifier
                                     .align(Alignment.BottomCenter)
@@ -1387,7 +1405,11 @@ class MainActivity : ComponentActivity() {
                         val miniPlayerH = with(density) { MiniPlayerHeight.toPx() }
                         val totalSheetHeightWhenContentCollapsedPx = if (showPlayerContentInitially && !shouldHideMiniPlayer) miniPlayerH else 0f
 
-                        val bottomMargin = miniPlayerBottomMargin
+                        val bottomMargin = if (liquidDockProgress > 0.001f) {
+                            lerp(miniPlayerBottomMargin, systemNavBarInset + 2.dp, liquidDockProgress)
+                        } else {
+                            miniPlayerBottomMargin
+                        }
 
                         val spacerPx = with(density) { MiniPlayerBottomSpacer.toPx() }
                         val bottomMarginPx = with(density) { bottomMargin.toPx() }
@@ -1410,7 +1432,13 @@ class MainActivity : ComponentActivity() {
                                         Modifier
                                             .layerBackdrop(appBackdropState.appBackdrop)
                                             .nestedScroll(appBackdropState.scrollConnection)
-                                            .nestedScroll(floatingNavBarScrollConnection)
+                                            .then(
+                                                if (allowLiquidNavFold) {
+                                                    Modifier.nestedScroll(floatingNavBarScrollConnection)
+                                                } else {
+                                                    Modifier
+                                                }
+                                            )
                                     } else {
                                         Modifier
                                     }
@@ -1515,18 +1543,24 @@ class MainActivity : ComponentActivity() {
                             )
                         }
 
+                        val portraitMiniPlayerHorizontalPadding = if (liquidDockProgress > 0.001f) {
+                            lerp(horizontalPadding + 16.dp, 92.dp, liquidDockProgress)
+                        } else {
+                            horizontalPadding + 16.dp
+                        }
+
                         UnifiedPlayerSheetV2(
                             playerViewModel = playerViewModel,
                             sheetCollapsedTargetY = sheetCollapsedTargetY,
                             collapsedStateHorizontalPadding = if (isLandscape) {
                                 16.dp
                             } else {
-                                horizontalPadding + 16.dp
+                                portraitMiniPlayerHorizontalPadding
                             },
                             collapsedStateHorizontalPaddingEnd = if (isLandscape) {
                                 (this.maxWidth - 380.dp - 16.dp).coerceAtLeast(16.dp)
                             } else {
-                                horizontalPadding + 16.dp
+                                portraitMiniPlayerHorizontalPadding
                             },
                             hideMiniPlayer = shouldHideMiniPlayer,
                             containerHeight = containerHeight,

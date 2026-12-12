@@ -57,6 +57,7 @@ fun FoldingTabBar(
     accessory: (@Composable (Modifier, isInline: Boolean) -> Unit)? = null,
     searchMode: Boolean = false,
     searchBarContent: (@Composable (Modifier) -> Unit)? = null,
+    detachSearchWhenExpanded: Boolean = false,
     content: FloatingTabBarScope.() -> Unit,
 ) {
     val scope = FloatingTabBarScopeImpl().apply { content() }
@@ -82,10 +83,11 @@ fun FoldingTabBar(
         )
     }
 
-    val selected = scope.getInlineTab(selectedTabKey)
+    val pillTabs = if (detachSearchWhenExpanded && scope.tabs.size > 1) scope.tabs.dropLast(1) else scope.tabs
     val searchTab = scope.tabs.lastOrNull()
-    val selectedIndex = scope.tabs.indexOf(selected).coerceAtLeast(0)
-    val tabsCount = scope.tabs.size.coerceAtLeast(1)
+    val selected = pillTabs.find { it.key == selectedTabKey } ?: pillTabs.firstOrNull() ?: scope.getInlineTab(selectedTabKey)
+    val selectedIndex = pillTabs.indexOf(selected).coerceAtLeast(0)
+    val tabsCount = pillTabs.size.coerceAtLeast(1)
     val surfaceBackdrop = rememberLayerBackdrop()
     val foldedOrSearching = isInline || inSearch
     val noTap = remember { MutableInteractionSource() }
@@ -127,7 +129,7 @@ fun FoldingTabBar(
                     }
                     .then(if (foldedOrSearching) Modifier.clearAndSetSemantics {} else Modifier)
             ) {
-                expandedTabs(scope.tabs.map { FoldingTab(it.key, it.title, it.icon, it.onClick, it.onLongClick) }, surfaceBackdrop)
+                expandedTabs(pillTabs.map { FoldingTab(it.key, it.title, it.icon, it.onClick, it.onLongClick) }, surfaceBackdrop)
             }
             // 2: the selected tab alone, shown while folded or searching.
             Box(
@@ -150,11 +152,13 @@ fun FoldingTabBar(
                     titleFraction = { (1f - fold.value.coerceIn(0f, 1f)) * (1f - search.value.coerceIn(0f, 1f)) },
                 )
             }
-            // 3: search's own glass, only while detached from the group.
+            // 3: search's own glass (always detached when detachSearchWhenExpanded is true).
             Box(
                 Modifier
                     .graphicsLayer(elasticStretchLayerBlock(searchGlow))
-                    .graphicsLayer { alpha = maxOf(fold.value, search.value).coerceIn(0f, 1f) }
+                    .graphicsLayer {
+                        alpha = if (detachSearchWhenExpanded) 1f else maxOf(fold.value, search.value).coerceIn(0f, 1f)
+                    }
                     .background(colors.backgroundColor, shapes.standaloneTabShape)
                     .clip(shapes.standaloneTabShape)
                     .then(tabBarContentModifier)
@@ -167,10 +171,14 @@ fun FoldingTabBar(
                     .graphicsLayer {
                         val p = fold.value.coerceIn(0f, 1f)
                         val s = search.value.coerceIn(0f, 1f)
-                        alpha = maxOf(p, s) * (1f - s * (1f - p))
+                        alpha = if (detachSearchWhenExpanded) {
+                            1f - s * (1f - p)
+                        } else {
+                            maxOf(p, s) * (1f - s * (1f - p))
+                        }
                     }
                     .then(
-                        if (foldedOrSearching && (!inSearch || isInline)) {
+                        if ((detachSearchWhenExpanded || foldedOrSearching) && (!inSearch || isInline)) {
                             Modifier.then(searchGlow.gestureModifier).clickable(noTap, null) { searchTab?.onClick?.invoke() }
                         } else {
                             Modifier.clearAndSetSemantics {}
@@ -180,7 +188,7 @@ fun FoldingTabBar(
                 FoldingTabContent(
                     icon = { searchTab?.icon?.invoke() },
                     title = { searchTab?.title?.invoke() },
-                    titleFraction = { 1f - fold.value.coerceIn(0f, 1f) },
+                    titleFraction = { if (detachSearchWhenExpanded) 0f else 1f - fold.value.coerceIn(0f, 1f) },
                 )
             }
             // 5: the search field, grown out of the circle.
@@ -229,9 +237,15 @@ fun FoldingTabBar(
             tabsCount = tabsCount,
             selectedIndex = selectedIndex,
             inset = 4.dp.toPx(),
+            detachSearchWhenExpanded = detachSearchWhenExpanded,
         )
+        val expandedTabsWidth = if (detachSearchWhenExpanded) {
+            (width - openHeight.roundToInt() - spacing).coerceAtLeast(circle)
+        } else {
+            width
+        }
         val surface = children[0].measure(Constraints.fixed(geometry.navWidth, height))
-        val tabs = children[1].measure(Constraints.fixed(width, height))
+        val tabs = children[1].measure(Constraints.fixed(expandedTabsWidth, height))
         val selectedButton = children[2].measure(Constraints.fixed(circle, height))
         val searchSurface = children[3].measure(Constraints.fixed(geometry.searchWidth, height))
         val searchControl = children[4].measure(Constraints.fixed(circle, height))

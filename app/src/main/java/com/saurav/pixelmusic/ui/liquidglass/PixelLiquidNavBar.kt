@@ -3,10 +3,17 @@ package com.saurav.pixelmusic.ui.liquidglass
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import com.saurav.pixelmusic.ui.liquidglass.backdrop.catalog.utils.InteractiveHighlight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -135,6 +142,47 @@ fun PixelLiquidNavBar(
         LocalSampledChromeDark provides null,
         LocalAccentColor provides selectedIconColor,
     ) {
+        // On Search screen, collapse the Liquid Glass nav bar to only the Home button.
+        if (currentRoute == Screen.Search.route) {
+            val homeItem = orderedItems.firstOrNull { it.screen.route == Screen.Home.route }
+                ?: orderedItems.firstOrNull()
+            val glowScope = rememberCoroutineScope()
+            val homeGlow = remember(glowScope) { InteractiveHighlight(animationScope = glowScope) }
+            val noTap = remember { MutableInteractionSource() }
+            Box(
+                modifier = modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 8.dp),
+                contentAlignment = Alignment.BottomStart,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(LiquidNavBarRowHeight)
+                        .graphicsLayer(elasticStretchLayerBlock(homeGlow))
+                        .background(backgroundColor, NavBarShape)
+                        .clip(NavBarShape)
+                        .then(tabBarContentModifier)
+                        .then(homeGlow.gestureModifier)
+                        .then(homeGlow.modifier)
+                        .clickable(noTap, null) {
+                            if (!latestNavigationEnabled) return@clickable
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            navController.navigateToTopLevelSafely(Screen.Home.route)
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        painter = painterResource(id = homeItem?.selectedIconResId ?: homeItem?.iconResId ?: R.drawable.rounded_home_24),
+                        contentDescription = homeItem?.label ?: "Home",
+                        tint = selectedIconColor,
+                        modifier = Modifier.size(26.dp),
+                    )
+                }
+            }
+            return@CompositionLocalProvider
+        }
+
         Box(
             modifier = modifier
                 .fillMaxWidth()
@@ -157,6 +205,7 @@ fun PixelLiquidNavBar(
                 ),
                 sizes = FloatingTabBarDefaults.sizes(),
                 elevations = FloatingTabBarDefaults.elevations(),
+                detachSearchWhenExpanded = true,
                 modifier = Modifier.fillMaxWidth(),
                 expandedTabs = { tabs, surfaceBackdrop ->
                     val selectedIndex = tabs.indexOfFirst { it.key == selectedTabKey }.coerceAtLeast(0)

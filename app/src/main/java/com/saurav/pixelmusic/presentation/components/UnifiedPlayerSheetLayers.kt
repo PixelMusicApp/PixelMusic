@@ -56,6 +56,9 @@ import com.saurav.pixelmusic.presentation.components.scoped.rememberFullPlayerRu
 import com.saurav.pixelmusic.presentation.viewmodel.PlayerSheetState
 import com.saurav.pixelmusic.presentation.viewmodel.PlayerViewModel
 import com.saurav.pixelmusic.presentation.viewmodel.StablePlayerState
+import com.saurav.pixelmusic.ui.liquidglass.GlassComponent
+import com.saurav.pixelmusic.ui.liquidglass.LocalGlassEffectConfig
+import com.saurav.pixelmusic.ui.liquidglass.isGlassAllowed
 
 @OptIn(UnstableApi::class)
 @Composable
@@ -87,6 +90,8 @@ internal fun BoxScope.UnifiedPlayerMiniAndFullLayers(
     onShowCastClicked: () -> Unit
 ) {
     val sharedAodSourceBounds = remember { AodSourceBounds() }
+    val miniPlayerGlassEnabled = LocalGlassEffectConfig.current.isEnabledFor(GlassComponent.MINI_PLAYER) &&
+        isGlassAllowed()
 
     currentSong?.let { currentSongNonNull ->
         miniPlayerScheme?.let { readyScheme ->
@@ -107,9 +112,16 @@ internal fun BoxScope.UnifiedPlayerMiniAndFullLayers(
                         .fillMaxWidth()
                         .height(MiniPlayerHeight)
                         .graphicsLayer {
-                            val hidden = playerContentExpansionFraction.value > 0.004f
-                            translationY = if (hidden) 10000f else 0f
-                            alpha = if (hidden) 0f else 1f
+                            val f = playerContentExpansionFraction.value
+                            if (miniPlayerGlassEnabled) {
+                                val hidden = f > 0.30f
+                                translationY = if (hidden) 10000f else 0f
+                                alpha = if (hidden) 0f else (1f - (f / 0.28f)).coerceIn(0f, 1f)
+                            } else {
+                                val hidden = f > 0.004f
+                                translationY = if (hidden) 10000f else 0f
+                                alpha = if (hidden) 0f else 1f
+                            }
                         }
                         .zIndex(miniPlayerZIndex)
                 ) {
@@ -129,7 +141,12 @@ internal fun BoxScope.UnifiedPlayerMiniAndFullLayers(
                         onPrevious = { playerViewModel.previousSong() },
                         onNext = { playerViewModel.nextSong() },
                         albumArtAlphaProvider = {
-                            if (playerContentExpansionFraction.value > 0.004f) 0f else 1f
+                            val f = playerContentExpansionFraction.value
+                            if (miniPlayerGlassEnabled) {
+                                (1f - (f / 0.28f)).coerceIn(0f, 1f)
+                            } else {
+                                if (f > 0.004f) 0f else 1f
+                            }
                         },
                         aodSourceBounds = sharedAodSourceBounds,
                         shouldRunMarqueeProvider = {
@@ -169,9 +186,16 @@ internal fun BoxScope.UnifiedPlayerMiniAndFullLayers(
                         .height(containerHeight)
                         .zIndex(fullPlayerZIndex)
                         .graphicsLayer {
-                            val hidden = playerContentExpansionFraction.value <= 0.004f
+                            val f = playerContentExpansionFraction.value
+                            val hidden = f <= 0.004f
                             translationY = if (hidden) 10000f else 0f
-                            alpha = if (hidden) 0f else 1f
+                            alpha = if (hidden) {
+                                0f
+                            } else if (miniPlayerGlassEnabled) {
+                                ((f - 0.004f) / 0.50f).coerceIn(0f, 1f)
+                            } else {
+                                1f
+                            }
                         }
                 ) {
                     val latestInfrequentPlayerState = rememberUpdatedState(infrequentPlayerState)
