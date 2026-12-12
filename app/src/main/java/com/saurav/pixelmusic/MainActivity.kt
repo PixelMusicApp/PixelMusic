@@ -59,7 +59,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalConfiguration
+import com.saurav.pixelmusic.ui.liquidglass.backdrop.backdrops.layerBackdrop
 import com.saurav.pixelmusic.presentation.components.PlayerInternalNavigationRail
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -1406,21 +1408,9 @@ class MainActivity : ComponentActivity() {
                                 .then(
                                     if (captureLiquidBackdrop) {
                                         Modifier
-                                            .let { m ->
-                                                with(com.saurav.pixelmusic.ui.liquidglass.backdrop.backdrops.LayerBackdrop::class) {
-                                                    m
-                                                }
-                                            }
-                                            .run {
-                                                com.saurav.pixelmusic.ui.liquidglass.backdrop.backdrops.run {
-                                                    layerBackdrop(appBackdropState.appBackdrop)
-                                                }
-                                            }
-                                            .let { m ->
-                                                androidx.compose.ui.input.nestedscroll.run {
-                                                    m
-                                                }
-                                            }
+                                            .layerBackdrop(appBackdropState.appBackdrop)
+                                            .nestedScroll(appBackdropState.scrollConnection)
+                                            .nestedScroll(floatingNavBarScrollConnection)
                                     } else {
                                         Modifier
                                     }

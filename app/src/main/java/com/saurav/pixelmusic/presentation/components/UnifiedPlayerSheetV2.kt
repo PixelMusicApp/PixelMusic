@@ -63,6 +63,11 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.currentBackStackEntryAsState
 import com.saurav.pixelmusic.data.model.Song
 import com.saurav.pixelmusic.data.preferences.sanitizeNavBarCornerRadius
+import com.saurav.pixelmusic.ui.liquidglass.GlassComponent
+import com.saurav.pixelmusic.ui.liquidglass.LocalGlassEffectConfig
+import com.saurav.pixelmusic.ui.liquidglass.isGlassAllowed
+import com.saurav.pixelmusic.ui.liquidglass.liquidGlass
+import com.saurav.pixelmusic.ui.liquidglass.shapes.ContinuousRoundedRectangle
 import com.saurav.pixelmusic.presentation.components.scoped.PlayerAlbumNavigationEffect
 import com.saurav.pixelmusic.presentation.components.scoped.PlayerArtistNavigationEffect
 import kotlinx.coroutines.flow.collectLatest
@@ -653,23 +658,16 @@ fun UnifiedPlayerSheetV2(
                                 clip = true
                             }
                             .let { baseModifier ->
-                                val glassConfig = com.saurav.pixelmusic.ui.liquidglass.LocalGlassEffectConfig.current
-                                val useMiniPlayerGlass = glassConfig.isEnabledFor(
-                                    com.saurav.pixelmusic.ui.liquidglass.GlassComponent.MINI_PLAYER
-                                ) &&
-                                    com.saurav.pixelmusic.ui.liquidglass.isGlassAllowed() &&
+                                val glassConfig = LocalGlassEffectConfig.current
+                                val useMiniPlayerGlass = glassConfig.isEnabledFor(GlassComponent.MINI_PLAYER) &&
+                                    isGlassAllowed() &&
                                     currentSheetContentState == PlayerSheetState.COLLAPSED &&
                                     playerContentExpansionFraction.value < 0.05f
                                 if (useMiniPlayerGlass) {
-                                    with(com.saurav.pixelmusic.ui.liquidglass.GlassEffectConfig::class) {
-                                        baseModifier
-                                    }
-                                    baseModifier.then(
-                                        com.saurav.pixelmusic.ui.liquidglass.liquidGlassModifier(
-                                            config = glassConfig,
-                                            shape = com.saurav.pixelmusic.ui.liquidglass.shapes.ContinuousRoundedRectangle(percent = 50),
-                                            outerShadow = false
-                                        )
+                                    baseModifier.liquidGlass(
+                                        config = glassConfig,
+                                        shape = ContinuousRoundedRectangle(percent = 50),
+                                        outerShadow = false
                                     )
                                 } else {
                                     baseModifier.drawBehind {
