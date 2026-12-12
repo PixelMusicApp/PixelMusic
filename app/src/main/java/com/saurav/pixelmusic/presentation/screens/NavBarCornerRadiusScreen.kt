@@ -280,7 +280,7 @@ fun NavBarCornerRadiusContent(
 
                             // Slider
                             Box(modifier = Modifier.weight(1f)) {
-                                Slider(
+                                com.saurav.pixelmusic.ui.liquidglass.LiquidGlassSlider(
                                     value = sliderValue,
                                     onValueChange = {
                                         if (sliderValue != it) {

@@ -1709,7 +1709,7 @@ fun SliderSettingsItem(
                             softWrap = false
                     )
                 }
-                Slider(
+                com.saurav.pixelmusic.ui.liquidglass.LiquidGlassSlider(
                     value = value,
                     onValueChange = onValueChange,
                     onValueChangeFinished = onValueChangeFinished,

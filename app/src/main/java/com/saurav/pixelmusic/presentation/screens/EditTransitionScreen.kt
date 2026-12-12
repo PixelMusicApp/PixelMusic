@@ -503,7 +503,7 @@ private fun TransitionDurationSection(
         // Visualizador contextual de canciones
         CrossfadeVisualizer(durationMs = settings.durationMs)
 
-        Slider(
+        com.saurav.pixelmusic.ui.liquidglass.LiquidGlassSlider(
             value = settings.durationMs.toFloat().coerceIn(1000f, 12000f),
             onValueChange = { onDurationChange((it / 1000f).toInt().coerceIn(1, 12) * 1000) },
             valueRange = 1000f..12000f,

@@ -688,11 +688,11 @@ private fun PaletteAccuracySlider(
             }
         }
 
-        Slider(
+        com.saurav.pixelmusic.ui.liquidglass.LiquidGlassSlider(
             value = clampedValue.toFloat(),
             onValueChange = {
                 val nextValue = AlbumArtColorAccuracy.clamp(it.roundToInt())
-                if (nextValue == lastDispatchedValue) return@Slider
+                if (nextValue == lastDispatchedValue) return@LiquidGlassSlider
 
                 if (hapticsEnabled) {
                     hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)

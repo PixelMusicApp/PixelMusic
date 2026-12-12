@@ -163,7 +163,7 @@ internal fun DefaultPlayerSeekBarSlider(
     modifier: Modifier = Modifier,
 ) {
     val cs = MaterialTheme.colorScheme
-    Slider(
+    com.saurav.pixelmusic.ui.liquidglass.LiquidGlassSlider(
         value = value,
         onValueChange = onValueChange,
         valueRange = valueRange,

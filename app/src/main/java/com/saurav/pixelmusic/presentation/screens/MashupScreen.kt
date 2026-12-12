@@ -228,7 +228,7 @@ private fun DeckUi(
                         Text(deckState.song?.title ?: stringResource(R.string.presentation_batch_d_mashup_no_song_loaded), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(deckState.song?.artist ?: stringResource(R.string.presentation_batch_d_mashup_artist_placeholder), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Spacer(Modifier.height(8.dp))
-                        Slider(
+                        com.saurav.pixelmusic.ui.liquidglass.LiquidGlassSlider(
                             value = deckState.progress,
                             onValueChange = onSeek,
                             valueRange = 0f..1f,
@@ -297,7 +297,7 @@ private fun SliderControl(
 ) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
         Text(label, style = MaterialTheme.typography.labelMedium, modifier = Modifier.width(60.dp), color = if(enabled) LocalContentColor.current else LocalContentColor.current.copy(alpha = 0.38f))
-        Slider(value = value, onValueChange = onValueChange, valueRange = valueRange, steps = steps, modifier = Modifier.weight(1f), enabled = enabled)
+        com.saurav.pixelmusic.ui.liquidglass.LiquidGlassSlider(value = value, onValueChange = onValueChange, valueRange = valueRange, steps = steps, modifier = Modifier.weight(1f), enabled = enabled)
         if (endContent != null) {
             Box(modifier = Modifier.width(40.dp), contentAlignment = Alignment.Center) { endContent() }
         }
@@ -310,7 +310,7 @@ private fun Crossfader(value: Float, onValueChange: (Float) -> Unit, modifier: M
         Text(stringResource(R.string.presentation_batch_d_mashup_crossfader), style = MaterialTheme.typography.titleMedium)
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
             Text(stringResource(R.string.presentation_batch_d_mashup_deck_1), style = MaterialTheme.typography.bodyMedium)
-            Slider(value = value, onValueChange = onValueChange, valueRange = -1f..1f, modifier = Modifier
+            com.saurav.pixelmusic.ui.liquidglass.LiquidGlassSlider(value = value, onValueChange = onValueChange, valueRange = -1f..1f, modifier = Modifier
                 .weight(1f)
                 .padding(horizontal = 8.dp))
             Text(stringResource(R.string.presentation_batch_d_mashup_deck_2), style = MaterialTheme.typography.bodyMedium)

@@ -840,7 +840,7 @@ private fun TrackCountSliderCard(
                 }
             }
             Spacer(modifier = Modifier.height(14.dp))
-            Slider(
+            com.saurav.pixelmusic.ui.liquidglass.LiquidGlassSlider(
                 value = count.toFloat(),
                 onValueChange = { onCountChange(it.toInt()) },
                 valueRange = 5f..35f,

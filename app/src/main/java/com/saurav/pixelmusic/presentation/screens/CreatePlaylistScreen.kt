@@ -1927,7 +1927,7 @@ fun ThickSlider(
     valueRange: ClosedFloatingPointRange<Float>,
     steps: Int = 0
 ) {
-    Slider(
+    com.saurav.pixelmusic.ui.liquidglass.LiquidGlassSlider(
         value = value,
         onValueChange = onValueChange,
         valueRange = valueRange,

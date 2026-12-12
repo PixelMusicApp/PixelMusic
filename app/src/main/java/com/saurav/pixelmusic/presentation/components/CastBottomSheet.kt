@@ -1415,7 +1415,7 @@ private fun ActiveDeviceHero(
                     )
                 }
                 val interactionSource = remember { MutableInteractionSource() }
-                Slider(
+                com.saurav.pixelmusic.ui.liquidglass.LiquidGlassSlider(
                     value = sliderValue.coerceIn(device.volumeRange.start, device.volumeRange.endInclusive),
                     onValueChange = { newValue ->
                         sliderValue = newValue

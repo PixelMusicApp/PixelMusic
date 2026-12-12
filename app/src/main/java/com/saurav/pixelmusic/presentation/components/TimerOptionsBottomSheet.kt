@@ -177,7 +177,7 @@ fun TimerOptionsBottomSheet(
                             )
                         )
                 ) {
-                    Slider(
+                    com.saurav.pixelmusic.ui.liquidglass.LiquidGlassSlider(
                         value = timerSliderPosition,
                         onValueChange = {
                             timerSliderPosition = it
@@ -258,7 +258,7 @@ fun TimerOptionsBottomSheet(
                             shape = RoundedCornerShape(18.dp)
                         )
                 ) {
-                    Slider(
+                    com.saurav.pixelmusic.ui.liquidglass.LiquidGlassSlider(
                         value = counterSliderPosition,
                         onValueChange = {
                             counterSliderPosition = it

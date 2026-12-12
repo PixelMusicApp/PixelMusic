@@ -1,6 +1,5 @@
 package com.saurav.pixelmusic.ui.liquidglass
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
@@ -13,6 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -129,6 +129,7 @@ fun LiquidToggle(
     val currentEnabled by rememberUpdatedState(enabled)
     var didDrag by remember { mutableStateOf(false) }
     var totalDragPx by remember { mutableFloatStateOf(0f) }
+    var lastDragEndTimeMs by remember { mutableLongStateOf(0L) }
     var fraction by remember { mutableFloatStateOf(if (selected()) 1f else 0f) }
     val dampedDragAnimation = remember(animationScope) {
         DampedDragAnimation(
@@ -144,6 +145,7 @@ fun LiquidToggle(
             },
             onDragStopped = {
                 if (didDrag) {
+                    lastDragEndTimeMs = System.currentTimeMillis()
                     val targetFraction = if (targetValue >= 0.5f) 1f else 0f
                     fraction = targetFraction
                     currentOnSelect(targetFraction == 1f)
@@ -154,11 +156,13 @@ fun LiquidToggle(
                 val deltaX = dragAmount.x
                 if (deltaX != 0f) {
                     totalDragPx += abs(deltaX)
-                    if (totalDragPx > 4f) {
+                    if (totalDragPx > 6f) {
                         didDrag = true
                     }
-                    val deltaFraction = (if (isLtr) deltaX else -deltaX) / dragWidth
-                    updateValue(targetValue + deltaFraction)
+                    if (didDrag) {
+                        val deltaFraction = (if (isLtr) deltaX else -deltaX) / dragWidth
+                        updateValue(targetValue + deltaFraction)
+                    }
                 }
             },
         )
@@ -193,7 +197,7 @@ fun LiquidToggle(
                 if (enabled) {
                     Modifier.pointerInput(Unit) {
                         detectTapGestures {
-                            if (currentEnabled) {
+                            if (currentEnabled && System.currentTimeMillis() - lastDragEndTimeMs > 150L) {
                                 val newFraction = if (currentFraction >= 0.5f) 0f else 1f
                                 fraction = newFraction
                                 currentOnSelect(newFraction == 1f)
@@ -231,16 +235,6 @@ fun LiquidToggle(
                     toggleableState = ToggleableState(selected())
                 }
                 .then(if (enabled) dampedDragAnimation.modifier else Modifier)
-                .then(
-                    if (enabled) {
-                        Modifier.clickable(
-                            interactionSource = null,
-                            indication = null,
-                        ) {}
-                    } else {
-                        Modifier
-                    }
-                )
                 .drawBackdrop(
                     backdrop = rememberCombinedBackdrop(
                         backdrop,
