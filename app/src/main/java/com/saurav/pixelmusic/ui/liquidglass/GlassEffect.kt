@@ -400,55 +400,51 @@ fun Modifier.liquidGlass(
 }
 
 /**
- * Frosted glass background for modal bottom sheet containers when Liquid Glass mode is enabled.
- * Applies a smooth Gaussian backdrop blur, gentle vibrancy, translucent Material You surface tint,
- * and a soft top specular rim — strictly on the sheet container background, leaving inner contents untouched.
+ * Dedicated frosted glass background for modal bottom sheet containers when Liquid Glass mode
+ * is enabled. Intentionally independent of Liquid Glass style (Liquid / Frosted Blur / Translucent),
+ * blur radius, and vibrancy settings so bottom sheets always have their own consistent, thick
+ * frosted glass appearance strictly on the sheet container background.
  */
 @Composable
 fun Modifier.frostedSheetGlass(
-    config: GlassEffectConfig,
     shape: Shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLow,
-    blurRadiusDp: Float = 26f,
     frozen: () -> Boolean = LocalAppBackdropFrozen.current,
 ): Modifier {
     val isDark = containerColor.luminance() <= 0.5f
-    if (!isGlassAllowed() || shouldUseTranslucentGlassFallback(config.style, isRenderEffectSupported())) {
+    if (!isGlassAllowed() || !isRenderEffectSupported()) {
         return this
             .clip(shape)
-            .background(containerColor.copy(alpha = if (isDark) 0.88f else 0.92f))
+            .background(containerColor)
     }
 
     val backdrop = LocalAppBackdrop.current
     val density = LocalDensity.current
-    val effectiveBlurDp = (blurRadiusDp + (config.blurRadius - ConvxDesignTokens.Glass.MiniPlayerBlurDp) * 0.6f)
-        .coerceIn(14f, 40f)
-    val resolutionScale = glassResolutionScale(effectiveBlurDp).coerceIn(0.25f, 1f)
-    val blurPx = with(density) { effectiveBlurDp.dp.toPx() } * resolutionScale
-    val saturation = (1f + 0.35f * config.vibrancy.coerceIn(0f, 2f)).coerceIn(1.05f, 1.7f)
+    // Fixed, dedicated frosted-glass optical recipe (thick creamy blur + rich frost tint).
+    val frostedBlurDp = 36f
+    val resolutionScale = 0.25f
+    val blurPx = with(density) { frostedBlurDp.dp.toPx() } * resolutionScale
+    val saturation = 1.45f
     val shapeBlock: () -> Shape = remember(shape) { { shape } }
 
-    val effectsBlock: BackdropEffectScope.() -> Unit = remember(saturation, blurPx) {
+    val effectsBlock: BackdropEffectScope.() -> Unit = remember(blurPx) {
         {
-            if (saturation != 1f) {
-                colorControls(saturation = saturation)
-            }
-            if (blurPx > 0f) {
-                blur(blurPx)
-            }
+            colorControls(saturation = saturation)
+            blur(blurPx)
         }
     }
 
-    val tintAlpha = if (isDark) 0.68f else 0.76f
-    val frostedTint = containerColor.copy(alpha = tintAlpha)
-    val topSheenColor = if (isDark) Color.White.copy(alpha = 0.06f) else Color.White.copy(alpha = 0.24f)
-    val rimTopColor = if (isDark) Color.White.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.52f)
+    val frostedTint = containerColor.copy(alpha = if (isDark) 0.78f else 0.80f)
+    val frostVeil = Color.White.copy(alpha = if (isDark) 0.04f else 0.14f)
+    val topSheenColor = Color.White.copy(alpha = if (isDark) 0.09f else 0.30f)
+    val rimTopColor = Color.White.copy(alpha = if (isDark) 0.20f else 0.65f)
     val rimStrokeWidthPx = with(density) { 1.dp.toPx() }
 
-    val surfaceBlock: DrawScope.() -> Unit = remember(frostedTint, topSheenColor) {
+    val surfaceBlock: DrawScope.() -> Unit = remember(frostedTint, frostVeil, topSheenColor) {
         {
             drawRect(color = frostedTint, size = size)
-            val sheenHeight = (size.height * 0.22f).coerceAtMost(140f)
+            drawRect(color = frostVeil, size = size)
+            val sheenHeight = (size.height * 0.25f).coerceAtMost(160f)
             if (sheenHeight > 0f) {
                 drawRect(
                     brush = Brush.verticalGradient(
@@ -465,7 +461,7 @@ fun Modifier.frostedSheetGlass(
     val frontBlock: DrawScope.() -> Unit = remember(shape, rimTopColor, rimStrokeWidthPx) {
         {
             val outline = shape.createOutline(size, layoutDirection, this)
-            val rimFadeHeight = (size.height * 0.35f).coerceAtMost(220f).coerceAtLeast(1f)
+            val rimFadeHeight = (size.height * 0.38f).coerceAtMost(240f).coerceAtLeast(1f)
             drawOutline(
                 outline = outline,
                 brush = Brush.verticalGradient(

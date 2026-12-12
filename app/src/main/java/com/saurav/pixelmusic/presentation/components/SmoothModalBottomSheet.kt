@@ -411,7 +411,6 @@ fun SmoothModalBottomSheet(
                                 .then(
                                     if (useFrostedGlass) {
                                         Modifier.frostedSheetGlass(
-                                            config = glassConfig,
                                             shape = landscapeSheetShape,
                                             containerColor = containerColor,
                                             frozen = { false },
@@ -565,7 +564,6 @@ fun SmoothModalBottomSheet(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .frostedSheetGlass(
-                                        config = glassConfig,
                                         shape = shape,
                                         containerColor = containerColor,
                                         frozen = { false },
