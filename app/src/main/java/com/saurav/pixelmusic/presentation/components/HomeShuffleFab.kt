@@ -82,6 +82,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -372,6 +373,12 @@ fun HomeShuffleFab(
             }
         }
 
+        val glassConfig = LocalGlassEffectConfig.current
+        val useGlassFab = glassConfig.globalEnabled && isGlassAllowed()
+        val isDarkSurface = MaterialTheme.colorScheme.surface.luminance() <= 0.5f
+        val glassContentColor = if (isDarkSurface) Color.White else Color.Black
+        val effectiveContentColor = if (useGlassFab) glassContentColor else animatedContentColor
+
         // Single unified Column + Surface across Home, Explore, and Library so the FAB smoothly
         // morphs width, icon, and "+ New" label without destroying/remounting between tabs.
         Column(
@@ -428,10 +435,10 @@ fun HomeShuffleFab(
                                 }
                             },
                             enabled = isLibraryMenuExpanded,
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                            shadowElevation = (4f * p).dp,
+                            shape = if (useGlassFab) ContinuousRoundedRectangle(percent = 50) else CircleShape,
+                            color = if (useGlassFab) Color.Transparent else MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = if (useGlassFab) glassContentColor else MaterialTheme.colorScheme.onPrimaryContainer,
+                            shadowElevation = if (useGlassFab) 0.dp else (4f * p).dp,
                             modifier = Modifier
                                 .heightIn(min = 56.dp)
                                 .graphicsLayer {
@@ -442,6 +449,17 @@ fun HomeShuffleFab(
                                     translationY = (1f - p) * slideOffsetPx
                                     transformOrigin = TransformOrigin(1f, 1f)
                                 }
+                                .then(
+                                    if (useGlassFab) {
+                                        Modifier.liquidGlass(
+                                            config = glassConfig,
+                                            shape = ContinuousRoundedRectangle(percent = 50),
+                                            outerShadow = false
+                                        )
+                                    } else {
+                                        Modifier
+                                    }
+                                )
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -481,13 +499,11 @@ fun HomeShuffleFab(
 
             val coroutineScope = rememberCoroutineScope()
             val pressAnim = remember { Animatable(0f) }
-            val glassConfig = LocalGlassEffectConfig.current
-            val useGlassFab = glassConfig.globalEnabled && isGlassAllowed()
 
             Surface(
                 shape = if (useGlassFab) ContinuousRoundedRectangle(percent = 50) else CircleShape,
                 color = if (useGlassFab) Color.Transparent else animatedContainerColor,
-                contentColor = if (useGlassFab) MaterialTheme.colorScheme.primary else animatedContentColor,
+                contentColor = effectiveContentColor,
                 shadowElevation = if (useGlassFab) 0.dp else 6.dp,
                 modifier = Modifier
                     .offset { IntOffset(0, animatedOffsetY.roundToInt()) }
@@ -566,14 +582,14 @@ fun HomeShuffleFab(
                         when {
                             dragging -> {
                                 FabRecognitionWave(
-                                    color = animatedContentColor,
+                                    color = effectiveContentColor,
                                     isThresholdReached = isThresholdReached,
                                     modifier = Modifier.size(34.dp)
                                 )
                             }
                             mode == FabMode.HOME_RECOGNITION -> {
                                 FabRecognitionDominoCascadeIcon(
-                                    color = animatedContentColor,
+                                    color = effectiveContentColor,
                                     progress = homeLaunchIntroProgress.value,
                                     modifier = Modifier.size(if (navBarCompactMode) 26.dp else 30.dp)
                                 )
@@ -581,13 +597,13 @@ fun HomeShuffleFab(
                             mode == FabMode.EXPLORE_PIXELJAM -> {
                                 if (sessionActive) {
                                     FabEqualizerBars(
-                                        color = animatedContentColor,
+                                        color = effectiveContentColor,
                                         isActive = isVisible,
                                         modifier = Modifier.size(28.dp)
                                     )
                                 } else {
                                     FabPixelJamAnimatedIcon(
-                                        color = animatedContentColor,
+                                        color = effectiveContentColor,
                                         progress = exploreJamIntroProgress.value,
                                         modifier = Modifier.size(if (navBarCompactMode) 26.dp else 30.dp)
                                     )
@@ -597,7 +613,7 @@ fun HomeShuffleFab(
                                 Icon(
                                     imageVector = Icons.Rounded.Add,
                                     contentDescription = if (isLibraryMenuExpanded) "Close" else "New",
-                                    tint = animatedContentColor,
+                                    tint = effectiveContentColor,
                                     modifier = Modifier
                                         .size(if (navBarCompactMode) 24.dp else 26.dp)
                                         .graphicsLayer { rotationZ = plusRotation }
@@ -619,7 +635,7 @@ fun HomeShuffleFab(
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = "New",
-                                color = animatedContentColor,
+                                color = effectiveContentColor,
                                 fontFamily = GoogleSansRounded,
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 15.sp,

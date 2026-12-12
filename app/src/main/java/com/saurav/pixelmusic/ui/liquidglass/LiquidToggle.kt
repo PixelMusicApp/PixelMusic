@@ -5,6 +5,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchColors
 import androidx.compose.material3.SwitchDefaults
@@ -41,6 +42,7 @@ import androidx.compose.ui.util.lerp
 import com.saurav.pixelmusic.ui.liquidglass.backdrop.Backdrop
 import com.saurav.pixelmusic.ui.liquidglass.backdrop.backdrops.layerBackdrop
 import com.saurav.pixelmusic.ui.liquidglass.backdrop.backdrops.rememberBackdrop
+import com.saurav.pixelmusic.ui.liquidglass.backdrop.backdrops.rememberCanvasBackdrop
 import com.saurav.pixelmusic.ui.liquidglass.backdrop.backdrops.rememberCombinedBackdrop
 import com.saurav.pixelmusic.ui.liquidglass.backdrop.backdrops.rememberLayerBackdrop
 import com.saurav.pixelmusic.ui.liquidglass.backdrop.catalog.utils.DampedDragAnimation
@@ -69,6 +71,17 @@ fun LiquidGlassSwitch(
 ) {
     val useLiquidGlass = LocalGlassEffectConfig.current.globalEnabled && isGlassAllowed()
     if (useLiquidGlass) {
+        // LiquidToggle is rendered inside screens that are descendants of
+        // MainActivity's layerBackdrop(appBackdrop). Sampling LocalAppBackdrop
+        // from inside its own subtree creates a RenderNode cycle and overflows
+        // RenderThread's stack. Use a local surface CanvasBackdrop combined with
+        // LiquidToggle's own trackBackdrop instead.
+        val surfaceColor = MaterialTheme.colorScheme.surfaceContainer
+        val safeBackdrop = rememberCanvasBackdrop(
+            remember(surfaceColor) {
+                { drawRect(surfaceColor) }
+            }
+        )
         LiquidToggle(
             selected = { checked },
             onSelect = { newValue ->
@@ -76,7 +89,7 @@ fun LiquidGlassSwitch(
                     onCheckedChange?.invoke(newValue)
                 }
             },
-            backdrop = LocalAppBackdrop.current,
+            backdrop = safeBackdrop,
             enabled = enabled && onCheckedChange != null,
             modifier = modifier,
         )
