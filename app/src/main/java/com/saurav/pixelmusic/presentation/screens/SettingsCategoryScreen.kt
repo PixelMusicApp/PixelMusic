@@ -2835,7 +2835,7 @@ fun SettingsCategoryScreen(
                                                 title = "Reset to Defaults",
                                                 subtitle = "Restore exact default Liquid Glass values",
                                                 leadingIcon = {
-                                                    Icon(painterResource(R.drawable.rounded_refresh_24), null, tint = MaterialTheme.colorScheme.secondary)
+                                                    Icon(painterResource(R.drawable.rounded_restore_24), null, tint = MaterialTheme.colorScheme.secondary)
                                                 },
                                                 onClick = { settingsViewModel.resetLiquidGlassDefaults() }
                                             )
