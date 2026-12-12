@@ -101,6 +101,14 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.onGloballyPositioned
 import com.saurav.pixelmusic.data.preferences.AppThemeMode
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassElevation
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassSurfaceRole
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassPill
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassSurface
+import com.saurav.pixelmusic.ui.liquidglass.glassContainerShape
+import com.saurav.pixelmusic.ui.liquidglass.glassSurfaceColor
+import com.saurav.pixelmusic.ui.liquidglass.isLiquidGlassActive
+import com.saurav.pixelmusic.ui.liquidglass.shapes.ContinuousRoundedRectangle
 import com.saurav.pixelmusic.ui.theme.GoogleSansRounded
 import com.saurav.pixelmusic.ui.theme.LocalThemeTransitionController
 import com.saurav.pixelmusic.ui.theme.PaletteSwatchPreview
@@ -206,7 +214,7 @@ fun SettingsItem(
 ) {
     val highlightTitle = LocalSettingsHighlightTitle.current
     val highlighted = highlightTitle != null && title.equals(highlightTitle, ignoreCase = true)
-    val shape = RoundedCornerShape(10.dp)
+    val shape = glassContainerShape(12.dp)
 
     Box(
         modifier = Modifier
@@ -214,9 +222,11 @@ fun SettingsItem(
             .autoBringIntoViewWhenHighlighted(highlighted)
     ) {
         Surface(
-                color = MaterialTheme.colorScheme.surfaceContainer,
+                color = glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainer),
+                shape = shape,
                 modifier =
                         Modifier.fillMaxWidth()
+                                .astryxGlassSurface(shape = shape, role = AstryxGlassSurfaceRole.Card, elevation = AstryxGlassElevation.Low)
                                 .clip(shape)
                                 .clickable(onClick = onClick)
         ) {
@@ -276,7 +286,7 @@ fun SwitchSettingItem(
             (highlightTitle.equals("Live Activity / Dynamic Island", ignoreCase = true) &&
                 title.contains("Dynamic Island", ignoreCase = true))
         )
-    val shape = RoundedCornerShape(10.dp)
+    val shape = glassContainerShape(12.dp)
     val themeTransitionController = LocalThemeTransitionController.current
     var switchCenter by remember { mutableStateOf(Offset.Zero) }
 
@@ -290,9 +300,11 @@ fun SwitchSettingItem(
             }
     ) {
         Surface(
-                color = MaterialTheme.colorScheme.surfaceContainer,
+                color = glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainer),
+                shape = shape,
                 modifier = Modifier
                     .fillMaxWidth()
+                    .astryxGlassSurface(shape = shape, role = AstryxGlassSurfaceRole.Card, elevation = AstryxGlassElevation.Low)
                     .clip(shape)
                     .then(
                         if (!enabled && onDisabledClick != null) {
@@ -391,7 +403,7 @@ fun ThemeModeSelectorCard(
     val highlightTitle = LocalSettingsHighlightTitle.current
     val title = stringResource(R.string.setcat_app_theme_label)
     val highlighted = highlightTitle != null && title == highlightTitle
-    val shape = RoundedCornerShape(10.dp)
+    val shape = glassContainerShape(12.dp)
     val view = LocalView.current
     val appHapticsConfig = LocalAppHapticsConfig.current
     val themeTransitionController = LocalThemeTransitionController.current
@@ -409,9 +421,11 @@ fun ThemeModeSelectorCard(
             .autoBringIntoViewWhenHighlighted(highlighted)
     ) {
         Surface(
-            color = MaterialTheme.colorScheme.surfaceContainer,
+            color = glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainer),
+            shape = shape,
             modifier = Modifier
                 .fillMaxWidth()
+                .astryxGlassSurface(shape = shape, role = AstryxGlassSurfaceRole.Card, elevation = AstryxGlassElevation.Low)
                 .clip(shape)
                 .clickable {
                     showSheet = true
@@ -786,7 +800,7 @@ fun ColorPaletteSelectorCard(
     val highlightTitle = LocalSettingsHighlightTitle.current
     val title = stringResource(R.string.setcat_app_color_palette_label)
     val highlighted = highlightTitle != null && title == highlightTitle
-    val shape = RoundedCornerShape(10.dp)
+    val shape = glassContainerShape(12.dp)
     val view = LocalView.current
     val appHapticsConfig = LocalAppHapticsConfig.current
     val themeTransitionController = LocalThemeTransitionController.current
@@ -801,9 +815,11 @@ fun ColorPaletteSelectorCard(
             .autoBringIntoViewWhenHighlighted(highlighted)
     ) {
         Surface(
-            color = MaterialTheme.colorScheme.surfaceContainer,
+            color = glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainer),
+            shape = shape,
             modifier = Modifier
                 .fillMaxWidth()
+                .astryxGlassSurface(shape = shape, role = AstryxGlassSurfaceRole.Card, elevation = AstryxGlassElevation.Low)
                 .clip(shape)
                 .clickable {
                     showSheet = true
@@ -966,6 +982,7 @@ fun ColorPaletteSelectorCard(
                                     label = "palette_label_color"
                                 )
 
+                                val paletteCardShape = glassContainerShape(22.dp)
                                 Surface(
                                     onClick = {
                                         performAppCompatHapticFeedback(
@@ -977,10 +994,16 @@ fun ColorPaletteSelectorCard(
                                         onPaletteSelected(key, optionCenter)
                                         smoothDismiss(null)
                                     },
-                                    shape = RoundedCornerShape(22.dp),
-                                    color = cardColor,
+                                    shape = paletteCardShape,
+                                    color = glassSurfaceColor(cardColor),
                                     modifier = Modifier
                                         .weight(1f)
+                                        .astryxGlassSurface(
+                                            shape = paletteCardShape,
+                                            role = if (isSelected) AstryxGlassSurfaceRole.AccentCard else AstryxGlassSurfaceRole.Card,
+                                            elevation = if (isSelected) AstryxGlassElevation.Med else AstryxGlassElevation.Low,
+                                            tintColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer else Color.Unspecified
+                                        )
                                         .onGloballyPositioned { coords ->
                                             val pos = coords.positionInRoot()
                                             optionCenter = pos + Offset(coords.size.width / 2f, coords.size.height / 2f)
@@ -1066,7 +1089,7 @@ fun ThemeSelectorItem(
     
     val highlightTitle = LocalSettingsHighlightTitle.current
     val highlighted = highlightTitle != null && label == highlightTitle
-    val shape = RoundedCornerShape(10.dp)
+    val shape = glassContainerShape(12.dp)
     val view = LocalView.current
     val appHapticsConfig = LocalAppHapticsConfig.current
     val themeTransitionController = LocalThemeTransitionController.current
@@ -1077,9 +1100,12 @@ fun ThemeSelectorItem(
             .autoBringIntoViewWhenHighlighted(highlighted)
     ) {
         Surface(
-                color = MaterialTheme.colorScheme.surfaceContainer,
+                color = glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainer),
+                shape = shape,
                 modifier =
-                        Modifier.fillMaxWidth().clip(shape).clickable {
+                        Modifier.fillMaxWidth()
+                            .astryxGlassSurface(shape = shape, role = AstryxGlassSurfaceRole.Card, elevation = AstryxGlassElevation.Low)
+                            .clip(shape).clickable {
                             if (enabled) {
                                 showSheet = true
                             } else {
@@ -1253,7 +1279,7 @@ fun AiModelSelectorItem(
 
     val highlightTitle = LocalSettingsHighlightTitle.current
     val highlighted = highlightTitle != null && label == highlightTitle
-    val shape = RoundedCornerShape(10.dp)
+    val shape = glassContainerShape(12.dp)
     val view = LocalView.current
     val appHapticsConfig = LocalAppHapticsConfig.current
     val themeTransitionController = LocalThemeTransitionController.current
@@ -1264,9 +1290,11 @@ fun AiModelSelectorItem(
             .autoBringIntoViewWhenHighlighted(highlighted)
     ) {
         Surface(
-            color = MaterialTheme.colorScheme.surfaceContainer,
+            color = glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainer),
+            shape = shape,
             modifier = Modifier
                 .fillMaxWidth()
+                .astryxGlassSurface(shape = shape, role = AstryxGlassSurfaceRole.Card, elevation = AstryxGlassElevation.Low)
                 .clip(shape)
                 .clickable { showSheet = true }
         ) {
@@ -1522,12 +1550,22 @@ private fun ExpressivePreferenceOptionCard(
         selectionProgress
     )
 
-    val animatedShape = RoundedCornerShape(
-        topStart = topCorner,
-        topEnd = topCorner,
-        bottomStart = bottomCorner,
-        bottomEnd = bottomCorner
-    )
+    val glassActiveOption = isLiquidGlassActive()
+    val animatedShape = if (glassActiveOption) {
+        ContinuousRoundedRectangle(
+            topStart = topCorner,
+            topEnd = topCorner,
+            bottomStart = bottomCorner,
+            bottomEnd = bottomCorner
+        )
+    } else {
+        RoundedCornerShape(
+            topStart = topCorner,
+            topEnd = topCorner,
+            bottomStart = bottomCorner,
+            bottomEnd = bottomCorner
+        )
+    }
 
     Box(
         modifier = modifier
@@ -1536,9 +1574,23 @@ private fun ExpressivePreferenceOptionCard(
                 val pos = coords.positionInRoot()
                 onPositioned(pos + Offset(coords.size.width / 2f, coords.size.height / 2f))
             }
+            .then(
+                if (glassActiveOption) {
+                    Modifier.astryxGlassSurface(
+                        shape = animatedShape,
+                        role = if (isSelected) AstryxGlassSurfaceRole.AccentCard else AstryxGlassSurfaceRole.Card,
+                        elevation = if (isSelected) AstryxGlassElevation.Med else AstryxGlassElevation.None,
+                        tintColor = if (isSelected) selectedContainerColor else Color.Unspecified
+                    )
+                } else {
+                    Modifier
+                }
+            )
             .clip(animatedShape)
             .drawBehind {
-                drawRect(color = unselectedContainerColor)
+                if (!glassActiveOption) {
+                    drawRect(color = unselectedContainerColor)
+                }
                 val p = selectionProgress
                 if (p >= 0.999f) {
                     drawRect(color = selectedContainerColor)
@@ -1667,7 +1719,7 @@ fun SliderSettingsItem(
             (highlightTitle.equals("Music Storage Limit", ignoreCase = true) &&
                 label.contains("storage", ignoreCase = true))
         )
-    val shape = RoundedCornerShape(10.dp)
+    val shape = glassContainerShape(12.dp)
 
     Box(
         modifier = Modifier
@@ -1675,9 +1727,11 @@ fun SliderSettingsItem(
             .autoBringIntoViewWhenHighlighted(highlighted)
     ) {
         Surface(
-                color = MaterialTheme.colorScheme.surfaceContainer,
+                color = glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainer),
+                shape = shape,
                 modifier = Modifier
                     .fillMaxWidth()
+                    .astryxGlassSurface(shape = shape, role = AstryxGlassSurfaceRole.Card, elevation = AstryxGlassElevation.Low)
                     .clip(shape)
                     .then(
                         if (!enabled && onDisabledClick != null) {
@@ -1740,7 +1794,7 @@ fun RefreshLibraryItem(
             highlightTitle.equals("Full Rescan", ignoreCase = true) ||
             highlightTitle.equals("Rebuild Database", ignoreCase = true)
         )
-    val shape = RoundedCornerShape(10.dp)
+    val shape = glassContainerShape(12.dp)
 
     Box(
         modifier = Modifier
@@ -1748,8 +1802,12 @@ fun RefreshLibraryItem(
             .autoBringIntoViewWhenHighlighted(highlighted)
     ) {
     Surface(
-            color = MaterialTheme.colorScheme.surfaceContainer,
-            modifier = Modifier.fillMaxWidth().clip(shape)
+            color = glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainer),
+            shape = shape,
+            modifier = Modifier
+                .fillMaxWidth()
+                .astryxGlassSurface(shape = shape, role = AstryxGlassSurfaceRole.Card, elevation = AstryxGlassElevation.Low)
+                .clip(shape)
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(
@@ -1901,9 +1959,14 @@ fun RefreshLyricsItem(
         progress: LyricsRefreshProgress,
         onRefresh: () -> Unit
 ) {
+    val refreshShape = glassContainerShape(12.dp)
     Surface(
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
-            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+            color = glassSurfaceColor(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)),
+            shape = refreshShape,
+            modifier = Modifier
+                .fillMaxWidth()
+                .astryxGlassSurface(shape = refreshShape, role = AstryxGlassSurfaceRole.Card, elevation = AstryxGlassElevation.Low)
+                .clip(refreshShape)
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(
@@ -1987,7 +2050,7 @@ fun ActionSettingsItem(
 ) {
     val highlightTitle = LocalSettingsHighlightTitle.current
     val highlighted = highlightTitle != null && title == highlightTitle
-    val shape = RoundedCornerShape(10.dp)
+    val shape = glassContainerShape(12.dp)
 
     Box(
         modifier = Modifier
@@ -1995,8 +2058,12 @@ fun ActionSettingsItem(
             .autoBringIntoViewWhenHighlighted(highlighted)
     ) {
         Surface(
-            color = MaterialTheme.colorScheme.surfaceContainer,
-            modifier = Modifier.fillMaxWidth().clip(shape)
+            color = glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainer),
+            shape = shape,
+            modifier = Modifier
+                .fillMaxWidth()
+                .astryxGlassSurface(shape = shape, role = AstryxGlassSurfaceRole.Card, elevation = AstryxGlassElevation.Low)
+                .clip(shape)
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Row(
@@ -2073,7 +2140,7 @@ fun AiApiKeyItem(
         title.equals(highlightTitle, ignoreCase = true) ||
             highlightTitle.equals("AI API Key", ignoreCase = true)
         )
-    val shape = RoundedCornerShape(10.dp)
+    val shape = glassContainerShape(12.dp)
 
     LaunchedEffect(showSaved) {
         if (showSaved) {
@@ -2088,8 +2155,12 @@ fun AiApiKeyItem(
             .autoBringIntoViewWhenHighlighted(highlighted)
     ) {
     Surface(
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        modifier = Modifier.fillMaxWidth().clip(shape)
+        color = glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainer),
+        shape = shape,
+        modifier = Modifier
+            .fillMaxWidth()
+            .astryxGlassSurface(shape = shape, role = AstryxGlassSurfaceRole.Card, elevation = AstryxGlassElevation.Low)
+            .clip(shape)
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text(
@@ -2162,7 +2233,7 @@ fun AiSystemPromptItem(
         title.equals(highlightTitle, ignoreCase = true) ||
             highlightTitle.equals("AI System Prompt", ignoreCase = true)
         )
-    val shape = RoundedCornerShape(10.dp)
+    val shape = glassContainerShape(12.dp)
     val presets = listOf(
         stringResource(R.string.presentation_batch_f_ai_preset_professional_curator_name) to
             stringResource(R.string.presentation_batch_f_ai_preset_professional_curator_prompt),
@@ -2191,8 +2262,12 @@ fun AiSystemPromptItem(
             .autoBringIntoViewWhenHighlighted(highlighted)
     ) {
     Surface(
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        modifier = Modifier.fillMaxWidth().clip(shape)
+        color = glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainer),
+        shape = shape,
+        modifier = Modifier
+            .fillMaxWidth()
+            .astryxGlassSurface(shape = shape, role = AstryxGlassSurfaceRole.Card, elevation = AstryxGlassElevation.Low)
+            .clip(shape)
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text(

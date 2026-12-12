@@ -95,6 +95,14 @@ import com.saurav.pixelmusic.presentation.model.SearchableSetting
 import com.saurav.pixelmusic.presentation.model.SettingsSearchCatalog
 import com.saurav.pixelmusic.presentation.navigation.Screen
 import com.saurav.pixelmusic.presentation.navigation.navigateSafely
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassElevation
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassSurfaceRole
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassPill
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassSurface
+import com.saurav.pixelmusic.ui.liquidglass.glassContainerShape
+import com.saurav.pixelmusic.ui.liquidglass.glassSurfaceColor
+import com.saurav.pixelmusic.ui.liquidglass.isLiquidGlassActive
+import com.saurav.pixelmusic.ui.liquidglass.shapes.ContinuousCapsule
 import com.saurav.pixelmusic.ui.modifiers.scrollMotionBlur
 import com.saurav.pixelmusic.ui.theme.GoogleSansRounded
 import kotlinx.coroutines.delay
@@ -164,9 +172,11 @@ fun SettingsSearchScreen(
         Column(modifier = Modifier.fillMaxSize()) {
 
             // ─── Rounded floating pill search bar ──────────────────────────────
+            val searchPillGlass = isLiquidGlassActive()
+            val searchPillShape = if (searchPillGlass) ContinuousCapsule else CircleShape
             Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                shape = searchPillShape,
+                color = glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainerHigh),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(
@@ -175,9 +185,10 @@ fun SettingsSearchScreen(
                         end = 16.dp,
                         bottom = 12.dp
                     )
+                    .astryxGlassPill(role = AstryxGlassSurfaceRole.Popover, elevation = AstryxGlassElevation.Med)
                     .expressiveTapColorWave(
                         waveColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
-                        shape = CircleShape
+                        shape = searchPillShape
                     )
             ) {
                 Row(
@@ -513,17 +524,19 @@ private fun RecentSearchPill(
         label = "recent_pill_scale"
     )
 
+    val pillGlass = isLiquidGlassActive()
     Surface(
         onClick = onClick,
         interactionSource = interactionSource,
-        shape = CircleShape,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = if (pillGlass) ContinuousCapsule else CircleShape,
+        color = glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainerHigh),
         modifier = Modifier
             .height(44.dp)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
             }
+            .astryxGlassPill(role = AstryxGlassSurfaceRole.Card, elevation = AstryxGlassElevation.Low)
     ) {
         Row(
             modifier = Modifier.padding(start = 6.dp, end = 8.dp),
@@ -628,11 +641,12 @@ private fun QuickSearchExpressivePill(
         label = "quick_pill_icon_tint"
     )
 
+    val quickPillGlass = isLiquidGlassActive()
     Surface(
         onClick = onClick,
         interactionSource = interactionSource,
-        shape = CircleShape,
-        color = containerColor,
+        shape = if (quickPillGlass) ContinuousCapsule else CircleShape,
+        color = glassSurfaceColor(containerColor),
         modifier = Modifier
             .height(48.dp)
             .wrapContentWidth()
@@ -640,6 +654,11 @@ private fun QuickSearchExpressivePill(
                 scaleX = scale
                 scaleY = scale
             }
+            .astryxGlassPill(
+                role = if (isPressed) AstryxGlassSurfaceRole.AccentCard else AstryxGlassSurfaceRole.Card,
+                elevation = AstryxGlassElevation.Low,
+                tintColor = if (isPressed) MaterialTheme.colorScheme.primaryContainer else Color.Unspecified
+            )
     ) {
         Row(
             modifier = Modifier
@@ -687,11 +706,14 @@ private fun SearchResultRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val rowShape = glassContainerShape(20.dp)
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        modifier = modifier.fillMaxWidth()
+        shape = rowShape,
+        color = glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainer),
+        modifier = modifier
+            .fillMaxWidth()
+            .astryxGlassSurface(shape = rowShape, role = AstryxGlassSurfaceRole.Card, elevation = AstryxGlassElevation.Low)
     ) {
         Row(
             modifier = Modifier

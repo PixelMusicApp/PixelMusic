@@ -188,6 +188,12 @@ import com.saurav.pixelmusic.ui.modifiers.scrollMotionBlur
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassElevation
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassSurfaceRole
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassSurface
+import com.saurav.pixelmusic.ui.liquidglass.glassContainerShape
+import com.saurav.pixelmusic.ui.liquidglass.glassSurfaceColor
+import com.saurav.pixelmusic.ui.liquidglass.isLiquidGlassActive
 import com.saurav.pixelmusic.ui.theme.LocalThemeTransitionController
 import com.saurav.pixelmusic.utils.AndroidVersionCompat
 
@@ -2706,7 +2712,7 @@ fun SettingsCategoryScreen(
                                     SwitchSettingItem(
                                         title = "Enable Liquid Glass",
                                         subtitle = if (glassSupported) {
-                                            "Apply refractive Liquid Glass across the navigation bar and player. Turn off to fall back to Material You."
+                                            "Apply the Astryx Liquid Glass look across every screen, settings page, sheet, and player. Turn off to fall back to Material You Expressive."
                                         } else {
                                             "Requires Android 15 or newer (non low-RAM device)."
                                         },
@@ -3841,10 +3847,13 @@ private fun BackupTransferProgressDialog(progress: BackupTransferProgressUpdate)
             dismissOnClickOutside = false
         )
     ) {
+        val dialogShape = glassContainerShape(28.dp)
+        val glassActiveDialog = isLiquidGlassActive()
         Surface(
-            shape = RoundedCornerShape(28.dp),
-            tonalElevation = 6.dp,
-            color = MaterialTheme.colorScheme.surface
+            shape = dialogShape,
+            tonalElevation = if (glassActiveDialog) 0.dp else 6.dp,
+            color = glassSurfaceColor(MaterialTheme.colorScheme.surface),
+            modifier = Modifier.astryxGlassSurface(shape = dialogShape, role = AstryxGlassSurfaceRole.Popover, elevation = AstryxGlassElevation.High)
         ) {
             Column(
                 modifier = Modifier
@@ -4434,13 +4443,14 @@ private fun SettingsSubsection(
     addBottomSpace: Boolean = true,
     content: @Composable () -> Unit
 ) {
+    val glassActive = isLiquidGlassActive()
     SettingsSubsectionHeader(title)
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(24.dp))
+            .clip(glassContainerShape(24.dp))
             .background(Color.Transparent),
-        verticalArrangement = Arrangement.spacedBy(2.dp)
+        verticalArrangement = Arrangement.spacedBy(if (glassActive) 4.dp else 2.dp)
     ) {
         content()
     }

@@ -104,6 +104,15 @@ import com.saurav.pixelmusic.presentation.navigation.navigateSafely
 import com.saurav.pixelmusic.presentation.viewmodel.PlayerViewModel
 import com.saurav.pixelmusic.presentation.viewmodel.SettingsViewModel
 import com.saurav.pixelmusic.ui.effects.successSweepEffect
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassElevation
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassSurfaceRole
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassPill
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassSurface
+import com.saurav.pixelmusic.ui.liquidglass.glassContainerShape
+import com.saurav.pixelmusic.ui.liquidglass.glassSurfaceColor
+import com.saurav.pixelmusic.ui.liquidglass.isLiquidGlassActive
+import com.saurav.pixelmusic.ui.liquidglass.shapes.ContinuousCapsule
+import com.saurav.pixelmusic.ui.liquidglass.shapes.ContinuousRoundedRectangle
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -261,11 +270,14 @@ fun SettingsScreen(
                 )
 ) {
     item(key = "settings_search_pill") {
+        val searchGlassActive = isLiquidGlassActive()
         Surface(
             onClick = { navController.navigateSafely(Screen.SettingsSearch.route) },
-            shape = RoundedCornerShape(28.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            modifier = Modifier.fillMaxWidth()
+            shape = if (searchGlassActive) ContinuousCapsule else RoundedCornerShape(28.dp),
+            color = glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainerHigh),
+            modifier = Modifier
+                .fillMaxWidth()
+                .astryxGlassPill(role = AstryxGlassSurfaceRole.Popover, elevation = AstryxGlassElevation.Med)
         ) {
             Row(
                 modifier = Modifier
@@ -308,12 +320,22 @@ fun SettingsScreen(
                     }
 
                     val totalItems = mainCategories.size + 1
-                    fun shapeFor(index: Int) =
-                        when {
-                            totalItems == 1 -> RoundedCornerShape(24.dp)
-                            index == 0 -> RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp, bottomStart = 4.dp, bottomEnd = 4.dp)
-                            index == totalItems - 1 -> RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp, bottomStart = 24.dp, bottomEnd = 24.dp)
-                            else -> RoundedCornerShape(4.dp)
+                    val glassListActive = isLiquidGlassActive()
+                    fun shapeFor(index: Int): androidx.compose.ui.graphics.Shape =
+                        if (glassListActive) {
+                            when {
+                                totalItems == 1 -> ContinuousRoundedRectangle(24.dp)
+                                index == 0 -> ContinuousRoundedRectangle(topStart = 24.dp, topEnd = 24.dp, bottomStart = 6.dp, bottomEnd = 6.dp)
+                                index == totalItems - 1 -> ContinuousRoundedRectangle(topStart = 6.dp, topEnd = 6.dp, bottomStart = 24.dp, bottomEnd = 24.dp)
+                                else -> ContinuousRoundedRectangle(6.dp)
+                            }
+                        } else {
+                            when {
+                                totalItems == 1 -> RoundedCornerShape(24.dp)
+                                index == 0 -> RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp, bottomStart = 4.dp, bottomEnd = 4.dp)
+                                index == totalItems - 1 -> RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp, bottomStart = 24.dp, bottomEnd = 24.dp)
+                                else -> RoundedCornerShape(4.dp)
+                            }
                         }
 
                     var itemIndex = 0
@@ -388,10 +410,13 @@ fun SettingsScreen(
                                 modifier = Modifier.padding(top = 6.dp)
                             )
 
+                            val addonCardShape = glassContainerShape(24.dp)
                             Surface(
-                                shape = RoundedCornerShape(24.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                modifier = Modifier.fillMaxWidth()
+                                shape = addonCardShape,
+                                color = glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainerHigh),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .astryxGlassSurface(shape = addonCardShape, role = AstryxGlassSurfaceRole.Card, elevation = AstryxGlassElevation.Low)
                             ) {
                                 Row(
                                     modifier = Modifier
@@ -466,13 +491,16 @@ fun SettingsScreen(
                 onDismissRequest = { showLoginOptionsDialog = false },
                 properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
             ) {
+                val loginDialogShape = glassContainerShape(28.dp)
+                val loginGlassActive = isLiquidGlassActive()
                 Surface(
                     modifier = Modifier
                         .width(320.dp)
-                        .height(460.dp),
-                    shape = RoundedCornerShape(28.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    tonalElevation = 4.dp
+                        .height(460.dp)
+                        .astryxGlassSurface(shape = loginDialogShape, role = AstryxGlassSurfaceRole.Popover, elevation = AstryxGlassElevation.High),
+                    shape = loginDialogShape,
+                    color = glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainerHigh),
+                    tonalElevation = if (loginGlassActive) 0.dp else 4.dp
                 ) {
                     Column(
                         modifier = Modifier.fillMaxSize(),
@@ -673,12 +701,15 @@ fun ExpressiveCategoryItem(
     subtitleOverride: String? = null,
     trailingContent: (@Composable () -> Unit)? = null
 ) {
+    val glassActive = isLiquidGlassActive()
+    val iconContainer = customColors?.first ?: MaterialTheme.colorScheme.primaryContainer
     Surface(
         shape = shape,
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        color = glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainer),
         modifier = Modifier
             .fillMaxWidth()
             .height(88.dp)
+            .astryxGlassSurface(shape = shape, role = AstryxGlassSurfaceRole.Card, elevation = AstryxGlassElevation.Low)
             .clip(shape)
             .combinedClickable(
                 onClick = onClick,
@@ -693,8 +724,19 @@ fun ExpressiveCategoryItem(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .size(56.dp)
-                    .clip(CircleShape)
-                    .background(customColors?.first ?: MaterialTheme.colorScheme.primaryContainer)
+                    .then(
+                        if (glassActive) {
+                            Modifier.astryxGlassPill(
+                                role = AstryxGlassSurfaceRole.AccentCard,
+                                elevation = AstryxGlassElevation.None,
+                                tintColor = iconContainer
+                            )
+                        } else {
+                            Modifier
+                                .clip(CircleShape)
+                                .background(iconContainer)
+                        }
+                    )
             ) {
                 if (category.icon != null) {
                     Icon(
@@ -746,7 +788,7 @@ fun ExpressiveSettingsGroup(content: @Composable () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(24.dp))
+            .clip(glassContainerShape(24.dp))
             .background(Color.Transparent)
     ) {
         content()

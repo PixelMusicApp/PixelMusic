@@ -90,6 +90,10 @@ fun isLiquidGlassActive(): Boolean =
     LocalGlassEffectConfig.current.globalEnabled && isGlassAllowed()
 
 @Composable
+fun glassSurfaceColor(defaultColor: Color): Color =
+    if (isLiquidGlassActive()) Color.Transparent else defaultColor
+
+@Composable
 @ReadOnlyComposable
 fun glassContainerShape(corner: Dp): Shape =
     if (LocalGlassEffectConfig.current.globalEnabled) {
