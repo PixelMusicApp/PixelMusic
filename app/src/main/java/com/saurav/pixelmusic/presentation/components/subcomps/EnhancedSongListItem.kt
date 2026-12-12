@@ -61,6 +61,10 @@ import com.saurav.pixelmusic.presentation.components.ShimmerBox
 import com.saurav.pixelmusic.R
 import com.saurav.pixelmusic.presentation.components.SmartImage
 import com.saurav.pixelmusic.presentation.components.SmartImageCache
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassElevation
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassSurfaceRole
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassSurface
+import com.saurav.pixelmusic.ui.liquidglass.glassSurfaceColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 
@@ -209,9 +213,14 @@ fun EnhancedSongListItem(
         Surface(
             modifier = modifier
                 .fillMaxWidth()
+                .astryxGlassSurface(
+                    shape = surfaceShape,
+                    role = AstryxGlassSurfaceRole.Card,
+                    elevation = AstryxGlassElevation.None
+                )
                 .clip(surfaceShape),
             shape = surfaceShape,
-            color = containerColorOverride ?: colors.surfaceContainerLow,
+            color = glassSurfaceColor(containerColorOverride ?: colors.surfaceContainerLow),
         ) {
             Row(
                 modifier = Modifier
@@ -269,10 +278,17 @@ fun EnhancedSongListItem(
         val latestOnClick by rememberUpdatedState(onClick)
         val latestOnLongPress by rememberUpdatedState(onLongPress)
 
+        val activeTint = if (highlightProgress > 0.01f || isSelected) containerColor else Color.Unspecified
         Surface(
             modifier = modifier
                 .fillMaxWidth()
                 .scale(selectionScale)
+                .astryxGlassSurface(
+                    shape = surfaceShape,
+                    role = if (highlightProgress > 0.01f || isSelected) AstryxGlassSurfaceRole.AccentCard else AstryxGlassSurfaceRole.Card,
+                    elevation = AstryxGlassElevation.None,
+                    tintColor = activeTint
+                )
                 .clip(surfaceShape)
                 .expressiveTapColorWave(
                     waveColor = colors.primary.copy(alpha = 0.22f),
@@ -313,7 +329,7 @@ fun EnhancedSongListItem(
                     )
                 },
             shape = surfaceShape,
-            color = containerColor,
+            color = glassSurfaceColor(containerColor),
         ) {
             Row(
                 modifier = Modifier

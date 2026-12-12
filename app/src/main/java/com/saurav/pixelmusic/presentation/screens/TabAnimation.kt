@@ -29,6 +29,10 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import com.saurav.pixelmusic.presentation.components.expressiveSelectionColorWave
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassElevation
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassSurfaceRole
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassPill
+import com.saurav.pixelmusic.ui.liquidglass.isLiquidGlassActive
 
 private val TabSmoothMorphEasing = CubicBezierEasing(0.32f, 0f, 0.18f, 1f)
 
@@ -58,15 +62,26 @@ fun TabAnimation(
         label = "Tab Content Color"
     )
 
+    val isGlass = isLiquidGlassActive()
     Tab(
         modifier = modifier
             .padding(all = 4.dp)
-            .expressiveSelectionColorWave(
-                isSelected = isSelected,
-                unselectedColor = unselectedColor,
-                selectedColor = selectedColor,
-                shape = tabShape,
-                durationMillis = 560
+            .then(
+                if (isGlass) {
+                    Modifier.astryxGlassPill(
+                        role = if (isSelected) AstryxGlassSurfaceRole.AccentCard else AstryxGlassSurfaceRole.SubtleChip,
+                        elevation = if (isSelected) AstryxGlassElevation.Low else AstryxGlassElevation.None,
+                        tintColor = if (isSelected) selectedColor.copy(alpha = 0.26f) else Color.Unspecified
+                    )
+                } else {
+                    Modifier.expressiveSelectionColorWave(
+                        isSelected = isSelected,
+                        unselectedColor = unselectedColor,
+                        selectedColor = selectedColor,
+                        shape = tabShape,
+                        durationMillis = 560
+                    )
+                }
             ),
         selected = isSelected,
         interactionSource = interactionSource,

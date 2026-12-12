@@ -38,7 +38,13 @@ import com.saurav.pixelmusic.data.stats.PlaybackStatsRepository
 import com.saurav.pixelmusic.data.stats.StatsTimeRange
 import com.saurav.pixelmusic.presentation.stats.displayNameRes
 import com.saurav.pixelmusic.utils.formatListeningDurationCompact
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassElevation
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassSurfaceRole
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassSurface
+import com.saurav.pixelmusic.ui.liquidglass.glassSurfaceColor
+import com.saurav.pixelmusic.ui.liquidglass.isLiquidGlassActive
 import com.saurav.pixelmusic.utils.formatListeningDurationLong
+import androidx.compose.ui.graphics.Color
 import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -62,26 +68,32 @@ fun StatsOverviewCard(
         )
     }
 
+    val isGlass = isLiquidGlassActive()
     Card(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp),
+            .padding(horizontal = 16.dp)
+            .astryxGlassSurface(
+                shape = shape,
+                role = AstryxGlassSurfaceRole.Card,
+                elevation = AstryxGlassElevation.Med
+            ),
         shape = shape,
-        colors = CardDefaults.cardColors(containerColor = containerColor),
+        colors = CardDefaults.cardColors(containerColor = glassSurfaceColor(containerColor)),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         onClick = onClick
     ) {
         Box(
             modifier = Modifier
                 .background(
-                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.07f)
+                    color = if (isGlass) Color.Transparent else MaterialTheme.colorScheme.primary.copy(alpha = 0.07f)
                 )
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(color = MaterialTheme.colorScheme.surfaceContainer),
+                        .background(color = glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainer)),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {

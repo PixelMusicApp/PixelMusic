@@ -52,8 +52,15 @@ import com.saurav.pixelmusic.data.model.Song
 import androidx.compose.foundation.BorderStroke
 import com.saurav.pixelmusic.presentation.model.RecentlyPlayedSongUiModel
 import com.saurav.pixelmusic.presentation.viewmodel.ThemeStateHolder
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassElevation
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassSurfaceRole
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassPill
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassSurface
+import com.saurav.pixelmusic.ui.liquidglass.glassSurfaceColor
+import com.saurav.pixelmusic.ui.liquidglass.isLiquidGlassActive
 import com.saurav.pixelmusic.ui.theme.LocalIsBlackAndWhiteTheme
 import com.saurav.pixelmusic.ui.theme.LocalPixelMusicDarkTheme
+import androidx.compose.ui.graphics.Color
 
 private val HomeRecentlyPlayedPillHeight = 58.dp
 private val HomeRecentlyPlayedPillSpacing = 8.dp
@@ -135,9 +142,13 @@ fun RecentlyPlayedSection(
             FilledIconButton(
                 modifier = Modifier
                     .height(40.dp)
-                    .width(64.dp),
+                    .width(64.dp)
+                    .astryxGlassPill(
+                        role = AstryxGlassSurfaceRole.SubtleChip,
+                        elevation = AstryxGlassElevation.Low
+                    ),
                 colors = IconButtonDefaults.filledIconButtonColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    containerColor = glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainerHigh),
                     contentColor = MaterialTheme.colorScheme.secondary
                 ),
                 onClick = onOpenAllClick,
@@ -299,16 +310,23 @@ private fun RecentlyPlayedPill(
         animationSpec = tween(durationMillis = 280),
         label = "pillArtistColor"
     )
+    val isGlass = isLiquidGlassActive()
     val shape = RoundedCornerShape(animatedCorner)
     val artStartPadding = (HomeRecentlyPlayedPillHeight - HomeRecentlyPlayedPillArtSize) / 2
 
     Card(
         shape = shape,
-        colors = CardDefaults.cardColors(containerColor = animatedContainer),
+        colors = CardDefaults.cardColors(containerColor = glassSurfaceColor(animatedContainer)),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-        border = if (isCurrentSong && isBwTheme) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) else null,
+        border = if (!isGlass && isCurrentSong && isBwTheme) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) else null,
         modifier = modifier
             .height(HomeRecentlyPlayedPillHeight)
+            .astryxGlassSurface(
+                shape = shape,
+                role = if (isCurrentSong) AstryxGlassSurfaceRole.AccentCard else AstryxGlassSurfaceRole.Card,
+                elevation = AstryxGlassElevation.Low,
+                tintColor = if (isCurrentSong) animatedContainer else Color.Unspecified
+            )
             .clip(shape)
             .combinedClickable(
                 onClick = onClick,

@@ -63,6 +63,12 @@ import com.saurav.pixelmusic.R
 import com.saurav.pixelmusic.data.model.Song
 import com.saurav.pixelmusic.data.preferences.QuickPicksDisplayMode
 import com.saurav.pixelmusic.data.preferences.QuickPicksSectionStyle
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassElevation
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassSurfaceRole
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassPill
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassSurface
+import com.saurav.pixelmusic.ui.liquidglass.glassSurfaceColor
+import com.saurav.pixelmusic.ui.liquidglass.isLiquidGlassActive
 import androidx.compose.ui.graphics.luminance
 
 private val QuickPicksPillHeight = 56.dp
@@ -118,7 +124,12 @@ fun QuickPicksSection(
             )
             if (onSeeAllClick != null) {
                 IconButton(
-                    modifier = Modifier.size(40.dp),
+                    modifier = Modifier
+                        .size(40.dp)
+                        .astryxGlassPill(
+                            role = AstryxGlassSurfaceRole.SubtleChip,
+                            elevation = AstryxGlassElevation.Low
+                        ),
                     onClick = onSeeAllClick
                 ) {
                     Icon(
@@ -344,6 +355,7 @@ private fun QuickPickCard(
         label = "QuickPickBg"
     )
 
+    val isGlass = isLiquidGlassActive()
     val cardShape = remember { RoundedCornerShape(16.dp) }
     val imageShape = remember { RoundedCornerShape(12.dp) }
 
@@ -351,14 +363,20 @@ private fun QuickPickCard(
         modifier = Modifier
             .width(140.dp)
             .padding(bottom = 8.dp)
+            .astryxGlassSurface(
+                shape = cardShape,
+                role = if (isPlaying) AstryxGlassSurfaceRole.AccentCard else AstryxGlassSurfaceRole.Card,
+                elevation = AstryxGlassElevation.Low,
+                tintColor = if (isPlaying) bgColor else Color.Unspecified
+            )
             .clip(cardShape)
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = { onMoreOptionsClick?.invoke(song) }
             ),
         shape = cardShape,
-        colors = CardDefaults.cardColors(containerColor = bgColor),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+        colors = CardDefaults.cardColors(containerColor = glassSurfaceColor(bgColor)),
+        elevation = CardDefaults.cardElevation(defaultElevation = if (isGlass) 0.dp else 2.dp)
     ) {
         Column(
             modifier = Modifier
@@ -424,13 +442,19 @@ private fun QuickPickPill(
         modifier = Modifier
             .width(width)
             .height(QuickPicksPillHeight)
+            .astryxGlassSurface(
+                shape = pillShape,
+                role = if (isPlaying) AstryxGlassSurfaceRole.AccentCard else AstryxGlassSurfaceRole.Card,
+                elevation = AstryxGlassElevation.Low,
+                tintColor = if (isPlaying) bgColor else Color.Unspecified
+            )
             .clip(pillShape)
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = { onMoreOptionsClick?.invoke(song) }
             ),
         shape = pillShape,
-        colors = CardDefaults.cardColors(containerColor = bgColor),
+        colors = CardDefaults.cardColors(containerColor = glassSurfaceColor(bgColor)),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
         Row(

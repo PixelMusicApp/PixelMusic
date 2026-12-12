@@ -180,6 +180,13 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import com.saurav.pixelmusic.data.preferences.AppBackgroundStyle
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassElevation
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassSurfaceRole
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassCanvas
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassPill
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassSurface
+import com.saurav.pixelmusic.ui.liquidglass.glassSurfaceColor
+import com.saurav.pixelmusic.ui.liquidglass.isLiquidGlassActive
 import androidx.compose.ui.draw.blur
 
 
@@ -620,6 +627,7 @@ fun HomeScreen(
         label = "homeTitleAlpha"
     )
 
+    val isGlass = isLiquidGlassActive()
     val homeGlassState = rememberGlassState()
     Box(
         modifier = Modifier
@@ -630,7 +638,7 @@ fun HomeScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .glassRoot(homeGlassState),
-            containerColor = MaterialTheme.colorScheme.background
+            containerColor = glassSurfaceColor(MaterialTheme.colorScheme.background)
         ) { innerPadding ->
             Box(modifier = Modifier.fillMaxSize()) {
                 if (isCustomBackground) {
@@ -671,7 +679,13 @@ fun HomeScreen(
                     state = listState,
                     modifier = Modifier
                         .fillMaxSize()
-                        .then(if (isCustomBackground) Modifier else Modifier.background(backgroundBrush))
+                        .then(
+                            when {
+                                isCustomBackground -> Modifier
+                                isGlass -> Modifier.astryxGlassCanvas()
+                                else -> Modifier.background(backgroundBrush)
+                            }
+                        )
                         .scrollMotionBlur(
                             lazyListState = listState,
                             enabled = settingsUiState.isUiMotionBlurEnabled
@@ -907,12 +921,8 @@ fun HomeScreen(
                             contentType = "wrapped_home_banner"
                         ) {
                             val currentYear = remember { java.time.LocalDate.now().year }
-                            androidx.compose.material3.Card(
-                                onClick = { navController.navigateSafely(Screen.Wrapped.createRoute(currentYear)) },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp),
-                                shape = racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape(
+                            val wrappedShape = remember {
+                                racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape(
                                     cornerRadiusTL = 28.dp,
                                     smoothnessAsPercentTR = 60,
                                     cornerRadiusBR = 28.dp,
@@ -921,9 +931,22 @@ fun HomeScreen(
                                     smoothnessAsPercentBR = 60,
                                     cornerRadiusTR = 28.dp,
                                     smoothnessAsPercentBL = 60
-                                ),
+                                )
+                            }
+                            androidx.compose.material3.Card(
+                                onClick = { navController.navigateSafely(Screen.Wrapped.createRoute(currentYear)) },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp)
+                                    .astryxGlassSurface(
+                                        shape = wrappedShape,
+                                        role = AstryxGlassSurfaceRole.AccentCard,
+                                        elevation = AstryxGlassElevation.Med,
+                                        tintColor = MaterialTheme.colorScheme.tertiaryContainer
+                                    ),
+                                shape = wrappedShape,
                                 colors = androidx.compose.material3.CardDefaults.cardColors(
-                                    containerColor = MaterialTheme.colorScheme.tertiaryContainer
+                                    containerColor = glassSurfaceColor(MaterialTheme.colorScheme.tertiaryContainer)
                                 ),
                                 elevation = androidx.compose.material3.CardDefaults.cardElevation(defaultElevation = 0.dp)
                             ) {
@@ -1047,8 +1070,13 @@ fun HomeScreen(
                         }
                     },
                     shape = CircleShape,
-                    color = headerPillColor,
-                    modifier = Modifier.height(48.dp)
+                    color = glassSurfaceColor(headerPillColor),
+                    modifier = Modifier
+                        .height(48.dp)
+                        .astryxGlassPill(
+                            role = AstryxGlassSurfaceRole.Popover,
+                            elevation = AstryxGlassElevation.Med
+                        )
                 ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 16.dp),
@@ -1143,8 +1171,13 @@ fun HomeScreen(
                     }
                 },
                 shape = CircleShape,
-                color = headerPillColor,
-                modifier = Modifier.size(48.dp)
+                color = glassSurfaceColor(headerPillColor),
+                modifier = Modifier
+                    .size(48.dp)
+                    .astryxGlassPill(
+                        role = AstryxGlassSurfaceRole.Popover,
+                        elevation = AstryxGlassElevation.Med
+                    )
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     if (com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
