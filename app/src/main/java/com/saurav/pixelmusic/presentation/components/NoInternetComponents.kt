@@ -25,6 +25,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.saurav.pixelmusic.R
 import androidx.compose.ui.text.style.TextOverflow
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassCanvas
+import com.saurav.pixelmusic.ui.liquidglass.glassSurfaceColor
+import com.saurav.pixelmusic.ui.liquidglass.isLiquidGlassActive
 
 @Composable
 fun NoInternetDialog(
@@ -67,8 +70,10 @@ fun NoInternetScreen(
     modifier: Modifier = Modifier
 ) {
     Surface(
-        modifier = modifier.fillMaxSize(),
-        color = MaterialTheme.colorScheme.background
+        modifier = modifier
+            .fillMaxSize()
+            .then(if (isLiquidGlassActive()) Modifier.astryxGlassCanvas() else Modifier),
+        color = glassSurfaceColor(MaterialTheme.colorScheme.background)
     ) {
         Column(
             modifier = Modifier

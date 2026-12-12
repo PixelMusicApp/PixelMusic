@@ -49,6 +49,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.util.lerp
 
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassElevation
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassSurfaceRole
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassPill
+import com.saurav.pixelmusic.ui.liquidglass.glassSurfaceColor
 import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
@@ -89,16 +93,22 @@ fun LyricsFloatingToolbar(
         )
 
         IconButton(
-            modifier = Modifier.graphicsLayer {
-                // Combine press scale with predictive back gesture scale.
-                val gestureScale = lerp(1f, 0.7f, backProgressProvider())
-                val combined = backPressScale * gestureScale
-                scaleX = combined
-                scaleY = combined
-            },
+            modifier = Modifier
+                .graphicsLayer {
+                    // Combine press scale with predictive back gesture scale.
+                    val gestureScale = lerp(1f, 0.7f, backProgressProvider())
+                    val combined = backPressScale * gestureScale
+                    scaleX = combined
+                    scaleY = combined
+                }
+                .astryxGlassPill(
+                    role = AstryxGlassSurfaceRole.Popover,
+                    elevation = AstryxGlassElevation.Med,
+                    tintColor = backgroundColor
+                ),
             interactionSource = backInteractionSource,
             colors = IconButtonDefaults.iconButtonColors(
-                containerColor = backgroundColor,
+                containerColor = glassSurfaceColor(backgroundColor),
                 contentColor = onBackgroundColor
             ),
             onClick = onNavigateBack
@@ -148,8 +158,13 @@ fun LyricsFloatingToolbar(
         Spacer(modifier = Modifier.width(8.dp))
 
         IconButton(
+            modifier = Modifier.astryxGlassPill(
+                role = AstryxGlassSurfaceRole.Popover,
+                elevation = AstryxGlassElevation.Med,
+                tintColor = backgroundColor
+            ),
             colors = IconButtonDefaults.iconButtonColors(
-                containerColor = backgroundColor,
+                containerColor = glassSurfaceColor(backgroundColor),
                 contentColor = onBackgroundColor
             ),
             onClick = onMoreClick

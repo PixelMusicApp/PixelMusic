@@ -43,6 +43,10 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.saurav.pixelmusic.presentation.components.LocalMaterialTheme
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassElevation
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassSurfaceRole
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassSurface
+import com.saurav.pixelmusic.ui.liquidglass.isLiquidGlassActive
 
 @Composable
 fun ToggleSegmentButton(
@@ -264,6 +268,8 @@ private fun ToggleSegmentButtonContainer(
     val jiggleScaleX = 1f + (press.value * 0.08f) + (jiggle.value * 0.12f)
     val jiggleScaleY = 1f - (press.value * 0.08f) - (jiggle.value * 0.10f)
 
+    val isGlass = isLiquidGlassActive()
+    val segShape = RoundedCornerShape(cornerRadius)
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -271,8 +277,20 @@ private fun ToggleSegmentButtonContainer(
                 scaleX = jiggleScaleX
                 scaleY = jiggleScaleY
             }
-            .clip(RoundedCornerShape(cornerRadius))
-            .background(bgColor)
+            .then(
+                if (isGlass) {
+                    Modifier.astryxGlassSurface(
+                        shape = segShape,
+                        role = if (active) AstryxGlassSurfaceRole.AccentCard else AstryxGlassSurfaceRole.Popover,
+                        elevation = AstryxGlassElevation.Med,
+                        tintColor = bgColor
+                    )
+                } else {
+                    Modifier
+                        .clip(segShape)
+                        .background(bgColor)
+                }
+            )
             .pointerInput(enabled) {
                 if (!enabled) return@pointerInput
                 val pressSpec = spring<Float>(dampingRatio = 0.5f, stiffness = 450f)

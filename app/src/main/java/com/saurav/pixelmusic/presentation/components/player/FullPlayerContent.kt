@@ -213,6 +213,12 @@ import timber.log.Timber
 import java.util.Locale
 import kotlin.math.roundToLong
 import com.saurav.pixelmusic.presentation.components.WavySliderExpressive
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassElevation
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassSurfaceRole
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassPill
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassSurface
+import com.saurav.pixelmusic.ui.liquidglass.glassSurfaceColor
+import com.saurav.pixelmusic.ui.liquidglass.isLiquidGlassActive
 import com.saurav.pixelmusic.presentation.components.ToggleSegmentButton
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.collect
@@ -1651,11 +1657,24 @@ fun FullPlayerContent(
                         .height(48.dp),
                     contentAlignment = Alignment.CenterEnd
                 ) {
+                    val isGlassTop = isLiquidGlassActive()
                     Box(
                         modifier = Modifier
                             .size(44.dp)
+                            .then(
+                                if (isGlassTop) {
+                                    Modifier.astryxGlassPill(
+                                        role = AstryxGlassSurfaceRole.Popover,
+                                        elevation = AstryxGlassElevation.Med,
+                                        tintColor = topBarButtonBg
+                                    )
+                                } else {
+                                    Modifier
+                                        .clip(CircleShape)
+                                        .background(topBarButtonBg)
+                                }
+                            )
                             .clip(CircleShape)
-                            .background(topBarButtonBg)
                             .clickable(enabled = !aodVisible) {
                                 animateCollapseIcon()
                                 onCollapse()
@@ -1712,13 +1731,27 @@ fun FullPlayerContent(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     // 1. Output / Cast Button (Reversed D shape ᗡ)
+                    val isGlassActions = isLiquidGlassActive()
                     Box(
                         modifier = Modifier
                             .height(48.dp)
                             .then(if (showCastLabel) Modifier.widthIn(min = 44.dp).padding(horizontal = 14.dp) else Modifier.width(44.dp))
                             .animateContentSize()
+                            .then(
+                                if (isGlassActions) {
+                                    Modifier.astryxGlassSurface(
+                                        shape = topCastShape,
+                                        role = AstryxGlassSurfaceRole.Popover,
+                                        elevation = AstryxGlassElevation.Med,
+                                        tintColor = topBarButtonBg
+                                    )
+                                } else {
+                                    Modifier
+                                        .clip(topCastShape)
+                                        .background(topBarButtonBg, topCastShape)
+                                }
+                            )
                             .clip(topCastShape)
-                            .background(topBarButtonBg, topCastShape)
                             .clickable(enabled = !aodVisible) {
                                 onShowCastClicked()
                             },
@@ -1759,14 +1792,25 @@ fun FullPlayerContent(
 
                     // 2. PixelJam Button (YTM edition only)
                     if (!com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
+                        val ltBg = if (ltActive) MaterialTheme.colorScheme.primary else topBarButtonBg
                         Box(
                             modifier = Modifier
                                 .size(width = 44.dp, height = 48.dp)
-                                .clip(topLtShape)
-                                .background(
-                                    if (ltActive) MaterialTheme.colorScheme.primary else topBarButtonBg,
-                                    topLtShape
+                                .then(
+                                    if (isGlassActions) {
+                                        Modifier.astryxGlassSurface(
+                                            shape = topLtShape,
+                                            role = if (ltActive) AstryxGlassSurfaceRole.AccentCard else AstryxGlassSurfaceRole.Popover,
+                                            elevation = AstryxGlassElevation.Med,
+                                            tintColor = ltBg
+                                        )
+                                    } else {
+                                        Modifier
+                                            .clip(topLtShape)
+                                            .background(ltBg, topLtShape)
+                                    }
                                 )
+                                .clip(topLtShape)
                                 .clickable(enabled = !aodVisible) {
                                     playerViewModel.openPixelJamSheet()
                                 },
@@ -1785,8 +1829,21 @@ fun FullPlayerContent(
                     Box(
                         modifier = Modifier
                             .size(width = 44.dp, height = 48.dp)
+                            .then(
+                                if (isGlassActions) {
+                                    Modifier.astryxGlassSurface(
+                                        shape = topQueueShape,
+                                        role = AstryxGlassSurfaceRole.Popover,
+                                        elevation = AstryxGlassElevation.Med,
+                                        tintColor = topBarButtonBg
+                                    )
+                                } else {
+                                    Modifier
+                                        .clip(topQueueShape)
+                                        .background(topBarButtonBg, topQueueShape)
+                                }
+                            )
                             .clip(topQueueShape)
-                            .background(topBarButtonBg, topQueueShape)
                             .clickable(enabled = !aodVisible) {
                                 onShowQueueClicked()
                             },
@@ -1988,12 +2045,19 @@ fun FullPlayerContent(
                             }
 
                             // Header Card: Cover + Metadata (Tapping redirects to Origin / Album / Artist)
+                            val isGlassMenu = isLiquidGlassActive()
                             val headerCardShape = remember { RoundedCornerShape(22.dp) }
                             Surface(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .astryxGlassSurface(
+                                        shape = headerCardShape,
+                                        role = AstryxGlassSurfaceRole.Card,
+                                        elevation = AstryxGlassElevation.Med
+                                    ),
                                 shape = headerCardShape,
-                                color = LocalMaterialTheme.current.surfaceContainerHigh,
-                                tonalElevation = 2.dp,
+                                color = glassSurfaceColor(LocalMaterialTheme.current.surfaceContainerHigh),
+                                tonalElevation = if (isGlassMenu) 0.dp else 2.dp,
                                 shadowElevation = 0.dp,
                                 onClick = { navigateToOrigin() }
                             ) {
@@ -2078,10 +2142,17 @@ fun FullPlayerContent(
                             if (!com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
                                 val heroShape = remember { RoundedCornerShape(22.dp) }
                                 Surface(
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .astryxGlassSurface(
+                                            shape = heroShape,
+                                            role = AstryxGlassSurfaceRole.AccentCard,
+                                            elevation = AstryxGlassElevation.Med,
+                                            tintColor = LocalMaterialTheme.current.primaryContainer
+                                        ),
                                     shape = heroShape,
-                                    color = LocalMaterialTheme.current.primaryContainer.copy(alpha = 0.90f),
-                                    tonalElevation = 2.dp,
+                                    color = glassSurfaceColor(LocalMaterialTheme.current.primaryContainer.copy(alpha = 0.90f)),
+                                    tonalElevation = if (isGlassMenu) 0.dp else 2.dp,
                                     shadowElevation = 0.dp,
                                     onClick = {
                                         playerViewModel.startMixFromSong(song)
@@ -2189,9 +2260,15 @@ fun FullPlayerContent(
                             ) {
                                 // Card 1: Add to Playlist
                                 Surface(
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .astryxGlassSurface(
+                                            shape = topCardShape,
+                                            role = AstryxGlassSurfaceRole.Card,
+                                            elevation = AstryxGlassElevation.None
+                                        ),
                                     shape = topCardShape,
-                                    color = cardColor,
+                                    color = glassSurfaceColor(cardColor),
                                     tonalElevation = 0.dp,
                                     shadowElevation = 0.dp
                                 ) {
@@ -2211,9 +2288,15 @@ fun FullPlayerContent(
                                 // Card 1b: Song info & metadata editing (local/offline edition only)
                                 if (com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
                                     Surface(
-                                        modifier = Modifier.fillMaxWidth(),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .astryxGlassSurface(
+                                                shape = middleCardShape,
+                                                role = AstryxGlassSurfaceRole.Card,
+                                                elevation = AstryxGlassElevation.None
+                                            ),
                                         shape = middleCardShape,
-                                        color = cardColor,
+                                        color = glassSurfaceColor(cardColor),
                                         tonalElevation = 0.dp,
                                         shadowElevation = 0.dp
                                     ) {
@@ -2249,9 +2332,15 @@ fun FullPlayerContent(
 
                                     // Card 1c: Set as ringtone (local/offline edition only)
                                     Surface(
-                                        modifier = Modifier.fillMaxWidth(),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .astryxGlassSurface(
+                                                shape = middleCardShape,
+                                                role = AstryxGlassSurfaceRole.Card,
+                                                elevation = AstryxGlassElevation.None
+                                            ),
                                         shape = middleCardShape,
-                                        color = cardColor,
+                                        color = glassSurfaceColor(cardColor),
                                         tonalElevation = 0.dp,
                                         shadowElevation = 0.dp
                                     ) {
@@ -2289,9 +2378,15 @@ fun FullPlayerContent(
                                 // Card 2: Download (online edition only)
                                 if (!com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
                                     Surface(
-                                        modifier = Modifier.fillMaxWidth(),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .astryxGlassSurface(
+                                                shape = middleCardShape,
+                                                role = AstryxGlassSurfaceRole.Card,
+                                                elevation = AstryxGlassElevation.None
+                                            ),
                                         shape = middleCardShape,
-                                        color = cardColor,
+                                        color = glassSurfaceColor(cardColor),
                                         tonalElevation = 0.dp,
                                         shadowElevation = 0.dp
                                     ) {
@@ -2360,9 +2455,15 @@ fun FullPlayerContent(
 
                                 // Card 3: Share to Stories
                                 Surface(
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .astryxGlassSurface(
+                                            shape = middleCardShape,
+                                            role = AstryxGlassSurfaceRole.Card,
+                                            elevation = AstryxGlassElevation.None
+                                        ),
                                     shape = middleCardShape,
-                                    color = cardColor,
+                                    color = glassSurfaceColor(cardColor),
                                     tonalElevation = 0.dp,
                                     shadowElevation = 0.dp
                                 ) {
@@ -2382,9 +2483,15 @@ fun FullPlayerContent(
                                 // Card 4: Sleep Timer
                                 val isSleepTimerActive = activeTimerValueDisplay != null
                                 Surface(
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .astryxGlassSurface(
+                                            shape = middleCardShape,
+                                            role = AstryxGlassSurfaceRole.Card,
+                                            elevation = AstryxGlassElevation.None
+                                        ),
                                     shape = middleCardShape,
-                                    color = cardColor,
+                                    color = glassSurfaceColor(cardColor),
                                     tonalElevation = 0.dp,
                                     shadowElevation = 0.dp
                                 ) {
@@ -2434,9 +2541,15 @@ fun FullPlayerContent(
 
                                 // Card 5: Equalizer Shortcut
                                 Surface(
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .astryxGlassSurface(
+                                            shape = bottomCardShape,
+                                            role = AstryxGlassSurfaceRole.Card,
+                                            elevation = AstryxGlassElevation.None
+                                        ),
                                     shape = bottomCardShape,
-                                    color = cardColor,
+                                    color = glassSurfaceColor(cardColor),
                                     tonalElevation = 0.dp,
                                     shadowElevation = 0.dp
                                 ) {
@@ -3351,9 +3464,16 @@ private fun SongMetadataDisplaySection(
             ) {
                 // Default FilledIconButton
                 FilledIconButton(
-                    modifier = Modifier.size(width = 44.dp, height = 48.dp),
+                    modifier = Modifier
+                        .size(width = 44.dp, height = 48.dp)
+                        .astryxGlassSurface(
+                            shape = lyricsShape,
+                            role = AstryxGlassSurfaceRole.Popover,
+                            elevation = AstryxGlassElevation.Med,
+                            tintColor = chipColor
+                        ),
                     colors = IconButtonDefaults.filledIconButtonColors(
-                        containerColor = chipColor,
+                        containerColor = glassSurfaceColor(chipColor),
                         contentColor = chipContentColor
                     ),
                     shape = lyricsShape,
@@ -3365,9 +3485,16 @@ private fun SongMetadataDisplaySection(
                     )
                 }
                 FilledIconButton(
-                    modifier = Modifier.size(width = 44.dp, height = 48.dp),
+                    modifier = Modifier
+                        .size(width = 44.dp, height = 48.dp)
+                        .astryxGlassSurface(
+                            shape = moreShape,
+                            role = AstryxGlassSurfaceRole.Popover,
+                            elevation = AstryxGlassElevation.Med,
+                            tintColor = chipColor
+                        ),
                     colors = IconButtonDefaults.filledIconButtonColors(
-                        containerColor = chipColor,
+                        containerColor = glassSurfaceColor(chipColor),
                         contentColor = chipContentColor
                     ),
                     shape = moreShape,

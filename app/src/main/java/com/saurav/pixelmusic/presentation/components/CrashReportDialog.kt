@@ -39,6 +39,10 @@ import androidx.compose.ui.unit.sp
 import com.saurav.pixelmusic.utils.CrashLogData
 import androidx.compose.ui.res.stringResource
 import com.saurav.pixelmusic.R
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassElevation
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassSurfaceRole
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassSurface
+import com.saurav.pixelmusic.ui.liquidglass.glassSurfaceColor
 
 /**
  * Material3 Expressive styled dialog that displays crash information
@@ -83,10 +87,18 @@ fun CrashReportDialog(
                 Spacer(modifier = Modifier.height(16.dp))
 
                 // Crash info card
+                val crashShape = RoundedCornerShape(12.dp)
                 Surface(
-                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.3f),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
+                    color = glassSurfaceColor(MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.3f)),
+                    shape = crashShape,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .astryxGlassSurface(
+                            shape = crashShape,
+                            role = AstryxGlassSurfaceRole.AccentCard,
+                            elevation = AstryxGlassElevation.Low,
+                            tintColor = MaterialTheme.colorScheme.errorContainer
+                        )
                 ) {
                     Column(modifier = Modifier.padding(12.dp)) {
                         Text(

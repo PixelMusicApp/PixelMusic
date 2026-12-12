@@ -43,6 +43,12 @@ import androidx.compose.runtime.setValue
 import com.saurav.pixelmusic.ui.blur.LocalScreenGlassState
 import com.saurav.pixelmusic.ui.blur.glassRoot
 import com.saurav.pixelmusic.ui.blur.rememberGlassState
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassElevation
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassSurfaceRole
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassCanvas
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassSurface
+import com.saurav.pixelmusic.ui.liquidglass.glassSurfaceColor
+import com.saurav.pixelmusic.ui.liquidglass.isLiquidGlassActive
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -143,6 +149,7 @@ fun FeatureCompatibilityScreen(
         modifier = Modifier
             .nestedScroll(nestedScrollConnection)
             .fillMaxSize()
+            .then(if (isLiquidGlassActive()) Modifier.astryxGlassCanvas() else Modifier)
     ) {
         val currentTopBarHeightDp = with(density) { topBarHeight.value.toDp() }
 
@@ -360,10 +367,17 @@ private fun FeatureItemCard(
         MaterialTheme.colorScheme.onErrorContainer
     }
 
+    val itemShape = RoundedCornerShape(18.dp)
     Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = containerColor,
-        modifier = modifier.fillMaxWidth()
+        shape = itemShape,
+        color = glassSurfaceColor(containerColor),
+        modifier = modifier
+            .fillMaxWidth()
+            .astryxGlassSurface(
+                shape = itemShape,
+                role = AstryxGlassSurfaceRole.Card,
+                elevation = AstryxGlassElevation.Low
+            )
     ) {
         Column(
             modifier = Modifier

@@ -86,6 +86,13 @@ import com.saurav.pixelmusic.presentation.viewmodel.TransitionViewModel
 import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
 import java.util.concurrent.TimeUnit
 import androidx.compose.ui.res.stringResource
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassElevation
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassSurfaceRole
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassCanvas
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassPill
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassSurface
+import com.saurav.pixelmusic.ui.liquidglass.glassSurfaceColor
+import com.saurav.pixelmusic.ui.liquidglass.isLiquidGlassActive
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -121,8 +128,12 @@ fun EditTransitionScreen(
         }
     }
 
+    val isGlass = isLiquidGlassActive()
     Scaffold(
-        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        modifier = Modifier
+            .nestedScroll(scrollBehavior.nestedScrollConnection)
+            .then(if (isGlass) Modifier.astryxGlassCanvas() else Modifier),
+        containerColor = glassSurfaceColor(MaterialTheme.colorScheme.background),
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             Box {
@@ -146,9 +157,13 @@ fun EditTransitionScreen(
                 navigationIcon = {
                     FilledIconButton(
                         modifier = Modifier
-                            .padding(start = 10.dp),
+                            .padding(start = 10.dp)
+                            .astryxGlassPill(
+                                role = AstryxGlassSurfaceRole.Popover,
+                                elevation = AstryxGlassElevation.Med
+                            ),
                         onClick = { navController.navigateUp() },
-                        colors = IconButtonDefaults.filledIconButtonColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+                        colors = IconButtonDefaults.filledIconButtonColors(containerColor = glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainerLow))
                     ) {
                         Icon(painterResource(R.drawable.rounded_arrow_back_24), contentDescription = stringResource(R.string.auth_cd_back), tint = MaterialTheme.colorScheme.onSurface)
                     }
@@ -274,12 +289,21 @@ private fun TransitionSummaryCard(
     onEnableOverride: () -> Unit,
     enabled: Boolean
 ) {
+    val isGlass = isLiquidGlassActive()
+    val sumShape = RoundedCornerShape(28.dp)
     ElevatedCard(
-        shape = RoundedCornerShape(28.dp),
+        shape = sumShape,
         colors = CardDefaults.elevatedCardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainer
+            containerColor = glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainer)
         ),
-        modifier = Modifier.fillMaxWidth()
+        elevation = CardDefaults.elevatedCardElevation(defaultElevation = if (isGlass) 0.dp else 1.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .astryxGlassSurface(
+                shape = sumShape,
+                role = AstryxGlassSurfaceRole.Card,
+                elevation = AstryxGlassElevation.Med
+            )
     ) {
         Column(modifier = Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -722,10 +746,17 @@ private fun CurveSelectionColumn(
     activeColor: Color,
     onActiveColor: Color
 ) {
+    val isGlass = isLiquidGlassActive()
+    val curveShape = RoundedCornerShape(24.dp)
     ElevatedCard(
-        modifier = modifier,
-        shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+        modifier = modifier.astryxGlassSurface(
+            shape = curveShape,
+            role = AstryxGlassSurfaceRole.Card,
+            elevation = AstryxGlassElevation.Low
+        ),
+        shape = curveShape,
+        elevation = CardDefaults.elevatedCardElevation(defaultElevation = if (isGlass) 0.dp else 1.dp),
+        colors = CardDefaults.elevatedCardColors(containerColor = glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainerLow))
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
             Text(

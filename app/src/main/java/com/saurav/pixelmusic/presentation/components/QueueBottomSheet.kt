@@ -48,6 +48,11 @@ import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassElevation
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassSurfaceRole
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassSurface
+import com.saurav.pixelmusic.ui.liquidglass.glassSurfaceColor
+import com.saurav.pixelmusic.ui.liquidglass.isLiquidGlassActive
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -693,11 +698,16 @@ fun QueueBottomSheet(
             }
         }
 
+    val isGlass = isLiquidGlassActive()
     Surface(
-        modifier = modifier,
+        modifier = modifier.astryxGlassSurface(
+            shape = shape,
+            role = AstryxGlassSurfaceRole.Popover,
+            elevation = AstryxGlassElevation.High
+        ),
         shape = shape,
-        tonalElevation = tonalElevation,
-        color = colors.surfaceContainer,
+        tonalElevation = if (isGlass) 0.dp else tonalElevation,
+        color = glassSurfaceColor(colors.surfaceContainer),
     ) {
         Box(
             modifier = Modifier.fillMaxSize()
