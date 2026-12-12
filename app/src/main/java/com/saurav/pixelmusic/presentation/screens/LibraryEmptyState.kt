@@ -26,6 +26,11 @@ import com.saurav.pixelmusic.R
 import com.saurav.pixelmusic.data.model.LibraryTabId
 import com.saurav.pixelmusic.data.model.StorageFilter
 import com.saurav.pixelmusic.presentation.components.MiniPlayerHeight
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassElevation
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassSurfaceRole
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassPill
+import com.saurav.pixelmusic.ui.liquidglass.glassSurfaceColor
+import com.saurav.pixelmusic.ui.liquidglass.isLiquidGlassActive
 import com.saurav.pixelmusic.ui.theme.GoogleSansRounded
 
 private data class LibraryEmptySpec(
@@ -181,10 +186,15 @@ internal fun LibraryExpressiveEmptyState(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+            val isGlass = isLiquidGlassActive()
             Surface(
                 shape = CircleShape,
-                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
-                tonalElevation = 2.dp
+                color = glassSurfaceColor(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)),
+                tonalElevation = if (isGlass) 0.dp else 2.dp,
+                modifier = Modifier.astryxGlassPill(
+                    role = AstryxGlassSurfaceRole.SubtleChip,
+                    elevation = AstryxGlassElevation.Low
+                )
             ) {
                 Box(
                     modifier = Modifier.size(56.dp),

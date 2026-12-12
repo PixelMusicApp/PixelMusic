@@ -243,6 +243,13 @@ import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.RepeatMode
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassElevation
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassSurfaceRole
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassCanvas
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassPill
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassSurface
+import com.saurav.pixelmusic.ui.liquidglass.glassSurfaceColor
+import com.saurav.pixelmusic.ui.liquidglass.isLiquidGlassActive
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateDp
 import androidx.compose.material3.FilledIconButton
@@ -728,6 +735,7 @@ fun LibraryScreen(
     val currentTab = tabTitles.getOrNull(currentTabIndex)?.toLibraryTabIdOrNull() ?: currentTabId
     val currentTabTitle = currentTab.displayTitle()
 
+    val isGlass = isLiquidGlassActive()
     val headerContainerColor = androidx.compose.ui.graphics.lerp(
         MaterialTheme.colorScheme.surface,
         MaterialTheme.colorScheme.primaryContainer,
@@ -735,11 +743,12 @@ fun LibraryScreen(
     )
 
     Scaffold(
-        modifier = Modifier.background(brush = gradientBrush),
+        modifier = if (isGlass) Modifier.astryxGlassCanvas() else Modifier.background(brush = gradientBrush),
+        containerColor = glassSurfaceColor(MaterialTheme.colorScheme.background),
         topBar = {
             Box {
                 Column(
-                    modifier = Modifier.background(headerContainerColor)
+                    modifier = Modifier.background(if (isGlass) Color.Transparent else headerContainerColor)
                 ) {
                     TopAppBar(
                     title = {
@@ -797,10 +806,15 @@ fun LibraryScreen(
                                             navController.navigateSafely(Screen.RecentlyPlayed.route)
                                         },
                                         shape = CircleShape,
-                                        color = libraryHeaderPillColor,
+                                        color = glassSurfaceColor(libraryHeaderPillColor),
                                         tonalElevation = 0.dp,
                                         shadowElevation = 0.dp,
-                                        modifier = Modifier.size(44.dp)
+                                        modifier = Modifier
+                                            .size(44.dp)
+                                            .astryxGlassPill(
+                                                role = AstryxGlassSurfaceRole.Popover,
+                                                elevation = AstryxGlassElevation.Med
+                                            )
                                     ) {
                                         Box(contentAlignment = Alignment.Center) {
                                             Icon(
@@ -819,10 +833,15 @@ fun LibraryScreen(
                                         navController.navigateSafely(Screen.Settings.route)
                                     },
                                     shape = CircleShape,
-                                    color = libraryHeaderPillColor,
+                                    color = glassSurfaceColor(libraryHeaderPillColor),
                                     tonalElevation = 0.dp,
                                     shadowElevation = 0.dp,
-                                    modifier = Modifier.size(44.dp)
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .astryxGlassPill(
+                                            role = AstryxGlassSurfaceRole.Popover,
+                                            elevation = AstryxGlassElevation.Med
+                                        )
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
                                         if (com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
@@ -951,26 +970,34 @@ fun LibraryScreen(
                 .padding(top = innerScaffoldPadding.calculateTopPadding())
                 .fillMaxSize()
         ) {
+            val mainContainerShape = remember {
+                AbsoluteSmoothCornerShape(
+                    cornerRadiusTL = 34.dp,
+                    smoothnessAsPercentBL = 60,
+                    cornerRadiusBL = 0.dp,
+                    smoothnessAsPercentBR = 60,
+                    cornerRadiusBR = 0.dp,
+                    smoothnessAsPercentTR = 60,
+                    cornerRadiusTR = 34.dp,
+                    smoothnessAsPercentTL = 60
+                )
+            }
             Column(
                 modifier = Modifier
-                    .background(color = headerContainerColor)
+                    .background(color = if (isGlass) Color.Transparent else headerContainerColor)
                     .fillMaxSize()
             ) {
                 Surface(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(horizontal = 0.dp, vertical = 0.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    shape = AbsoluteSmoothCornerShape(
-                        cornerRadiusTL = 34.dp,
-                        smoothnessAsPercentBL = 60,
-                        cornerRadiusBL = 0.dp,
-                        smoothnessAsPercentBR = 60,
-                        cornerRadiusBR = 0.dp,
-                        smoothnessAsPercentTR = 60,
-                        cornerRadiusTR = 34.dp,
-                        smoothnessAsPercentTL = 60
-                    )
+                        .padding(horizontal = 0.dp, vertical = 0.dp)
+                        .astryxGlassSurface(
+                            shape = mainContainerShape,
+                            role = AstryxGlassSurfaceRole.Surface,
+                            elevation = AstryxGlassElevation.None
+                        ),
+                    color = glassSurfaceColor(MaterialTheme.colorScheme.surface),
+                    shape = mainContainerShape
                 ) {
                     Column(Modifier.fillMaxSize()) {
                         val availableSortOptions by playerViewModel.availableSortOptions.collectAsStateWithLifecycle()
@@ -2340,15 +2367,22 @@ private fun ImportPlaylistProgressOverlay(
             },
         contentAlignment = Alignment.Center
     ) {
+        val syncCardShape = RoundedCornerShape(28.dp)
+        val isGlass = isLiquidGlassActive()
         Card(
             modifier = Modifier
                 .fillMaxWidth(0.85f)
-                .padding(16.dp),
-            shape = RoundedCornerShape(28.dp),
+                .padding(16.dp)
+                .astryxGlassSurface(
+                    shape = syncCardShape,
+                    role = AstryxGlassSurfaceRole.Popover,
+                    elevation = AstryxGlassElevation.High
+                ),
+            shape = syncCardShape,
             colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.9f)
+                containerColor = glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.9f))
             ),
-            elevation = CardDefaults.cardElevation(defaultElevation = 12.dp)
+            elevation = CardDefaults.cardElevation(defaultElevation = if (isGlass) 0.dp else 12.dp)
         ) {
             Column(
                 modifier = Modifier
@@ -2684,10 +2718,17 @@ private fun ImportOptionCard(
     tags: (@Composable () -> Unit)? = null,
     onClick: () -> Unit
 ) {
+    val importCardShape = RoundedCornerShape(20.dp)
     Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = Modifier
+            .fillMaxWidth()
+            .astryxGlassSurface(
+                shape = importCardShape,
+                role = AstryxGlassSurfaceRole.Card,
+                elevation = AstryxGlassElevation.Low
+            ),
+        shape = importCardShape,
+        color = glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainer),
         onClick = onClick
     ) {
         Row(
@@ -2890,13 +2931,20 @@ fun LibraryNavigationPill(
                 topEnd = innerRadius,
                 bottomEnd = innerRadius
             )
+            val isGlass = isLiquidGlassActive()
             Surface(
                 shape = titlePillShape,
-                tonalElevation = 8.dp,
-                color = MaterialTheme.colorScheme.primaryContainer,
+                tonalElevation = if (isGlass) 0.dp else 8.dp,
+                color = glassSurfaceColor(MaterialTheme.colorScheme.primaryContainer),
                 modifier = Modifier
                     .width(animatedTitleWidth)
                     .height(pillHeight)
+                    .astryxGlassSurface(
+                        shape = titlePillShape,
+                        role = AstryxGlassSurfaceRole.AccentCard,
+                        elevation = AstryxGlassElevation.Med,
+                        tintColor = MaterialTheme.colorScheme.primaryContainer
+                    )
                     .clip(titlePillShape)
                     .clickable(onClick = onClick)
             ) {
@@ -2980,10 +3028,16 @@ fun LibraryNavigationPill(
             )
             Surface(
                 shape = arrowPillShape,
-                tonalElevation = 8.dp,
-                color = MaterialTheme.colorScheme.primaryContainer,
+                tonalElevation = if (isGlass) 0.dp else 8.dp,
+                color = glassSurfaceColor(MaterialTheme.colorScheme.primaryContainer),
                 modifier = Modifier
                     .height(pillHeight)
+                    .astryxGlassSurface(
+                        shape = arrowPillShape,
+                        role = AstryxGlassSurfaceRole.AccentCard,
+                        elevation = AstryxGlassElevation.Med,
+                        tintColor = MaterialTheme.colorScheme.primaryContainer
+                    )
                     .clip(arrowPillShape)
                     .clickable(
                         indication = ripple(),
@@ -3140,6 +3194,7 @@ private fun LibraryTabGridItem(
     isSelected: Boolean,
     onClick: () -> Unit
 ) {
+    val isGlass = isLiquidGlassActive()
     val shape = RoundedCornerShape(20.dp)
     val containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh
     val iconContainer = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondaryContainer
@@ -3148,11 +3203,17 @@ private fun LibraryTabGridItem(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
+            .astryxGlassSurface(
+                shape = shape,
+                role = if (isSelected) AstryxGlassSurfaceRole.AccentCard else AstryxGlassSurfaceRole.Card,
+                elevation = if (isSelected) AstryxGlassElevation.Med else AstryxGlassElevation.Low,
+                tintColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer else Color.Unspecified
+            )
             .clip(shape)
             .clickable(onClick = onClick),
         shape = shape,
-        color = containerColor,
-        tonalElevation = if (isSelected) 6.dp else 2.dp
+        color = glassSurfaceColor(containerColor),
+        tonalElevation = if (isGlass) 0.dp else if (isSelected) 6.dp else 2.dp
     ) {
         Column(
             modifier = Modifier
@@ -3578,10 +3639,16 @@ fun FolderPlaylistItem(
 
     Card(
         onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .astryxGlassSurface(
+                shape = shape,
+                role = AstryxGlassSurfaceRole.Card,
+                elevation = AstryxGlassElevation.None
+            ),
         shape = shape,
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+            containerColor = glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainerLow)
         )
     ) {
         Row(
@@ -3622,10 +3689,16 @@ fun FolderListItem(
 ) {
     Card(
         onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .astryxGlassSurface(
+                shape = shape,
+                role = AstryxGlassSurfaceRole.Card,
+                elevation = AstryxGlassElevation.None
+            ),
         shape = shape,
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+            containerColor = glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainerLow)
         )
     ) {
         Row(
@@ -3939,12 +4012,19 @@ fun ArtistListItem(
     customShape: androidx.compose.ui.graphics.Shape? = null,
     isLoading: Boolean = false
 ) {
+    val resolvedShape = customShape ?: RoundedCornerShape(16.dp)
     Card(
         onClick = onClick,
-        modifier = modifier.fillMaxWidth(),
-        shape = customShape ?: RoundedCornerShape(16.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .astryxGlassSurface(
+                shape = resolvedShape,
+                role = AstryxGlassSurfaceRole.Card,
+                elevation = AstryxGlassElevation.None
+            ),
+        shape = resolvedShape,
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+            containerColor = glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainerLow)
         )
     ) {
         Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {

@@ -167,6 +167,13 @@ import com.saurav.pixelmusic.presentation.viewmodel.PlayerViewModel
 import com.saurav.pixelmusic.presentation.viewmodel.TrendingPlatform
 import com.saurav.pixelmusic.presentation.viewmodel.TrendingTrackItem
 import com.saurav.pixelmusic.presentation.viewmodel.QuickPicksViewModel
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassElevation
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassSurfaceRole
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassCanvas
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassPill
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassSurface
+import com.saurav.pixelmusic.ui.liquidglass.glassSurfaceColor
+import com.saurav.pixelmusic.ui.liquidglass.isLiquidGlassActive
 import com.saurav.pixelmusic.ui.modifiers.scrollMotionBlur
 import com.saurav.pixelmusic.ui.theme.GoogleSansRounded
 import kotlinx.coroutines.delay
@@ -390,13 +397,14 @@ fun ExploreScreen(
         }
     }
 
+    val isGlass = isLiquidGlassActive()
     val exploreGlassState = rememberGlassState()
     Box(modifier = Modifier.fillMaxSize()) {
         Scaffold(
             modifier = Modifier
                 .fillMaxSize()
                 .glassRoot(exploreGlassState),
-            containerColor = colorScheme.background
+            containerColor = glassSurfaceColor(colorScheme.background)
         ) { innerPadding ->
             Box(modifier = Modifier.fillMaxSize()) {
                 if (isCustomBackground) {
@@ -427,7 +435,13 @@ fun ExploreScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .then(if (isCustomBackground) Modifier else Modifier.background(backgroundBrush))
+                        .then(
+                            when {
+                                isCustomBackground -> Modifier
+                                isGlass -> Modifier.astryxGlassCanvas()
+                                else -> Modifier.background(backgroundBrush)
+                            }
+                        )
                 ) {
                     if (uiState.isLoading && uiState.homePageSections.isEmpty() && uiState.newReleaseAlbums.isEmpty() && uiState.chartsPage == null) {
                         Box(
@@ -889,8 +903,13 @@ fun ExploreScreen(
                     }
                 },
                 shape = CircleShape,
-                color = headerPillColor,
-                modifier = Modifier.height(48.dp)
+                color = glassSurfaceColor(headerPillColor),
+                modifier = Modifier
+                    .height(48.dp)
+                    .astryxGlassPill(
+                        role = AstryxGlassSurfaceRole.Popover,
+                        elevation = AstryxGlassElevation.Med
+                    )
             ) {
                 Box(
                     modifier = Modifier.padding(horizontal = 18.dp),
@@ -915,8 +934,13 @@ fun ExploreScreen(
                     }
                 },
                 shape = CircleShape,
-                color = headerPillColor,
-                modifier = Modifier.size(48.dp)
+                color = glassSurfaceColor(headerPillColor),
+                modifier = Modifier
+                    .size(48.dp)
+                    .astryxGlassPill(
+                        role = AstryxGlassSurfaceRole.Popover,
+                        elevation = AstryxGlassElevation.Med
+                    )
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     com.saurav.pixelmusic.presentation.components.ProfileAvatar(
@@ -1057,8 +1081,13 @@ private fun ExploreFilterChip(
 
     val chipShape = CircleShape
 
+    val isGlass = isLiquidGlassActive()
     val contentColor by animateColorAsState(
-        targetValue = if (isSelected) colorScheme.onPrimary else colorScheme.onSurface,
+        targetValue = when {
+            isGlass && isSelected -> colorScheme.onPrimaryContainer
+            isSelected -> colorScheme.onPrimary
+            else -> colorScheme.onSurface
+        },
         animationSpec = tween(420, easing = ExpressiveWaveEasing),
         label = "chip_content_$text"
     )
@@ -1071,12 +1100,22 @@ private fun ExploreFilterChip(
                 scaleX = pressScale
                 scaleY = pressScale
             }
-            .expressiveSelectionColorWave(
-                isSelected = isSelected,
-                unselectedColor = colorScheme.surfaceContainerHigh,
-                selectedColor = colorScheme.primary,
-                shape = chipShape,
-                durationMillis = 480
+            .then(
+                if (isGlass) {
+                    Modifier.astryxGlassPill(
+                        role = if (isSelected) AstryxGlassSurfaceRole.AccentCard else AstryxGlassSurfaceRole.SubtleChip,
+                        elevation = if (isSelected) AstryxGlassElevation.Low else AstryxGlassElevation.None,
+                        tintColor = if (isSelected) colorScheme.primaryContainer else Color.Unspecified
+                    )
+                } else {
+                    Modifier.expressiveSelectionColorWave(
+                        isSelected = isSelected,
+                        unselectedColor = colorScheme.surfaceContainerHigh,
+                        selectedColor = colorScheme.primary,
+                        shape = chipShape,
+                        durationMillis = 480
+                    )
+                }
             )
             .clickable(
                 interactionSource = interactionSource,
@@ -1290,15 +1329,21 @@ private fun SocialTrendingSection(
                                 ),
                                 label = "trendCardScale"
                             )
+                            val trendShape = AbsoluteSmoothCornerShape(20.dp, 60)
                             Card(
                                 onClick = { onTrackClick(track) },
                                 interactionSource = interactionSource,
-                                shape = AbsoluteSmoothCornerShape(20.dp, 60),
+                                shape = trendShape,
                                 colors = CardDefaults.cardColors(
-                                    containerColor = colorScheme.surfaceContainerLow
+                                    containerColor = glassSurfaceColor(colorScheme.surfaceContainerLow)
                                 ),
                                 modifier = Modifier
                                     .width(156.dp)
+                                    .astryxGlassSurface(
+                                        shape = trendShape,
+                                        role = AstryxGlassSurfaceRole.Card,
+                                        elevation = AstryxGlassElevation.Low
+                                    )
                                     .animateItem(
                                         fadeInSpec = tween(240),
                                         fadeOutSpec = tween(160),
@@ -1423,13 +1468,19 @@ private fun ExploreHeroSpotlightPager(
             val album = albums[page]
             val hqThumb = remember(album.thumbnail) { upgradeThumbnailUrlToHighQuality(album.thumbnail) }
 
+            val heroShape = AbsoluteSmoothCornerShape(26.dp, 60)
             Card(
                 onClick = { onAlbumClick(album) },
-                shape = AbsoluteSmoothCornerShape(26.dp, 60),
-                colors = CardDefaults.cardColors(containerColor = colorScheme.surfaceContainerHigh),
+                shape = heroShape,
+                colors = CardDefaults.cardColors(containerColor = glassSurfaceColor(colorScheme.surfaceContainerHigh)),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(204.dp)
+                    .astryxGlassSurface(
+                        shape = heroShape,
+                        role = AstryxGlassSurfaceRole.Card,
+                        elevation = AstryxGlassElevation.Med
+                    )
             ) {
                 Row(
                     modifier = Modifier
@@ -1661,20 +1712,28 @@ private fun ChartsPodiumAndRankedDeck(
                 val rank = index + 1
                 val isCurrent = currentSongId == song.id
 
+                val podiumShape = AbsoluteSmoothCornerShape(22.dp, 60)
                 Card(
                     modifier = Modifier
                         .width(168.dp)
-                        .clip(AbsoluteSmoothCornerShape(22.dp, 60))
+                        .astryxGlassSurface(
+                            shape = podiumShape,
+                            role = if (isCurrent) AstryxGlassSurfaceRole.AccentCard else AstryxGlassSurfaceRole.Card,
+                            elevation = AstryxGlassElevation.Low,
+                            tintColor = if (isCurrent) colorScheme.primaryContainer else Color.Unspecified
+                        )
+                        .clip(podiumShape)
                         .combinedClickable(
                             onClick = {
                                 playerViewModel.showAndPlaySong(song, nativeSongs, sectionTitle)
                             },
                             onLongClick = { onMoreOptionsClick(song) }
                         ),
-                    shape = AbsoluteSmoothCornerShape(22.dp, 60),
+                    shape = podiumShape,
                     colors = CardDefaults.cardColors(
-                        containerColor = if (isCurrent) colorScheme.primaryContainer
-                        else colorScheme.surfaceContainerLow
+                        containerColor = glassSurfaceColor(
+                            if (isCurrent) colorScheme.primaryContainer else colorScheme.surfaceContainerLow
+                        )
                     )
                 ) {
                     Column(modifier = Modifier.padding(10.dp)) {
@@ -2136,10 +2195,15 @@ private fun ExploreMoodsAndGenresSection(
                                         )
                                     },
                                     shape = RoundedCornerShape(14.dp),
-                                    color = colorScheme.surfaceContainer,
+                                    color = glassSurfaceColor(colorScheme.surfaceContainer),
                                     modifier = Modifier
                                         .weight(1f)
                                         .height(54.dp)
+                                        .astryxGlassSurface(
+                                            shape = RoundedCornerShape(14.dp),
+                                            role = AstryxGlassSurfaceRole.Card,
+                                            elevation = AstryxGlassElevation.Low
+                                        )
                                         .expressiveTapColorWave(
                                             waveColor = stripe.copy(alpha = 0.28f),
                                             shape = RoundedCornerShape(14.dp)
@@ -2196,10 +2260,15 @@ private fun ExploreMoodsAndGenresSection(
                             Surface(
                                 onClick = { onSelectQuickMood(mood) },
                                 shape = RoundedCornerShape(14.dp),
-                                color = colorScheme.surfaceContainer,
+                                color = glassSurfaceColor(colorScheme.surfaceContainer),
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(54.dp)
+                                    .astryxGlassSurface(
+                                        shape = RoundedCornerShape(14.dp),
+                                        role = AstryxGlassSurfaceRole.Card,
+                                        elevation = AstryxGlassElevation.Low
+                                    )
                                     .expressiveTapColorWave(
                                         waveColor = stripe.copy(alpha = 0.28f),
                                         shape = RoundedCornerShape(14.dp)
@@ -2573,11 +2642,19 @@ fun ExploreDiscoverCardsCarousel(
         ) { _, song ->
             val isCurrent = currentSongId == song.id
             val isCurrentPlaying = isCurrent && isPlayingNow
+            val isGlassDiscover = isLiquidGlassActive()
+            val discoverShape = RoundedCornerShape(24.dp)
 
             Card(
                 modifier = Modifier
                     .width(172.dp)
-                    .clip(RoundedCornerShape(24.dp))
+                    .astryxGlassSurface(
+                        shape = discoverShape,
+                        role = if (isCurrent) AstryxGlassSurfaceRole.AccentCard else AstryxGlassSurfaceRole.Card,
+                        elevation = AstryxGlassElevation.Low,
+                        tintColor = if (isCurrent) colorScheme.primaryContainer else Color.Unspecified
+                    )
+                    .clip(discoverShape)
                     .combinedClickable(
                         onClick = {
                             playerViewModel.showAndPlaySong(
@@ -2588,11 +2665,13 @@ fun ExploreDiscoverCardsCarousel(
                         },
                         onLongClick = { onMoreOptionsClick(song) }
                     ),
-                shape = RoundedCornerShape(24.dp),
+                shape = discoverShape,
                 colors = CardDefaults.cardColors(
-                    containerColor = if (isCurrent) colorScheme.primaryContainer else colorScheme.surfaceContainerLow
+                    containerColor = glassSurfaceColor(
+                        if (isCurrent) colorScheme.primaryContainer else colorScheme.surfaceContainerLow
+                    )
                 ),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                elevation = CardDefaults.cardElevation(defaultElevation = if (isGlassDiscover) 0.dp else 2.dp)
             ) {
                 Column(modifier = Modifier.padding(10.dp)) {
                     Box(
@@ -2862,10 +2941,18 @@ fun ExploreNostalgiaVinylCarousel(
             val isCurrent = currentSongId == song.id
             val isCurrentPlaying = isCurrent && isPlayingNow
 
+            val isGlassVinyl = isLiquidGlassActive()
+            val vinylCardShape = RoundedCornerShape(24.dp)
             Card(
                 modifier = Modifier
                     .width(184.dp)
-                    .clip(RoundedCornerShape(24.dp))
+                    .astryxGlassSurface(
+                        shape = vinylCardShape,
+                        role = if (isCurrent) AstryxGlassSurfaceRole.AccentCard else AstryxGlassSurfaceRole.Card,
+                        elevation = AstryxGlassElevation.Med,
+                        tintColor = if (isCurrent) colorScheme.primaryContainer else Color.Unspecified
+                    )
+                    .clip(vinylCardShape)
                     .combinedClickable(
                         onClick = {
                             playerViewModel.showAndPlaySong(
@@ -2876,11 +2963,13 @@ fun ExploreNostalgiaVinylCarousel(
                         },
                         onLongClick = { onMoreOptionsClick(song) }
                     ),
-                shape = RoundedCornerShape(24.dp),
+                shape = vinylCardShape,
                 colors = CardDefaults.cardColors(
-                    containerColor = if (isCurrent) colorScheme.primaryContainer else colorScheme.surfaceContainerLow
+                    containerColor = glassSurfaceColor(
+                        if (isCurrent) colorScheme.primaryContainer else colorScheme.surfaceContainerLow
+                    )
                 ),
-                elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
+                elevation = CardDefaults.cardElevation(defaultElevation = if (isGlassVinyl) 0.dp else 3.dp)
             ) {
                 Column(modifier = Modifier.padding(10.dp)) {
                     Box(
@@ -3038,11 +3127,19 @@ fun ExploreCoversAndRemixesCarousel(
                     val isCurrent = currentSongId == song.id
                     val isCurrentPlaying = isCurrent && isPlayingNow
 
+                    val isGlassRemix = isLiquidGlassActive()
+                    val remixShape = RoundedCornerShape(22.dp)
                     Card(
                         modifier = Modifier
                             .width(260.dp)
                             .height(68.dp)
-                            .clip(RoundedCornerShape(22.dp))
+                            .astryxGlassSurface(
+                                shape = remixShape,
+                                role = if (isCurrent) AstryxGlassSurfaceRole.AccentCard else AstryxGlassSurfaceRole.Card,
+                                elevation = AstryxGlassElevation.Low,
+                                tintColor = if (isCurrent) colorScheme.primaryContainer else Color.Unspecified
+                            )
+                            .clip(remixShape)
                             .combinedClickable(
                                 onClick = {
                                     playerViewModel.showAndPlaySong(
@@ -3053,11 +3150,13 @@ fun ExploreCoversAndRemixesCarousel(
                                 },
                                 onLongClick = { onMoreOptionsClick(song) }
                             ),
-                        shape = RoundedCornerShape(22.dp),
+                        shape = remixShape,
                         colors = CardDefaults.cardColors(
-                            containerColor = if (isCurrent) colorScheme.primaryContainer else colorScheme.surfaceContainerLow
+                            containerColor = glassSurfaceColor(
+                                if (isCurrent) colorScheme.primaryContainer else colorScheme.surfaceContainerLow
+                            )
                         ),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+                        elevation = CardDefaults.cardElevation(defaultElevation = if (isGlassRemix) 0.dp else 1.dp)
                     ) {
                         Row(
                             modifier = Modifier
@@ -3455,13 +3554,19 @@ private fun SongBigBoxItem(
 ) {
     val colorScheme = MaterialTheme.colorScheme
 
+    val singleShape = RoundedCornerShape(22.dp)
     Card(
         onClick = onClick,
-        shape = RoundedCornerShape(22.dp),
-        colors = CardDefaults.cardColors(containerColor = colorScheme.surfaceContainer),
+        shape = singleShape,
+        colors = CardDefaults.cardColors(containerColor = glassSurfaceColor(colorScheme.surfaceContainer)),
         modifier = modifier
             .width(280.dp)
             .wrapContentHeight()
+            .astryxGlassSurface(
+                shape = singleShape,
+                role = AstryxGlassSurfaceRole.Card,
+                elevation = AstryxGlassElevation.Low
+            )
     ) {
         Row(
             modifier = Modifier
@@ -3573,6 +3678,7 @@ fun MixedStationCarousel(
                 else -> ""
             }
 
+            val mixStationShape = RoundedCornerShape(24.dp)
             Card(
                 onClick = {
                     when (item) {
@@ -3582,11 +3688,16 @@ fun MixedStationCarousel(
                         else -> {}
                     }
                 },
-                shape = RoundedCornerShape(24.dp),
-                colors = CardDefaults.cardColors(containerColor = colorScheme.surfaceContainerHigh),
+                shape = mixStationShape,
+                colors = CardDefaults.cardColors(containerColor = glassSurfaceColor(colorScheme.surfaceContainerHigh)),
                 modifier = Modifier
                     .width(190.dp)
                     .wrapContentHeight()
+                    .astryxGlassSurface(
+                        shape = mixStationShape,
+                        role = AstryxGlassSurfaceRole.Card,
+                        elevation = AstryxGlassElevation.Low
+                    )
             ) {
                 Column(modifier = Modifier.padding(10.dp)) {
                     Box(modifier = Modifier.size(170.dp)) {
@@ -4131,12 +4242,19 @@ fun SimilarArtistCardItem(
     val hqThumb = remember(artist.thumbnail) { upgradeThumbnailUrlToHighQuality(artist.thumbnail) }
     val scallopShape = remember { ExpressiveHarmonicShape(lobes1 = 8, amp1 = 0.065f) }
 
+    val artistCardShape = RoundedCornerShape(22.dp)
     Card(
         onClick = onClick,
-        modifier = Modifier.width(144.dp),
-        shape = RoundedCornerShape(22.dp),
+        modifier = Modifier
+            .width(144.dp)
+            .astryxGlassSurface(
+                shape = artistCardShape,
+                role = AstryxGlassSurfaceRole.Card,
+                elevation = AstryxGlassElevation.Low
+            ),
+        shape = artistCardShape,
         colors = CardDefaults.cardColors(
-            containerColor = colorScheme.surfaceContainerLow.copy(alpha = 0.5f)
+            containerColor = glassSurfaceColor(colorScheme.surfaceContainerLow.copy(alpha = 0.5f))
         )
     ) {
         Column(

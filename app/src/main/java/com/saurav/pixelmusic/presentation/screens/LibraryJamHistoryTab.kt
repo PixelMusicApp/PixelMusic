@@ -43,6 +43,11 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.graphics.Color
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassElevation
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassSurfaceRole
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassSurface
+import com.saurav.pixelmusic.ui.liquidglass.glassSurfaceColor
 import androidx.compose.ui.unit.dp
 import com.saurav.pixelmusic.R
 import com.saurav.pixelmusic.data.model.JamHistoryEntry
@@ -88,12 +93,19 @@ fun LibraryJamHistoryTab(
         verticalArrangement = Arrangement.spacedBy(ExpressiveGroupedCardSpacing)
     ) {
         item(key = "jam_history_banner") {
+            val bannerShape = RoundedCornerShape(18.dp)
             Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+                shape = bannerShape,
+                color = glassSurfaceColor(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(bottom = 6.dp)
+                    .astryxGlassSurface(
+                        shape = bannerShape,
+                        role = AstryxGlassSurfaceRole.AccentCard,
+                        elevation = AstryxGlassElevation.Low,
+                        tintColor = MaterialTheme.colorScheme.secondaryContainer
+                    )
             ) {
                 Row(
                     modifier = Modifier
@@ -160,9 +172,15 @@ fun LibraryJamHistoryTab(
 
             Surface(
                 shape = shape,
-                color = containerColor,
+                color = glassSurfaceColor(containerColor),
                 modifier = Modifier
                     .fillMaxWidth()
+                    .astryxGlassSurface(
+                        shape = shape,
+                        role = if (isCurrent) AstryxGlassSurfaceRole.AccentCard else AstryxGlassSurfaceRole.Card,
+                        elevation = AstryxGlassElevation.None,
+                        tintColor = if (isCurrent) MaterialTheme.colorScheme.primaryContainer else Color.Unspecified
+                    )
                     .clip(shape)
                     .clickable { onPlayEntry(entry, queue) }
             ) {

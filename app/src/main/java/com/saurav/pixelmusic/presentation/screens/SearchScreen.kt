@@ -157,6 +157,13 @@ import com.saurav.pixelmusic.presentation.navigation.navigateSafely
 import com.saurav.pixelmusic.presentation.navigation.navigateSafelyReplacing
 import com.saurav.pixelmusic.presentation.viewmodel.PlayerViewModel
 import com.saurav.pixelmusic.presentation.viewmodel.PlaylistViewModel
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassElevation
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassSurfaceRole
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassCanvas
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassPill
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassSurface
+import com.saurav.pixelmusic.ui.liquidglass.glassSurfaceColor
+import com.saurav.pixelmusic.ui.liquidglass.isLiquidGlassActive
 import com.saurav.pixelmusic.ui.modifiers.scrollMotionBlur
 import com.saurav.pixelmusic.utils.formatSongCount
 import kotlin.math.abs
@@ -310,10 +317,14 @@ fun SearchScreen(
         }
     }
 
+    val isGlass = isLiquidGlassActive()
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(backgroundBrush)
+            .then(
+                if (isGlass) Modifier.astryxGlassCanvas()
+                else Modifier.background(backgroundBrush)
+            )
     ) {
         Column(
             modifier = Modifier.fillMaxSize()
@@ -340,13 +351,17 @@ fun SearchScreen(
                     modifier = Modifier
                         .weight(1f)
                         .height(56.dp)
+                        .astryxGlassPill(
+                            role = AstryxGlassSurfaceRole.Popover,
+                            elevation = AstryxGlassElevation.Med
+                        )
                         .expressiveTapColorWave(
                             waveColor = colorScheme.primary.copy(alpha = 0.16f),
                             shape = RoundedCornerShape(28.dp)
                         ),
                     shape = RoundedCornerShape(28.dp),
-                    color = colorScheme.surfaceContainerHigh,
-                    tonalElevation = 2.dp
+                    color = glassSurfaceColor(colorScheme.surfaceContainerHigh),
+                    tonalElevation = if (isGlass) 0.dp else 2.dp
                 ) {
                     Row(
                         modifier = Modifier
@@ -456,11 +471,16 @@ fun SearchScreen(
                     colorScheme.onPrimaryContainer
                 }
                 FilledIconButton(
-                    modifier = Modifier.size(56.dp),
+                    modifier = Modifier
+                        .size(56.dp)
+                        .astryxGlassPill(
+                            role = AstryxGlassSurfaceRole.Popover,
+                            elevation = AstryxGlassElevation.Med
+                        ),
                     shape = CircleShape,
                     colors = IconButtonDefaults.filledIconButtonColors(
-                        containerColor = searchSettingsColor,
-                        contentColor = searchSettingsContentColor
+                        containerColor = glassSurfaceColor(searchSettingsColor),
+                        contentColor = if (isGlass) colorScheme.onSurface else searchSettingsContentColor
                     ),
                     onClick = {
                         navController.navigateSafely(Screen.Settings.route)
@@ -589,6 +609,7 @@ fun SearchScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 items(searchSuggestions, key = { "sug_$it" }) { suggestion ->
+                                    val sugShape = RoundedCornerShape(14.dp)
                                     Surface(
                                         onClick = {
                                             searchQuery = suggestion
@@ -596,11 +617,16 @@ fun SearchScreen(
                                             playerViewModel.onSearchQuerySubmitted(suggestion)
                                             keyboardController?.hide()
                                         },
-                                        shape = RoundedCornerShape(14.dp),
-                                        color = colorScheme.surfaceContainer,
-                                        border = BorderStroke(
+                                        shape = sugShape,
+                                        color = glassSurfaceColor(colorScheme.surfaceContainer),
+                                        border = if (isGlass) null else BorderStroke(
                                             width = 1.dp,
                                             color = colorScheme.outlineVariant.copy(alpha = 0.45f)
+                                        ),
+                                        modifier = Modifier.astryxGlassSurface(
+                                            shape = sugShape,
+                                            role = AstryxGlassSurfaceRole.SubtleChip,
+                                            elevation = AstryxGlassElevation.Low
                                         )
                                     ) {
                                         Row(
@@ -1045,21 +1071,32 @@ private fun ExploreCategoryCard(
             cornerRadiusBL = 24.dp, smoothnessAsPercentTL = 60
         )
     }
+    val isGlass = isLiquidGlassActive()
     Surface(
         onClick = onClick,
         shape = cardShape,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        tonalElevation = 2.dp,
-        modifier = modifier.height(104.dp)
+        color = glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainerLow),
+        tonalElevation = if (isGlass) 0.dp else 2.dp,
+        modifier = modifier
+            .height(104.dp)
+            .astryxGlassSurface(
+                shape = cardShape,
+                role = AstryxGlassSurfaceRole.Card,
+                elevation = AstryxGlassElevation.Med,
+                tintColor = accentColor.copy(alpha = 0.24f)
+            )
     ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(
-                    Brush.linearGradient(
-                        colors = listOf(
-                            accentColor.copy(alpha = 0.42f),
-                            MaterialTheme.colorScheme.surfaceContainerLow
+                .then(
+                    if (isGlass) Modifier
+                    else Modifier.background(
+                        Brush.linearGradient(
+                            colors = listOf(
+                                accentColor.copy(alpha = 0.42f),
+                                MaterialTheme.colorScheme.surfaceContainerLow
+                            )
                         )
                     )
                 )
@@ -1116,9 +1153,14 @@ fun SearchHistoryListItem(
     Surface(
         onClick = { onHistoryClick(item.query) },
         shape = customShape,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        color = glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainerLow),
         modifier = Modifier
             .fillMaxWidth()
+            .astryxGlassSurface(
+                shape = customShape,
+                role = AstryxGlassSurfaceRole.Card,
+                elevation = AstryxGlassElevation.None
+            )
             .expressiveTapColorWave(
                 waveColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
                 shape = customShape
@@ -1786,9 +1828,14 @@ fun SearchResultAlbumItem(
     Card(
         onClick = onOpenClick,
         shape = customShape,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        colors = CardDefaults.cardColors(containerColor = glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainerLow)),
         modifier = Modifier
             .fillMaxWidth()
+            .astryxGlassSurface(
+                shape = customShape,
+                role = AstryxGlassSurfaceRole.Card,
+                elevation = AstryxGlassElevation.None
+            )
             .expressiveTapColorWave(
                 waveColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
                 shape = customShape
@@ -1850,9 +1897,14 @@ fun SearchResultArtistItem(
     Card(
         onClick = onOpenClick,
         shape = customShape,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        colors = CardDefaults.cardColors(containerColor = glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainerLow)),
         modifier = Modifier
             .fillMaxWidth()
+            .astryxGlassSurface(
+                shape = customShape,
+                role = AstryxGlassSurfaceRole.Card,
+                elevation = AstryxGlassElevation.None
+            )
             .expressiveTapColorWave(
                 waveColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
                 shape = customShape
@@ -1927,9 +1979,14 @@ fun SearchResultPlaylistItem(
     Card(
         onClick = onOpenClick,
         shape = customShape,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        colors = CardDefaults.cardColors(containerColor = glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainerLow)),
         modifier = Modifier
             .fillMaxWidth()
+            .astryxGlassSurface(
+                shape = customShape,
+                role = AstryxGlassSurfaceRole.Card,
+                elevation = AstryxGlassElevation.None
+            )
             .expressiveTapColorWave(
                 waveColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
                 shape = customShape
@@ -1989,6 +2046,7 @@ fun SearchFilterChip(
     playerViewModel: PlayerViewModel,
     modifier: Modifier = Modifier
 ) {
+    val isGlass = isLiquidGlassActive()
     val selected = filterType == currentFilter
 
     FilterChip(
@@ -2005,23 +2063,27 @@ fun SearchFilterChip(
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
             )
         },
-        modifier = modifier,
+        modifier = modifier.astryxGlassPill(
+            role = if (selected) AstryxGlassSurfaceRole.AccentCard else AstryxGlassSurfaceRole.SubtleChip,
+            elevation = if (selected) AstryxGlassElevation.Low else AstryxGlassElevation.None,
+            tintColor = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Unspecified
+        ),
         shape = CircleShape,
         elevation = FilterChipDefaults.filterChipElevation(elevation = 0.dp),
         border = BorderStroke(width = 0.dp, color = Color.Transparent),
         colors = FilterChipDefaults.filterChipColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            selectedContainerColor = MaterialTheme.colorScheme.primary,
-            selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
-            selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimary,
+            containerColor = glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainerHigh),
+            labelColor = if (isGlass) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+            selectedContainerColor = if (isGlass) Color.Transparent else MaterialTheme.colorScheme.primary,
+            selectedLabelColor = if (isGlass) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onPrimary,
+            selectedLeadingIconColor = if (isGlass) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onPrimary,
         ),
         leadingIcon = if (selected) {
             {
                 Icon(
                     painter = painterResource(R.drawable.rounded_check_circle_24),
                     contentDescription = "Selected",
-                    tint = MaterialTheme.colorScheme.onPrimary,
+                    tint = if (isGlass) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onPrimary,
                     modifier = Modifier.size(FilterChipDefaults.IconSize)
                 )
             }

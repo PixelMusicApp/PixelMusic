@@ -64,6 +64,11 @@ import androidx.compose.ui.unit.Dp
 import com.saurav.pixelmusic.R
 import com.saurav.pixelmusic.data.model.SortDirection
 import com.saurav.pixelmusic.data.model.SortOption
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassElevation
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassSurfaceRole
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassSurface
+import com.saurav.pixelmusic.ui.liquidglass.glassSurfaceColor
+import com.saurav.pixelmusic.ui.liquidglass.isLiquidGlassActive
 import com.saurav.pixelmusic.ui.theme.GoogleSansRounded
 import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
 
@@ -196,13 +201,19 @@ fun LibrarySortBottomSheet(
                     val itemShape = RoundedCornerShape(8.dp)
 
                     Surface(
-                        color = containerColor,
+                        color = glassSurfaceColor(containerColor),
                         shadowElevation = 0.dp,
                         tonalElevation = 0.dp,
                         shape = itemShape,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(vertical = 0.dp)
+                            .astryxGlassSurface(
+                                shape = itemShape,
+                                role = if (isSelected) AstryxGlassSurfaceRole.AccentCard else AstryxGlassSurfaceRole.Card,
+                                elevation = AstryxGlassElevation.None,
+                                tintColor = if (isSelected) selectedColor else Color.Unspecified
+                            )
                             .clip(itemShape)
                             .selectable(
                                 selected = isSelected,
@@ -355,9 +366,15 @@ private fun LibrarySheetSortDirectionCard(
         modifier = modifier
             .fillMaxWidth()
             .alpha(if (enabled) 1f else 0.72f)
+            .astryxGlassSurface(
+                shape = cardShape,
+                role = AstryxGlassSurfaceRole.AccentCard,
+                elevation = AstryxGlassElevation.Low,
+                tintColor = containerColor
+            )
             .clip(cardShape)
             .background(
-                color = containerColor,
+                color = glassSurfaceColor(containerColor),
                 shape = cardShape
             )
             .clickable(enabled = enabled, onClick = onClick)
@@ -427,9 +444,15 @@ internal fun LibrarySheetToggleCard(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 0.dp)
+            .astryxGlassSurface(
+                shape = toggleShape,
+                role = if (checked) AstryxGlassSurfaceRole.AccentCard else AstryxGlassSurfaceRole.Card,
+                elevation = AstryxGlassElevation.Low,
+                tintColor = if (checked) boxBackgroundColor else Color.Unspecified
+            )
             .clip(toggleShape)
             .background(
-                color = boxBackgroundColor,
+                color = glassSurfaceColor(boxBackgroundColor),
                 shape = toggleShape
             )
             .clickable(onClick = { onCheckedChange(!checked) })
