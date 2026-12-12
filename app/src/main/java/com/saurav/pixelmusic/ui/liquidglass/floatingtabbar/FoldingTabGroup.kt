@@ -126,6 +126,7 @@ internal fun FoldingTabGroup(
         val isLtr = LocalLayoutDirection.current == LayoutDirection.Ltr
         val animationScope = rememberCoroutineScope()
         var currentIndex by remember { mutableIntStateOf(selectedTabIndex()) }
+        var lastDraggedIndex by remember { mutableIntStateOf(-1) }
         val dampedDragAnimation = remember(animationScope, tabsCount) {
             DampedDragAnimation(
                 animationScope = animationScope,
@@ -137,10 +138,11 @@ internal fun FoldingTabGroup(
                 onDragStarted = {},
                 onDragStopped = {
                     val targetIndex = targetValue.fastRoundToInt().fastCoerceIn(0, tabsCount - 1)
-                    if (targetIndex == currentIndex) onSelected(targetIndex)
+                    lastDraggedIndex = targetIndex
                     currentIndex = targetIndex
-                    animateToValue(targetIndex.toFloat())
-                    animationScope.launch { offsetAnimation.animateTo(0f, spring(1f, 300f, 0.5f)) }
+                    settleToValue(targetIndex.toFloat())
+                    onSelected(targetIndex)
+                    animationScope.launch { offsetAnimation.animateTo(0f, spring(1f, 600f, 0.5f)) }
                 },
                 onDrag = { _, dragAmount ->
                     updateValue(
@@ -158,6 +160,11 @@ internal fun FoldingTabGroup(
             snapshotFlow { currentIndex }
                 .drop(1)
                 .collectLatest { index ->
+                    if (lastDraggedIndex == index) {
+                        lastDraggedIndex = -1
+                        return@collectLatest
+                    }
+                    lastDraggedIndex = -1
                     dampedDragAnimation.animateToValue(index.toFloat())
                     if (index != selectedTabIndex()) onSelected(index)
                 }

@@ -42,11 +42,11 @@ class DampedDragAnimation(
     val onDragStopped: DampedDragAnimation.() -> Unit,
     val onDrag: DampedDragAnimation.(size: IntSize, dragAmount: Offset) -> Unit,
 ) {
-    private val valueAnimationSpec = spring(1f, 1000f, visibilityThreshold)
-    private val velocityAnimationSpec = spring(0.5f, 300f, visibilityThreshold * 10f)
-    private val pressProgressAnimationSpec = spring(1f, 1000f, 0.001f)
-    private val scaleXAnimationSpec = spring(0.6f, 250f, 0.001f)
-    private val scaleYAnimationSpec = spring(0.7f, 250f, 0.001f)
+    private val valueAnimationSpec = spring(1f, 1400f, visibilityThreshold)
+    private val velocityAnimationSpec = spring(0.85f, 600f, visibilityThreshold * 10f)
+    private val pressProgressAnimationSpec = spring(1f, 1400f, 0.001f)
+    private val scaleXAnimationSpec = spring(0.75f, 650f, 0.001f)
+    private val scaleYAnimationSpec = spring(0.8f, 650f, 0.001f)
 
     private val valueAnimation = Animatable(initialValue, visibilityThreshold)
     private val velocityAnimation = Animatable(0f, 5f)
@@ -111,19 +111,26 @@ class DampedDragAnimation(
         releaseJob?.cancel()
         pressJob?.cancel()
         releaseJob = animationScope.launch {
-            withFrameMillis { }
-            // Cap the wait so drag input during release cannot hold the stretch indefinitely.
-            if (value != targetValue) {
-                val threshold = (valueRange.endInclusive - valueRange.start) * 0.025f
-                withTimeoutOrNull(400) {
-                    snapshotFlow { valueAnimation.value }
-                        .first { abs(it - valueAnimation.targetValue) < threshold }
-                }
-            }
             launch { velocityAnimation.animateTo(0f, velocityAnimationSpec) }
             launch { pressProgressAnimation.animateTo(0f, pressProgressAnimationSpec) }
             launch { scaleXAnimation.animateTo(initialScale, scaleXAnimationSpec) }
             launch { scaleYAnimation.animateTo(initialScale, scaleYAnimationSpec) }
+        }
+    }
+
+    /**
+     * Drag-release settle path: animates [valueAnimation] directly to [value] without
+     * re-triggering [press], while deflating the pressed scale/lens immediately.
+     */
+    fun settleToValue(value: Float) {
+        settleJob?.cancel()
+        pressJob?.cancel()
+        val target = if (value.isFinite()) value.coerceIn(valueRange) else valueAnimation.value
+        release()
+        settleJob = animationScope.launch {
+            mutatorMutex.mutate {
+                valueAnimation.animateTo(target, valueAnimationSpec)
+            }
         }
     }
 
@@ -157,9 +164,6 @@ class DampedDragAnimation(
                     press()
                     val targetValue = if (value.isFinite()) value.coerceIn(valueRange) else valueAnimation.value
                     valueAnimation.animateTo(targetValue, valueAnimationSpec)
-                    if (velocityAnimation.value != 0f) {
-                        velocityAnimation.animateTo(0f, velocityAnimationSpec)
-                    }
                     release()
                     released = true
                 } finally {

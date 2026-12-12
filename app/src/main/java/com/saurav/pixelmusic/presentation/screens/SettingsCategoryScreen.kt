@@ -2708,10 +2708,10 @@ fun SettingsCategoryScreen(
                                         subtitle = if (glassSupported) {
                                             "Apply refractive Liquid Glass across the navigation bar and player. Turn off to fall back to Material You."
                                         } else {
-                                            "Requires Android 12 or newer (non low-RAM device)."
+                                            "Requires Android 15 or newer (non low-RAM device)."
                                         },
-                                        checked = liquidGlassConfig.globalEnabled,
-                                        onCheckedChange = { settingsViewModel.setLiquidGlassEnabled(it) },
+                                        checked = glassSupported && liquidGlassConfig.globalEnabled,
+                                        onCheckedChange = { if (glassSupported) settingsViewModel.setLiquidGlassEnabled(it) },
                                         leadingIcon = {
                                             Icon(painterResource(R.drawable.rounded_blur_on_24), null, tint = MaterialTheme.colorScheme.secondary)
                                         }
@@ -2719,7 +2719,7 @@ fun SettingsCategoryScreen(
                                 }
 
                                 AnimatedVisibility(
-                                    visible = liquidGlassConfig.globalEnabled,
+                                    visible = glassSupported && liquidGlassConfig.globalEnabled,
                                     enter = expandVertically() + fadeIn(),
                                     exit = shrinkVertically() + fadeOut()
                                 ) {

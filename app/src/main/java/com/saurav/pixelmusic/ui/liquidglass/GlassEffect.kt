@@ -126,7 +126,7 @@ fun glassResolutionScale(blurRadiusDp: Float): Float {
     return 1f - t * (1f - MIN_GLASS_RESOLUTION_SCALE)
 }
 
-fun isGlassSupported(sdkInt: Int = Build.VERSION.SDK_INT): Boolean = sdkInt >= Build.VERSION_CODES.S
+fun isGlassSupported(sdkInt: Int = Build.VERSION.SDK_INT): Boolean = sdkInt >= Build.VERSION_CODES.VANILLA_ICE_CREAM
 
 @Composable
 fun isLowRamDevice(): Boolean {

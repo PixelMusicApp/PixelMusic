@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
 import com.saurav.pixelmusic.BottomNavItem
+import com.saurav.pixelmusic.R
 import com.saurav.pixelmusic.presentation.navigation.Screen
 import com.saurav.pixelmusic.presentation.navigation.navigateToTopLevelSafely
 import com.saurav.pixelmusic.ui.liquidglass.floatingtabbar.FloatingTabBarDefaults
@@ -110,10 +111,18 @@ fun PixelLiquidNavBar(
     }
 
     // Convx places Search as the last entry in FoldingTabBar so it detaches cleanly on fold.
+    // Online commonNavItems omits Search (default nav bar detaches it), so synthesize it here
+    // to match default mode and prevent the last regular tab (Library) from duplicating on fold.
     val orderedItems = remember(navItems) {
         val searchItem = navItems.firstOrNull { it.screen.route == Screen.Search.route }
+            ?: BottomNavItem(
+                label = "Search",
+                iconResId = R.drawable.rounded_search_24,
+                selectedIconResId = R.drawable.rounded_search_24,
+                screen = Screen.Search
+            )
         val nonSearch = navItems.filter { it.screen.route != Screen.Search.route }
-        if (searchItem != null) nonSearch + searchItem else nonSearch
+        nonSearch + searchItem
     }
 
     var stickyRoute by remember { mutableStateOf(orderedItems.firstOrNull()?.screen?.route ?: Screen.Home.route) }

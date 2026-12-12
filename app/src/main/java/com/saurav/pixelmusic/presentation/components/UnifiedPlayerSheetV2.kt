@@ -64,6 +64,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import com.saurav.pixelmusic.data.model.Song
 import com.saurav.pixelmusic.data.preferences.sanitizeNavBarCornerRadius
 import com.saurav.pixelmusic.ui.liquidglass.GlassComponent
+import com.saurav.pixelmusic.ui.liquidglass.LocalAppBackdropFrozen
 import com.saurav.pixelmusic.ui.liquidglass.LocalGlassEffectConfig
 import com.saurav.pixelmusic.ui.liquidglass.isGlassAllowed
 import com.saurav.pixelmusic.ui.liquidglass.liquidGlass
@@ -659,16 +660,23 @@ fun UnifiedPlayerSheetV2(
                             }
                             .let { baseModifier ->
                                 val glassConfig = LocalGlassEffectConfig.current
-                                val useMiniPlayerGlass = glassConfig.isEnabledFor(GlassComponent.MINI_PLAYER) &&
-                                    isGlassAllowed() &&
-                                    currentSheetContentState == PlayerSheetState.COLLAPSED &&
-                                    playerContentExpansionFraction.value < 0.05f
-                                if (useMiniPlayerGlass) {
-                                    baseModifier.liquidGlass(
-                                        config = glassConfig,
-                                        shape = ContinuousRoundedRectangle(percent = 50),
-                                        outerShadow = false
-                                    )
+                                val miniPlayerGlassEnabled = glassConfig.isEnabledFor(GlassComponent.MINI_PLAYER) &&
+                                    isGlassAllowed()
+                                if (miniPlayerGlassEnabled) {
+                                    val backdropFrozen = LocalAppBackdropFrozen.current
+                                    baseModifier
+                                        .liquidGlass(
+                                            config = glassConfig,
+                                            shape = ContinuousRoundedRectangle(percent = 50),
+                                            frozen = { playerContentExpansionFraction.value > 0.02f || backdropFrozen() },
+                                            outerShadow = false
+                                        )
+                                        .drawBehind {
+                                            val bgAlpha = (playerContentExpansionFraction.value / 0.18f).coerceIn(0f, 1f)
+                                            if (bgAlpha > 0.001f) {
+                                                drawRect(color = playerAreaBackground.copy(alpha = bgAlpha))
+                                            }
+                                        }
                                 } else {
                                     baseModifier.drawBehind {
                                         drawRect(color = playerAreaBackground)
