@@ -477,12 +477,14 @@ fun HomeShuffleFab(
 
             val coroutineScope = rememberCoroutineScope()
             val pressAnim = remember { Animatable(0f) }
+            val glassConfig = com.saurav.pixelmusic.ui.liquidglass.LocalGlassEffectConfig.current
+            val useGlassFab = glassConfig.globalEnabled && com.saurav.pixelmusic.ui.liquidglass.isGlassAllowed()
 
             Surface(
-                shape = CircleShape,
-                color = animatedContainerColor,
-                contentColor = animatedContentColor,
-                shadowElevation = 6.dp,
+                shape = if (useGlassFab) com.saurav.pixelmusic.ui.liquidglass.shapes.ContinuousRoundedRectangle(percent = 50) else CircleShape,
+                color = if (useGlassFab) Color.Transparent else animatedContainerColor,
+                contentColor = if (useGlassFab) MaterialTheme.colorScheme.primary else animatedContentColor,
+                shadowElevation = if (useGlassFab) 0.dp else 6.dp,
                 modifier = Modifier
                     .offset { IntOffset(0, animatedOffsetY.roundToInt()) }
                     .width(animatedMorphWidth)
@@ -492,6 +494,19 @@ fun HomeShuffleFab(
                         scaleX = s
                         scaleY = s
                     }
+                    .then(
+                        if (useGlassFab) {
+                            com.saurav.pixelmusic.ui.liquidglass.run {
+                                Modifier.liquidGlass(
+                                    config = glassConfig,
+                                    shape = com.saurav.pixelmusic.ui.liquidglass.shapes.ContinuousRoundedRectangle(percent = 50),
+                                    outerShadow = false
+                                )
+                            }
+                        } else {
+                            Modifier
+                        }
+                    )
                     .then(fabDragModifier)
                     .then(
                         if (!isVisible) Modifier else Modifier.pointerInput(fabMode, onClick, onLongClick, libraryActions.isNotEmpty()) {

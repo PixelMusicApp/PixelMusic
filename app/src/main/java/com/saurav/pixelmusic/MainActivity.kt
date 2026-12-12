@@ -1122,13 +1122,26 @@ class MainActivity : ComponentActivity() {
             shouldRenderNavigationBar &&
             allowLiquidNavFold &&
             floatingNavBarScrollConnection.isInline
+        val isLiquidSearchDocked = useLiquidGlassNavBar &&
+            !isLandscape &&
+            shouldRenderNavigationBar &&
+            currentRoute == Screen.Search.route
+        val isLiquidMiniPlayerDocked = isLiquidNavFolded || isLiquidSearchDocked
         val liquidDockProgress by animateFloatAsState(
-            targetValue = if (isLiquidNavFolded) 1f else 0f,
+            targetValue = if (isLiquidMiniPlayerDocked) 1f else 0f,
             animationSpec = spring(
                 dampingRatio = 0.84f,
                 stiffness = 420f
             ),
             label = "LiquidMiniPlayerDockProgress"
+        )
+        val liquidRightDockProgress by animateFloatAsState(
+            targetValue = if (isLiquidNavFolded) 1f else 0f,
+            animationSpec = spring(
+                dampingRatio = 0.84f,
+                stiffness = 420f
+            ),
+            label = "LiquidMiniPlayerRightDockProgress"
         )
         val appBackdropState = com.saurav.pixelmusic.ui.liquidglass.rememberAppBackdropState(
             pureBlack = MaterialTheme.colorScheme.background == Color.Black,
@@ -1543,8 +1556,15 @@ class MainActivity : ComponentActivity() {
                             )
                         }
 
-                        val portraitMiniPlayerHorizontalPadding = if (liquidDockProgress > 0.001f) {
+                        val portraitMiniPlayerPaddingStart = if (liquidDockProgress > 0.001f) {
                             lerp(horizontalPadding + 16.dp, 92.dp, liquidDockProgress)
+                        } else {
+                            horizontalPadding + 16.dp
+                        }
+                        val portraitMiniPlayerPaddingEnd = if (liquidRightDockProgress > 0.001f) {
+                            lerp(horizontalPadding + 16.dp, 92.dp, liquidRightDockProgress)
+                        } else if (isLiquidSearchDocked) {
+                            16.dp
                         } else {
                             horizontalPadding + 16.dp
                         }
@@ -1555,17 +1575,18 @@ class MainActivity : ComponentActivity() {
                             collapsedStateHorizontalPadding = if (isLandscape) {
                                 16.dp
                             } else {
-                                portraitMiniPlayerHorizontalPadding
+                                portraitMiniPlayerPaddingStart
                             },
                             collapsedStateHorizontalPaddingEnd = if (isLandscape) {
                                 (this.maxWidth - 380.dp - 16.dp).coerceAtLeast(16.dp)
                             } else {
-                                portraitMiniPlayerHorizontalPadding
+                                portraitMiniPlayerPaddingEnd
                             },
                             hideMiniPlayer = shouldHideMiniPlayer,
                             containerHeight = containerHeight,
                             navController = navController,
-                            isNavBarHidden = isNavBarEffectivelyHidden
+                            isNavBarHidden = isNavBarEffectivelyHidden,
+                            isCompactMiniPlayer = isLiquidMiniPlayerDocked
                         )
 
                         val dismissUndoBarSlice by remember {
@@ -1703,7 +1724,7 @@ class MainActivity : ComponentActivity() {
 
                             com.saurav.pixelmusic.presentation.components.HomeShuffleFab(
                                 isShuffleEnabled = false,
-                                isPlayerActive = (currentSong != null && !shouldHideMiniPlayer) || dismissUndoBarSlice.isVisible,
+                                isPlayerActive = ((currentSong != null && !shouldHideMiniPlayer) && !isLiquidMiniPlayerDocked) || dismissUndoBarSlice.isVisible,
                                 baseBottomOffset = innerPadding.calculateBottomPadding(),
                                 fabMode = activeFabMode,
                                 navBarCompactMode = navBarCompactMode,

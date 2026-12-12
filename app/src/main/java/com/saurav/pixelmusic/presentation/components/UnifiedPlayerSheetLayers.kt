@@ -83,6 +83,7 @@ internal fun BoxScope.UnifiedPlayerMiniAndFullLayers(
     currentPositionProvider: () -> Long,
     isFavorite: Boolean,
     shouldRenderFullPlayer: Boolean = true,
+    isCompactMiniPlayer: Boolean = false,
     onShowQueueClicked: () -> Unit,
     onQueueDragStart: () -> Unit,
     onQueueDrag: (Float) -> Unit,
@@ -152,6 +153,7 @@ internal fun BoxScope.UnifiedPlayerMiniAndFullLayers(
                         shouldRunMarqueeProvider = {
                             playerContentExpansionFraction.value <= 0.004f
                         },
+                        isCompact = isCompactMiniPlayer,
                         modifier = Modifier.fillMaxSize()
                     )
                 }

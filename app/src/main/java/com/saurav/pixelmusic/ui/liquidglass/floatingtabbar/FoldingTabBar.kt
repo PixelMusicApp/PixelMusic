@@ -253,7 +253,11 @@ fun FoldingTabBar(
         layout(width, geometry.height) {
             val rowY = geometry.rowY
             surface.placeRelative(0, rowY)
-            tabs.placeRelative(0, rowY)
+            // Do not place the full-width expanded tab group once folded so the middle
+            // gap stays 100% touch-transparent for the docked extra-mini player.
+            if (p < 0.5f && search.value < 0.5f) {
+                tabs.placeRelative(0, rowY)
+            }
             selectedButton.placeRelative(geometry.selectedX, rowY)
             searchSurface.placeRelative(geometry.searchX, rowY)
             searchControl.placeRelative(geometry.searchX, rowY)

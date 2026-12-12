@@ -127,7 +127,8 @@ fun UnifiedPlayerSheetV2(
     collapsedStateHorizontalPaddingEnd: Dp = collapsedStateHorizontalPadding,
     navController: NavHostController,
     hideMiniPlayer: Boolean = false,
-    isNavBarHidden: Boolean = false
+    isNavBarHidden: Boolean = false,
+    isCompactMiniPlayer: Boolean = false
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -663,20 +664,12 @@ fun UnifiedPlayerSheetV2(
                                 val miniPlayerGlassEnabled = glassConfig.isEnabledFor(GlassComponent.MINI_PLAYER) &&
                                     isGlassAllowed()
                                 if (miniPlayerGlassEnabled) {
-                                    val backdropFrozen = LocalAppBackdropFrozen.current
-                                    baseModifier
-                                        .liquidGlass(
-                                            config = glassConfig,
-                                            shape = ContinuousRoundedRectangle(percent = 50),
-                                            frozen = { playerContentExpansionFraction.value > 0.45f || backdropFrozen() },
-                                            outerShadow = false
-                                        )
-                                        .drawBehind {
-                                            val bgAlpha = (playerContentExpansionFraction.value / 0.55f).coerceIn(0f, 1f)
-                                            if (bgAlpha > 0.001f) {
-                                                drawRect(color = playerAreaBackground.copy(alpha = bgAlpha))
-                                            }
+                                    baseModifier.drawBehind {
+                                        val bgAlpha = (playerContentExpansionFraction.value / 0.55f).coerceIn(0f, 1f)
+                                        if (bgAlpha > 0.001f) {
+                                            drawRect(color = playerAreaBackground.copy(alpha = bgAlpha))
                                         }
+                                    }
                                 } else {
                                     baseModifier.drawBehind {
                                         drawRect(color = playerAreaBackground)
@@ -698,7 +691,27 @@ fun UnifiedPlayerSheetV2(
                                 playerViewModel.togglePlayerSheetState()
                             }
                     ) {
+                        val glassConfigForLayer = LocalGlassEffectConfig.current
+                        val miniPlayerGlassLayerEnabled = glassConfigForLayer.isEnabledFor(GlassComponent.MINI_PLAYER) &&
+                            isGlassAllowed()
+                        if (miniPlayerGlassLayerEnabled) {
+                            val backdropFrozen = LocalAppBackdropFrozen.current
+                            Box(
+                                modifier = Modifier
+                                    .matchParentSize()
+                                    .graphicsLayer {
+                                        alpha = (1f - (playerContentExpansionFraction.value / 0.55f)).coerceIn(0f, 1f)
+                                    }
+                                    .liquidGlass(
+                                        config = glassConfigForLayer,
+                                        shape = ContinuousRoundedRectangle(32.dp),
+                                        frozen = { playerContentExpansionFraction.value > 0.45f || backdropFrozen() },
+                                        outerShadow = false
+                                    )
+                            )
+                        }
                         UnifiedPlayerMiniAndFullLayers(
+                            isCompactMiniPlayer = isCompactMiniPlayer,
                             currentSong = infrequentPlayerState.currentSong,
                             miniPlayerScheme = miniPlayerScheme,
                             overallSheetTopCornerRadiusProvider = overallSheetTopCornerRadiusProvider,

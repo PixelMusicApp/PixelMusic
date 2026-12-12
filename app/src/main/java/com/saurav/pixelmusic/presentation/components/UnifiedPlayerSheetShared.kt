@@ -97,6 +97,7 @@ internal fun MiniPlayerContentInternal(
     albumArtAlphaProvider: () -> Float = { 1f },
     aodSourceBounds: AodSourceBounds? = null,
     shouldRunMarqueeProvider: () -> Boolean = { true },
+    isCompact: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val hapticFeedback = LocalHapticFeedback.current
@@ -218,55 +219,57 @@ internal fun MiniPlayerContentInternal(
         }
         Spacer(modifier = Modifier.width(8.dp))
 
-        val prevPress = remember { Animatable(0f) }
-        val prevJiggle = remember { Animatable(0f) }
-        val prevCornerDp = (18f - prevPress.value * 7f).dp
-        val prevShape = AbsoluteSmoothCornerShape(prevCornerDp, 60)
+        if (!isCompact) {
+            val prevPress = remember { Animatable(0f) }
+            val prevJiggle = remember { Animatable(0f) }
+            val prevCornerDp = (18f - prevPress.value * 7f).dp
+            val prevShape = AbsoluteSmoothCornerShape(prevCornerDp, 60)
 
-        Box(
-            modifier = Modifier
-                .size(36.dp)
-                .graphicsLayer {
-                    alpha = albumArtAlphaProvider()
-                    scaleX = 1f + (prevPress.value * 0.10f) + (prevJiggle.value * 0.16f)
-                    scaleY = 1f - (prevPress.value * 0.08f) - (prevJiggle.value * 0.14f)
-                }
-                .clip(prevShape)
-                .background(LocalMaterialTheme.current.onPrimary)
-                .pointerInput(controlsEnabled) {
-                    if (!controlsEnabled) return@pointerInput
-                    val pressSpec = spring<Float>(dampingRatio = 0.5f, stiffness = 450f)
-                    val jiggleSpec = spring<Float>(dampingRatio = 0.32f, stiffness = 280f)
-                    awaitEachGesture {
-                        awaitFirstDown(requireUnconsumed = false)
-                        coroutineScope.launch {
-                            prevJiggle.snapTo(1f)
-                            prevJiggle.animateTo(0f, jiggleSpec)
-                        }
-                        coroutineScope.launch { prevPress.animateTo(1f, pressSpec) }
-                        waitForUpOrCancellation()
-                        coroutineScope.launch { prevPress.animateTo(0f, pressSpec) }
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .graphicsLayer {
+                        alpha = albumArtAlphaProvider()
+                        scaleX = 1f + (prevPress.value * 0.10f) + (prevJiggle.value * 0.16f)
+                        scaleY = 1f - (prevPress.value * 0.08f) - (prevJiggle.value * 0.14f)
                     }
-                }
-                .clickable(
-                    interactionSource = previousInteraction,
-                    indication = null,
-                    enabled = controlsEnabled
-                ) {
-                    hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onPrevious()
-                },
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                painter = painterResource(R.drawable.rounded_skip_previous_filled_24),
-                contentDescription = "Anterior",
-                tint = LocalMaterialTheme.current.primary,
-                modifier = Modifier.size(22.dp)
-            )
-        }
+                    .clip(prevShape)
+                    .background(LocalMaterialTheme.current.onPrimary)
+                    .pointerInput(controlsEnabled) {
+                        if (!controlsEnabled) return@pointerInput
+                        val pressSpec = spring<Float>(dampingRatio = 0.5f, stiffness = 450f)
+                        val jiggleSpec = spring<Float>(dampingRatio = 0.32f, stiffness = 280f)
+                        awaitEachGesture {
+                            awaitFirstDown(requireUnconsumed = false)
+                            coroutineScope.launch {
+                                prevJiggle.snapTo(1f)
+                                prevJiggle.animateTo(0f, jiggleSpec)
+                            }
+                            coroutineScope.launch { prevPress.animateTo(1f, pressSpec) }
+                            waitForUpOrCancellation()
+                            coroutineScope.launch { prevPress.animateTo(0f, pressSpec) }
+                        }
+                    }
+                    .clickable(
+                        interactionSource = previousInteraction,
+                        indication = null,
+                        enabled = controlsEnabled
+                    ) {
+                        hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onPrevious()
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.rounded_skip_previous_filled_24),
+                    contentDescription = "Anterior",
+                    tint = LocalMaterialTheme.current.primary,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
 
-        Spacer(modifier = Modifier.width(8.dp))
+            Spacer(modifier = Modifier.width(8.dp))
+        }
 
         val playPausePress = remember { Animatable(0f) }
         val playPauseJiggle = remember { Animatable(0f) }
@@ -333,54 +336,56 @@ internal fun MiniPlayerContentInternal(
             }
         }
 
-        Spacer(modifier = Modifier.width(8.dp))
+        if (!isCompact) {
+            Spacer(modifier = Modifier.width(8.dp))
 
-        val nextPress = remember { Animatable(0f) }
-        val nextJiggle = remember { Animatable(0f) }
-        val nextCornerDp = (18f - nextPress.value * 7f).dp
-        val nextShape = AbsoluteSmoothCornerShape(nextCornerDp, 60)
+            val nextPress = remember { Animatable(0f) }
+            val nextJiggle = remember { Animatable(0f) }
+            val nextCornerDp = (18f - nextPress.value * 7f).dp
+            val nextShape = AbsoluteSmoothCornerShape(nextCornerDp, 60)
 
-        Box(
-            modifier = Modifier
-                .size(36.dp)
-                .graphicsLayer {
-                    alpha = albumArtAlphaProvider()
-                    scaleX = 1f + (nextPress.value * 0.10f) + (nextJiggle.value * 0.16f)
-                    scaleY = 1f - (nextPress.value * 0.08f) - (nextJiggle.value * 0.14f)
-                }
-                .clip(nextShape)
-                .background(LocalMaterialTheme.current.onPrimary)
-                .pointerInput(controlsEnabled) {
-                    if (!controlsEnabled) return@pointerInput
-                    val pressSpec = spring<Float>(dampingRatio = 0.5f, stiffness = 450f)
-                    val jiggleSpec = spring<Float>(dampingRatio = 0.32f, stiffness = 280f)
-                    awaitEachGesture {
-                        awaitFirstDown(requireUnconsumed = false)
-                        coroutineScope.launch {
-                            nextJiggle.snapTo(1f)
-                            nextJiggle.animateTo(0f, jiggleSpec)
-                        }
-                        coroutineScope.launch { nextPress.animateTo(1f, pressSpec) }
-                        waitForUpOrCancellation()
-                        coroutineScope.launch { nextPress.animateTo(0f, pressSpec) }
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .graphicsLayer {
+                        alpha = albumArtAlphaProvider()
+                        scaleX = 1f + (nextPress.value * 0.10f) + (nextJiggle.value * 0.16f)
+                        scaleY = 1f - (nextPress.value * 0.08f) - (nextJiggle.value * 0.14f)
                     }
-                }
-                .clickable(
-                    interactionSource = nextInteraction,
-                    indication = null,
-                    enabled = controlsEnabled
-                ) {
-                    hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onNext()
-                },
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                painter = painterResource(R.drawable.rounded_skip_next_filled_24),
-                contentDescription = "Siguiente",
-                tint = LocalMaterialTheme.current.primary,
-                modifier = Modifier.size(22.dp)
-            )
+                    .clip(nextShape)
+                    .background(LocalMaterialTheme.current.onPrimary)
+                    .pointerInput(controlsEnabled) {
+                        if (!controlsEnabled) return@pointerInput
+                        val pressSpec = spring<Float>(dampingRatio = 0.5f, stiffness = 450f)
+                        val jiggleSpec = spring<Float>(dampingRatio = 0.32f, stiffness = 280f)
+                        awaitEachGesture {
+                            awaitFirstDown(requireUnconsumed = false)
+                            coroutineScope.launch {
+                                nextJiggle.snapTo(1f)
+                                nextJiggle.animateTo(0f, jiggleSpec)
+                            }
+                            coroutineScope.launch { nextPress.animateTo(1f, pressSpec) }
+                            waitForUpOrCancellation()
+                            coroutineScope.launch { nextPress.animateTo(0f, pressSpec) }
+                        }
+                    }
+                    .clickable(
+                        interactionSource = nextInteraction,
+                        indication = null,
+                        enabled = controlsEnabled
+                    ) {
+                        hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onNext()
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.rounded_skip_next_filled_24),
+                    contentDescription = "Siguiente",
+                    tint = LocalMaterialTheme.current.primary,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
         }
     }
 }
