@@ -2421,7 +2421,7 @@ fun SettingsCategoryScreen(
                                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                                         )
                                                     }
-                                                    Switch(
+                                                    com.saurav.pixelmusic.ui.liquidglass.LiquidGlassSwitch(
                                                         checked = saveCredentialsOnLogin,
                                                         onCheckedChange = { saveCredentialsOnLogin = it },
                                                         enabled = !isLoggingIn
@@ -3749,7 +3749,7 @@ private fun BackupSectionSelectableCard(
                     )
                 }
             }
-            Switch(
+            com.saurav.pixelmusic.ui.liquidglass.LiquidGlassSwitch(
                 checked = selected,
                 onCheckedChange = { onToggle() },
                 enabled = enabled,

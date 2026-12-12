@@ -630,7 +630,7 @@ private fun BackupSectionSelectableCardShared(
                 }
             }
 
-            Switch(
+            com.saurav.pixelmusic.ui.liquidglass.LiquidGlassSwitch(
                 checked = selected,
                 onCheckedChange = { onToggle() },
                 enabled = enabled,

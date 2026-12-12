@@ -340,7 +340,7 @@ private fun TransitionSummaryCard(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        Switch(
+                        com.saurav.pixelmusic.ui.liquidglass.LiquidGlassSwitch(
                             checked = !followingGlobal,
                             onCheckedChange = { isEnabled -> if (isEnabled) onEnableOverride() else onResetToGlobal() },
                             enabled = enabled,

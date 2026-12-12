@@ -430,7 +430,7 @@ private fun IdleContent(
                         color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.75f)
                     )
                 }
-                Switch(
+                com.saurav.pixelmusic.ui.liquidglass.LiquidGlassSwitch(
                     checked = manualModeEnabled,
                     onCheckedChange = onToggleManualMode,
                     colors = SwitchDefaults.colors(
@@ -483,7 +483,7 @@ private fun IdleContent(
                     color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.75f)
                 )
             }
-            Switch(
+            com.saurav.pixelmusic.ui.liquidglass.LiquidGlassSwitch(
                 checked = forcePickResults,
                 onCheckedChange = onToggleForcePickResults,
                 colors = SwitchDefaults.colors(
@@ -802,7 +802,7 @@ fun NotFoundContent(
                     color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.75f)
                 )
             }
-            Switch(
+            com.saurav.pixelmusic.ui.liquidglass.LiquidGlassSwitch(
                 checked = forcePickResults,
                 onCheckedChange = onToggleForcePickResults,
                 colors = SwitchDefaults.colors(

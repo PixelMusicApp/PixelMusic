@@ -448,7 +448,7 @@ internal fun LibrarySheetToggleCard(
                 style = MaterialTheme.typography.bodyLarge,
                 color = if (checked) MaterialTheme.colorScheme.onTertiary else MaterialTheme.colorScheme.onSurface
             )
-            Switch(
+            com.saurav.pixelmusic.ui.liquidglass.LiquidGlassSwitch(
                 checked = checked,
                 onCheckedChange = onCheckedChange,
                 colors = SwitchDefaults.colors(

@@ -336,7 +336,7 @@ fun SwitchSettingItem(
                     )
                 }
 
-                Switch(
+                com.saurav.pixelmusic.ui.liquidglass.LiquidGlassSwitch(
                     checked = checked,
                     onCheckedChange = { newValue ->
                         if (enabled) {

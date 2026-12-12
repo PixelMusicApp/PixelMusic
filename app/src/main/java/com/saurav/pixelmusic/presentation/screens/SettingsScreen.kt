@@ -417,7 +417,7 @@ fun SettingsScreen(
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
-                                    Switch(
+                                    com.saurav.pixelmusic.ui.liquidglass.LiquidGlassSwitch(
                                         checked = uiState.addonSourcesEnabled,
                                         onCheckedChange = { settingsViewModel.setAddonSourcesEnabled(it) },
                                         colors = SwitchDefaults.colors(

@@ -1852,7 +1852,7 @@ fun LibraryLayoutPage(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    Switch(
+                    com.saurav.pixelmusic.ui.liquidglass.LiquidGlassSwitch(
                         checked = isCompact,
                         onCheckedChange = { checked ->
                             onModeSelected(if (checked) "compact_pill" else "tab_row")

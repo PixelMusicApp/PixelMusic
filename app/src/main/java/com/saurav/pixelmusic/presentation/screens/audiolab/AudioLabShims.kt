@@ -124,7 +124,7 @@ internal fun AppSwitch(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
-    Switch(
+    com.saurav.pixelmusic.ui.liquidglass.LiquidGlassSwitch(
         checked = checked,
         onCheckedChange = onCheckedChange,
         modifier = modifier,

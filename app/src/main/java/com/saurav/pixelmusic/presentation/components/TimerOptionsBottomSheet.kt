@@ -326,7 +326,7 @@ fun TimerOptionsBottomSheet(
                             .padding(end = 8.dp),
                         color = if (isSwitchEnabled) MaterialTheme.colorScheme.onTertiary else MaterialTheme.colorScheme.onSurface // Adjust text color for contrast
                     )
-                    Switch(
+                    com.saurav.pixelmusic.ui.liquidglass.LiquidGlassSwitch(
                         checked = isSwitchEnabled,
                         enabled = isTimerMode || counterSliderPosition == 1f,
                         onCheckedChange = {

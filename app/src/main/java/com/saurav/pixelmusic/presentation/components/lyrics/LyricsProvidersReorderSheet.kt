@@ -200,7 +200,7 @@ fun LyricsProvidersReorderSheet(
                         )
                     }
                     Spacer(modifier = Modifier.width(12.dp))
-                    Switch(
+                    com.saurav.pixelmusic.ui.liquidglass.LiquidGlassSwitch(
                         checked = orderOverride,
                         onCheckedChange = { enabled ->
                             scope.launch { PixelMusicLyricsPreferences.setOrderOverride(context, enabled) }

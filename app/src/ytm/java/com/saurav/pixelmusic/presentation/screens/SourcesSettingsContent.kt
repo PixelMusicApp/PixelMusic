@@ -299,7 +299,7 @@ private fun AddonSourceRow(
                 }
             }
 
-            Switch(
+            com.saurav.pixelmusic.ui.liquidglass.LiquidGlassSwitch(
                 checked = source.enabled,
                 onCheckedChange = onToggle,
                 colors = SwitchDefaults.colors(

@@ -188,7 +188,9 @@ fun GlassEffectConfig.resolvedTextColor(
     )
 }
 
-val LocalAppBackdrop = staticCompositionLocalOf<Backdrop> { error("No AppBackdrop provided") }
+val LocalAppBackdrop = staticCompositionLocalOf<Backdrop> {
+    com.saurav.pixelmusic.ui.liquidglass.backdrop.backdrops.emptyBackdrop()
+}
 
 @Stable
 class PooledGlass(

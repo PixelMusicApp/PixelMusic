@@ -791,7 +791,7 @@ private fun LyricsSheetSwitch(
     onAccentColor: Color,
     contentColor: Color,
 ) {
-    Switch(
+    com.saurav.pixelmusic.ui.liquidglass.LiquidGlassSwitch(
         checked = checked,
         onCheckedChange = onCheckedChange,
         thumbContent = {

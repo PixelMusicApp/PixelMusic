@@ -497,7 +497,7 @@ private fun PerformanceDiagnosticsCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Switch(
+                com.saurav.pixelmusic.ui.liquidglass.LiquidGlassSwitch(
                     checked = diagnosticsEnabled,
                     onCheckedChange = onToggleDiagnostics
                 )
