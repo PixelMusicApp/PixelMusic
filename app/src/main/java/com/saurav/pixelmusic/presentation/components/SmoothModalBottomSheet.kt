@@ -27,7 +27,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -87,19 +86,20 @@ val LocalSmoothDismiss = compositionLocalOf<((() -> Unit)?) -> Unit> {
 }
 
 private val SheetOpenEasing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+private val SheetCloseEasing = CubicBezierEasing(0.25f, 0.1f, 0.25f, 1f)
 
 /**
- * Pure non-spring slide tweens (zero bounce) for bottom sheet open, slower close,
+ * Pure non-spring slide tweens (zero bounce) for bottom sheet open, noticeably slower close,
  * and the synchronized background page zoom transition.
  */
 val SmoothBottomSheetOpenSpec: FiniteAnimationSpec<Float> = tween(
-    durationMillis = 300,
+    durationMillis = 320,
     easing = SheetOpenEasing
 )
 
 val SmoothBottomSheetCloseSpec: FiniteAnimationSpec<Float> = tween(
-    durationMillis = 420,
-    easing = FastOutSlowInEasing
+    durationMillis = 560,
+    easing = SheetCloseEasing
 )
 
 /**
@@ -162,85 +162,85 @@ fun rememberBottomSheetZoomProgress(): State<Float> {
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 private val SmoothSheetMotionScheme = object : MotionScheme {
     override fun <T> defaultSpatialSpec(): FiniteAnimationSpec<T> =
-        tween(durationMillis = 300, easing = SheetOpenEasing)
+        tween(durationMillis = 320, easing = SheetOpenEasing)
 
     override fun <T> fastSpatialSpec(): FiniteAnimationSpec<T> =
-        tween(durationMillis = 420, easing = FastOutSlowInEasing)
+        tween(durationMillis = 560, easing = SheetCloseEasing)
 
     override fun <T> slowSpatialSpec(): FiniteAnimationSpec<T> =
-        tween(durationMillis = 420, easing = FastOutSlowInEasing)
+        tween(durationMillis = 560, easing = SheetCloseEasing)
 
     override fun <T> defaultEffectsSpec(): FiniteAnimationSpec<T> =
-        tween(durationMillis = 300, easing = SheetOpenEasing)
+        tween(durationMillis = 320, easing = SheetOpenEasing)
 
     override fun <T> fastEffectsSpec(): FiniteAnimationSpec<T> =
-        tween(durationMillis = 420, easing = FastOutSlowInEasing)
+        tween(durationMillis = 560, easing = SheetCloseEasing)
 
     override fun <T> slowEffectsSpec(): FiniteAnimationSpec<T> =
-        tween(durationMillis = 420, easing = FastOutSlowInEasing)
+        tween(durationMillis = 560, easing = SheetCloseEasing)
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 private val SmoothSheetClosingMotionScheme = object : MotionScheme {
     override fun <T> defaultSpatialSpec(): FiniteAnimationSpec<T> =
-        tween(durationMillis = 420, easing = FastOutSlowInEasing)
+        tween(durationMillis = 560, easing = SheetCloseEasing)
 
     override fun <T> fastSpatialSpec(): FiniteAnimationSpec<T> =
-        tween(durationMillis = 420, easing = FastOutSlowInEasing)
+        tween(durationMillis = 560, easing = SheetCloseEasing)
 
     override fun <T> slowSpatialSpec(): FiniteAnimationSpec<T> =
-        tween(durationMillis = 450, easing = FastOutSlowInEasing)
+        tween(durationMillis = 600, easing = SheetCloseEasing)
 
     override fun <T> defaultEffectsSpec(): FiniteAnimationSpec<T> =
-        tween(durationMillis = 420, easing = FastOutSlowInEasing)
+        tween(durationMillis = 560, easing = SheetCloseEasing)
 
     override fun <T> fastEffectsSpec(): FiniteAnimationSpec<T> =
-        tween(durationMillis = 420, easing = FastOutSlowInEasing)
+        tween(durationMillis = 560, easing = SheetCloseEasing)
 
     override fun <T> slowEffectsSpec(): FiniteAnimationSpec<T> =
-        tween(durationMillis = 450, easing = FastOutSlowInEasing)
+        tween(durationMillis = 600, easing = SheetCloseEasing)
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 private val SlowSmoothSheetMotionScheme = object : MotionScheme {
     override fun <T> defaultSpatialSpec(): FiniteAnimationSpec<T> =
-        tween(durationMillis = 400, easing = SheetOpenEasing)
+        tween(durationMillis = 420, easing = SheetOpenEasing)
 
     override fun <T> fastSpatialSpec(): FiniteAnimationSpec<T> =
-        tween(durationMillis = 500, easing = FastOutSlowInEasing)
+        tween(durationMillis = 640, easing = SheetCloseEasing)
 
     override fun <T> slowSpatialSpec(): FiniteAnimationSpec<T> =
-        tween(durationMillis = 500, easing = FastOutSlowInEasing)
+        tween(durationMillis = 640, easing = SheetCloseEasing)
 
     override fun <T> defaultEffectsSpec(): FiniteAnimationSpec<T> =
-        tween(durationMillis = 400, easing = SheetOpenEasing)
+        tween(durationMillis = 420, easing = SheetOpenEasing)
 
     override fun <T> fastEffectsSpec(): FiniteAnimationSpec<T> =
-        tween(durationMillis = 500, easing = FastOutSlowInEasing)
+        tween(durationMillis = 640, easing = SheetCloseEasing)
 
     override fun <T> slowEffectsSpec(): FiniteAnimationSpec<T> =
-        tween(durationMillis = 500, easing = FastOutSlowInEasing)
+        tween(durationMillis = 640, easing = SheetCloseEasing)
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 private val SlowSmoothSheetClosingMotionScheme = object : MotionScheme {
     override fun <T> defaultSpatialSpec(): FiniteAnimationSpec<T> =
-        tween(durationMillis = 500, easing = FastOutSlowInEasing)
+        tween(durationMillis = 640, easing = SheetCloseEasing)
 
     override fun <T> fastSpatialSpec(): FiniteAnimationSpec<T> =
-        tween(durationMillis = 500, easing = FastOutSlowInEasing)
+        tween(durationMillis = 640, easing = SheetCloseEasing)
 
     override fun <T> slowSpatialSpec(): FiniteAnimationSpec<T> =
-        tween(durationMillis = 520, easing = FastOutSlowInEasing)
+        tween(durationMillis = 680, easing = SheetCloseEasing)
 
     override fun <T> defaultEffectsSpec(): FiniteAnimationSpec<T> =
-        tween(durationMillis = 500, easing = FastOutSlowInEasing)
+        tween(durationMillis = 640, easing = SheetCloseEasing)
 
     override fun <T> fastEffectsSpec(): FiniteAnimationSpec<T> =
-        tween(durationMillis = 500, easing = FastOutSlowInEasing)
+        tween(durationMillis = 640, easing = SheetCloseEasing)
 
     override fun <T> slowEffectsSpec(): FiniteAnimationSpec<T> =
-        tween(durationMillis = 520, easing = FastOutSlowInEasing)
+        tween(durationMillis = 680, easing = SheetCloseEasing)
 }
 
 /**
@@ -267,7 +267,7 @@ fun SmoothModalBottomSheet(
     tonalElevation: Dp = 0.dp,
     scrimColor: Color = BottomSheetDefaults.ScrimColor,
     dragHandle: @Composable (() -> Unit)? = { BottomSheetDefaults.DragHandle() },
-    contentWindowInsets: @Composable () -> WindowInsets = { BottomSheetDefaults.modalWindowInsets },
+    contentWindowInsets: @Composable () -> WindowInsets = { WindowInsets(0, 0, 0, 0) },
     properties: ModalBottomSheetProperties = ModalBottomSheetProperties(shouldDismissOnBackPress = true),
     slowAndSmooth: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
@@ -307,8 +307,8 @@ fun SmoothModalBottomSheet(
                     slideProgress.animateTo(
                         targetValue = 0f,
                         animationSpec = tween(
-                            durationMillis = if (slowAndSmooth) 500 else 420,
-                            easing = FastOutSlowInEasing
+                            durationMillis = if (slowAndSmooth) 640 else 560,
+                            easing = SheetCloseEasing
                         )
                     )
                 } finally {
@@ -438,6 +438,8 @@ fun SmoothModalBottomSheet(
     val sheetId = remember { BottomSheetSceneController.allocateSheetId() }
     var isDismissing by remember { mutableStateOf(false) }
     val hasExpandedRef = remember { BooleanArray(1) }
+    val manualCloseProgress = remember { Animatable(0f) }
+    var sheetHeightPx by remember { mutableFloatStateOf(0f) }
 
     LaunchedEffect(sheetId) {
         BottomSheetSceneController.updateSheetTarget(sheetId, 1f)
@@ -455,7 +457,15 @@ fun SmoothModalBottomSheet(
         BottomSheetSceneController.updateSheetTarget(sheetId, 0f)
         scope.launch {
             try {
-                if (sheetState.isVisible) {
+                if (sheetHeightPx > 0f) {
+                    manualCloseProgress.animateTo(
+                        targetValue = 1f,
+                        animationSpec = tween(
+                            durationMillis = if (slowAndSmooth) 640 else 560,
+                            easing = SheetCloseEasing
+                        )
+                    )
+                } else if (sheetState.isVisible) {
                     sheetState.hide()
                 }
             } catch (_: Throwable) {
@@ -511,20 +521,25 @@ fun SmoothModalBottomSheet(
                     latestOnDismissRequest()
                 }
             },
-            modifier = modifier,
+            modifier = modifier
+                .onSizeChanged { size ->
+                    if (size.height > 0) sheetHeightPx = size.height.toFloat()
+                }
+                .graphicsLayer {
+                    val p = manualCloseProgress.value
+                    if (p > 0f && sheetHeightPx > 0f) {
+                        translationY = p * sheetHeightPx
+                    }
+                },
             sheetState = sheetState,
             sheetMaxWidth = sheetMaxWidth,
             shape = shape,
             containerColor = if (useFrostedGlass) Color.Transparent else containerColor,
             contentColor = contentColor,
             tonalElevation = if (useFrostedGlass) 0.dp else tonalElevation,
-            scrimColor = scrimColor,
+            scrimColor = scrimColor.copy(alpha = scrimColor.alpha * (1f - manualCloseProgress.value)),
             dragHandle = if (useFrostedGlass) null else dragHandle,
-            contentWindowInsets = if (useFrostedGlass) {
-                { WindowInsets(0, 0, 0, 0) }
-            } else {
-                contentWindowInsets
-            },
+            contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
             properties = properties,
             content = {
                 val dialogView = LocalView.current
@@ -568,7 +583,6 @@ fun SmoothModalBottomSheet(
                                         containerColor = containerColor,
                                         frozen = { false },
                                     )
-                                    .windowInsetsPadding(contentWindowInsets())
                             ) {
                                 if (dragHandle != null) {
                                     Box(

@@ -25,7 +25,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -53,7 +52,6 @@ import com.saurav.pixelmusic.ui.liquidglass.backdrop.effects.lens
 import com.saurav.pixelmusic.ui.liquidglass.backdrop.highlight.Highlight
 import com.saurav.pixelmusic.ui.liquidglass.backdrop.shadow.InnerShadow
 import com.saurav.pixelmusic.ui.liquidglass.backdrop.shadow.Shadow
-import kotlinx.coroutines.flow.collectLatest
 
 private fun snapSliderValue(
     raw: Float,
@@ -231,13 +229,11 @@ fun LiquidSlider(
             )
         }
 
-        LaunchedEffect(dampedDragAnimation) {
-            snapshotFlow { value().coerceIn(currentValueRange) }
-                .collectLatest { v ->
-                    if (!isDragging && dampedDragAnimation.targetValue != v) {
-                        dampedDragAnimation.updateValue(v)
-                    }
-                }
+        val externalValue = value().coerceIn(valueRange)
+        LaunchedEffect(dampedDragAnimation, externalValue) {
+            if (!isDragging && kotlin.math.abs(dampedDragAnimation.targetValue - externalValue) > visibilityThreshold) {
+                dampedDragAnimation.animateToValue(externalValue)
+            }
         }
 
         LaunchedEffect(dampedDragAnimation) {

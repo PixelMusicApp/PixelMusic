@@ -40,6 +40,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -593,11 +597,9 @@ fun ThemeModeSelectorCard(
         ) {
             var pendingSelectedMode by remember(selectedMode) { mutableStateOf(selectedMode) }
 
+            val navBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(bottom = 20.dp)
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
                     text = title,
@@ -610,6 +612,7 @@ fun ThemeModeSelectorCard(
                     modifier = Modifier
                         .padding(horizontal = 20.dp)
                         .heightIn(max = 420.dp),
+                    contentPadding = PaddingValues(bottom = navBottomPadding + 20.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     itemsIndexed(optionEntries, key = { _, entry -> entry.first }) { idx, (key, optionLabel) ->
@@ -907,12 +910,11 @@ fun ColorPaletteSelectorCard(
             shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
         ) {
             val smoothDismiss = com.saurav.pixelmusic.presentation.components.LocalSmoothDismiss.current
+            val navBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .navigationBarsPadding()
                     .padding(horizontal = 20.dp)
-                    .padding(bottom = 24.dp)
             ) {
                 Text(
                     text = title,
@@ -934,7 +936,8 @@ fun ColorPaletteSelectorCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(max = 460.dp)
-                        .verticalScroll(rememberScrollState()),
+                        .verticalScroll(rememberScrollState())
+                        .padding(bottom = navBottomPadding + 24.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     rows.forEach { rowOptions ->
@@ -1177,11 +1180,9 @@ fun ThemeSelectorItem(
         ) {
             var pendingSelectedKey by remember(selectedKey) { mutableStateOf(selectedKey) }
 
+            val navBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(bottom = 20.dp)
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
                     text = label,
@@ -1194,6 +1195,7 @@ fun ThemeSelectorItem(
                     modifier = Modifier
                         .padding(horizontal = 20.dp)
                         .heightIn(max = 440.dp),
+                    contentPadding = PaddingValues(bottom = navBottomPadding + 20.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     itemsIndexed(optionEntries, key = { _, entry -> entry.key }) { idx, (key, optionLabel) ->
@@ -1369,11 +1371,9 @@ fun AiModelSelectorItem(
                 }
             }
 
+            val navBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(bottom = 20.dp)
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
                     modifier = Modifier
@@ -1436,6 +1436,7 @@ fun AiModelSelectorItem(
                         modifier = Modifier
                             .padding(horizontal = 20.dp)
                             .heightIn(max = 440.dp),
+                        contentPadding = PaddingValues(bottom = navBottomPadding + 20.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         itemsIndexed(filteredModels, key = { _, model -> model.name }) { idx, model ->

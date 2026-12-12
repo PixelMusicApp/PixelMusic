@@ -20,12 +20,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
@@ -420,11 +418,12 @@ fun Modifier.frostedSheetGlass(
 
     val backdrop = LocalAppBackdrop.current
     val density = LocalDensity.current
-    // Fixed, dedicated frosted-glass optical recipe (thick creamy blur + rich frost tint).
-    val frostedBlurDp = 36f
-    val resolutionScale = 0.25f
+    // Fixed, dedicated frosted-glass optical recipe: clean subtle blur + rich translucent tint,
+    // no white top fade and no white rim border.
+    val frostedBlurDp = 18f
+    val resolutionScale = 0.30f
     val blurPx = with(density) { frostedBlurDp.dp.toPx() } * resolutionScale
-    val saturation = 1.45f
+    val saturation = 1.25f
     val shapeBlock: () -> Shape = remember(shape) { { shape } }
 
     val effectsBlock: BackdropEffectScope.() -> Unit = remember(blurPx) {
@@ -434,43 +433,10 @@ fun Modifier.frostedSheetGlass(
         }
     }
 
-    val frostedTint = containerColor.copy(alpha = if (isDark) 0.78f else 0.80f)
-    val frostVeil = Color.White.copy(alpha = if (isDark) 0.04f else 0.14f)
-    val topSheenColor = Color.White.copy(alpha = if (isDark) 0.09f else 0.30f)
-    val rimTopColor = Color.White.copy(alpha = if (isDark) 0.20f else 0.65f)
-    val rimStrokeWidthPx = with(density) { 1.dp.toPx() }
-
-    val surfaceBlock: DrawScope.() -> Unit = remember(frostedTint, frostVeil, topSheenColor) {
+    val frostedTint = containerColor.copy(alpha = if (isDark) 0.72f else 0.78f)
+    val surfaceBlock: DrawScope.() -> Unit = remember(frostedTint) {
         {
             drawRect(color = frostedTint, size = size)
-            drawRect(color = frostVeil, size = size)
-            val sheenHeight = (size.height * 0.25f).coerceAtMost(160f)
-            if (sheenHeight > 0f) {
-                drawRect(
-                    brush = Brush.verticalGradient(
-                        colors = listOf(topSheenColor, Color.Transparent),
-                        startY = 0f,
-                        endY = sheenHeight
-                    ),
-                    size = size.copy(height = sheenHeight)
-                )
-            }
-        }
-    }
-
-    val frontBlock: DrawScope.() -> Unit = remember(shape, rimTopColor, rimStrokeWidthPx) {
-        {
-            val outline = shape.createOutline(size, layoutDirection, this)
-            val rimFadeHeight = (size.height * 0.38f).coerceAtMost(240f).coerceAtLeast(1f)
-            drawOutline(
-                outline = outline,
-                brush = Brush.verticalGradient(
-                    colors = listOf(rimTopColor, Color.Transparent),
-                    startY = 0f,
-                    endY = rimFadeHeight
-                ),
-                style = Stroke(width = rimStrokeWidthPx)
-            )
         }
     }
 
@@ -479,7 +445,6 @@ fun Modifier.frostedSheetGlass(
         shape = shapeBlock,
         effects = effectsBlock,
         onDrawSurface = surfaceBlock,
-        onDrawFront = frontBlock,
         backdropScale = resolutionScale,
         frozen = frozen,
     )

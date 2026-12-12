@@ -2699,7 +2699,7 @@ fun SettingsCategoryScreen(
 
                             }
                             SettingsCategory.LIQUID_GLASS -> {
-                                val liquidGlassConfig by settingsViewModel.liquidGlassConfig.collectAsStateWithLifecycle()
+                                val liquidGlassConfig = com.saurav.pixelmusic.ui.liquidglass.LocalGlassEffectConfig.current
                                 val glassSupported = com.saurav.pixelmusic.ui.liquidglass.isGlassAllowed()
 
                                 SettingsSubsection(title = "Liquid Glass") {

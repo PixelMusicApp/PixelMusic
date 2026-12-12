@@ -1460,7 +1460,7 @@ class SettingsViewModel @Inject constructor(
         userPreferencesRepository.liquidGlassConfigFlow
             .stateIn(
                 scope = viewModelScope,
-                started = SharingStarted.WhileSubscribed(5000),
+                started = SharingStarted.Eagerly,
                 initialValue = com.saurav.pixelmusic.ui.liquidglass.GlassEffectConfig()
             )
 
