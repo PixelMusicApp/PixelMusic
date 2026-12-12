@@ -63,6 +63,12 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassElevation
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassSurfaceRole
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassTokens
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassSurface
+import com.saurav.pixelmusic.ui.liquidglass.isLiquidGlassActive
+import com.saurav.pixelmusic.ui.liquidglass.shapes.ContinuousRoundedRectangle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -306,6 +312,12 @@ fun SmoothModalBottomSheet(
                         }
                 )
 
+                val glassActiveLandscape = isLiquidGlassActive()
+                val landscapeSheetShape = if (glassActiveLandscape) {
+                    ContinuousRoundedRectangle(topStart = AstryxGlassTokens.RadiusPage, bottomStart = AstryxGlassTokens.RadiusPage)
+                } else {
+                    RoundedCornerShape(topStart = 28.dp, bottomStart = 28.dp)
+                }
                 // Right-side modal sheet sliding smoothly from the right edge via GPU graphicsLayer
                 Surface(
                     modifier = Modifier
@@ -315,6 +327,17 @@ fun SmoothModalBottomSheet(
                         .graphicsLayer {
                             translationX = ((1f - slideProgress.value) * panelWidthPx) + dragOffsetPx.coerceAtLeast(0f)
                         }
+                        .then(
+                            if (glassActiveLandscape) {
+                                Modifier.astryxGlassSurface(
+                                    shape = landscapeSheetShape,
+                                    role = AstryxGlassSurfaceRole.Popover,
+                                    elevation = AstryxGlassElevation.High
+                                )
+                            } else {
+                                Modifier
+                            }
+                        )
                         .pointerInput(panelWidthPx) {
                             detectHorizontalDragGestures(
                                 onDragEnd = {
@@ -332,11 +355,11 @@ fun SmoothModalBottomSheet(
                                 }
                             )
                         },
-                    shape = RoundedCornerShape(topStart = 28.dp, bottomStart = 28.dp),
-                    color = containerColor,
+                    shape = landscapeSheetShape,
+                    color = if (glassActiveLandscape) Color.Transparent else containerColor,
                     contentColor = contentColor,
-                    tonalElevation = tonalElevation,
-                    shadowElevation = 12.dp
+                    tonalElevation = if (glassActiveLandscape) 0.dp else tonalElevation,
+                    shadowElevation = if (glassActiveLandscape) 0.dp else 12.dp
                 ) {
                     CompositionLocalProvider(
                         LocalSmoothDismiss provides { afterDismiss -> dismissRightSheetSmoothly(afterDismiss) }
@@ -413,6 +436,11 @@ fun SmoothModalBottomSheet(
     }
 
     val outerMotionScheme = MaterialTheme.motionScheme
+    val glassActivePortrait = isLiquidGlassActive()
+    val portraitGlassShape = ContinuousRoundedRectangle(
+        topStart = AstryxGlassTokens.RadiusPage,
+        topEnd = AstryxGlassTokens.RadiusPage
+    )
 
     MaterialTheme(
         colorScheme = MaterialTheme.colorScheme,
@@ -429,13 +457,21 @@ fun SmoothModalBottomSheet(
                     latestOnDismissRequest()
                 }
             },
-            modifier = modifier,
+            modifier = if (glassActivePortrait) {
+                modifier.astryxGlassSurface(
+                    shape = portraitGlassShape,
+                    role = AstryxGlassSurfaceRole.Popover,
+                    elevation = AstryxGlassElevation.High
+                )
+            } else {
+                modifier
+            },
             sheetState = sheetState,
             sheetMaxWidth = sheetMaxWidth,
-            shape = shape,
-            containerColor = containerColor,
+            shape = if (glassActivePortrait) portraitGlassShape else shape,
+            containerColor = if (glassActivePortrait) Color.Transparent else containerColor,
             contentColor = contentColor,
-            tonalElevation = tonalElevation,
+            tonalElevation = if (glassActivePortrait) 0.dp else tonalElevation,
             scrimColor = scrimColor,
             dragHandle = dragHandle,
             contentWindowInsets = contentWindowInsets,

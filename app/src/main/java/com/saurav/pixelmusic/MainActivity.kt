@@ -333,6 +333,7 @@ class MainActivity : ComponentActivity() {
             val colorPalette by themePreferencesRepository.colorPalettePreferenceFlow.collectAsStateWithLifecycle(initialValue = "DYNAMIC")
             val appFontMode by themePreferencesRepository.appFontModeFlow.collectAsStateWithLifecycle(initialValue = AppFontMode.APP_DEFAULT)
             val isAmoledBlackEnabled by themePreferencesRepository.amoledBlackModeFlow.collectAsStateWithLifecycle(initialValue = false)
+            val rootLiquidGlassConfig by playerViewModel.liquidGlassConfig.collectAsStateWithLifecycle()
             val dynamicColorEnabled = (colorPalette == "DYNAMIC" || playerThemePreference == ThemePreference.DYNAMIC) && colorPalette != "BLACK_AND_WHITE"
             val colorSchemePairOverride = if (colorPalette == "ALBUM_ART") {
                 playerViewModel.currentAlbumArtColorSchemePair.collectAsStateWithLifecycle().value
@@ -404,7 +405,8 @@ class MainActivity : ComponentActivity() {
                 isAmoledBlack = isAmoledBlackEnabled
             ) {
                 CompositionLocalProvider(
-                    LocalThemeTransitionController provides themeTransitionController
+                    LocalThemeTransitionController provides themeTransitionController,
+                    com.saurav.pixelmusic.ui.liquidglass.LocalGlassEffectConfig provides rootLiquidGlassConfig
                 ) {
                     CircularThemeRevealHost(
                         controller = themeTransitionController,
@@ -1477,6 +1479,7 @@ class MainActivity : ComponentActivity() {
                             
                             val statusBarTopPadding = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
                             
+                            val topScrimPeak = if (captureLiquidBackdrop) 0.52f else 0.95f
                             // Global Top Scrim
                             Box(
                                 modifier = Modifier
@@ -1486,12 +1489,12 @@ class MainActivity : ComponentActivity() {
                                     .background(
                                         brush = Brush.verticalGradient(
                                             colorStops = arrayOf(
-                                                0.00f to scrimTopColor.copy(alpha = 0.95f),
-                                                0.18f to scrimTopColor.copy(alpha = 0.86f),
-                                                0.36f to scrimTopColor.copy(alpha = 0.68f),
-                                                0.54f to scrimTopColor.copy(alpha = 0.48f),
-                                                0.72f to scrimTopColor.copy(alpha = 0.28f),
-                                                0.88f to scrimTopColor.copy(alpha = 0.11f),
+                                                0.00f to scrimTopColor.copy(alpha = topScrimPeak),
+                                                0.18f to scrimTopColor.copy(alpha = topScrimPeak * 0.90f),
+                                                0.36f to scrimTopColor.copy(alpha = topScrimPeak * 0.72f),
+                                                0.54f to scrimTopColor.copy(alpha = topScrimPeak * 0.50f),
+                                                0.72f to scrimTopColor.copy(alpha = topScrimPeak * 0.29f),
+                                                0.88f to scrimTopColor.copy(alpha = topScrimPeak * 0.12f),
                                                 1.00f to Color.Transparent
                                             )
                                         )
@@ -1502,6 +1505,7 @@ class MainActivity : ComponentActivity() {
                             if (!isLandscape) {
                                 val currentSongIdForScrim by remember { playerViewModel.stablePlayerState.map { it.currentSong?.id }.distinctUntilChanged() }.collectAsStateWithLifecycle(initialValue = null)
                                 val bottomPaddingForScrim = innerPadding.calculateBottomPadding() + (if(currentSongIdForScrim != null) MiniPlayerHeight else 0.dp)
+                                val bottomScrimPeak = if (captureLiquidBackdrop) 0.48f else 0.95f
                                 
                                 Box(
                                     modifier = Modifier
@@ -1512,12 +1516,12 @@ class MainActivity : ComponentActivity() {
                                             brush = Brush.verticalGradient(
                                                 colorStops = arrayOf(
                                                     0.00f to Color.Transparent,
-                                                    0.12f to scrimBottomColor.copy(alpha = 0.11f),
-                                                    0.28f to scrimBottomColor.copy(alpha = 0.28f),
-                                                    0.46f to scrimBottomColor.copy(alpha = 0.48f),
-                                                    0.64f to scrimBottomColor.copy(alpha = 0.68f),
-                                                    0.82f to scrimBottomColor.copy(alpha = 0.86f),
-                                                    1.00f to scrimBottomColor.copy(alpha = 0.95f)
+                                                    0.12f to scrimBottomColor.copy(alpha = bottomScrimPeak * 0.12f),
+                                                    0.28f to scrimBottomColor.copy(alpha = bottomScrimPeak * 0.29f),
+                                                    0.46f to scrimBottomColor.copy(alpha = bottomScrimPeak * 0.50f),
+                                                    0.64f to scrimBottomColor.copy(alpha = bottomScrimPeak * 0.72f),
+                                                    0.82f to scrimBottomColor.copy(alpha = bottomScrimPeak * 0.90f),
+                                                    1.00f to scrimBottomColor.copy(alpha = bottomScrimPeak)
                                                 )
                                             )
                                         )

@@ -54,6 +54,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.saurav.pixelmusic.R
+import com.saurav.pixelmusic.ui.liquidglass.LocalGlassEffectConfig
+import com.saurav.pixelmusic.ui.liquidglass.isLiquidGlassActive
+import com.saurav.pixelmusic.ui.liquidglass.liquidGlass
+import com.saurav.pixelmusic.ui.liquidglass.shapes.ContinuousCapsule
 import com.saurav.pixelmusic.ui.theme.GoogleSansRounded
 import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
 
@@ -77,11 +81,23 @@ fun DismissUndoBar(
         )
     }
 
+    val glassActive = isLiquidGlassActive()
+    val glassConfig = LocalGlassEffectConfig.current
     Surface(
-        modifier = modifier,
-        shape = CircleShape,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        shadowElevation = 4.dp
+        modifier = modifier.then(
+            if (glassActive) {
+                Modifier.liquidGlass(
+                    config = glassConfig,
+                    shape = ContinuousCapsule,
+                    outerShadow = true
+                )
+            } else {
+                Modifier
+            }
+        ),
+        shape = if (glassActive) ContinuousCapsule else CircleShape,
+        color = if (glassActive) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerHigh,
+        shadowElevation = if (glassActive) 0.dp else 4.dp
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             Row(

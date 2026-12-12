@@ -31,6 +31,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import com.saurav.pixelmusic.ui.blur.LocalScreenGlassState
 import com.saurav.pixelmusic.ui.blur.ProgressiveHeaderBackdrop
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassElevation
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassSurfaceRole
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassPill
+import com.saurav.pixelmusic.ui.liquidglass.isLiquidGlassActive
 
 @Composable
 fun CollapsibleCommonTopBar(
@@ -91,15 +95,26 @@ fun CollapsibleCommonTopBar(
                 .fillMaxSize()
                 .statusBarsPadding()
         ) {
+            val glassActive = isLiquidGlassActive()
             FilledIconButton(
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .padding(start = 12.dp, top = 4.dp)
-                    .zIndex(1f),
+                    .zIndex(1f)
+                    .then(
+                        if (glassActive) {
+                            Modifier.astryxGlassPill(
+                                role = AstryxGlassSurfaceRole.Popover,
+                                elevation = AstryxGlassElevation.Med
+                            )
+                        } else {
+                            Modifier
+                        }
+                    ),
                 onClick = onBackClick,
                 colors = IconButtonDefaults.filledIconButtonColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                    contentColor = MaterialTheme.colorScheme.onSurface 
+                    containerColor = if (glassActive) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerLow,
+                    contentColor = MaterialTheme.colorScheme.onSurface
                 )
             ) {
                 Icon(

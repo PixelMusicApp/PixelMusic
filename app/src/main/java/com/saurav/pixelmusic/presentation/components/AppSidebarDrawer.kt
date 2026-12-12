@@ -25,8 +25,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.saurav.pixelmusic.R
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassElevation
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassSurfaceRole
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassTokens
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassSurface
+import com.saurav.pixelmusic.ui.liquidglass.isLiquidGlassActive
+import com.saurav.pixelmusic.ui.liquidglass.shapes.ContinuousRoundedRectangle
 
 sealed class DrawerDestination(val route: String) {
     object Home : DrawerDestination("home")
@@ -45,12 +52,28 @@ fun AppSidebarDrawer(
         drawerState = drawerState,
         gesturesEnabled = false,
         drawerContent = {
+            val glassActive = isLiquidGlassActive()
+            val drawerShape = if (glassActive) {
+                ContinuousRoundedRectangle(topEnd = AstryxGlassTokens.RadiusPage, bottomEnd = AstryxGlassTokens.RadiusPage)
+            } else {
+                RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp)
+            }
             ModalDrawerSheet(
                 modifier = Modifier
                     .width(300.dp)
                     .fillMaxHeight()
-                    .clip(RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp)),
-                drawerContainerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                    .then(
+                        if (glassActive) {
+                            Modifier.astryxGlassSurface(
+                                shape = drawerShape,
+                                role = AstryxGlassSurfaceRole.Popover,
+                                elevation = AstryxGlassElevation.High
+                            )
+                        } else {
+                            Modifier.clip(drawerShape)
+                        }
+                    ),
+                drawerContainerColor = if (glassActive) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerLow
             ) {
                 DrawerContent(
                     selectedRoute = selectedRoute,

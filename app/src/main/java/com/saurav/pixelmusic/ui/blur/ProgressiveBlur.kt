@@ -782,17 +782,49 @@ fun ProgressiveHeaderBackdrop(
     if (clamped <= 0.01f) return
     val scrimFactor = scrimColor.alpha
     if (scrimFactor <= 0.01f) return
+    val glassActive = com.saurav.pixelmusic.ui.liquidglass.isLiquidGlassActive()
+    val glassConfig = com.saurav.pixelmusic.ui.liquidglass.LocalGlassEffectConfig.current
+    val colorScheme = MaterialTheme.colorScheme
     Box(
         modifier = modifier
             .graphicsLayer { this.alpha = clamped }
             .drawWithCache {
-                val gradient = Brush.verticalGradient(
-                    0f to scrimColor.copy(alpha = 0.96f * scrimFactor),
-                    0.40f to scrimColor.copy(alpha = 0.78f * scrimFactor),
-                    0.75f to scrimColor.copy(alpha = 0.34f * scrimFactor),
-                    1f to Color.Transparent,
-                )
-                onDrawBehind { drawRect(brush = gradient) }
+                if (glassActive) {
+                    val resolved = com.saurav.pixelmusic.ui.liquidglass.resolveAstryxGlassStyle(
+                        colorScheme = colorScheme,
+                        config = glassConfig,
+                        role = com.saurav.pixelmusic.ui.liquidglass.AstryxGlassSurfaceRole.Surface,
+                    )
+                    val glassWash = Brush.verticalGradient(
+                        0f to resolved.fillColor.copy(alpha = (resolved.fillColor.alpha * 1.15f).coerceIn(0f, 0.94f) * scrimFactor),
+                        0.55f to resolved.fillColor.copy(alpha = (resolved.fillColor.alpha * 0.78f).coerceIn(0f, 0.85f) * scrimFactor),
+                        0.88f to resolved.fillColor.copy(alpha = (resolved.fillColor.alpha * 0.30f).coerceIn(0f, 0.5f) * scrimFactor),
+                        1f to Color.Transparent,
+                    )
+                    val topSheen = Brush.verticalGradient(
+                        0f to Color.White.copy(alpha = resolved.topSheenAlpha * 0.85f * scrimFactor),
+                        0.5f to Color.Transparent,
+                    )
+                    val bottomLineColor = resolved.rimPrimaryColor.copy(alpha = (resolved.rimPrimaryColor.alpha * 0.45f) * scrimFactor)
+                    onDrawBehind {
+                        drawRect(brush = glassWash)
+                        drawRect(brush = topSheen)
+                        drawLine(
+                            color = bottomLineColor,
+                            start = Offset(0f, size.height - 1f),
+                            end = Offset(size.width, size.height - 1f),
+                            strokeWidth = 1.dp.toPx(),
+                        )
+                    }
+                } else {
+                    val gradient = Brush.verticalGradient(
+                        0f to scrimColor.copy(alpha = 0.96f * scrimFactor),
+                        0.40f to scrimColor.copy(alpha = 0.78f * scrimFactor),
+                        0.75f to scrimColor.copy(alpha = 0.34f * scrimFactor),
+                        1f to Color.Transparent,
+                    )
+                    onDrawBehind { drawRect(brush = gradient) }
+                }
             }
     )
 }

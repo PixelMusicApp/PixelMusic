@@ -22,6 +22,8 @@ import androidx.media3.common.util.UnstableApi
 import androidx.navigation.compose.currentBackStackEntryAsState
 import com.saurav.pixelmusic.presentation.navigation.isMainRootRoute
 import com.saurav.pixelmusic.presentation.viewmodel.PlayerViewModel
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassCanvas
+import com.saurav.pixelmusic.ui.liquidglass.isLiquidGlassActive
 
 @OptIn(UnstableApi::class)
 @Composable
@@ -70,10 +72,17 @@ fun ScreenWrapper(
         label = "dimAlpha"
     )
 
+    val glassActive = isLiquidGlassActive()
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .then(
+                if (glassActive) {
+                    Modifier.astryxGlassCanvas()
+                } else {
+                    Modifier.background(MaterialTheme.colorScheme.background)
+                }
+            )
     ) {
         content()
 

@@ -92,6 +92,11 @@ import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.zIndex
 import androidx.core.content.ContextCompat
 import com.saurav.pixelmusic.R
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassElevation
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassSurfaceRole
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassPill
+import com.saurav.pixelmusic.ui.liquidglass.isLiquidGlassActive
+import com.saurav.pixelmusic.ui.liquidglass.shapes.ContinuousCapsule
 import com.saurav.pixelmusic.ui.theme.GoogleSansRounded
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
@@ -770,12 +775,24 @@ private fun PixelToastPill(
                 )
             }
     ) {
+        val glassActive = isLiquidGlassActive()
         Surface(
-            shape = CircleShape,
-            color = pillContainerColor,
-            tonalElevation = 4.dp,
+            shape = if (glassActive) ContinuousCapsule else CircleShape,
+            color = if (glassActive) Color.Transparent else pillContainerColor,
+            tonalElevation = if (glassActive) 0.dp else 4.dp,
             shadowElevation = 0.dp,
-            modifier = Modifier.widthIn(max = 340.dp)
+            modifier = Modifier
+                .widthIn(max = 340.dp)
+                .then(
+                    if (glassActive) {
+                        Modifier.astryxGlassPill(
+                            role = AstryxGlassSurfaceRole.Popover,
+                            elevation = AstryxGlassElevation.Med
+                        )
+                    } else {
+                        Modifier
+                    }
+                )
         ) {
         Row(
             modifier = Modifier.padding(start = 10.dp, end = 18.dp, top = 8.dp, bottom = 8.dp),
