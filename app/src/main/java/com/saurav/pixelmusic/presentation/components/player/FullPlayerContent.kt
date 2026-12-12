@@ -3477,13 +3477,7 @@ private fun PlayerProgressBarSection(
 
     val reportedDuration = totalDurationValue.coerceAtLeast(0L)
     val hintDuration = songDurationHintMs.coerceAtLeast(0L)
-    val displayDurationValue = when {
-        reportedDuration <= 0L && hintDuration <= 0L -> 0L
-        reportedDuration <= 0L -> hintDuration
-        hintDuration <= 0L -> reportedDuration
-        kotlin.math.abs(reportedDuration - hintDuration) <= 1500L -> reportedDuration
-        else -> minOf(reportedDuration, hintDuration)
-    }
+    val displayDurationValue = if (reportedDuration > 0L) reportedDuration else hintDuration
     val audioMetaLabel = remember(
         showAudioFileInfo,
         audioMimeType,

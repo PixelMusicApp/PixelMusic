@@ -603,10 +603,8 @@ class PlaybackStateHolder @Inject constructor(
     /**
      * Reconciles duration reported by the player with the current song metadata duration.
      *
-     * Why:
-     * - During some transitions (notably crossfade player swaps), the reported duration can lag
-     *   behind the currently visible track for a short period.
-     * - Relying only on one source can make progress run too slow/fast.
+     * Trusts the player's actual decoded duration once available (`reported > 0`), falling back
+     * to the metadata hint only while the player duration is unset/unavailable.
      */
     private fun resolveEffectiveDuration(
         reportedDurationMs: Long,
@@ -621,25 +619,17 @@ class PlaybackStateHolder @Inject constructor(
         val hint = songDurationHintMs.coerceAtLeast(0L)
         val position = currentPositionMs.coerceAtLeast(0L)
 
-        if (reported <= 0L) return hint
-        if (hint <= 0L) return reported
+        if (reported <= 0L) return maxOf(hint, position)
+        if (hint <= 0L) return maxOf(reported, position)
 
+        val resolved = maxOf(reported, position)
         val diff = abs(reported - hint)
-        if (diff <= DURATION_MISMATCH_TOLERANCE_MS) return reported
-
-        // If playback already passed the metadata hint, trust the reported duration to avoid clipping.
-        if (position > hint + DURATION_MISMATCH_TOLERANCE_MS && reported >= position) {
-            return reported
-        }
-
-        // Otherwise prefer the shorter duration to avoid stale longer values after swaps.
-        val resolved = minOf(reported, hint)
         if (diff > 10_000L) {
             if (lastLoggedMismatchReportedMs != reported || lastLoggedMismatchHintMs != hint) {
                 lastLoggedMismatchReportedMs = reported
                 lastLoggedMismatchHintMs = hint
                 Timber.tag(TAG).w(
-                    "Duration mismatch resolved (reported=%dms, hint=%dms, pos=%dms, resolved=%dms)",
+                    "Duration mismatch resolved using player duration (reported=%dms, hint=%dms, pos=%dms, resolved=%dms)",
                     reported, hint, position, resolved
                 )
             }

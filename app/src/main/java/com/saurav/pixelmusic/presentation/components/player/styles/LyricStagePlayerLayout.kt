@@ -1319,13 +1319,7 @@ private fun LyricStageDottedSeekBar(
 
     val reportedDuration = params.totalDurationValue.coerceAtLeast(0L)
     val hintDuration = params.song.duration.coerceAtLeast(0L)
-    val displayDurationValue = when {
-        reportedDuration <= 0L && hintDuration <= 0L -> 0L
-        reportedDuration <= 0L -> hintDuration
-        hintDuration <= 0L -> reportedDuration
-        abs(reportedDuration - hintDuration) <= 1500L -> reportedDuration
-        else -> minOf(reportedDuration, hintDuration)
-    }
+    val displayDurationValue = if (reportedDuration > 0L) reportedDuration else hintDuration
     val durationForCalc = displayDurationValue.coerceAtLeast(1L)
 
     val (smoothProgressState, _) = rememberSmoothProgress(
