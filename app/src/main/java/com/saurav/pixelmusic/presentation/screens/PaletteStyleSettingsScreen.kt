@@ -70,6 +70,14 @@ import com.saurav.pixelmusic.presentation.components.MiniPlayerHeight
 import com.saurav.pixelmusic.presentation.viewmodel.ColorSchemePair
 import com.saurav.pixelmusic.presentation.viewmodel.PlayerViewModel
 import com.saurav.pixelmusic.presentation.viewmodel.SettingsViewModel
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassElevation
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassSurfaceRole
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassCanvas
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassPill
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassSurface
+import com.saurav.pixelmusic.ui.liquidglass.glassContainerShape
+import com.saurav.pixelmusic.ui.liquidglass.glassSurfaceColor
+import com.saurav.pixelmusic.ui.liquidglass.isLiquidGlassActive
 import com.saurav.pixelmusic.ui.theme.LocalPixelMusicDarkTheme
 import com.saurav.pixelmusic.ui.theme.generateColorSchemeFromSeed
 import kotlin.math.roundToInt
@@ -166,8 +174,10 @@ fun PaletteStyleSettingsScreen(
     val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val contentBottomPadding = bottomInset + if (isMiniPlayerVisible) MiniPlayerHeight + 12.dp else 16.dp
 
+    val paletteGlassActive = isLiquidGlassActive()
     Scaffold(
-        containerColor = previewScheme.background,
+        modifier = Modifier.astryxGlassCanvas(),
+        containerColor = if (paletteGlassActive) Color.Transparent else previewScheme.background,
         topBar = {
             PaletteStyleHeader(
                 scheme = previewScheme,
@@ -197,10 +207,13 @@ fun PaletteStyleSettingsScreen(
                     .padding(vertical = 2.dp)
             )
 
+            val styleCardShape = glassContainerShape(30.dp)
             Surface(
-                color = previewScheme.surfaceContainer,
-                shape = RoundedCornerShape(34.dp),
-                modifier = Modifier.fillMaxWidth()
+                color = glassSurfaceColor(previewScheme.surfaceContainer),
+                shape = styleCardShape,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .astryxGlassSurface(shape = styleCardShape, role = AstryxGlassSurfaceRole.Card, elevation = AstryxGlassElevation.Low)
             ) {
                 Column(
                     modifier = Modifier
@@ -295,10 +308,12 @@ private fun PaletteStyleHeader(
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            val headerGlass = isLiquidGlassActive()
             FilledIconButton(
                 onClick = onBackClick,
+                modifier = Modifier.astryxGlassPill(role = AstryxGlassSurfaceRole.Popover, elevation = AstryxGlassElevation.Med),
                 colors = IconButtonDefaults.filledIconButtonColors(
-                    containerColor = scheme.surfaceContainerLow,
+                    containerColor = if (headerGlass) Color.Transparent else scheme.surfaceContainerLow,
                     contentColor = scheme.onSurface
                 )
             ) {

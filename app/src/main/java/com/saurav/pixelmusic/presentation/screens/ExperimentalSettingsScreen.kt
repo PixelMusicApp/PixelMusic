@@ -48,6 +48,7 @@ import com.saurav.pixelmusic.presentation.navigation.Screen
 import com.saurav.pixelmusic.presentation.navigation.navigateSafely
 import com.saurav.pixelmusic.presentation.viewmodel.PlayerViewModel
 import com.saurav.pixelmusic.presentation.viewmodel.SettingsViewModel
+import com.saurav.pixelmusic.ui.liquidglass.glassContainerShape
 import com.saurav.pixelmusic.ui.modifiers.scrollMotionBlur
 import com.saurav.pixelmusic.utils.AndroidVersionCompat
 import kotlinx.coroutines.launch
@@ -151,7 +152,7 @@ fun ExperimentalSettingsScreen(
                     }
                 ) {
                     Surface(
-                        shape = RoundedCornerShape(24.dp),
+                        shape = glassContainerShape(24.dp),
                         color = Color.Transparent
                     ) {
                         SettingsItem(

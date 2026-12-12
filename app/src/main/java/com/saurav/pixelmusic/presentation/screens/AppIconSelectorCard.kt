@@ -72,6 +72,11 @@ import com.saurav.pixelmusic.presentation.components.AiSmoothMorphEasing
 import com.saurav.pixelmusic.presentation.components.LocalSmoothDismiss
 import com.saurav.pixelmusic.presentation.components.SmoothModalBottomSheet
 import com.saurav.pixelmusic.presentation.components.expressiveListItemScrollAnimation
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassElevation
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassSurfaceRole
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassSurface
+import com.saurav.pixelmusic.ui.liquidglass.glassContainerShape
+import com.saurav.pixelmusic.ui.liquidglass.glassSurfaceColor
 import com.saurav.pixelmusic.ui.theme.GoogleSansRounded
 import com.saurav.pixelmusic.utils.AppIconManager
 import com.saurav.pixelmusic.utils.AppIconOption
@@ -87,7 +92,7 @@ fun AppIconSelectorCard(
     val highlightTitle = LocalSettingsHighlightTitle.current
     val title = "App Icon"
     val highlighted = highlightTitle != null && title == highlightTitle
-    val shape = RoundedCornerShape(10.dp)
+    val shape = glassContainerShape(12.dp)
 
     var selectedIcon by remember { mutableStateOf(AppIconManager.getCurrentIcon(context)) }
     var showSheet by remember { mutableStateOf(false) }
@@ -98,9 +103,11 @@ fun AppIconSelectorCard(
             .autoBringIntoViewWhenHighlighted(highlighted)
     ) {
         Surface(
-            color = MaterialTheme.colorScheme.surfaceContainer,
+            color = glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainer),
+            shape = shape,
             modifier = Modifier
                 .fillMaxWidth()
+                .astryxGlassSurface(shape = shape, role = AstryxGlassSurfaceRole.Card, elevation = AstryxGlassElevation.Low)
                 .clip(shape)
                 .clickable { showSheet = true }
         ) {

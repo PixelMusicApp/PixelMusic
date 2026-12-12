@@ -136,6 +136,15 @@ import kotlin.math.roundToInt
 import com.saurav.pixelmusic.utils.InAppUpdater
 import com.saurav.pixelmusic.utils.UpdateState
 import com.saurav.pixelmusic.presentation.components.UpdateNotificationSheet
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassElevation
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassSurfaceRole
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassPill
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassSurface
+import com.saurav.pixelmusic.ui.liquidglass.glassContainerShape
+import com.saurav.pixelmusic.ui.liquidglass.glassSurfaceColor
+import com.saurav.pixelmusic.ui.liquidglass.isLiquidGlassActive
+import com.saurav.pixelmusic.ui.liquidglass.shapes.ContinuousCapsule
+import com.saurav.pixelmusic.ui.liquidglass.shapes.ContinuousRoundedRectangle
 import com.saurav.pixelmusic.ui.theme.LocalIsBlackAndWhiteTheme
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.blur
@@ -447,11 +456,17 @@ private fun AboutHeroCard(
         )
     }
 
+    val aboutHeroGlass = isLiquidGlassActive()
+    val effectiveHeroShape = if (aboutHeroGlass) ContinuousRoundedRectangle(28.dp) else heroShape
     Surface(
-        modifier = modifier,
-        shape = heroShape,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        tonalElevation = 2.dp,
+        modifier = modifier.astryxGlassSurface(
+            shape = effectiveHeroShape,
+            role = AstryxGlassSurfaceRole.Card,
+            elevation = AstryxGlassElevation.Low
+        ),
+        shape = effectiveHeroShape,
+        color = glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainerLow),
+        tonalElevation = if (aboutHeroGlass) 0.dp else 2.dp,
     ) {
         Box(
             modifier = Modifier.fillMaxWidth(),
@@ -1060,6 +1075,12 @@ private fun SocialLinksRow() {
                 MaterialTheme.colorScheme.onSurface
             }
 
+            val linkGlass = isLiquidGlassActive()
+            val linkShape = if (linkGlass) {
+                com.saurav.pixelmusic.ui.liquidglass.astryxGroupedGlassShape(index, links.size)
+            } else {
+                expressiveAboutCardShape(index, links.size)
+            }
             Surface(
                 onClick = {
                     val intent = Intent(Intent.ACTION_VIEW, Uri.parse(item.url)).apply {
@@ -1070,14 +1091,20 @@ private fun SocialLinksRow() {
                     } catch (_: ActivityNotFoundException) {}
                 },
                 interactionSource = interactionSource,
-                shape = expressiveAboutCardShape(index, links.size),
-                color = containerColor,
+                shape = linkShape,
+                color = glassSurfaceColor(containerColor),
                 modifier = Modifier
                     .fillMaxWidth()
                     .graphicsLayer {
                         scaleX = pressScale
                         scaleY = pressScale
                     }
+                    .astryxGlassSurface(
+                        shape = linkShape,
+                        role = if (item.usePrimaryTint) AstryxGlassSurfaceRole.AccentCard else AstryxGlassSurfaceRole.Card,
+                        elevation = AstryxGlassElevation.None,
+                        tintColor = if (item.usePrimaryTint) MaterialTheme.colorScheme.primaryContainer else Color.Unspecified
+                    )
             ) {
                 Row(
                     modifier = Modifier
@@ -1163,9 +1190,16 @@ private fun CommunitySignalsRow() {
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         labels.forEach { (label, iconRes) ->
+            val signalGlass = isLiquidGlassActive()
+            val signalShape = if (signalGlass) ContinuousRoundedRectangle(16.dp) else AbsoluteSmoothCornerShape(16.dp, 60)
             Surface(
-                shape = AbsoluteSmoothCornerShape(16.dp, 60),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f),
+                shape = signalShape,
+                color = glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f)),
+                modifier = Modifier.astryxGlassSurface(
+                    shape = signalShape,
+                    role = AstryxGlassSurfaceRole.SubtleChip,
+                    elevation = AstryxGlassElevation.None
+                )
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
@@ -1234,12 +1268,14 @@ private fun CreditsCard(
         } catch (_: ActivityNotFoundException) {}
     }
 
+    val creditsGlass = isLiquidGlassActive()
+    val effectiveCreditsShape = glassContainerShape(28.dp)
     Surface(
         onClick = ::openInstagram,
         interactionSource = interactionSource,
-        shape = cardShape,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        tonalElevation = 2.dp,
+        shape = effectiveCreditsShape,
+        color = glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainerLow),
+        tonalElevation = if (creditsGlass) 0.dp else 2.dp,
         modifier = modifier
             .fillMaxWidth()
             .graphicsLayer {
@@ -1248,6 +1284,11 @@ private fun CreditsCard(
                 scaleX = enterScale * pressScale
                 scaleY = enterScale * pressScale
             }
+            .astryxGlassSurface(
+                shape = effectiveCreditsShape,
+                role = AstryxGlassSurfaceRole.Card,
+                elevation = AstryxGlassElevation.Low
+            )
     ) {
         Row(
             modifier = Modifier

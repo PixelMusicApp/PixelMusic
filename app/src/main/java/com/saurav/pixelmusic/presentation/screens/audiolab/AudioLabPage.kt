@@ -67,6 +67,13 @@ import com.saurav.pixelmusic.presentation.components.MiniPlayerHeight
 import com.saurav.pixelmusic.ui.blur.GlassState
 import com.saurav.pixelmusic.ui.blur.ProgressiveHeaderBackdrop
 import com.saurav.pixelmusic.ui.blur.glassRoot
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassElevation
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassSurfaceRole
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassCanvas
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassPill
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassSurface
+import com.saurav.pixelmusic.ui.liquidglass.glassContainerShape
+import com.saurav.pixelmusic.ui.liquidglass.isLiquidGlassActive
 import com.saurav.pixelmusic.ui.theme.PixelMusicStatusBarStyle
 import kotlin.math.roundToInt
 
@@ -101,10 +108,14 @@ fun AudioLabPage(
     val statusTop = WindowInsets.stableStatusBars.asPaddingValues().calculateTopPadding()
     val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + MiniPlayerHeight
 
+    val labGlass = isLiquidGlassActive()
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .background(sheetColor),
+            .then(
+                if (labGlass) Modifier.astryxGlassCanvas()
+                else Modifier.background(sheetColor)
+            ),
     ) {
         val wide = maxWidth > ContentMaxWidth + SideMargin * 2
         val inset = if (wide) (maxWidth - ContentMaxWidth) / 2 + SideMargin else SideMargin
@@ -144,12 +155,27 @@ fun AudioLabPage(
                             .verticalScroll(scroll)
                     ) {
                         Spacer(Modifier.height(headerDp))
+                        val sheetShape = if (labGlass) {
+                            com.saurav.pixelmusic.ui.liquidglass.shapes.ContinuousRoundedRectangle(topStart = SheetCorner, topEnd = SheetCorner)
+                        } else {
+                            RoundedCornerShape(topStart = SheetCorner, topEnd = SheetCorner)
+                        }
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(min = viewport - headerDp + SheetCorner)
                                 // Use shaped background without .clip() to avoid Compose hit-test drop on tall asymmetric rounded containers (b/353427707)
-                                .background(sheetColor, RoundedCornerShape(topStart = SheetCorner, topEnd = SheetCorner)),
+                                .then(
+                                    if (labGlass) {
+                                        Modifier.astryxGlassSurface(
+                                            shape = sheetShape,
+                                            role = AstryxGlassSurfaceRole.Surface,
+                                            elevation = AstryxGlassElevation.Low
+                                        )
+                                    } else {
+                                        Modifier.background(sheetColor, sheetShape)
+                                    }
+                                ),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
                             Column(
@@ -218,11 +244,18 @@ fun LabSheetTitle(text: String, modifier: Modifier = Modifier) {
 
 @Composable
 fun LabGroup(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    val labGlass = isLiquidGlassActive()
+    val groupShape = glassContainerShape(28.dp)
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(30.dp))
-            .background(LabColors.Card)
+            .then(
+                if (labGlass) {
+                    Modifier.astryxGlassSurface(shape = groupShape, role = AstryxGlassSurfaceRole.Card, elevation = AstryxGlassElevation.Low)
+                } else {
+                    Modifier.clip(RoundedCornerShape(30.dp)).background(LabColors.Card)
+                }
+            )
             .padding(12.dp),
         verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
         content = content,
@@ -335,11 +368,17 @@ private fun TopScrim(scroll: ScrollState, headerHeight: Int, statusTop: Dp, glas
 
 @Composable
 internal fun LabBackButton(onBack: () -> Unit, modifier: Modifier = Modifier) {
+    val labGlass = isLiquidGlassActive()
     Box(
         modifier = modifier
             .size(BackSize)
-            .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+            .then(
+                if (labGlass) {
+                    Modifier.astryxGlassPill(role = AstryxGlassSurfaceRole.Popover, elevation = AstryxGlassElevation.Med)
+                } else {
+                    Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                }
+            )
             .clickable(onClick = onBack),
         contentAlignment = Alignment.Center,
     ) {

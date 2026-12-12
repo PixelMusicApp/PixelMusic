@@ -72,6 +72,12 @@ import com.saurav.pixelmusic.audiolab.EqPresets
 import com.saurav.pixelmusic.audiolab.EqSettings
 import com.saurav.pixelmusic.presentation.navigation.Screen
 import com.saurav.pixelmusic.presentation.viewmodel.AudioLabViewModel
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassElevation
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassSurfaceRole
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassSurface
+import com.saurav.pixelmusic.ui.liquidglass.glassContainerShape
+import com.saurav.pixelmusic.ui.liquidglass.glassSurfaceColor
+import com.saurav.pixelmusic.ui.liquidglass.isLiquidGlassActive
 import kotlin.math.sin
 
 @Composable
@@ -179,11 +185,18 @@ private fun AudioOutputPlaybackCard(
     }
     val statusText = if (activeLabels.isEmpty()) "ALL OFF" else activeLabels.joinToString(" · ")
 
+    val cardGlass = isLiquidGlassActive()
+    val cardShape = glassContainerShape(26.dp)
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(26.dp))
-            .background(LabColors.HubCard)
+            .then(
+                if (cardGlass) {
+                    Modifier.astryxGlassSurface(shape = cardShape, role = AstryxGlassSurfaceRole.Card, elevation = AstryxGlassElevation.Low)
+                } else {
+                    Modifier.clip(RoundedCornerShape(26.dp)).background(LabColors.HubCard)
+                }
+            )
             .padding(horizontal = 20.dp, vertical = 18.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -364,12 +377,20 @@ private fun ReplayGainModePill(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val pillShape = glassContainerShape(14.dp)
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(14.dp),
-        color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
+        shape = pillShape,
+        color = glassSurfaceColor(if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest),
         contentColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else LabColors.Secondary,
-        modifier = modifier.height(36.dp),
+        modifier = modifier
+            .height(36.dp)
+            .astryxGlassSurface(
+                shape = pillShape,
+                role = if (selected) AstryxGlassSurfaceRole.AccentCard else AstryxGlassSurfaceRole.SubtleChip,
+                elevation = AstryxGlassElevation.None,
+                tintColor = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Unspecified
+            ),
     ) {
         Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp)) {
             Text(
@@ -413,13 +434,20 @@ private fun BigHubCard(
     sketch: @Composable BoxScope.() -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
+    val hubGlass = isLiquidGlassActive()
+    val hubShape = glassContainerShape(26.dp)
     Box(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 128.dp)
             .pressBounce(interaction, pressedScale = 0.97f)
-            .clip(RoundedCornerShape(26.dp))
-            .background(LabColors.HubCard)
+            .then(
+                if (hubGlass) {
+                    Modifier.astryxGlassSurface(shape = hubShape, role = AstryxGlassSurfaceRole.Card, elevation = AstryxGlassElevation.Low)
+                } else {
+                    Modifier.clip(RoundedCornerShape(26.dp)).background(LabColors.HubCard)
+                }
+            )
             .clickable(interaction, null, onClick = onClick)
             .damageBoundary(),
     ) {
@@ -445,13 +473,20 @@ private fun SmallHubCard(
     sketch: @Composable BoxScope.() -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
+    val smallHubGlass = isLiquidGlassActive()
+    val smallHubShape = glassContainerShape(20.dp)
     Box(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 60.dp)
             .pressBounce(interaction, pressedScale = 0.97f)
-            .clip(RoundedCornerShape(20.dp))
-            .background(LabColors.HubCard)
+            .then(
+                if (smallHubGlass) {
+                    Modifier.astryxGlassSurface(shape = smallHubShape, role = AstryxGlassSurfaceRole.Card, elevation = AstryxGlassElevation.Low)
+                } else {
+                    Modifier.clip(RoundedCornerShape(20.dp)).background(LabColors.HubCard)
+                }
+            )
             .clickable(interaction, null, onClick = onClick)
             .damageBoundary(),
         contentAlignment = Alignment.CenterStart,

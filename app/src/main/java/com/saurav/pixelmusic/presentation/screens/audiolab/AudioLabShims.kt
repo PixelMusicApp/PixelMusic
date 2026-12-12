@@ -79,6 +79,13 @@ import com.saurav.pixelmusic.presentation.components.MiniPlayerHeight
 import com.saurav.pixelmusic.ui.blur.GlassState
 import com.saurav.pixelmusic.ui.blur.ProgressiveHeaderBackdrop
 import com.saurav.pixelmusic.ui.blur.glassRoot
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassElevation
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassSurfaceRole
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassCanvas
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassPill
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassSurface
+import com.saurav.pixelmusic.ui.liquidglass.glassContainerShape
+import com.saurav.pixelmusic.ui.liquidglass.isLiquidGlassActive
 import com.saurav.pixelmusic.ui.theme.PixelMusicStatusBarStyle
 
 internal val InterFontFamily: FontFamily
@@ -195,10 +202,14 @@ internal fun SubSettingsScaffold(
     val scrollState = rememberScrollState()
     val glassState = remember { GlassState() }
     val blurAlpha = (scrollState.value / 120f).coerceIn(0f, 1f)
+    val subGlass = isLiquidGlassActive()
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(bg),
+            .then(
+                if (subGlass) Modifier.astryxGlassCanvas()
+                else Modifier.background(bg)
+            ),
         contentAlignment = Alignment.TopCenter,
     ) {
         Column(
@@ -220,9 +231,16 @@ internal fun SubSettingsScaffold(
                 Box(
                     Modifier
                         .size(32.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
+                        .then(
+                            if (subGlass) {
+                                Modifier.astryxGlassPill(role = AstryxGlassSurfaceRole.Popover, elevation = AstryxGlassElevation.Med)
+                            } else {
+                                Modifier
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                            }
+                        ),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
@@ -368,13 +386,20 @@ internal fun SheetOptionRow(
     onClick: () -> Unit,
     leading: @Composable () -> Unit,
 ) {
+    val rowGlass = isLiquidGlassActive()
+    val rowShape = glassContainerShape(16.dp)
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(LabColors.Row)
+            .then(
+                if (rowGlass) {
+                    Modifier.astryxGlassSurface(shape = rowShape, role = AstryxGlassSurfaceRole.Card, elevation = AstryxGlassElevation.Low)
+                } else {
+                    Modifier.clip(RoundedCornerShape(16.dp)).background(LabColors.Row)
+                }
+            )
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 12.dp)
             .graphicsLayer { alpha = if (enabled) 1f else 0.45f },

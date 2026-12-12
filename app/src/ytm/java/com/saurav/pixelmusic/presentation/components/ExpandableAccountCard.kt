@@ -50,8 +50,15 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.Color
 import com.saurav.pixelmusic.R
 import com.saurav.pixelmusic.data.remote.youtube.YtAccount
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassElevation
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassSurfaceRole
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassSurface
+import com.saurav.pixelmusic.ui.liquidglass.glassContainerShape
+import com.saurav.pixelmusic.ui.liquidglass.glassSurfaceColor
+import com.saurav.pixelmusic.ui.liquidglass.isLiquidGlassActive
 import com.saurav.pixelmusic.presentation.viewmodel.SettingsUiState
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -95,12 +102,18 @@ fun ExpandableAccountCard(
         )
     )
 
+    val cardGlass = isLiquidGlassActive()
+    val cardShape = glassContainerShape(28.dp)
     Surface(
         onClick = { showProfileSheet = true },
-        modifier = modifier,
-        shape = RoundedCornerShape(28.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        tonalElevation = 2.dp
+        modifier = modifier.astryxGlassSurface(
+            shape = cardShape,
+            role = AstryxGlassSurfaceRole.Card,
+            elevation = AstryxGlassElevation.Low
+        ),
+        shape = cardShape,
+        color = glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainer),
+        tonalElevation = if (cardGlass) 0.dp else 2.dp
     ) {
         Row(
             modifier = Modifier
@@ -319,10 +332,18 @@ private fun ProfileOverviewBottomSheet(
                         )
                     ) { it / 5 }
             ) {
+                val greetingShape = glassContainerShape(22.dp)
                 Surface(
-                    shape = RoundedCornerShape(22.dp),
-                    color = colors.primaryContainer.copy(alpha = 0.48f),
-                    modifier = Modifier.fillMaxWidth()
+                    shape = greetingShape,
+                    color = glassSurfaceColor(colors.primaryContainer.copy(alpha = 0.48f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .astryxGlassSurface(
+                            shape = greetingShape,
+                            role = AstryxGlassSurfaceRole.AccentCard,
+                            elevation = AstryxGlassElevation.Low,
+                            tintColor = colors.primaryContainer
+                        )
                 ) {
                     Text(
                         text = greetingText,

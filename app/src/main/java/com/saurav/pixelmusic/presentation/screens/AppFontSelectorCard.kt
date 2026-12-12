@@ -80,6 +80,11 @@ import com.saurav.pixelmusic.R
 import com.saurav.pixelmusic.data.preferences.AppFontMode
 import com.saurav.pixelmusic.presentation.components.LocalSmoothDismiss
 import com.saurav.pixelmusic.presentation.components.SmoothModalBottomSheet
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassElevation
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassSurfaceRole
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassSurface
+import com.saurav.pixelmusic.ui.liquidglass.glassContainerShape
+import com.saurav.pixelmusic.ui.liquidglass.glassSurfaceColor
 import com.saurav.pixelmusic.ui.theme.ActualGoogleSansRounded
 import com.saurav.pixelmusic.ui.theme.GoogleSansRounded
 import com.saurav.pixelmusic.ui.theme.LocalThemeTransitionController
@@ -125,7 +130,7 @@ fun AppFontSelectorCard(
     val label = stringResource(R.string.setcat_app_font_label)
     val description = stringResource(R.string.setcat_app_font_desc)
     val highlighted = highlightTitle != null && label == highlightTitle
-    val shape = RoundedCornerShape(10.dp)
+    val shape = glassContainerShape(12.dp)
 
     LaunchedEffect(Unit) {
         CustomFontManager.initialize(context)
@@ -191,9 +196,11 @@ fun AppFontSelectorCard(
             .autoBringIntoViewWhenHighlighted(highlighted)
     ) {
         Surface(
-            color = MaterialTheme.colorScheme.surfaceContainer,
+            color = glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainer),
+            shape = shape,
             modifier = Modifier
                 .fillMaxWidth()
+                .astryxGlassSurface(shape = shape, role = AstryxGlassSurfaceRole.Card, elevation = AstryxGlassElevation.Low)
                 .clip(shape)
                 .clickable { showSheet = true }
         ) {
