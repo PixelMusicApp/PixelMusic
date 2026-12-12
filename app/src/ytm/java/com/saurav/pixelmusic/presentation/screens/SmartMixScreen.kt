@@ -72,6 +72,9 @@ import com.saurav.pixelmusic.presentation.components.MiniPlayerHeight
 import com.saurav.pixelmusic.presentation.components.aiSoftSurfaceGlow
 import com.saurav.pixelmusic.presentation.components.drawAiMorphShape
 import com.saurav.pixelmusic.presentation.components.resolveNavBarOccupiedHeight
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassCanvas
+import com.saurav.pixelmusic.ui.liquidglass.glassSurfaceColor
+import com.saurav.pixelmusic.ui.liquidglass.isLiquidGlassActive
 import com.saurav.pixelmusic.utils.shapes.RoundedStarShape
 import com.saurav.pixelmusic.presentation.navigation.Screen
 import com.saurav.pixelmusic.presentation.viewmodel.PlayerViewModel
@@ -121,8 +124,10 @@ fun SmartMixScreen(
         )
     }
 
+    val isGlass = isLiquidGlassActive()
     Scaffold(
         modifier = Modifier.fillMaxSize(),
+        containerColor = glassSurfaceColor(MaterialTheme.colorScheme.background),
         topBar = {
             Box {
                 ProgressiveHeaderBackdrop(
@@ -154,7 +159,10 @@ fun SmartMixScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(backgroundBrush)
+                .then(
+                    if (isGlass) Modifier.astryxGlassCanvas()
+                    else Modifier.background(backgroundBrush)
+                )
                 .padding(innerPadding)
         ) {
             if (!uiState.isLastfmLoggedIn) {

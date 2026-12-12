@@ -63,6 +63,13 @@ import com.saurav.pixelmusic.presentation.components.subcomps.ExpressiveSelectio
 import com.saurav.pixelmusic.presentation.components.subcomps.SongMultiSelectionOverlay
 import com.saurav.pixelmusic.presentation.components.subcomps.rememberCardSelectionAnimState
 import com.saurav.pixelmusic.presentation.components.subcomps.selectionBorder
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassElevation
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassSurfaceRole
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassCanvas
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassPill
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassSurface
+import com.saurav.pixelmusic.ui.liquidglass.glassSurfaceColor
+import com.saurav.pixelmusic.ui.liquidglass.isLiquidGlassActive
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.ui.draw.scale
@@ -163,9 +170,12 @@ fun ChartsScreen(
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
+    val isGlass = isLiquidGlassActive()
     Scaffold(
-        modifier = Modifier.fillMaxSize(),
-        containerColor = MaterialTheme.colorScheme.background
+        modifier = Modifier
+            .fillMaxSize()
+            .then(if (isGlass) Modifier.astryxGlassCanvas() else Modifier),
+        containerColor = glassSurfaceColor(MaterialTheme.colorScheme.background)
     ) { innerPadding ->
         Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
         PullToRefreshBox(
@@ -254,14 +264,21 @@ fun ChartsScreen(
                             LocalMinimumInteractiveComponentSize provides 0.dp
                         ) {
                             Box(modifier = Modifier.padding(horizontal = 20.dp)) {
+                                val countryPillShape = RoundedCornerShape(18.dp)
                                 Surface(
                                     onClick = { showCountryMenu = true },
                                     interactionSource = countryPillInteractionSource,
-                                    shape = RoundedCornerShape(18.dp),
-                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    shape = countryPillShape,
+                                    color = glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainerHigh),
                                     tonalElevation = 0.dp,
                                     shadowElevation = 0.dp,
-                                    modifier = Modifier.clip(RoundedCornerShape(18.dp))
+                                    modifier = Modifier
+                                        .astryxGlassSurface(
+                                            shape = countryPillShape,
+                                            role = AstryxGlassSurfaceRole.Popover,
+                                            elevation = AstryxGlassElevation.Med
+                                        )
+                                        .clip(countryPillShape)
                                 ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -543,9 +560,14 @@ private fun ChartCardItem(
     ) {
         Card(
             shape = artShape,
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+            colors = CardDefaults.cardColors(containerColor = glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainer)),
             modifier = Modifier
                 .size(156.dp)
+                .astryxGlassSurface(
+                    shape = artShape,
+                    role = AstryxGlassSurfaceRole.Card,
+                    elevation = AstryxGlassElevation.Low
+                )
                 .selectionBorder(selectionAnim, artShape)
         ) {
             Box(modifier = Modifier.fillMaxSize()) {

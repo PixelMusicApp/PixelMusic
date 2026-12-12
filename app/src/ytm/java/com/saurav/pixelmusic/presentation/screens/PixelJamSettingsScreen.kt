@@ -80,6 +80,12 @@ import com.saurav.pixelmusic.presentation.navigation.navigateSafely
 import com.saurav.pixelmusic.ui.blur.LocalScreenGlassState
 import com.saurav.pixelmusic.ui.blur.glassRoot
 import com.saurav.pixelmusic.ui.blur.rememberGlassState
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassElevation
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassSurfaceRole
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassCanvas
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassSurface
+import com.saurav.pixelmusic.ui.liquidglass.glassSurfaceColor
+import com.saurav.pixelmusic.ui.liquidglass.isLiquidGlassActive
 import com.saurav.pixelmusic.ui.modifiers.scrollMotionBlur
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
@@ -288,10 +294,12 @@ fun PixelJamSettingsScreen(
     CompositionLocalProvider(
         LocalScreenGlassState provides settingsGlassState
     ) {
+        val isGlass = isLiquidGlassActive()
         Box(
             modifier = Modifier
                 .nestedScroll(nestedScrollConnection)
                 .fillMaxSize()
+                .then(if (isGlass) Modifier.astryxGlassCanvas() else Modifier)
         ) {
             val currentTopBarHeightDp = with(density) { topBarHeight.value.toDp() }
             val bottomInset = MiniPlayerHeight + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 24.dp
@@ -311,12 +319,19 @@ fun PixelJamSettingsScreen(
             ) {
                 // 1. Material You Expressive Profile Hero Card (matches ExpandableAccountCard hierarchy)
                 item(key = "jam_profile_hero") {
+                    val heroShape = RoundedCornerShape(28.dp)
                     Surface(
                         onClick = { navController.navigateSafely(Screen.Profile.route) },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(28.dp),
-                        color = colors.surfaceContainer,
-                        tonalElevation = 2.dp
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .astryxGlassSurface(
+                                shape = heroShape,
+                                role = AstryxGlassSurfaceRole.Card,
+                                elevation = AstryxGlassElevation.Med
+                            ),
+                        shape = heroShape,
+                        color = glassSurfaceColor(colors.surfaceContainer),
+                        tonalElevation = if (isGlass) 0.dp else 2.dp
                     ) {
                         Row(
                             modifier = Modifier
@@ -382,12 +397,19 @@ fun PixelJamSettingsScreen(
 
                 // Live Chat Notice
                 item(key = "jam_chat_disabled_notice") {
+                    val noticeShape = RoundedCornerShape(22.dp)
                     Surface(
-                        shape = RoundedCornerShape(22.dp),
-                        color = colors.secondaryContainer.copy(alpha = 0.72f),
+                        shape = noticeShape,
+                        color = glassSurfaceColor(colors.secondaryContainer.copy(alpha = 0.72f)),
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(bottom = 10.dp)
+                            .astryxGlassSurface(
+                                shape = noticeShape,
+                                role = AstryxGlassSurfaceRole.AccentCard,
+                                elevation = AstryxGlassElevation.Low,
+                                tintColor = colors.secondaryContainer
+                            )
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),

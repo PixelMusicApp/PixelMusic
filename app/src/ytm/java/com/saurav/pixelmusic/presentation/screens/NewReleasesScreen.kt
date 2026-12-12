@@ -44,6 +44,12 @@ import com.saurav.pixelmusic.presentation.navigation.Screen
 import com.saurav.pixelmusic.presentation.navigation.navigateSafely
 import com.saurav.pixelmusic.presentation.viewmodel.PlayerViewModel
 import com.saurav.pixelmusic.ui.modifiers.scrollMotionBlur
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassElevation
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassSurfaceRole
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassCanvas
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassSurface
+import com.saurav.pixelmusic.ui.liquidglass.glassSurfaceColor
+import com.saurav.pixelmusic.ui.liquidglass.isLiquidGlassActive
 import com.saurav.pixelmusic.ui.theme.GoogleSansRounded
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -103,9 +109,12 @@ fun NewReleasesScreen(
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
+    val isGlass = isLiquidGlassActive()
     Scaffold(
-        modifier = Modifier.fillMaxSize(),
-        containerColor = MaterialTheme.colorScheme.background
+        modifier = Modifier
+            .fillMaxSize()
+            .then(if (isGlass) Modifier.astryxGlassCanvas() else Modifier),
+        containerColor = glassSurfaceColor(MaterialTheme.colorScheme.background)
     ) { innerPadding ->
         PullToRefreshBox(
             isRefreshing = isRefreshing,
@@ -197,13 +206,19 @@ fun NewReleasesScreen(
                                 horizontalArrangement = Arrangement.spacedBy(14.dp)
                             ) {
                                 // Featured 1: RELEASED Banner
+                                val hero1Shape = RoundedCornerShape(16.dp)
                                 Card(
                                     onClick = { navController.navigateSafely(Screen.AlbumDetail.createRoute(hero1.browseId)) },
                                     modifier = Modifier
                                         .weight(1f)
-                                        .height(210.dp),
-                                    shape = RoundedCornerShape(16.dp),
-                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+                                        .height(210.dp)
+                                        .astryxGlassSurface(
+                                            shape = hero1Shape,
+                                            role = AstryxGlassSurfaceRole.Card,
+                                            elevation = AstryxGlassElevation.Med
+                                        ),
+                                    shape = hero1Shape,
+                                    colors = CardDefaults.cardColors(containerColor = glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainer))
                                 ) {
                                     Box(modifier = Modifier.fillMaxSize()) {
                                         SmartImage(
@@ -263,13 +278,19 @@ fun NewReleasesScreen(
                                 }
 
                                 // Featured 2: New Release Mix
+                                val hero2Shape = RoundedCornerShape(16.dp)
                                 Card(
                                     onClick = { navController.navigateSafely(Screen.AlbumDetail.createRoute(hero2.browseId)) },
                                     modifier = Modifier
                                         .weight(1f)
-                                        .height(210.dp),
-                                    shape = RoundedCornerShape(16.dp),
-                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+                                        .height(210.dp)
+                                        .astryxGlassSurface(
+                                            shape = hero2Shape,
+                                            role = AstryxGlassSurfaceRole.Card,
+                                            elevation = AstryxGlassElevation.Med
+                                        ),
+                                    shape = hero2Shape,
+                                    colors = CardDefaults.cardColors(containerColor = glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainer))
                                 ) {
                                     Box(modifier = Modifier.fillMaxSize()) {
                                         SmartImage(

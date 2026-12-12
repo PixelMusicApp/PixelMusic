@@ -90,6 +90,12 @@ import androidx.compose.material3.AlertDialog
 
 import androidx.compose.ui.text.font.FontFamily
 import com.saurav.pixelmusic.presentation.screens.youtube.AuthViewModel
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassElevation
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassSurfaceRole
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassCanvas
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassSurface
+import com.saurav.pixelmusic.ui.liquidglass.glassSurfaceColor
+import com.saurav.pixelmusic.ui.liquidglass.isLiquidGlassActive
 import androidx.compose.ui.unit.sp
 
 @Composable
@@ -178,7 +184,12 @@ fun AccountsScreen(
         }
     }
 
-    Box(modifier = Modifier.nestedScroll(nestedScrollConnection).fillMaxSize()) {
+    Box(
+        modifier = Modifier
+            .nestedScroll(nestedScrollConnection)
+            .fillMaxSize()
+            .then(if (isLiquidGlassActive()) Modifier.astryxGlassCanvas() else Modifier)
+    ) {
         val currentTopBarHeightDp = with(density) { topBarHeight.value.toDp() }
 
         LazyColumn(
@@ -342,8 +353,14 @@ private fun AccountsHeroSection(
     val sectionShape = AbsoluteSmoothCornerShape(30.dp, 60)
     Card(
         shape = sectionShape,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainer)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .astryxGlassSurface(
+                shape = sectionShape,
+                role = AstryxGlassSurfaceRole.Card,
+                elevation = AstryxGlassElevation.Med
+            ),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
         Column(
@@ -386,10 +403,15 @@ private fun HeroStatTile(
     value: String,
     modifier: Modifier = Modifier
 ) {
+    val tileShape = AbsoluteSmoothCornerShape(18.dp, 60)
     Surface(
-        shape = AbsoluteSmoothCornerShape(18.dp, 60),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        modifier = modifier
+        shape = tileShape,
+        color = glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainerLow),
+        modifier = modifier.astryxGlassSurface(
+            shape = tileShape,
+            role = AstryxGlassSurfaceRole.SubtleChip,
+            elevation = AstryxGlassElevation.Low
+        )
     ) {
         Column(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -426,8 +448,14 @@ private fun ConnectedAccountCard(
 
     Card(
         shape = cardShape,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainerHigh)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .astryxGlassSurface(
+                shape = cardShape,
+                role = AstryxGlassSurfaceRole.Card,
+                elevation = AstryxGlassElevation.Med
+            ),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
         Column(
@@ -576,10 +604,17 @@ private fun EmptyAccountsCard(
     body: String = stringResource(R.string.presentation_batch_b_accounts_no_linked_body)
 ) {
     val connectTemplate = stringResource(R.string.presentation_batch_b_accounts_connect_service)
+    val emptyShape = AbsoluteSmoothCornerShape(28.dp, 60)
     Card(
-        shape = AbsoluteSmoothCornerShape(28.dp, 60),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        modifier = Modifier.fillMaxWidth(),
+        shape = emptyShape,
+        colors = CardDefaults.cardColors(containerColor = glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainer)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .astryxGlassSurface(
+                shape = emptyShape,
+                role = AstryxGlassSurfaceRole.Card,
+                elevation = AstryxGlassElevation.Med
+            ),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
         Column(

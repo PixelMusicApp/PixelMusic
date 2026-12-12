@@ -41,6 +41,12 @@ import com.saurav.pixelmusic.presentation.navigation.Screen
 import com.saurav.pixelmusic.presentation.navigation.navigateSafely
 import androidx.compose.ui.platform.LocalContext
 import com.saurav.pixelmusic.data.cache.BrowseScreenCache
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassElevation
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassSurfaceRole
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassCanvas
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassSurface
+import com.saurav.pixelmusic.ui.liquidglass.glassSurfaceColor
+import com.saurav.pixelmusic.ui.liquidglass.isLiquidGlassActive
 import com.saurav.pixelmusic.ui.theme.GoogleSansRounded
 
 data class MoodCategoryItem(
@@ -130,9 +136,12 @@ fun MoodsAndGenresScreen(
         loadMoodsAndGenres(refresh = false)
     }
 
+    val isGlass = isLiquidGlassActive()
     Scaffold(
-        modifier = Modifier.fillMaxSize(),
-        containerColor = MaterialTheme.colorScheme.background
+        modifier = Modifier
+            .fillMaxSize()
+            .then(if (isGlass) Modifier.astryxGlassCanvas() else Modifier),
+        containerColor = glassSurfaceColor(MaterialTheme.colorScheme.background)
     ) { innerPadding ->
         PullToRefreshBox(
             isRefreshing = isRefreshing,
@@ -357,11 +366,16 @@ private fun MoodPillCard(
     Surface(
         onClick = onClick,
         shape = cardShape,
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        color = glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainer),
         shadowElevation = 0.dp,
         tonalElevation = 0.dp,
         modifier = modifier
             .height(52.dp)
+            .astryxGlassSurface(
+                shape = cardShape,
+                role = AstryxGlassSurfaceRole.Card,
+                elevation = AstryxGlassElevation.Low
+            )
             .expressiveTapColorWave(
                 waveColor = mood.color.copy(alpha = 0.28f),
                 shape = cardShape

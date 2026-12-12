@@ -50,6 +50,9 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import com.saurav.pixelmusic.ui.modifiers.scrollMotionBlur
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassCanvas
+import com.saurav.pixelmusic.ui.liquidglass.glassSurfaceColor
+import com.saurav.pixelmusic.ui.liquidglass.isLiquidGlassActive
 import com.saurav.pixelmusic.ui.theme.GoogleSansRounded
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -156,9 +159,12 @@ fun MoodDetailScreen(
     val selectedSongIds by multiSelectionState.selectedSongIds.collectAsStateWithLifecycle()
     val haptic = LocalHapticFeedback.current
 
+    val isGlass = isLiquidGlassActive()
     Scaffold(
-        modifier = Modifier.fillMaxSize(),
-        containerColor = MaterialTheme.colorScheme.background
+        modifier = Modifier
+            .fillMaxSize()
+            .then(if (isGlass) Modifier.astryxGlassCanvas() else Modifier),
+        containerColor = glassSurfaceColor(MaterialTheme.colorScheme.background)
     ) { innerPadding ->
         Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
         PullToRefreshBox(

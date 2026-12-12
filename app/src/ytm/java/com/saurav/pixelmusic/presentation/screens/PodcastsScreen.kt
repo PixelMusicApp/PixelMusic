@@ -77,6 +77,13 @@ import com.saurav.pixelmusic.ui.blur.ProgressiveHeaderBackdrop
 import com.saurav.pixelmusic.ui.blur.glassRoot
 import com.saurav.pixelmusic.ui.blur.rememberGlassState
 import com.saurav.pixelmusic.ui.theme.GoogleSansRounded
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassElevation
+import com.saurav.pixelmusic.ui.liquidglass.AstryxGlassSurfaceRole
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassCanvas
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassPill
+import com.saurav.pixelmusic.ui.liquidglass.astryxGlassSurface
+import com.saurav.pixelmusic.ui.liquidglass.glassSurfaceColor
+import com.saurav.pixelmusic.ui.liquidglass.isLiquidGlassActive
 import com.saurav.pixelmusic.ui.theme.LocalPixelMusicDarkTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -313,10 +320,13 @@ fun PodcastsScreen(
         contentKey = { it?.sectionKey ?: "hub" },
         label = "podcasts_navigation"
     ) { currentExpanded ->
+        val isGlass = isLiquidGlassActive()
         if (currentExpanded != null) {
             Scaffold(
-                modifier = Modifier.fillMaxSize(),
-                containerColor = colorScheme.background,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(if (isGlass) Modifier.astryxGlassCanvas() else Modifier),
+                containerColor = glassSurfaceColor(colorScheme.background),
                 topBar = {
                     TopAppBar(
                         title = {
@@ -334,7 +344,7 @@ fun PodcastsScreen(
                             }
                         },
                         colors = TopAppBarDefaults.topAppBarColors(
-                            containerColor = colorScheme.background
+                            containerColor = glassSurfaceColor(colorScheme.background)
                         )
                     )
                 }
@@ -402,7 +412,10 @@ fun PodcastsScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(colorScheme.background)
+                .then(
+                    if (isGlass) Modifier.astryxGlassCanvas()
+                    else Modifier.background(colorScheme.background)
+                )
                 .glassRoot(podcastsGlassState)
         ) {
             PullToRefreshBox(
@@ -471,13 +484,17 @@ fun PodcastsScreen(
                                         .fillMaxWidth()
                                         .padding(horizontal = 16.dp)
                                         .height(54.dp)
+                                        .astryxGlassPill(
+                                            role = AstryxGlassSurfaceRole.Popover,
+                                            elevation = AstryxGlassElevation.Med
+                                        )
                                         .expressiveTapColorWave(
                                             waveColor = colorScheme.primary.copy(alpha = 0.16f),
                                             shape = RoundedCornerShape(28.dp)
                                         ),
                                     shape = RoundedCornerShape(28.dp),
-                                    color = colorScheme.surfaceContainerHigh,
-                                    tonalElevation = 2.dp
+                                    color = glassSurfaceColor(colorScheme.surfaceContainerHigh),
+                                    tonalElevation = if (isGlass) 0.dp else 2.dp
                                 ) {
                                     Row(
                                         modifier = Modifier
@@ -860,11 +877,17 @@ fun PodcastsScreen(
                                                     )
                                                 },
                                                 shape = catShape,
-                                                color = colorScheme.surfaceContainerHigh,
-                                                modifier = Modifier.expressiveTapColorWave(
-                                                    waveColor = stripe.copy(alpha = 0.2f),
-                                                    shape = catShape
-                                                )
+                                                color = glassSurfaceColor(colorScheme.surfaceContainerHigh),
+                                                modifier = Modifier
+                                                    .astryxGlassSurface(
+                                                        shape = catShape,
+                                                        role = AstryxGlassSurfaceRole.Card,
+                                                        elevation = AstryxGlassElevation.Low
+                                                    )
+                                                    .expressiveTapColorWave(
+                                                        waveColor = stripe.copy(alpha = 0.2f),
+                                                        shape = catShape
+                                                    )
                                             ) {
                                                 Row(
                                                     verticalAlignment = Alignment.CenterVertically,
@@ -920,8 +943,13 @@ fun PodcastsScreen(
                         }
                     },
                     shape = CircleShape,
-                    color = headerPillColor,
-                    modifier = Modifier.height(48.dp)
+                    color = glassSurfaceColor(headerPillColor),
+                    modifier = Modifier
+                        .height(48.dp)
+                        .astryxGlassPill(
+                            role = AstryxGlassSurfaceRole.Popover,
+                            elevation = AstryxGlassElevation.Med
+                        )
                 ) {
                     Box(
                         modifier = Modifier.padding(horizontal = 18.dp),
@@ -946,8 +974,13 @@ fun PodcastsScreen(
                         }
                     },
                     shape = CircleShape,
-                    color = headerPillColor,
-                    modifier = Modifier.size(48.dp)
+                    color = glassSurfaceColor(headerPillColor),
+                    modifier = Modifier
+                        .size(48.dp)
+                        .astryxGlassPill(
+                            role = AstryxGlassSurfaceRole.Popover,
+                            elevation = AstryxGlassElevation.Med
+                        )
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         ProfileAvatar(
