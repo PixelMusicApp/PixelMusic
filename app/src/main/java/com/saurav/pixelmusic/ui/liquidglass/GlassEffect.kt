@@ -20,10 +20,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
@@ -34,6 +36,7 @@ import com.saurav.pixelmusic.ui.liquidglass.backdrop.Backdrop
 import com.saurav.pixelmusic.ui.liquidglass.backdrop.BackdropEffectScope
 import com.saurav.pixelmusic.ui.liquidglass.backdrop.backdrops.LayerBackdrop
 import com.saurav.pixelmusic.ui.liquidglass.backdrop.drawBackdrop
+import com.saurav.pixelmusic.ui.liquidglass.backdrop.drawPlainBackdrop
 import com.saurav.pixelmusic.ui.liquidglass.backdrop.effects.blur
 import com.saurav.pixelmusic.ui.liquidglass.backdrop.effects.colorControls
 import com.saurav.pixelmusic.ui.liquidglass.backdrop.effects.lens
@@ -393,6 +396,96 @@ fun Modifier.liquidGlass(
         } else {
             Modifier
         }
+    )
+}
+
+/**
+ * Frosted glass background for modal bottom sheet containers when Liquid Glass mode is enabled.
+ * Applies a smooth Gaussian backdrop blur, gentle vibrancy, translucent Material You surface tint,
+ * and a soft top specular rim — strictly on the sheet container background, leaving inner contents untouched.
+ */
+@Composable
+fun Modifier.frostedSheetGlass(
+    config: GlassEffectConfig,
+    shape: Shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLow,
+    blurRadiusDp: Float = 26f,
+    frozen: () -> Boolean = LocalAppBackdropFrozen.current,
+): Modifier {
+    val isDark = containerColor.luminance() <= 0.5f
+    if (!isGlassAllowed() || shouldUseTranslucentGlassFallback(config.style, isRenderEffectSupported())) {
+        return this
+            .clip(shape)
+            .background(containerColor.copy(alpha = if (isDark) 0.88f else 0.92f))
+    }
+
+    val backdrop = LocalAppBackdrop.current
+    val density = LocalDensity.current
+    val effectiveBlurDp = (blurRadiusDp + (config.blurRadius - ConvxDesignTokens.Glass.MiniPlayerBlurDp) * 0.6f)
+        .coerceIn(14f, 40f)
+    val resolutionScale = glassResolutionScale(effectiveBlurDp).coerceIn(0.25f, 1f)
+    val blurPx = with(density) { effectiveBlurDp.dp.toPx() } * resolutionScale
+    val saturation = (1f + 0.35f * config.vibrancy.coerceIn(0f, 2f)).coerceIn(1.05f, 1.7f)
+    val shapeBlock: () -> Shape = remember(shape) { { shape } }
+
+    val effectsBlock: BackdropEffectScope.() -> Unit = remember(saturation, blurPx) {
+        {
+            if (saturation != 1f) {
+                colorControls(saturation = saturation)
+            }
+            if (blurPx > 0f) {
+                blur(blurPx)
+            }
+        }
+    }
+
+    val tintAlpha = if (isDark) 0.68f else 0.76f
+    val frostedTint = containerColor.copy(alpha = tintAlpha)
+    val topSheenColor = if (isDark) Color.White.copy(alpha = 0.06f) else Color.White.copy(alpha = 0.24f)
+    val rimTopColor = if (isDark) Color.White.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.52f)
+    val rimStrokeWidthPx = with(density) { 1.dp.toPx() }
+
+    val surfaceBlock: DrawScope.() -> Unit = remember(frostedTint, topSheenColor) {
+        {
+            drawRect(color = frostedTint, size = size)
+            val sheenHeight = (size.height * 0.22f).coerceAtMost(140f)
+            if (sheenHeight > 0f) {
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        colors = listOf(topSheenColor, Color.Transparent),
+                        startY = 0f,
+                        endY = sheenHeight
+                    ),
+                    size = size.copy(height = sheenHeight)
+                )
+            }
+        }
+    }
+
+    val frontBlock: DrawScope.() -> Unit = remember(shape, rimTopColor, rimStrokeWidthPx) {
+        {
+            val outline = shape.createOutline(size, layoutDirection, this)
+            val rimFadeHeight = (size.height * 0.35f).coerceAtMost(220f).coerceAtLeast(1f)
+            drawOutline(
+                outline = outline,
+                brush = Brush.verticalGradient(
+                    colors = listOf(rimTopColor, Color.Transparent),
+                    startY = 0f,
+                    endY = rimFadeHeight
+                ),
+                style = Stroke(width = rimStrokeWidthPx)
+            )
+        }
+    }
+
+    return drawPlainBackdrop(
+        backdrop = backdrop,
+        shape = shapeBlock,
+        effects = effectsBlock,
+        onDrawSurface = surfaceBlock,
+        onDrawFront = frontBlock,
+        backdropScale = resolutionScale,
+        frozen = frozen,
     )
 }
 

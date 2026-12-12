@@ -21,11 +21,13 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -67,6 +69,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.saurav.pixelmusic.ui.liquidglass.LocalGlassEffectConfig
+import com.saurav.pixelmusic.ui.liquidglass.frostedSheetGlass
+import com.saurav.pixelmusic.ui.liquidglass.isGlassAllowed
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
 import kotlinx.coroutines.flow.collectLatest
@@ -82,12 +87,17 @@ val LocalSmoothDismiss = compositionLocalOf<((() -> Unit)?) -> Unit> {
 }
 
 /**
- * Shared critically-damped spring for bottom sheet lift-up, lift-down,
+ * Shared critically-damped springs for bottom sheet lift-up, slower lift-down,
  * and the synchronized background page zoom transition.
  */
 val SmoothBottomSheetSpringSpec = spring<Float>(
     dampingRatio = 0.96f,
     stiffness = 380f
+)
+
+val SmoothBottomSheetCloseSpringSpec = spring<Float>(
+    dampingRatio = 0.98f,
+    stiffness = 165f
 )
 
 /**
@@ -139,9 +149,10 @@ object BottomSheetSceneController {
  */
 @Composable
 fun rememberBottomSheetZoomProgress(): State<Float> {
+    val target = BottomSheetSceneController.targetOpenFraction
     return animateFloatAsState(
-        targetValue = BottomSheetSceneController.targetOpenFraction,
-        animationSpec = SmoothBottomSheetSpringSpec,
+        targetValue = target,
+        animationSpec = if (target == 0f) SmoothBottomSheetCloseSpringSpec else SmoothBottomSheetSpringSpec,
         label = "BottomSheetBackgroundZoom"
     )
 }
@@ -152,19 +163,40 @@ private val SmoothSheetMotionScheme = object : MotionScheme {
         spring(dampingRatio = 0.96f, stiffness = 380f)
 
     override fun <T> fastSpatialSpec(): FiniteAnimationSpec<T> =
-        spring(dampingRatio = 0.96f, stiffness = 420f)
+        spring(dampingRatio = 0.98f, stiffness = 165f)
 
     override fun <T> slowSpatialSpec(): FiniteAnimationSpec<T> =
-        spring(dampingRatio = 0.96f, stiffness = 340f)
+        spring(dampingRatio = 0.98f, stiffness = 165f)
 
     override fun <T> defaultEffectsSpec(): FiniteAnimationSpec<T> =
         spring(dampingRatio = 0.96f, stiffness = 380f)
 
     override fun <T> fastEffectsSpec(): FiniteAnimationSpec<T> =
-        spring(dampingRatio = 0.96f, stiffness = 420f)
+        spring(dampingRatio = 0.98f, stiffness = 165f)
 
     override fun <T> slowEffectsSpec(): FiniteAnimationSpec<T> =
-        spring(dampingRatio = 0.96f, stiffness = 340f)
+        spring(dampingRatio = 0.98f, stiffness = 165f)
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+private val SmoothSheetClosingMotionScheme = object : MotionScheme {
+    override fun <T> defaultSpatialSpec(): FiniteAnimationSpec<T> =
+        spring(dampingRatio = 0.98f, stiffness = 165f)
+
+    override fun <T> fastSpatialSpec(): FiniteAnimationSpec<T> =
+        spring(dampingRatio = 0.98f, stiffness = 165f)
+
+    override fun <T> slowSpatialSpec(): FiniteAnimationSpec<T> =
+        spring(dampingRatio = 0.98f, stiffness = 140f)
+
+    override fun <T> defaultEffectsSpec(): FiniteAnimationSpec<T> =
+        spring(dampingRatio = 0.98f, stiffness = 165f)
+
+    override fun <T> fastEffectsSpec(): FiniteAnimationSpec<T> =
+        spring(dampingRatio = 0.98f, stiffness = 165f)
+
+    override fun <T> slowEffectsSpec(): FiniteAnimationSpec<T> =
+        spring(dampingRatio = 0.98f, stiffness = 140f)
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -173,19 +205,40 @@ private val SlowSmoothSheetMotionScheme = object : MotionScheme {
         spring(dampingRatio = 0.96f, stiffness = 200f)
 
     override fun <T> fastSpatialSpec(): FiniteAnimationSpec<T> =
-        spring(dampingRatio = 0.96f, stiffness = 230f)
+        spring(dampingRatio = 0.98f, stiffness = 120f)
 
     override fun <T> slowSpatialSpec(): FiniteAnimationSpec<T> =
-        spring(dampingRatio = 0.96f, stiffness = 175f)
+        spring(dampingRatio = 0.98f, stiffness = 120f)
 
     override fun <T> defaultEffectsSpec(): FiniteAnimationSpec<T> =
         spring(dampingRatio = 0.96f, stiffness = 200f)
 
     override fun <T> fastEffectsSpec(): FiniteAnimationSpec<T> =
-        spring(dampingRatio = 0.96f, stiffness = 230f)
+        spring(dampingRatio = 0.98f, stiffness = 120f)
 
     override fun <T> slowEffectsSpec(): FiniteAnimationSpec<T> =
-        spring(dampingRatio = 0.96f, stiffness = 175f)
+        spring(dampingRatio = 0.98f, stiffness = 120f)
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+private val SlowSmoothSheetClosingMotionScheme = object : MotionScheme {
+    override fun <T> defaultSpatialSpec(): FiniteAnimationSpec<T> =
+        spring(dampingRatio = 0.98f, stiffness = 120f)
+
+    override fun <T> fastSpatialSpec(): FiniteAnimationSpec<T> =
+        spring(dampingRatio = 0.98f, stiffness = 120f)
+
+    override fun <T> slowSpatialSpec(): FiniteAnimationSpec<T> =
+        spring(dampingRatio = 0.98f, stiffness = 105f)
+
+    override fun <T> defaultEffectsSpec(): FiniteAnimationSpec<T> =
+        spring(dampingRatio = 0.98f, stiffness = 120f)
+
+    override fun <T> fastEffectsSpec(): FiniteAnimationSpec<T> =
+        spring(dampingRatio = 0.98f, stiffness = 120f)
+
+    override fun <T> slowEffectsSpec(): FiniteAnimationSpec<T> =
+        spring(dampingRatio = 0.98f, stiffness = 105f)
 }
 
 /**
@@ -221,6 +274,8 @@ fun SmoothModalBottomSheet(
     val latestOnDismissRequest by rememberUpdatedState(onDismissRequest)
     val configuration = LocalConfiguration.current
     val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val glassConfig = LocalGlassEffectConfig.current
+    val useFrostedGlass = glassConfig.globalEnabled && isGlassAllowed()
 
     // In landscape mode, present all bottom sheets as a 100% GPU-driven right-side modal panel
     // sliding smoothly from the right edge (zero AnchoredDraggable re-anchor stutter, full height).
@@ -246,7 +301,10 @@ fun SmoothModalBottomSheet(
                 try {
                     slideProgress.animateTo(
                         targetValue = 0f,
-                        animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing)
+                        animationSpec = tween(
+                            durationMillis = if (slowAndSmooth) 420 else 360,
+                            easing = FastOutSlowInEasing
+                        )
                     )
                 } finally {
                     latestOnDismissRequest()
@@ -307,6 +365,7 @@ fun SmoothModalBottomSheet(
                 )
 
                 // Right-side modal sheet sliding smoothly from the right edge via GPU graphicsLayer
+                val landscapeSheetShape = RoundedCornerShape(topStart = 28.dp, bottomStart = 28.dp)
                 Surface(
                     modifier = Modifier
                         .align(Alignment.CenterEnd)
@@ -332,11 +391,11 @@ fun SmoothModalBottomSheet(
                                 }
                             )
                         },
-                    shape = RoundedCornerShape(topStart = 28.dp, bottomStart = 28.dp),
-                    color = containerColor,
+                    shape = landscapeSheetShape,
+                    color = if (useFrostedGlass) Color.Transparent else containerColor,
                     contentColor = contentColor,
-                    tonalElevation = tonalElevation,
-                    shadowElevation = 12.dp
+                    tonalElevation = if (useFrostedGlass) 0.dp else tonalElevation,
+                    shadowElevation = if (useFrostedGlass) 0.dp else 12.dp
                 ) {
                     CompositionLocalProvider(
                         LocalSmoothDismiss provides { afterDismiss -> dismissRightSheetSmoothly(afterDismiss) }
@@ -344,6 +403,18 @@ fun SmoothModalBottomSheet(
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
+                                .then(
+                                    if (useFrostedGlass) {
+                                        Modifier.frostedSheetGlass(
+                                            config = glassConfig,
+                                            shape = landscapeSheetShape,
+                                            containerColor = containerColor,
+                                            frozen = { false },
+                                        )
+                                    } else {
+                                        Modifier
+                                    }
+                                )
                                 .statusBarsPadding()
                                 .navigationBarsPadding()
                                 .imePadding()
@@ -413,12 +484,19 @@ fun SmoothModalBottomSheet(
     }
 
     val outerMotionScheme = MaterialTheme.motionScheme
+    val isClosing = isDismissing || (hasExpandedRef[0] && sheetState.targetValue == SheetValue.Hidden)
+    val sheetMotionScheme = when {
+        slowAndSmooth && isClosing -> SlowSmoothSheetClosingMotionScheme
+        slowAndSmooth -> SlowSmoothSheetMotionScheme
+        isClosing -> SmoothSheetClosingMotionScheme
+        else -> SmoothSheetMotionScheme
+    }
 
     MaterialTheme(
         colorScheme = MaterialTheme.colorScheme,
         typography = MaterialTheme.typography,
         shapes = MaterialTheme.shapes,
-        motionScheme = if (slowAndSmooth) SlowSmoothSheetMotionScheme else SmoothSheetMotionScheme
+        motionScheme = sheetMotionScheme
     ) {
         ModalBottomSheet(
             onDismissRequest = {
@@ -433,12 +511,16 @@ fun SmoothModalBottomSheet(
             sheetState = sheetState,
             sheetMaxWidth = sheetMaxWidth,
             shape = shape,
-            containerColor = containerColor,
+            containerColor = if (useFrostedGlass) Color.Transparent else containerColor,
             contentColor = contentColor,
-            tonalElevation = tonalElevation,
+            tonalElevation = if (useFrostedGlass) 0.dp else tonalElevation,
             scrimColor = scrimColor,
-            dragHandle = dragHandle,
-            contentWindowInsets = contentWindowInsets,
+            dragHandle = if (useFrostedGlass) null else dragHandle,
+            contentWindowInsets = if (useFrostedGlass) {
+                { WindowInsets(0, 0, 0, 0) }
+            } else {
+                contentWindowInsets
+            },
             properties = properties,
             content = {
                 val dialogView = LocalView.current
@@ -473,7 +555,31 @@ fun SmoothModalBottomSheet(
                     CompositionLocalProvider(
                         LocalSmoothDismiss provides { afterDismiss -> dismissSmoothly(afterDismiss) }
                     ) {
-                        content()
+                        if (useFrostedGlass) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .frostedSheetGlass(
+                                        config = glassConfig,
+                                        shape = shape,
+                                        containerColor = containerColor,
+                                        frozen = { false },
+                                    )
+                                    .windowInsetsPadding(contentWindowInsets())
+                            ) {
+                                if (dragHandle != null) {
+                                    Box(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        dragHandle()
+                                    }
+                                }
+                                content()
+                            }
+                        } else {
+                            content()
+                        }
                     }
                     SourceSyncBeaconHost(usePopup = true)
                     PixelToastHost(usePopup = true)
