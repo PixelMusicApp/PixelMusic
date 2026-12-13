@@ -12,28 +12,17 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import android.annotation.SuppressLint
-import android.webkit.CookieManager
-import android.webkit.WebResourceRequest
-import android.webkit.WebResourceResponse
-import android.webkit.WebView
-import android.webkit.WebViewClient
-import androidx.compose.foundation.layout.Box
-import com.saurav.pixelmusic.data.addon.MonochromeChallengeBridge
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,13 +38,10 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.saurav.pixelmusic.R
 import com.saurav.pixelmusic.data.addon.AddonSource
 import com.saurav.pixelmusic.data.addon.AddonSourcesStore
-import com.saurav.pixelmusic.data.addon.MonochromeSessionManager
-import com.saurav.pixelmusic.data.addon.MonochromeSessionState
 import com.saurav.pixelmusic.data.addon.PixelAddonClient
 import kotlinx.coroutines.launch
 
@@ -65,9 +51,7 @@ fun SourcesSettingsContent(
     sourcesStore: AddonSourcesStore
 ) {
     val sources by sourcesStore.sourcesFlow.collectAsStateWithLifecycle()
-    val monochromeSessionState by addonClient.monochromeSessionState.collectAsStateWithLifecycle()
     val coroutineScope = rememberCoroutineScope()
-    var showMonochromeVerification by remember { mutableStateOf(false) }
 
     var urlInput by remember { mutableStateOf("") }
     var isTesting by remember { mutableStateOf(false) }
@@ -235,25 +219,9 @@ fun SourcesSettingsContent(
                     AddonSourceRow(
                         source = source,
                         shape = itemShape,
-                        monochromeSessionState = if (source.isBuiltIn) monochromeSessionState else null,
-                        showVerificationChallenge = source.isBuiltIn && showMonochromeVerification,
-                        onRequestVerify = { showMonochromeVerification = !showMonochromeVerification },
-                        onChallengeToken = { token ->
-                            showMonochromeVerification = false
-                            coroutineScope.launch {
-                                addonClient.completeMonochromeVerification(token)
-                            }
-                        },
                         onToggle = { enabled ->
                             sourcesStore.setSourceEnabled(source.storageKey, enabled)
                             addonClient.clearCaches()
-                            if (source.isBuiltIn && enabled) {
-                                coroutineScope.launch {
-                                    addonClient.prewarmMonochromeSessionIfNeeded()
-                                }
-                            } else if (source.isBuiltIn) {
-                                showMonochromeVerification = false
-                            }
                         },
                         onRemove = {
                             sourcesStore.removeSource(source.storageKey)
@@ -271,10 +239,6 @@ fun SourcesSettingsContent(
 private fun AddonSourceRow(
     source: AddonSource,
     shape: RoundedCornerShape,
-    monochromeSessionState: MonochromeSessionState?,
-    showVerificationChallenge: Boolean,
-    onRequestVerify: () -> Unit,
-    onChallengeToken: (String) -> Unit,
     onToggle: (Boolean) -> Unit,
     onRemove: () -> Unit
 ) {
@@ -283,257 +247,75 @@ private fun AddonSourceRow(
         shape = shape,
         color = MaterialTheme.colorScheme.surfaceContainerHigh
     ) {
-        Column(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            text = source.name,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = MaterialTheme.colorScheme.secondaryContainer
-                        ) {
-                            Text(
-                                text = if (source.isBuiltIn) "Built-in" else "v${source.version}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                            )
-                        }
-                    }
                     Text(
-                        text = AddonSourcesStore.maskUrlForDisplay(source.rootUrl),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        text = source.name,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    if (source.resources.isNotEmpty()) {
-                        val subtitle = if (source.isBuiltIn && source.enabled) {
-                            when (monochromeSessionState) {
-                                is MonochromeSessionState.Active -> "FLAC • 16-bit / 44.1 kHz • Session active"
-                                MonochromeSessionState.Verifying -> "FLAC • Verifying playback session…"
-                                MonochromeSessionState.NeedsVerification -> "Quick check required for FLAC streaming"
-                                is MonochromeSessionState.Failed -> "Session check failed • Tap Verify to retry"
-                                else -> "FLAC • 16-bit / 44.1 kHz CD quality"
-                            }
-                        } else if (source.isBuiltIn) {
-                            "FLAC • 16-bit / 44.1 kHz CD quality"
-                        } else {
-                            source.resources.joinToString(" • ")
-                        }
-                        val subtitleColor = if (
-                            source.isBuiltIn && source.enabled &&
-                            (monochromeSessionState is MonochromeSessionState.NeedsVerification ||
-                                monochromeSessionState is MonochromeSessionState.Failed)
-                        ) {
-                            MaterialTheme.colorScheme.error
-                        } else {
-                            MaterialTheme.colorScheme.primary
-                        }
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer
+                    ) {
                         Text(
-                            text = subtitle,
+                            text = "v${source.version}",
                             style = MaterialTheme.typography.labelSmall,
-                            color = subtitleColor,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                         )
                     }
                 }
-
-                com.saurav.pixelmusic.ui.liquidglass.LiquidGlassSwitch(
-                    checked = source.enabled,
-                    onCheckedChange = onToggle,
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                        checkedTrackColor = MaterialTheme.colorScheme.primary
+                Text(
+                    text = AddonSourcesStore.maskUrlForDisplay(source.rootUrl),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (source.resources.isNotEmpty()) {
+                    Text(
+                        text = source.resources.joinToString(" • "),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
+                }
+            }
+
+            com.saurav.pixelmusic.ui.liquidglass.LiquidGlassSwitch(
+                checked = source.enabled,
+                onCheckedChange = onToggle,
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                    checkedTrackColor = MaterialTheme.colorScheme.primary
                 )
-
-                if (!source.isBuiltIn) {
-                    IconButton(onClick = onRemove) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_lab_delete),
-                            contentDescription = "Remove source",
-                            tint = MaterialTheme.colorScheme.error
-                        )
-                    }
-                }
-            }
-
-            if (source.isBuiltIn && source.enabled &&
-                (monochromeSessionState is MonochromeSessionState.NeedsVerification ||
-                    monochromeSessionState is MonochromeSessionState.Failed ||
-                    showVerificationChallenge)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End
-                ) {
-                    FilledTonalButton(
-                        onClick = onRequestVerify,
-                        shape = RoundedCornerShape(14.dp)
-                    ) {
-                        Text(if (showVerificationChallenge) "Cancel" else "Verify Session")
-                    }
-                }
-            }
-
-            if (source.isBuiltIn && source.enabled && showVerificationChallenge) {
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainer
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(12.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = "Complete the quick check below to unlock Monochrome FLAC streaming.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        MonochromeChallengeWebView(onTokenReceived = onChallengeToken)
-                    }
-                }
-            }
-        }
-    }
-}
-
-@SuppressLint("SetJavaScriptEnabled")
-@Composable
-private fun MonochromeChallengeWebView(
-    onTokenReceived: (String) -> Unit
-) {
-    var webViewRef by remember { mutableStateOf<WebView?>(null) }
-    var isLoading by remember { mutableStateOf(true) }
-    var challengeError by remember { mutableStateOf<String?>(null) }
-
-    DisposableEffect(Unit) {
-        onDispose {
-            webViewRef?.let { wv ->
-                runCatching {
-                    wv.removeJavascriptInterface(MonochromeSessionManager.JS_BRIDGE_NAME)
-                    wv.stopLoading()
-                    wv.loadUrl("about:blank")
-                    wv.destroy()
-                }
-            }
-            webViewRef = null
-        }
-    }
-
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(84.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            AndroidView(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(84.dp),
-                factory = { ctx ->
-                    WebView(ctx).apply {
-                        webViewRef = this
-                        setBackgroundColor(android.graphics.Color.TRANSPARENT)
-                        runCatching {
-                            val cm = CookieManager.getInstance()
-                            cm.setAcceptCookie(true)
-                            cm.setAcceptThirdPartyCookies(this, true)
-                        }
-                        settings.apply {
-                            javaScriptEnabled = true
-                            domStorageEnabled = true
-                            databaseEnabled = true
-                            javaScriptCanOpenWindowsAutomatically = true
-                        }
-                        webViewClient = object : WebViewClient() {
-                            override fun shouldInterceptRequest(
-                                view: WebView?,
-                                request: WebResourceRequest?
-                            ): WebResourceResponse? {
-                                if (request?.isForMainFrame == true &&
-                                    request.url?.toString() == MonochromeSessionManager.CHALLENGE_PAGE_URL
-                                ) {
-                                    return MonochromeSessionManager.createChallengeWebResourceResponse(interactive = true)
-                                }
-                                return super.shouldInterceptRequest(view, request)
-                            }
-                        }
-                        addJavascriptInterface(
-                            MonochromeChallengeBridge { state, token ->
-                                post {
-                                    when (state) {
-                                        "ready", "interactive", "idle" -> {
-                                            isLoading = false
-                                            challengeError = null
-                                        }
-                                        "done" -> {
-                                            isLoading = false
-                                            if (token.isNotBlank()) {
-                                                onTokenReceived(token)
-                                            }
-                                        }
-                                        "error" -> {
-                                            isLoading = false
-                                            challengeError = token.ifBlank { "Challenge failed to load" }
-                                        }
-                                    }
-                                }
-                            },
-                            MonochromeSessionManager.JS_BRIDGE_NAME
-                        )
-                        loadUrl(MonochromeSessionManager.CHALLENGE_PAGE_URL)
-                    }
-                }
             )
-            if (isLoading) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(22.dp),
-                    strokeWidth = 2.5.dp,
-                    color = MaterialTheme.colorScheme.primary
+
+            IconButton(onClick = onRemove) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_lab_delete),
+                    contentDescription = "Remove source",
+                    tint = MaterialTheme.colorScheme.error
                 )
             }
-        }
-
-        challengeError?.let { err ->
-            Text(
-                text = "Verification error ($err). Tap Cancel and try again.",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.error
-            )
         }
     }
 }
