@@ -78,6 +78,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.RectangleShape
+import com.saurav.pixelmusic.ui.liquidglass.LocalGlassEffectConfig
+import com.saurav.pixelmusic.ui.liquidglass.frostedSheetGlass
+import com.saurav.pixelmusic.ui.liquidglass.isGlassAllowed
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -1048,6 +1052,7 @@ private fun LyricStagePlayPausePill(
         label = "lyricPlayCorner"
     )
     val pillShape = RoundedCornerShape(cornerRadius)
+    val useFrostedGlass = LocalGlassEffectConfig.current.globalEnabled && isGlassAllowed()
 
     Box(
         modifier = modifier
@@ -1079,10 +1084,21 @@ private fun LyricStagePlayPausePill(
                 )
                 clip = true
             }
-            .drawBehind {
-                val t = morphTracker.evaluate(expansionFractionProvider()).sizeT.coerceIn(0f, 1f)
-                drawRect(lerpColor(miniContainerColor, containerColor, t))
-            }
+            .then(
+                if (useFrostedGlass) {
+                    val t = morphTracker.evaluate(expansionFractionProvider()).sizeT.coerceIn(0f, 1f)
+                    Modifier.frostedSheetGlass(
+                        shape = RectangleShape,
+                        containerColor = lerpColor(miniContainerColor, containerColor, t),
+                        frozen = { false },
+                    )
+                } else {
+                    Modifier.drawBehind {
+                        val t = morphTracker.evaluate(expansionFractionProvider()).sizeT.coerceIn(0f, 1f)
+                        drawRect(lerpColor(miniContainerColor, containerColor, t))
+                    }
+                }
+            )
             .expressiveTapColorWave(
                 waveColor = contentColor.copy(alpha = 0.18f),
                 shape = pillShape
@@ -1218,6 +1234,7 @@ private fun LyricStageCookieSkipButton(
         animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing),
         label = "cookieSkipPressScale"
     )
+    val useFrostedGlass = LocalGlassEffectConfig.current.globalEnabled && isGlassAllowed()
 
     Box(
         modifier = Modifier
@@ -1250,10 +1267,21 @@ private fun LyricStageCookieSkipButton(
                 this.shape = if (s.sizeT < 0.22f) CircleShape else shape
                 clip = true
             }
-            .drawBehind {
-                val t = morphTracker.evaluate(expansionFractionProvider()).sizeT.coerceIn(0f, 1f)
-                drawRect(lerpColor(miniContainerColor, containerColor, t))
-            },
+            .then(
+                if (useFrostedGlass) {
+                    val t = morphTracker.evaluate(expansionFractionProvider()).sizeT.coerceIn(0f, 1f)
+                    Modifier.frostedSheetGlass(
+                        shape = RectangleShape,
+                        containerColor = lerpColor(miniContainerColor, containerColor, t),
+                        frozen = { false },
+                    )
+                } else {
+                    Modifier.drawBehind {
+                        val t = morphTracker.evaluate(expansionFractionProvider()).sizeT.coerceIn(0f, 1f)
+                        drawRect(lerpColor(miniContainerColor, containerColor, t))
+                    }
+                }
+            ),
         contentAlignment = Alignment.Center
     ) {
         val iconVector = ImageVector.vectorResource(iconRes)

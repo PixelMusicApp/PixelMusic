@@ -78,6 +78,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import com.saurav.pixelmusic.ui.liquidglass.LocalGlassEffectConfig
+import com.saurav.pixelmusic.ui.liquidglass.frostedSheetGlass
+import com.saurav.pixelmusic.ui.liquidglass.isGlassAllowed
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.ColorScheme
@@ -693,14 +696,28 @@ fun QueueBottomSheet(
             }
         }
 
+    val useFrostedGlass = LocalGlassEffectConfig.current.globalEnabled && isGlassAllowed()
+
     Surface(
         modifier = modifier,
         shape = shape,
-        tonalElevation = tonalElevation,
-        color = colors.surfaceContainer,
+        tonalElevation = if (useFrostedGlass) 0.dp else tonalElevation,
+        color = if (useFrostedGlass) Color.Transparent else colors.surfaceContainer,
     ) {
         Box(
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier
+                .fillMaxSize()
+                .then(
+                    if (useFrostedGlass) {
+                        Modifier.frostedSheetGlass(
+                            shape = shape,
+                            containerColor = colors.surfaceContainer,
+                            frozen = { false },
+                        )
+                    } else {
+                        Modifier
+                    }
+                )
         ) {
             Column {
                 val headerTopPadding = WindowInsets.statusBars
@@ -760,7 +777,11 @@ fun QueueBottomSheet(
                                 .scrollMotionBlur(listState)
                                 .clip(shape = queueListShape)
                                 .background(
-                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    color = if (useFrostedGlass) {
+                                        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.32f)
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceContainerHigh
+                                    },
                                     shape = queueListShape
                                 )
                                 .then(
@@ -1440,14 +1461,28 @@ private fun QueueControlsToolbar(
         cornerRadiusBL = 50.dp,
         smoothnessAsPercentBL = 60
     )
+    val useFrostedToolbar = LocalGlassEffectConfig.current.globalEnabled && isGlassAllowed()
+    val toolbarContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest
     Surface(
         modifier = modifier.fillMaxHeight(),
         shape = toolbarShape,
-        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+        color = if (useFrostedToolbar) Color.Transparent else toolbarContainerColor,
         shadowElevation = 0.dp
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            modifier = Modifier
+                .then(
+                    if (useFrostedToolbar) {
+                        Modifier.frostedSheetGlass(
+                            shape = toolbarShape,
+                            containerColor = toolbarContainerColor,
+                            frozen = { false },
+                        )
+                    } else {
+                        Modifier
+                    }
+                )
+                .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center
         ) {

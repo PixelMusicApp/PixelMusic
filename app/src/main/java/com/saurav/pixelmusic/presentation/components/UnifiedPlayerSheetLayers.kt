@@ -58,11 +58,15 @@ import com.saurav.pixelmusic.presentation.viewmodel.PlayerViewModel
 import com.saurav.pixelmusic.presentation.viewmodel.StablePlayerState
 import com.saurav.pixelmusic.ui.liquidglass.GlassComponent
 import com.saurav.pixelmusic.ui.liquidglass.LocalGlassEffectConfig
+import com.saurav.pixelmusic.ui.liquidglass.LocalPlayerSheetBackdrop
+import com.saurav.pixelmusic.ui.liquidglass.backdrop.backdrops.LayerBackdrop
+import com.saurav.pixelmusic.ui.liquidglass.backdrop.backdrops.layerBackdrop
 import com.saurav.pixelmusic.ui.liquidglass.isGlassAllowed
 
 @OptIn(UnstableApi::class)
 @Composable
 internal fun BoxScope.UnifiedPlayerMiniAndFullLayers(
+    playerSheetBackdrop: LayerBackdrop? = null,
     currentSong: Song?,
     miniPlayerScheme: ColorScheme?,
     overallSheetTopCornerRadiusProvider: () -> Dp,
@@ -161,8 +165,12 @@ internal fun BoxScope.UnifiedPlayerMiniAndFullLayers(
         }
 
         if (shouldRenderFullPlayer) {
+            val capturePlayerBackdrop = playerSheetBackdrop != null &&
+                LocalGlassEffectConfig.current.globalEnabled &&
+                isGlassAllowed()
             CompositionLocalProvider(
-                LocalMaterialTheme provides albumColorScheme
+                LocalMaterialTheme provides albumColorScheme,
+                LocalPlayerSheetBackdrop provides if (capturePlayerBackdrop) playerSheetBackdrop else null
             ) {
                 val fullPlayerZIndex by remember {
                     derivedStateOf {
@@ -187,6 +195,13 @@ internal fun BoxScope.UnifiedPlayerMiniAndFullLayers(
                         .wrapContentHeight(align = Alignment.Top, unbounded = true)
                         .height(containerHeight)
                         .zIndex(fullPlayerZIndex)
+                        .then(
+                            if (capturePlayerBackdrop && playerSheetBackdrop != null) {
+                                Modifier.layerBackdrop(playerSheetBackdrop)
+                            } else {
+                                Modifier
+                            }
+                        )
                         .graphicsLayer {
                             val f = playerContentExpansionFraction.value
                             val hidden = f <= 0.004f
