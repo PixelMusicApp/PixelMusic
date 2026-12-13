@@ -94,6 +94,14 @@ jobs:
                   print(f"  {dur:>10}  {task}")
           PY
 
+      - name: Upload R8 Mapping File
+        uses: actions/upload-artifact@v4
+        with:
+          name: mapping-test-build-${{ env.NEXT_NUM }}
+          path: app/build/outputs/mapping/ytmRelease/mapping.txt
+          retention-days: 14
+          if-no-files-found: warn
+
       - name: Prepare Release Notes
         run: |
           if [ -f changelog.txt ]; then
