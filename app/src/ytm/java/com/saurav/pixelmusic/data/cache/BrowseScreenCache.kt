@@ -32,7 +32,9 @@ import java.util.concurrent.ConcurrentHashMap
  */
 object BrowseScreenCache {
 
-    private const val CACHE_DIR_NAME = "browse_screen_cache"
+    // v2: v1 files were written before YouTube$* keep rules, with obfuscated field names;
+    // reading them crashes, so start a fresh directory.
+    private const val CACHE_DIR_NAME = "browse_screen_cache_v2"
 
     private val gson: Gson by lazy {
         GsonBuilder()
