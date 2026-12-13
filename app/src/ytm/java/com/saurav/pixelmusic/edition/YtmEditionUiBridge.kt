@@ -27,8 +27,15 @@ import com.saurav.pixelmusic.presentation.components.FavoriteArtistReleasesSecti
 import com.saurav.pixelmusic.presentation.components.MusicRecognitionOverlay
 import com.saurav.pixelmusic.presentation.components.QuickPicksSection
 import com.saurav.pixelmusic.presentation.components.player.PixelJamSheet
+import com.saurav.pixelmusic.presentation.components.ScreenWrapper
 import com.saurav.pixelmusic.presentation.navigation.Screen
+import com.saurav.pixelmusic.presentation.navigation.enterTransition
+import com.saurav.pixelmusic.presentation.navigation.exitTransition
+import com.saurav.pixelmusic.presentation.navigation.mainRootEnterTransition
+import com.saurav.pixelmusic.presentation.navigation.mainRootExitTransition
 import com.saurav.pixelmusic.presentation.navigation.navigateSafely
+import com.saurav.pixelmusic.presentation.navigation.popEnterTransition
+import com.saurav.pixelmusic.presentation.navigation.popExitTransition
 import com.saurav.pixelmusic.presentation.screens.AccountsScreen
 import com.saurav.pixelmusic.presentation.screens.AdvancedTokenLoginDialog
 import com.saurav.pixelmusic.presentation.screens.youtube.AuthViewModel
@@ -76,32 +83,88 @@ class YtmEditionUiBridge @Inject constructor(
         paddingValues: PaddingValues
     ) {
         with(builder) {
-            composable(Screen.Explore.route) {
-                ExploreScreen(
-                    navController = navController,
-                    playerViewModel = playerViewModel,
-                    paddingValuesParent = paddingValues
-                )
+            composable(
+                Screen.Explore.route,
+                enterTransition = {
+                    mainRootEnterTransition(
+                        fromRoute = initialState.destination.route,
+                        toRoute = targetState.destination.route,
+                        fallback = enterTransition()
+                    )
+                },
+                exitTransition = {
+                    mainRootExitTransition(
+                        fromRoute = initialState.destination.route,
+                        toRoute = targetState.destination.route,
+                        fallback = exitTransition()
+                    )
+                },
+                popEnterTransition = {
+                    mainRootEnterTransition(
+                        fromRoute = initialState.destination.route,
+                        toRoute = targetState.destination.route,
+                        fallback = popEnterTransition()
+                    )
+                },
+                popExitTransition = {
+                    mainRootExitTransition(
+                        fromRoute = initialState.destination.route,
+                        toRoute = targetState.destination.route,
+                        fallback = popExitTransition()
+                    )
+                },
+            ) {
+                ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
+                    ExploreScreen(
+                        navController = navController,
+                        playerViewModel = playerViewModel,
+                        paddingValuesParent = paddingValues
+                    )
+                }
             }
-            composable(Screen.Charts.route) {
-                ChartsScreen(
-                    navController = navController,
-                    playerViewModel = playerViewModel,
-                    onBackClick = { navController.popBackStack() }
-                )
+            composable(
+                Screen.Charts.route,
+                enterTransition = { enterTransition() },
+                exitTransition = { exitTransition() },
+                popEnterTransition = { popEnterTransition() },
+                popExitTransition = { popExitTransition() }
+            ) {
+                ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
+                    ChartsScreen(
+                        navController = navController,
+                        playerViewModel = playerViewModel,
+                        onBackClick = { navController.popBackStack() }
+                    )
+                }
             }
-            composable(Screen.NewReleases.route) {
-                NewReleasesScreen(
-                    navController = navController,
-                    playerViewModel = playerViewModel,
-                    onBackClick = { navController.popBackStack() }
-                )
+            composable(
+                Screen.NewReleases.route,
+                enterTransition = { enterTransition() },
+                exitTransition = { exitTransition() },
+                popEnterTransition = { popEnterTransition() },
+                popExitTransition = { popExitTransition() }
+            ) {
+                ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
+                    NewReleasesScreen(
+                        navController = navController,
+                        playerViewModel = playerViewModel,
+                        onBackClick = { navController.popBackStack() }
+                    )
+                }
             }
-            composable(Screen.MoodsAndGenres.route) {
-                MoodsAndGenresScreen(
-                    navController = navController,
-                    onBackClick = { navController.popBackStack() }
-                )
+            composable(
+                Screen.MoodsAndGenres.route,
+                enterTransition = { enterTransition() },
+                exitTransition = { exitTransition() },
+                popEnterTransition = { popEnterTransition() },
+                popExitTransition = { popExitTransition() }
+            ) {
+                ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
+                    MoodsAndGenresScreen(
+                        navController = navController,
+                        onBackClick = { navController.popBackStack() }
+                    )
+                }
             }
             composable(
                 route = Screen.MoodDetail.route,
@@ -116,19 +179,25 @@ class YtmEditionUiBridge @Inject constructor(
                         nullable = true
                         defaultValue = null
                     }
-                )
+                ),
+                enterTransition = { enterTransition() },
+                exitTransition = { exitTransition() },
+                popEnterTransition = { popEnterTransition() },
+                popExitTransition = { popExitTransition() }
             ) { backStackEntry ->
                 val title = backStackEntry.arguments?.getString("title").orEmpty()
                 val browseId = backStackEntry.arguments?.getString("browseId") ?: "FEmusic_moods_and_genre_category"
                 val params = backStackEntry.arguments?.getString("params")?.takeIf { it.isNotBlank() }
-                MoodDetailScreen(
-                    title = title,
-                    browseId = browseId,
-                    params = params,
-                    navController = navController,
-                    playerViewModel = playerViewModel,
-                    onBackClick = { navController.popBackStack() }
-                )
+                ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
+                    MoodDetailScreen(
+                        title = title,
+                        browseId = browseId,
+                        params = params,
+                        navController = navController,
+                        playerViewModel = playerViewModel,
+                        onBackClick = { navController.popBackStack() }
+                    )
+                }
             }
             composable(
                 route = Screen.Podcasts.route,
@@ -155,37 +224,77 @@ class YtmEditionUiBridge @Inject constructor(
                     onBackClick = { navController.popBackStack() }
                 )
             }
-            composable(Screen.QuickPicksAll.route) {
-                QuickPicksAllScreen(
-                    playerViewModel = playerViewModel,
-                    navController = navController
-                )
+            composable(
+                Screen.QuickPicksAll.route,
+                enterTransition = { enterTransition() },
+                exitTransition = { exitTransition() },
+                popEnterTransition = { popEnterTransition() },
+                popExitTransition = { popExitTransition() }
+            ) {
+                ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
+                    QuickPicksAllScreen(
+                        playerViewModel = playerViewModel,
+                        navController = navController
+                    )
+                }
             }
-            composable(Screen.Accounts.route) {
-                AccountsScreen(
-                    onBackClick = { navController.popBackStack() },
-                    onOpenYoutubeAuth = {
-                        navController.navigateSafely(Screen.YoutubeAuth.createRoute(addAccount = true))
-                    },
-                    onOpenLastfmSettings = {
-                        navController.navigateSafely(Screen.SettingsCategory.createRoute(com.saurav.pixelmusic.presentation.model.SettingsCategory.LASTFM.id))
-                    }
-                )
+            composable(
+                Screen.Accounts.route,
+                enterTransition = { enterTransition() },
+                exitTransition = { exitTransition() },
+                popEnterTransition = { popEnterTransition() },
+                popExitTransition = { popExitTransition() }
+            ) {
+                ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
+                    AccountsScreen(
+                        onBackClick = { navController.popBackStack() },
+                        onOpenYoutubeAuth = {
+                            navController.navigateSafely(Screen.YoutubeAuth.createRoute(addAccount = true))
+                        },
+                        onOpenLastfmSettings = {
+                            navController.navigateSafely(Screen.SettingsCategory.createRoute(com.saurav.pixelmusic.presentation.model.SettingsCategory.LASTFM.id))
+                        }
+                    )
+                }
             }
-            composable(Screen.SmartMix.route) {
-                SmartMixScreen(
-                    navController = navController,
-                    playerViewModel = playerViewModel
-                )
+            composable(
+                Screen.SmartMix.route,
+                enterTransition = { enterTransition() },
+                exitTransition = { exitTransition() },
+                popEnterTransition = { popEnterTransition() },
+                popExitTransition = { popExitTransition() }
+            ) {
+                ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
+                    SmartMixScreen(
+                        navController = navController,
+                        playerViewModel = playerViewModel
+                    )
+                }
             }
-            composable(Screen.YtmMix.route) {
-                YtmMixScreen(
-                    navController = navController,
-                    playerViewModel = playerViewModel
-                )
+            composable(
+                Screen.YtmMix.route,
+                enterTransition = { enterTransition() },
+                exitTransition = { exitTransition() },
+                popEnterTransition = { popEnterTransition() },
+                popExitTransition = { popExitTransition() }
+            ) {
+                ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
+                    YtmMixScreen(
+                        navController = navController,
+                        playerViewModel = playerViewModel
+                    )
+                }
             }
-            composable(Screen.PixelJamSettings.route) {
-                PixelJamSettingsScreen(navController = navController)
+            composable(
+                Screen.PixelJamSettings.route,
+                enterTransition = { enterTransition() },
+                exitTransition = { exitTransition() },
+                popEnterTransition = { popEnterTransition() },
+                popExitTransition = { popExitTransition() }
+            ) {
+                ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
+                    PixelJamSettingsScreen(navController = navController)
+                }
             }
 
             composable(
