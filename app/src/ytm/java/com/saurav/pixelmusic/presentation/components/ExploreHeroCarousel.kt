@@ -1,6 +1,9 @@
 package com.saurav.pixelmusic.presentation.components
 
 import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Rect
 import android.os.Build
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.CubicBezierEasing
@@ -72,9 +75,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
 import androidx.lifecycle.repeatOnLifecycle
 import coil.Coil
+import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import coil.size.Size as CoilSize
+import coil.transform.Transformation
 import com.saurav.pixelmusic.R
 import com.saurav.pixelmusic.data.remote.youtube.upgradeThumbnailUrlToHighQuality
 import com.saurav.pixelmusic.ui.theme.GoogleSansRounded
@@ -82,6 +89,7 @@ import kotlinx.coroutines.delay
 import saurav.shru.pixelmusic.innertube.models.AlbumItem
 import kotlin.math.abs
 import kotlin.math.hypot
+import kotlin.math.roundToInt
 
 // Motion & optical tuning created for PixelMusic Explore Hero
 private const val HeroHeightFraction = 0.60f
@@ -131,7 +139,9 @@ fun ExploreHeroCarousel(
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
     val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-    val heroHeight = (configuration.screenHeightDp * if (isLandscape) LandscapeHeroHeightFraction else HeroHeightFraction).dp
+    val heroHeightDp = configuration.screenHeightDp * if (isLandscape) LandscapeHeroHeightFraction else HeroHeightFraction
+    val heroHeight = heroHeightDp.dp
+    val heroAspectRatio = (configuration.screenWidthDp / heroHeightDp.coerceAtLeast(1f)).coerceIn(0.4f, 3.0f)
     val colorScheme = MaterialTheme.colorScheme
     val pageBackgroundColor = colorScheme.background
     val isLightTheme = pageBackgroundColor.luminance() > 0.5f
@@ -144,6 +154,8 @@ fun ExploreHeroCarousel(
 
     val dragging by pagerState.interactionSource.collectIsDraggedAsState()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val lifecycleState by lifecycle.currentStateAsState()
+    val isHeroActive = lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
 
     // Auto-advance every 5.5s; pauses while dragging, backgrounded, or scrolled past 8% of hero.
     if (!isSingleItem) {
@@ -214,6 +226,8 @@ fun ExploreHeroCarousel(
                     pageOffset = { pagerState.offsetOf(page) },
                     wipeCurve = { wipeCurve },
                     blurEnabled = blurSupported,
+                    isHeroActive = isHeroActive,
+                    heroAspectRatio = heroAspectRatio,
                     isLightTheme = isLightTheme,
                     pageBackgroundColor = pageBackgroundColor,
                     onOpenAlbum = {
@@ -282,6 +296,8 @@ private fun ExploreHeroPage(
     pageOffset: () -> Float,
     wipeCurve: () -> Float,
     blurEnabled: Boolean,
+    isHeroActive: Boolean,
+    heroAspectRatio: Float,
     isLightTheme: Boolean,
     pageBackgroundColor: Color,
     onOpenAlbum: () -> Unit,
@@ -311,12 +327,13 @@ private fun ExploreHeroPage(
         pageOffset = pageOffset,
         curve = wipeCurve,
         blurEnabled = blurEnabled,
+        isActive = isHeroActive,
     ) {
-        // Full-bleed artwork + progressive top/bottom fade blur overlay (zero GraphicsLayer.record nesting)
+        // Full-bleed artwork + Coil-cached progressive top/bottom fade blur overlay (zero nested RenderEffects)
         ExploreHeroMedia(
             imageUrl = hqThumb,
             contentDescription = album.title,
-            edgeBlur = blurEnabled,
+            heroAspectRatio = heroAspectRatio,
             isLightTheme = isLightTheme,
             onClick = onOpenAlbum,
             modifier = Modifier.exploreHeroMediaDrift(pageOffset),
@@ -409,6 +426,7 @@ private fun ExploreHeroFeatheredWipe(
     pageOffset: () -> Float,
     curve: () -> Float,
     blurEnabled: Boolean,
+    isActive: Boolean,
     modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit,
 ) {
@@ -418,17 +436,29 @@ private fun ExploreHeroFeatheredWipe(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .clipToBounds()
             .graphicsLayer {
                 val d = pageOffset()
                 val a = abs(d)
-                // Stack adjacent pages directly on top of each other so there is never a hard vertical seam
+                // Stack adjacent pages directly on top of each other BEFORE clipping so there is never a hard vertical seam
                 translationX = -d * size.width
-                alpha = if (a >= PageWipeHidden) 0f else 1f
+                alpha = when {
+                    !isActive -> if (a >= 0.5f) 0f else 1f
+                    a >= PageWipeHidden -> 0f
+                    else -> 1f
+                }
+            }
+            .clipToBounds()
+            .graphicsLayer {
+                if (!isActive) {
+                    compositingStrategy = CompositingStrategy.Auto
+                    renderEffect = null
+                    return@graphicsLayer
+                }
+                val a = abs(pageOffset())
                 val moving = a in PageWipeSettled..PageWipeHidden
                 compositingStrategy = if (moving) CompositingStrategy.Offscreen else CompositingStrategy.Auto
-                val r = if (moving && blurPx > 0f) (a * blurPx).coerceAtLeast(0f) else 0f
-                renderEffect = if (r > 0.5f && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val r = if (moving && blurPx > 0f) (a * blurPx).roundToInt().toFloat() else 0f
+                renderEffect = if (r >= 1f && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                     BlurEffect(r, r, TileMode.Clamp)
                 } else {
                     null
@@ -436,6 +466,7 @@ private fun ExploreHeroFeatheredWipe(
             }
             .drawWithContent {
                 drawContent()
+                if (!isActive) return@drawWithContent
                 if (!edge.update(pageOffset(), size, curve(), blurPx)) return@drawWithContent
                 if (edge.outer <= 1f) return@drawWithContent
                 val center = Offset(edge.centerX, edge.centerY)
@@ -504,11 +535,24 @@ private fun heroFeatherStops(start: Float, inside: Color, outside: Color): Array
 private fun ExploreHeroMedia(
     imageUrl: String?,
     contentDescription: String,
-    edgeBlur: Boolean,
+    heroAspectRatio: Float,
     isLightTheme: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
+    val aspectBucket = (heroAspectRatio * 20f).roundToInt() / 20f
+    val edgeBlurRequest = remember(imageUrl, isLightTheme, aspectBucket) {
+        if (imageUrl.isNullOrBlank()) null
+        else ImageRequest.Builder(context)
+            .data(imageUrl)
+            .size(256)
+            .transformations(HeroEdgeBlurTransformation(isLightTheme, aspectBucket))
+            .crossfade(260)
+            .allowHardware(false)
+            .build()
+    }
+
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -523,53 +567,147 @@ private fun ExploreHeroMedia(
             modifier = Modifier.fillMaxSize(),
         )
 
-        // Single pixel-aligned progressive top & bottom blur overlay (zero GraphicsLayer.record nesting)
-        if (edgeBlur && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val blurRadiusPx = with(LocalDensity.current) { 28.dp.toPx() }
-            val blurMask = remember(isLightTheme) {
-                if (isLightTheme) {
-                    Brush.verticalGradient(
-                        0.00f to Color.Black.copy(alpha = 0.80f),
-                        0.22f to Color.Transparent,
-                        0.48f to Color.Transparent,
-                        0.72f to Color.Black.copy(alpha = 0.90f),
-                        1.00f to Color.Black,
-                    )
-                } else {
-                    Brush.verticalGradient(
-                        0.00f to Color.Black.copy(alpha = 0.85f),
-                        0.24f to Color.Transparent,
-                        0.52f to Color.Transparent,
-                        0.76f to Color.Black.copy(alpha = 0.88f),
-                        1.00f to Color.Black,
-                    )
-                }
-            }
+        // Coil-cached progressive top & bottom blur overlay (zero live Offscreen/RenderEffect layers,
+        // preventing Android 15/16 HWUI RenderThread deadlocks during rounded screen transitions).
+        if (edgeBlurRequest != null) {
+            AsyncImage(
+                model = edgeBlurRequest,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+    }
+}
 
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        compositingStrategy = CompositingStrategy.Offscreen
-                    }
-                    .drawWithContent {
-                        drawContent()
-                        drawRect(brush = blurMask, blendMode = BlendMode.DstIn)
-                    },
-            ) {
-                SmartImage(
-                    crossfadeDurationMillis = 260,
-                    model = imageUrl,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            if (blurRadiusPx > 0.5f) {
-                                renderEffect = BlurEffect(blurRadiusPx, blurRadiusPx, TileMode.Clamp)
-                            }
-                        },
-                )
+/**
+ * Off-main-thread 2-pass separable box blur + progressive top/bottom alpha fade cached by Coil.
+ * Eliminates nested live GPU RenderEffect + Offscreen layers inside the Explore hero pager.
+ */
+private class HeroEdgeBlurTransformation(
+    private val isLightTheme: Boolean,
+    private val targetAspect: Float,
+) : Transformation {
+    override val cacheKey: String = "hero_edge_blur_${isLightTheme}_$targetAspect"
+
+    override suspend fun transform(input: Bitmap, size: CoilSize): Bitmap {
+        val srcW = input.width.coerceAtLeast(1)
+        val srcH = input.height.coerceAtLeast(1)
+        val srcAspect = srcW.toFloat() / srcH.toFloat()
+
+        // Center-crop to match the hero container aspect ratio so vertical alpha stops align accurately.
+        val cropRect = if (srcAspect > targetAspect) {
+            val cropW = (srcH * targetAspect).roundToInt().coerceIn(1, srcW)
+            val left = (srcW - cropW) / 2
+            Rect(left, 0, left + cropW, srcH)
+        } else {
+            val cropH = (srcW / targetAspect).roundToInt().coerceIn(1, srcH)
+            val top = (srcH - cropH) / 2
+            Rect(0, top, srcW, top + cropH)
+        }
+
+        val maxDim = 220
+        val outW: Int
+        val outH: Int
+        if (targetAspect >= 1f) {
+            outW = maxDim
+            outH = (maxDim / targetAspect).roundToInt().coerceAtLeast(32)
+        } else {
+            outH = maxDim
+            outW = (maxDim * targetAspect).roundToInt().coerceAtLeast(32)
+        }
+
+        val bmp = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
+        Canvas(bmp).drawBitmap(input, cropRect, Rect(0, 0, outW, outH), null)
+
+        val pixels = IntArray(outW * outH)
+        val temp = IntArray(outW * outH)
+        bmp.getPixels(pixels, 0, outW, 0, 0, outW, outH)
+
+        val radius = 12
+        repeat(2) {
+            boxBlurHorizontal(pixels, temp, outW, outH, radius)
+            boxBlurVertical(temp, pixels, outW, outH, radius)
+        }
+
+        val denom = (outH - 1).coerceAtLeast(1).toFloat()
+        for (y in 0 until outH) {
+            val alpha = (edgeMaskAlpha(y / denom, isLightTheme) * 255f).roundToInt().coerceIn(0, 255)
+            val rowOffset = y * outW
+            for (x in 0 until outW) {
+                pixels[rowOffset + x] = (alpha shl 24) or (pixels[rowOffset + x] and 0x00FFFFFF)
+            }
+        }
+
+        bmp.setPixels(pixels, 0, outW, 0, 0, outW, outH)
+        return bmp
+    }
+
+    private fun edgeMaskAlpha(t: Float, light: Boolean): Float = if (light) {
+        when {
+            t <= 0.22f -> 0.80f * (1f - t / 0.22f)
+            t <= 0.48f -> 0f
+            t <= 0.72f -> 0.90f * ((t - 0.48f) / 0.24f)
+            else -> 0.90f + 0.10f * ((t - 0.72f) / 0.28f)
+        }
+    } else {
+        when {
+            t <= 0.24f -> 0.85f * (1f - t / 0.24f)
+            t <= 0.52f -> 0f
+            t <= 0.76f -> 0.88f * ((t - 0.52f) / 0.24f)
+            else -> 0.88f + 0.12f * ((t - 0.76f) / 0.24f)
+        }
+    }
+
+    private fun boxBlurHorizontal(src: IntArray, dst: IntArray, w: Int, h: Int, r: Int) {
+        val window = r * 2 + 1
+        for (y in 0 until h) {
+            val rowOffset = y * w
+            var rSum = 0
+            var gSum = 0
+            var bSum = 0
+            for (i in -r..r) {
+                val px = src[rowOffset + i.coerceIn(0, w - 1)]
+                rSum += (px ushr 16) and 0xFF
+                gSum += (px ushr 8) and 0xFF
+                bSum += px and 0xFF
+            }
+            for (x in 0 until w) {
+                dst[rowOffset + x] = (0xFF shl 24) or
+                    ((rSum / window) shl 16) or
+                    ((gSum / window) shl 8) or
+                    (bSum / window)
+                val addPx = src[rowOffset + (x + r + 1).coerceAtMost(w - 1)]
+                val subPx = src[rowOffset + (x - r).coerceAtLeast(0)]
+                rSum += ((addPx ushr 16) and 0xFF) - ((subPx ushr 16) and 0xFF)
+                gSum += ((addPx ushr 8) and 0xFF) - ((subPx ushr 8) and 0xFF)
+                bSum += (addPx and 0xFF) - (subPx and 0xFF)
+            }
+        }
+    }
+
+    private fun boxBlurVertical(src: IntArray, dst: IntArray, w: Int, h: Int, r: Int) {
+        val window = r * 2 + 1
+        for (x in 0 until w) {
+            var rSum = 0
+            var gSum = 0
+            var bSum = 0
+            for (i in -r..r) {
+                val px = src[i.coerceIn(0, h - 1) * w + x]
+                rSum += (px ushr 16) and 0xFF
+                gSum += (px ushr 8) and 0xFF
+                bSum += px and 0xFF
+            }
+            for (y in 0 until h) {
+                dst[y * w + x] = (0xFF shl 24) or
+                    ((rSum / window) shl 16) or
+                    ((gSum / window) shl 8) or
+                    (bSum / window)
+                val addPx = src[(y + r + 1).coerceAtMost(h - 1) * w + x]
+                val subPx = src[(y - r).coerceAtLeast(0) * w + x]
+                rSum += ((addPx ushr 16) and 0xFF) - ((subPx ushr 16) and 0xFF)
+                gSum += ((addPx ushr 8) and 0xFF) - ((subPx ushr 8) and 0xFF)
+                bSum += (addPx and 0xFF) - (subPx and 0xFF)
             }
         }
     }
