@@ -307,7 +307,7 @@ fun ExploreScreen(
             maxItems = 24
         )
     }
-    val context = LocalContext.current
+    val context = androidx.compose.ui.platform.LocalContext.current
     var ytHistorySongs by remember {
         mutableStateOf(com.saurav.pixelmusic.data.cache.YtmHistoryCache.peekSongs())
     }
