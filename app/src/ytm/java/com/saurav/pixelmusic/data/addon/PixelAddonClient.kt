@@ -1117,7 +1117,7 @@ class PixelAddonClient @Inject constructor(
     private fun resolveAbsoluteUrl(rootUrl: String, candidate: String): String {
         // Some add-on dashboards copy URLs as Markdown links. Normalize that
         // presentation wrapper before resolving relative paths.
-        val cleaned = Regex("""^\\[([^\\]]+)\\]\\((https?://[^)]+)\\)$""")
+        val cleaned = Regex("""^\[([^\]]+)\]\((https?://[^)]+)\)$""")
             .matchEntire(candidate.trim())
             ?.groupValues?.get(2)
             ?: candidate.trim().removePrefix("<").removeSuffix(">")
