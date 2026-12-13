@@ -991,7 +991,7 @@ class PixelAddonClient @Inject constructor(
             val reqBuilder = Request.Builder()
                 .url(url)
                 .header("Range", "bytes=0-127")
-                .header("User-Agent", USER_AGENT)
+                .header("User-Agent", headers["User-Agent"] ?: PIXELMUSIC_USER_AGENT)
                 .get()
             headers.forEach { (k, v) -> reqBuilder.header(k, v) }
 
