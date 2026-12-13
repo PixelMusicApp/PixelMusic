@@ -38,7 +38,7 @@ class PixelAddonClient @Inject constructor(
 ) {
     companion object {
         private const val TAG = "PixelAddonClient"
-        private const val USER_AGENT = "PixelMusic/4.5 (Android)"
+        private const val USER_AGENT = "LastWave-Player"
         private const val MONOCHROME_SOURCE_ID = "monochrome-tracks"
         private const val MONOCHROME_API_ROOT = "https://apiv2.monochrome.st"
         private const val STREAM_CACHE_TTL_MS = 30 * 60 * 1000L
