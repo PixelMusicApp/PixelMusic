@@ -12,6 +12,8 @@ import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.annotation.Keep
@@ -31,6 +33,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
+import java.io.ByteArrayInputStream
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
@@ -60,14 +63,9 @@ class MonochromeChallengeBridge(
  * Manages the Cloudflare Turnstile-backed playback session required by Monochrome's
  * audio backends (`apiv2.monochrome.st` / `tracks.monochrome.st`).
  *
- * Strategy for seamless playback:
- * 1. Reuses a persisted session token until 30 minutes before expiry.
- * 2. Renders Cloudflare Turnstile directly on the `https://monochrome.st/` origin in a short-lived
- *    headless WebView (`appearance: interaction-only`) so verification succeeds silently in the
- *    background with zero user interaction.
- * 3. If Cloudflare requests an interactive tap, fails fast (without stalling playback) and exposes
- *    [MonochromeSessionState.NeedsVerification] so the user can complete a visible widget once in
- *    Add-on Sources.
+ * Uses a real `https://monochrome.st/challenge` HTTPS navigation intercepted locally to serve the
+ * Turnstile harness with the device's genuine WebView User-Agent (avoiding UA/Client-Hints
+ * mismatches and synthetic `loadDataWithBaseURL` origins that cause Turnstile to stall).
  */
 @Singleton
 class MonochromeSessionManager @Inject constructor(
@@ -79,7 +77,7 @@ class MonochromeSessionManager @Inject constructor(
         private const val KEY_SESSION = "session"
         private const val KEY_EXPIRES = "expires"
 
-        const val CHALLENGE_BASE_URL = "https://monochrome.st/"
+        const val CHALLENGE_PAGE_URL = "https://monochrome.st/challenge"
         const val TURNSTILE_SITE_KEY = "0x4AAAAAAGmew3RJQYpSCpQZ"
         const val JS_BRIDGE_NAME = "MonochromeBridge"
         const val MONOCHROME_USER_AGENT =
@@ -87,9 +85,21 @@ class MonochromeSessionManager @Inject constructor(
 
         private const val SESSION_ENDPOINT = "https://apiv2.monochrome.st/session"
         private const val RENEW_MARGIN_SECS = 30L * 60L
-        private const val SILENT_CHALLENGE_TIMEOUT_MS = 12_000L
+        private const val SILENT_CHALLENGE_TIMEOUT_MS = 15_000L
         private const val SILENT_FAILURE_COOLDOWN_MS = 60_000L
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
+
+        fun createChallengeWebResourceResponse(interactive: Boolean): WebResourceResponse {
+            val bytes = buildTurnstileHtml(interactive).toByteArray(Charsets.UTF_8)
+            return WebResourceResponse(
+                "text/html",
+                "utf-8",
+                200,
+                "OK",
+                mapOf("Cache-Control" to "no-store"),
+                ByteArrayInputStream(bytes)
+            )
+        }
 
         fun buildTurnstileHtml(interactive: Boolean): String {
             val appearance = if (interactive) "always" else "interaction-only"
@@ -99,6 +109,7 @@ class MonochromeSessionManager @Inject constructor(
                   <head>
                     <meta charset="utf-8" />
                     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+                    <title>Monochrome Verification</title>
                     <style>
                       html, body {
                         margin: 0;
@@ -178,6 +189,13 @@ class MonochromeSessionManager @Inject constructor(
 
     private val prefs: SharedPreferences by lazy {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    }
+
+    private val effectiveUserAgent: String by lazy {
+        runCatching { WebSettings.getDefaultUserAgent(context) }
+            .getOrNull()
+            ?.takeIf { it.isNotBlank() }
+            ?: MONOCHROME_USER_AGENT
     }
 
     private val httpClient: OkHttpClient by lazy {
@@ -305,7 +323,7 @@ class MonochromeSessionManager @Inject constructor(
                 .header("Accept", "application/json")
                 .header("Origin", "https://monochrome.st")
                 .header("Referer", "https://monochrome.st/")
-                .header("User-Agent", MONOCHROME_USER_AGENT)
+                .header("User-Agent", effectiveUserAgent)
                 .post(payload.toRequestBody(JSON_MEDIA_TYPE))
                 .build()
 
@@ -375,11 +393,13 @@ class MonochromeSessionManager @Inject constructor(
                     }
 
                     created.setBackgroundColor(Color.TRANSPARENT)
+                    created.layout(0, 0, 360, 120)
+                    created.onResume()
                     created.settings.apply {
                         javaScriptEnabled = true
                         domStorageEnabled = true
                         databaseEnabled = true
-                        userAgentString = MONOCHROME_USER_AGENT
+                        javaScriptCanOpenWindowsAutomatically = true
                     }
 
                     val bridge = MonochromeChallengeBridge { state, token ->
@@ -407,6 +427,18 @@ class MonochromeSessionManager @Inject constructor(
                         }
                     }
                     created.webViewClient = object : WebViewClient() {
+                        override fun shouldInterceptRequest(
+                            view: WebView?,
+                            request: WebResourceRequest?
+                        ): WebResourceResponse? {
+                            if (request?.isForMainFrame == true &&
+                                request.url?.toString() == CHALLENGE_PAGE_URL
+                            ) {
+                                return createChallengeWebResourceResponse(interactive = false)
+                            }
+                            return super.shouldInterceptRequest(view, request)
+                        }
+
                         override fun onReceivedError(
                             view: WebView?,
                             request: WebResourceRequest?,
@@ -426,13 +458,7 @@ class MonochromeSessionManager @Inject constructor(
                         }
                     }
 
-                    created.loadDataWithBaseURL(
-                        CHALLENGE_BASE_URL,
-                        buildTurnstileHtml(interactive = false),
-                        "text/html",
-                        "utf-8",
-                        null
-                    )
+                    created.loadUrl(CHALLENGE_PAGE_URL)
                 }
             }
         } ?: ChallengeOutcome.Error("Timed out")
