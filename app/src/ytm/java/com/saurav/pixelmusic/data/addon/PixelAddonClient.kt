@@ -207,7 +207,9 @@ class PixelAddonClient @Inject constructor(
                 if (id.isBlank()) error("Manifest missing required 'id' field")
 
                 val resources = parseResources(json.optJSONArray("resources"))
-                    .ifEmpty { listOf("search", "stream") }
+                if (!resources.containsAll(listOf("search", "stream"))) {
+                    error("Manifest must declare both 'search' and 'stream' resources")
+                }
                 val defaultSettings = parseManifestSettings(json.optJSONArray("settings"))
 
                 AddonManifest(
@@ -409,6 +411,12 @@ class PixelAddonClient @Inject constructor(
         if (source.id == MONOCHROME_SOURCE_ID) return searchMonochromeTracks(source, query)
         val params = LinkedHashMap<String, String>(source.defaultSettings).apply {
             put("q", query)
+            // LastWave's public add-on contract expects an explicit Atmos preference.
+            // Atmos is opt-in; ordinary stereo/lossless lookups must send "none".
+            putIfAbsent(
+                "atmos",
+                if (get("quality").equals("atmos", ignoreCase = true)) "auto" else "none"
+            )
         }
         val searchUrl = buildEndpointUrl(
             rootUrl = source.rootUrl,
@@ -474,9 +482,12 @@ class PixelAddonClient @Inject constructor(
                     val format = item.optString("format").trim().takeIf { it.isNotBlank() }
                         ?: item.optString("codec").trim().takeIf { it.isNotBlank() }
                     val isrc = item.optString("isrc").trim().takeIf { it.isNotBlank() }
-                    val rawInlineUrl = item.optString("streamURL").trim().takeIf { it.isNotBlank() }
-                        ?: item.optString("streamUrl").trim().takeIf { it.isNotBlank() }
-                        ?: item.optString("url").trim().takeIf { it.isNotBlank() }
+                    val rawInlineUrl = firstNonBlank(
+                        item,
+                        item,
+                        "streamURL", "streamUrl", "url", "dataUrl", "directUrl",
+                        "downloadUrl", "mediaUrl", "audioUrl"
+                    )
                     val inlineUrl = rawInlineUrl?.let { resolveAbsoluteUrl(source.rootUrl, it) }
 
                     add(
@@ -614,6 +625,10 @@ class PixelAddonClient @Inject constructor(
         if (!params.containsKey("quality")) {
             params["quality"] = "lossless"
         }
+        params.putIfAbsent(
+            "atmos",
+            if (params["quality"].equals("atmos", ignoreCase = true)) "auto" else "none"
+        )
         val streamUrl = buildEndpointUrl(
             rootUrl = source.rootUrl,
             extraPathSegments = listOf("stream", trackId),
@@ -634,7 +649,9 @@ class PixelAddonClient @Inject constructor(
             val rootJson = JSONObject(body)
             if (rootJson.optString("error").trim().isNotBlank() &&
                 !rootJson.has("url") && !rootJson.has("streamURL") &&
-                !rootJson.has("streamUrl") && !rootJson.has("stream") &&
+                !rootJson.has("streamUrl") && !rootJson.has("directUrl") &&
+                !rootJson.has("dataUrl") && !rootJson.has("downloadUrl") &&
+                !rootJson.has("mediaUrl") && !rootJson.has("stream") &&
                 !rootJson.has("streams") && !rootJson.has("data")
             ) {
                 return null
@@ -830,8 +847,15 @@ class PixelAddonClient @Inject constructor(
             }
         }
 
+        // Accept every direct-source alias documented by LastWave, including
+        // nested data objects handled by extractStreamPayloads().
         val rawDirectUrl = btsDirectUrl
-            ?: firstNonBlank(json, rootFallback, "url", "streamURL", "streamUrl", "audioUrl", "href")
+            ?: firstNonBlank(
+                json,
+                rootFallback,
+                "url", "dataUrl", "directUrl", "streamURL", "streamUrl",
+                "downloadUrl", "mediaUrl", "audioUrl", "href"
+            )
         val directUrl = rawDirectUrl?.let { resolveAbsoluteUrl(source.rootUrl, it) }
 
         if (directUrl != null && (directUrl.startsWith("http://", ignoreCase = true) || directUrl.startsWith("https://", ignoreCase = true))) {
@@ -1091,13 +1115,19 @@ class PixelAddonClient @Inject constructor(
     }
 
     private fun resolveAbsoluteUrl(rootUrl: String, candidate: String): String {
-        if (candidate.startsWith("http://", ignoreCase = true) ||
-            candidate.startsWith("https://", ignoreCase = true)
+        // Some add-on dashboards copy URLs as Markdown links. Normalize that
+        // presentation wrapper before resolving relative paths.
+        val cleaned = Regex("""^\\[([^\\]]+)\\]\\((https?://[^)]+)\\)$""")
+            .matchEntire(candidate.trim())
+            ?.groupValues?.get(2)
+            ?: candidate.trim().removePrefix("<").removeSuffix(">")
+        if (cleaned.startsWith("http://", ignoreCase = true) ||
+            cleaned.startsWith("https://", ignoreCase = true)
         ) {
-            return candidate
+            return cleaned
         }
         val base = (if (rootUrl.endsWith("/")) rootUrl else "$rootUrl/").toHttpUrlOrNull()
-        return base?.resolve(candidate)?.toString() ?: candidate
+        return base?.resolve(cleaned)?.toString() ?: cleaned
     }
 
     private fun writeDashManifestFile(
@@ -1294,12 +1324,14 @@ class PixelAddonClient @Inject constructor(
                         }
                     }
                 }
-                val chosen = if (key.equals("quality", ignoreCase = true) && optionValues.isNotEmpty()) {
+                // The manifest's explicit default is authoritative. Only infer a
+                // preferred value when the provider omitted one.
+                val chosen = defaultVal ?: if (key.equals("quality", ignoreCase = true) && optionValues.isNotEmpty()) {
                     PREFERRED_QUALITY_VALUES.firstNotNullOfOrNull { pref ->
                         optionValues.firstOrNull { it.equals(pref, ignoreCase = true) }
-                    } ?: defaultVal ?: optionValues.first()
+                    } ?: optionValues.first()
                 } else {
-                    defaultVal ?: optionValues.firstOrNull()
+                    optionValues.firstOrNull()
                 }
                 if (!chosen.isNullOrBlank()) {
                     put(key, chosen)
