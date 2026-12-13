@@ -837,7 +837,7 @@ private fun mainRootDirection(
     return if (toIndex > fromIndex) MainRootDirection.FORWARD else MainRootDirection.BACKWARD
 }
 
-private fun mainRootEnterTransition(
+internal fun mainRootEnterTransition(
     fromRoute: String?,
     toRoute: String?,
     fallback: EnterTransition
@@ -865,7 +865,7 @@ private fun mainRootEnterTransition(
     null -> fallback
 }
 
-private fun mainRootExitTransition(
+internal fun mainRootExitTransition(
     fromRoute: String?,
     toRoute: String?,
     fallback: ExitTransition

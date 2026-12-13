@@ -2,19 +2,23 @@ package com.saurav.pixelmusic.presentation.components
 
 import androidx.annotation.OptIn
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -61,18 +65,26 @@ fun ScreenWrapper(
 
     val depthEasing = remember { CubicBezierEasing(0.25f, 0.1f, 0.25f, 1.0f) }
 
-    // Subtle dim overlay on the receding background page.
-    // Read inside the draw phase only so animating the scrim never triggers recomposition.
+    // Subtle dim overlay and rounded corner recession on the background page when a new screen opens.
     val targetDim = if (shouldRunDepthEffects && isUnderneath) 0.28f else 0f
     val dimAlphaState = animateFloatAsState(
         targetValue = targetDim,
         animationSpec = tween(durationMillis = 420, easing = depthEasing),
         label = "dimAlpha"
     )
+    val cornerRadius by animateDpAsState(
+        targetValue = if (shouldRunDepthEffects && isUnderneath) 28.dp else 0.dp,
+        animationSpec = tween(durationMillis = 360, easing = depthEasing),
+        label = "recedeCornerRadius"
+    )
 
     Box(
         modifier = modifier
             .fillMaxSize()
+            .then(
+                if (cornerRadius > 0.dp) Modifier.clip(RoundedCornerShape(cornerRadius))
+                else Modifier
+            )
             .background(MaterialTheme.colorScheme.background)
     ) {
         content()

@@ -40,13 +40,18 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
@@ -54,6 +59,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
@@ -75,13 +81,14 @@ import com.saurav.pixelmusic.ui.theme.GoogleSansRounded
 import kotlinx.coroutines.delay
 import saurav.shru.pixelmusic.innertube.models.AlbumItem
 import kotlin.math.abs
+import kotlin.math.hypot
 
 // Motion & optical tuning created for PixelMusic Explore Hero
 private const val HeroHeightFraction = 0.60f
 private const val LandscapeHeroHeightFraction = 0.82f
 
 private val HeroSlideEasing = CubicBezierEasing(0.32f, 0f, 0.15f, 1f)
-private const val HeroSlideMillis = 950
+private const val HeroSlideMillis = 1150
 private const val HeroAdvanceMillis = 5500L
 private const val HeroPauseScrollThreshold = 0.08f
 
@@ -90,16 +97,25 @@ private val HeroDarkPillFill = Color.White.copy(alpha = 0.82f)
 private val HeroDarkPillContent = Color(0xFF1C1C1C)
 private val HeroDarkLabelColor = Color.White.copy(alpha = 0.78f)
 
-private const val PageMediaTravel = 0.16f
-private const val PageTextTravel = 0.36f
+private const val PageMediaTravel = 0.18f
+private const val PageTextTravel = 0.42f
+private const val PageWipeFeather = 0.55f
+private const val PageWipeTrail = 0.25f
+private val PageSwitchBlur = 20.dp
+private const val PageWipeCurveReach = 0.6f
+private const val PageWipeFlat = 0.04f
+private const val PageWipeSettled = 0.001f
+private const val PageWipeHidden = 0.999f
+
+private val FeatherEase = floatArrayOf(0f, 0.104f, 0.352f, 0.648f, 0.896f, 1f)
 
 /**
  * Full-bleed edge-to-edge New Releases hero carousel created for PixelMusic's Explore screen.
  *
  * Extends behind the status bar and floating Explore header, with progressive top & bottom
- * fade blur, smooth parallax transitions, and adaptive Light/Dark Mode scrims & typography.
- * Uses hardware-safe RenderEffect masking without nested GraphicsLayer recordings so screen
- * transitions remain deadlock-free on Android 15/16 HWUI.
+ * fade blur, a dreamy blurry curved wipe transition (without nested GraphicsLayer recordings
+ * so screen transitions stay deadlock-free on Android 15/16 HWUI), and adaptive Light/Dark
+ * Mode scrims and typography.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -145,7 +161,7 @@ fun ExploreHeroCarousel(
             }
         }
 
-        // Prefetch the next album cover so page changes never reveal an unloaded frame.
+        // Prefetch the next album cover so wipes never reveal an unloaded frame.
         LaunchedEffect(pagerState.currentPage, albums) {
             val nextAlbum = albums[(pagerState.currentPage + 1).mod(albums.size)]
             val nextUrl = upgradeThumbnailUrlToHighQuality(nextAlbum.thumbnail) ?: nextAlbum.thumbnail
@@ -158,6 +174,20 @@ fun ExploreHeroCarousel(
             }
         }
     }
+
+    // User swipe bows the wipe edge; auto-advance sweeps straight.
+    var userSwipe by remember { mutableStateOf(false) }
+    LaunchedEffect(dragging) { if (dragging) userSwipe = true }
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.isScrollInProgress }.collect { inProgress ->
+            if (!inProgress) userSwipe = false
+        }
+    }
+    val wipeCurve by animateFloatAsState(
+        targetValue = if (userSwipe) 1f else 0f,
+        animationSpec = tween(260),
+        label = "exploreHeroWipeCurve",
+    )
 
     val blurSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
@@ -182,6 +212,7 @@ fun ExploreHeroCarousel(
                 ExploreHeroPage(
                     album = album,
                     pageOffset = { pagerState.offsetOf(page) },
+                    wipeCurve = { wipeCurve },
                     blurEnabled = blurSupported,
                     isLightTheme = isLightTheme,
                     pageBackgroundColor = pageBackgroundColor,
@@ -249,6 +280,7 @@ private fun PagerState.offsetOf(page: Int): Float =
 private fun ExploreHeroPage(
     album: AlbumItem,
     pageOffset: () -> Float,
+    wipeCurve: () -> Float,
     blurEnabled: Boolean,
     isLightTheme: Boolean,
     pageBackgroundColor: Color,
@@ -275,16 +307,12 @@ private fun ExploreHeroPage(
     val pillFillColor = if (isLightTheme) colorScheme.primary else HeroDarkPillFill
     val pillContentColor = if (isLightTheme) colorScheme.onPrimary else HeroDarkPillContent
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .clipToBounds()
-            .graphicsLayer {
-                val d = abs(pageOffset()).coerceIn(0f, 1f)
-                alpha = (1f - d * 0.35f).coerceIn(0f, 1f)
-            },
+    ExploreHeroFeatheredWipe(
+        pageOffset = pageOffset,
+        curve = wipeCurve,
+        blurEnabled = blurEnabled,
     ) {
-        // Full-bleed artwork + progressive top/bottom fade blur overlay (no GraphicsLayer.record nesting)
+        // Full-bleed artwork + progressive top/bottom fade blur overlay (zero GraphicsLayer.record nesting)
         ExploreHeroMedia(
             imageUrl = hqThumb,
             contentDescription = album.title,
@@ -366,6 +394,109 @@ private fun ExploreHeroPage(
                 )
             }
         }
+    }
+}
+
+/**
+ * Stacked in-place feathered blurry wipe transition created for PixelMusic.
+ *
+ * Uses direct Offscreen RenderEffect + radial DstOut masking with zero nested
+ * GraphicsLayer.record() calls, giving the dreamy blurry morph between covers
+ * without HWUI RenderNode deadlocks during navigation transitions.
+ */
+@Composable
+private fun ExploreHeroFeatheredWipe(
+    pageOffset: () -> Float,
+    curve: () -> Float,
+    blurEnabled: Boolean,
+    modifier: Modifier = Modifier,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val blurPx = if (blurEnabled) with(LocalDensity.current) { PageSwitchBlur.toPx() } else 0f
+    val edge = remember { HeroWipeEdge() }
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .clipToBounds()
+            .graphicsLayer {
+                val d = pageOffset()
+                val a = abs(d)
+                // Stack adjacent pages directly on top of each other so there is never a hard vertical seam
+                translationX = -d * size.width
+                alpha = if (a >= PageWipeHidden) 0f else 1f
+                val moving = a in PageWipeSettled..PageWipeHidden
+                compositingStrategy = if (moving) CompositingStrategy.Offscreen else CompositingStrategy.Auto
+                val r = if (moving && blurPx > 0f) (a * blurPx).coerceAtLeast(0f) else 0f
+                renderEffect = if (r > 0.5f && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    BlurEffect(r, r, TileMode.Clamp)
+                } else {
+                    null
+                }
+            }
+            .drawWithContent {
+                drawContent()
+                if (!edge.update(pageOffset(), size, curve(), blurPx)) return@drawWithContent
+                if (edge.outer <= 1f) return@drawWithContent
+                val center = Offset(edge.centerX, edge.centerY)
+                val startFraction = (edge.inner / edge.outer).coerceIn(0f, 0.999f)
+                val stops = if (edge.incoming) {
+                    heroFeatherStops(startFraction, inside = Color.Transparent, outside = Color.Black)
+                } else {
+                    heroFeatherStops(startFraction, inside = Color.Black, outside = Color.Transparent)
+                }
+                drawRect(
+                    brush = Brush.radialGradient(
+                        *stops,
+                        center = center,
+                        radius = edge.outer,
+                        tileMode = TileMode.Clamp,
+                    ),
+                    blendMode = BlendMode.DstOut,
+                )
+            },
+        content = content,
+    )
+}
+
+private class HeroWipeEdge {
+    var incoming = false
+    var centerX = 0f
+    var centerY = 0f
+    var inner = 0f
+    var outer = 0f
+
+    fun update(d: Float, size: Size, curve: Float, blurPx: Float): Boolean {
+        val a = abs(d)
+        if (a < PageWipeSettled || a >= PageWipeHidden) return false
+        val w = size.width
+        if (w <= 0f || size.height <= 0f) return false
+        val feather = w * PageWipeFeather
+        val progress = if (d > 0f) 1f - d else -d
+        val off = w * PageWipeCurveReach / curve.coerceIn(PageWipeFlat, 1f)
+        centerX = w + off
+        centerY = size.height / 2f
+        val from = off - feather
+        val to = hypot(centerX, centerY)
+        val r = from + (to - from) * progress
+        incoming = d > 0f
+        if (incoming) {
+            inner = r.coerceAtLeast(0f)
+            outer = (r + feather).coerceAtLeast(1f)
+        } else {
+            inner = (r - feather * PageWipeTrail).coerceAtLeast(0f)
+            outer = (inner + feather).coerceAtLeast(1f)
+        }
+        val erases = if (incoming) inner < to else outer > off
+        return erases || (a * blurPx) > 0.5f
+    }
+}
+
+private fun heroFeatherStops(start: Float, inside: Color, outside: Color): Array<Pair<Float, Color>> {
+    val s = start.coerceIn(0f, 0.999f)
+    return Array(FeatherEase.size) { i ->
+        val t = i / (FeatherEase.size - 1f)
+        (s + (1f - s) * t) to lerp(inside, outside, FeatherEase[i])
     }
 }
 
