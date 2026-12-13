@@ -2523,6 +2523,7 @@ fun FullPlayerContent(
                 }
             }
         }
+        }
     }
 
     if (com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
