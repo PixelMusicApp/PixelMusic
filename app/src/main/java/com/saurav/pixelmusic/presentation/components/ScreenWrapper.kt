@@ -15,9 +15,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -72,7 +72,7 @@ fun ScreenWrapper(
         animationSpec = tween(durationMillis = 420, easing = depthEasing),
         label = "dimAlpha"
     )
-    val cornerRadius by animateDpAsState(
+    val cornerRadiusState = animateDpAsState(
         targetValue = if (shouldRunDepthEffects && isUnderneath) 28.dp else 0.dp,
         animationSpec = tween(durationMillis = 360, easing = depthEasing),
         label = "recedeCornerRadius"
@@ -81,10 +81,15 @@ fun ScreenWrapper(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .then(
-                if (cornerRadius > 0.dp) Modifier.clip(RoundedCornerShape(cornerRadius))
-                else Modifier
-            )
+            .graphicsLayer {
+                val radius = cornerRadiusState.value
+                if (radius > 0.5.dp) {
+                    shape = RoundedCornerShape(radius)
+                    clip = true
+                } else {
+                    clip = false
+                }
+            }
             .background(MaterialTheme.colorScheme.background)
     ) {
         content()
