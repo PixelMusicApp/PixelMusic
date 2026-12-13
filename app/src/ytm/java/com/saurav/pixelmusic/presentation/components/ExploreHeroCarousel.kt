@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -41,31 +40,21 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TileMode
-import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.layer.GraphicsLayer
-import androidx.compose.ui.graphics.layer.drawLayer
-import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -86,42 +75,31 @@ import com.saurav.pixelmusic.ui.theme.GoogleSansRounded
 import kotlinx.coroutines.delay
 import saurav.shru.pixelmusic.innertube.models.AlbumItem
 import kotlin.math.abs
-import kotlin.math.hypot
-import kotlin.math.min
-import kotlin.math.sqrt
 
 // Motion & optical tuning created for PixelMusic Explore Hero
 private const val HeroHeightFraction = 0.60f
 private const val LandscapeHeroHeightFraction = 0.82f
 
 private val HeroSlideEasing = CubicBezierEasing(0.32f, 0f, 0.15f, 1f)
-private const val HeroSlideMillis = 1150
+private const val HeroSlideMillis = 950
 private const val HeroAdvanceMillis = 5500L
 private const val HeroPauseScrollThreshold = 0.08f
 
-private const val HeroDimAlpha = 0.36f
-private val HeroPillFill = Color.White.copy(alpha = 0.72f)
-private val HeroPillContent = Color(0xFF222222)
-private val HeroLabelColor = Color.White.copy(alpha = 0.74f)
+private const val HeroDarkDimAlpha = 0.28f
+private val HeroDarkPillFill = Color.White.copy(alpha = 0.82f)
+private val HeroDarkPillContent = Color(0xFF1C1C1C)
+private val HeroDarkLabelColor = Color.White.copy(alpha = 0.78f)
 
-private const val PageMediaTravel = 0.18f
-private const val PageTextTravel = 0.42f
-private const val PageWipeFeather = 0.55f
-private const val PageWipeTrail = 0.25f
-private val PageSwitchBlur = 18.dp
-private const val PageWipeCurveReach = 0.6f
-private const val PageWipeFlat = 0.04f
-private const val PageWipeSettled = 0.001f
-private const val PageWipeHidden = 0.999f
-
-private val FeatherEase = floatArrayOf(0f, 0.104f, 0.352f, 0.648f, 0.896f, 1f)
+private const val PageMediaTravel = 0.16f
+private const val PageTextTravel = 0.36f
 
 /**
  * Full-bleed edge-to-edge New Releases hero carousel created for PixelMusic's Explore screen.
  *
  * Extends behind the status bar and floating Explore header, with progressive top & bottom
- * fade blur bands, feathered curved wipe transitions, parallax media & text drift, and a
- * seamless bottom fade into the page background.
+ * fade blur, smooth parallax transitions, and adaptive Light/Dark Mode scrims & typography.
+ * Uses hardware-safe RenderEffect masking without nested GraphicsLayer recordings so screen
+ * transitions remain deadlock-free on Android 15/16 HWUI.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -140,6 +118,7 @@ fun ExploreHeroCarousel(
     val heroHeight = (configuration.screenHeightDp * if (isLandscape) LandscapeHeroHeightFraction else HeroHeightFraction).dp
     val colorScheme = MaterialTheme.colorScheme
     val pageBackgroundColor = colorScheme.background
+    val isLightTheme = pageBackgroundColor.luminance() > 0.5f
 
     val isSingleItem = albums.size == 1
     val pagerState = rememberPagerState(
@@ -166,7 +145,7 @@ fun ExploreHeroCarousel(
             }
         }
 
-        // Prefetch the next album cover so wipes never reveal an unloaded frame.
+        // Prefetch the next album cover so page changes never reveal an unloaded frame.
         LaunchedEffect(pagerState.currentPage, albums) {
             val nextAlbum = albums[(pagerState.currentPage + 1).mod(albums.size)]
             val nextUrl = upgradeThumbnailUrlToHighQuality(nextAlbum.thumbnail) ?: nextAlbum.thumbnail
@@ -179,20 +158,6 @@ fun ExploreHeroCarousel(
             }
         }
     }
-
-    // User swipe bows the wipe edge; auto-advance sweeps straight.
-    var userSwipe by remember { mutableStateOf(false) }
-    LaunchedEffect(dragging) { if (dragging) userSwipe = true }
-    LaunchedEffect(pagerState) {
-        snapshotFlow { pagerState.isScrollInProgress }.collect { inProgress ->
-            if (!inProgress) userSwipe = false
-        }
-    }
-    val wipeCurve by animateFloatAsState(
-        targetValue = if (userSwipe) 1f else 0f,
-        animationSpec = tween(260),
-        label = "exploreHeroWipeCurve",
-    )
 
     val blurSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
@@ -217,10 +182,14 @@ fun ExploreHeroCarousel(
                 ExploreHeroPage(
                     album = album,
                     pageOffset = { pagerState.offsetOf(page) },
-                    wipeCurve = { wipeCurve },
                     blurEnabled = blurSupported,
+                    isLightTheme = isLightTheme,
                     pageBackgroundColor = pageBackgroundColor,
-                    onOpenAlbum = { onAlbumClick(album) },
+                    onOpenAlbum = {
+                        if (album.browseId.isNotBlank()) {
+                            onAlbumClick(album)
+                        }
+                    },
                 )
             }
         }
@@ -280,11 +249,12 @@ private fun PagerState.offsetOf(page: Int): Float =
 private fun ExploreHeroPage(
     album: AlbumItem,
     pageOffset: () -> Float,
-    wipeCurve: () -> Float,
     blurEnabled: Boolean,
+    isLightTheme: Boolean,
     pageBackgroundColor: Color,
     onOpenAlbum: () -> Unit,
 ) {
+    val colorScheme = MaterialTheme.colorScheme
     val hqThumb = remember(album.thumbnail) {
         upgradeThumbnailUrlToHighQuality(album.thumbnail) ?: album.thumbnail
     }
@@ -295,24 +265,42 @@ private fun ExploreHeroPage(
         if (album.year != null) "Featured Release • ${album.year}" else "Featured Release"
     }
 
-    ExploreHeroPageWipe(
-        pageOffset = pageOffset,
-        curve = wipeCurve,
-        blurEnabled = blurEnabled,
+    val eyebrowColor = if (isLightTheme) colorScheme.primary else HeroDarkLabelColor
+    val titleColor = if (isLightTheme) colorScheme.onBackground else Color.White
+    val artistColor = if (isLightTheme) {
+        colorScheme.onBackground.copy(alpha = 0.78f)
+    } else {
+        Color.White.copy(alpha = 0.86f)
+    }
+    val pillFillColor = if (isLightTheme) colorScheme.primary else HeroDarkPillFill
+    val pillContentColor = if (isLightTheme) colorScheme.onPrimary else HeroDarkPillContent
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .clipToBounds()
+            .graphicsLayer {
+                val d = abs(pageOffset()).coerceIn(0f, 1f)
+                alpha = (1f - d * 0.35f).coerceIn(0f, 1f)
+            },
     ) {
-        // Full-bleed artwork + progressive top/bottom blur bands
+        // Full-bleed artwork + progressive top/bottom fade blur overlay (no GraphicsLayer.record nesting)
         ExploreHeroMedia(
             imageUrl = hqThumb,
             contentDescription = album.title,
             edgeBlur = blurEnabled,
+            isLightTheme = isLightTheme,
             onClick = onOpenAlbum,
             modifier = Modifier.exploreHeroMediaDrift(pageOffset),
         )
 
-        // Layered vertical dim + bottom seamless fade into page background
-        ExploreHeroScrims(pageBackgroundColor = pageBackgroundColor)
+        // Adaptive Light/Dark vertical scrim & seamless bottom melt into page background
+        ExploreHeroScrims(
+            isLightTheme = isLightTheme,
+            pageBackgroundColor = pageBackgroundColor,
+        )
 
-        // Bottom-left editorial title, artist, and frosted light Play pill
+        // Bottom-left editorial title, artist, and adaptive Play pill
         Box(
             modifier = Modifier
                 .matchParentSize()
@@ -322,14 +310,14 @@ private fun ExploreHeroPage(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .fillMaxWidth()
-                    .padding(start = 20.dp, end = 20.dp, bottom = 54.dp),
+                    .padding(start = 20.dp, end = 20.dp, bottom = 26.dp),
             ) {
                 Text(
                     text = labelText,
                     fontFamily = GoogleSansRounded,
                     fontWeight = FontWeight.SemiBold,
                     style = MaterialTheme.typography.labelMedium,
-                    color = HeroLabelColor,
+                    color = eyebrowColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -351,7 +339,7 @@ private fun ExploreHeroPage(
                             fontSize = 26.sp,
                             lineHeight = 31.sp,
                         ),
-                        color = Color.White,
+                        color = titleColor,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -364,14 +352,18 @@ private fun ExploreHeroPage(
                     fontFamily = GoogleSansRounded,
                     fontWeight = FontWeight.Medium,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = Color.White.copy(alpha = 0.86f),
+                    color = artistColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                ExploreHeroPlayPill(onClick = onOpenAlbum)
+                ExploreHeroPlayPill(
+                    containerColor = pillFillColor,
+                    contentColor = pillContentColor,
+                    onClick = onOpenAlbum,
+                )
             }
         }
     }
@@ -382,113 +374,80 @@ private fun ExploreHeroMedia(
     imageUrl: String?,
     contentDescription: String,
     edgeBlur: Boolean,
+    isLightTheme: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val mediaLayer = rememberGraphicsLayer()
-
-    Box(modifier = modifier.fillMaxSize()) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .clickable(onClick = onClick)
-                .then(
-                    if (edgeBlur) {
-                        Modifier.drawWithContent {
-                            mediaLayer.record { this@drawWithContent.drawContent() }
-                            drawLayer(mediaLayer)
-                        }
-                    } else {
-                        Modifier
-                    }
-                ),
-        ) {
-            SmartImage(
-                crossfadeDurationMillis = 260,
-                model = imageUrl,
-                contentDescription = contentDescription,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
-
-        // Progressive edge fade blur bands: top (behind floating header) and bottom (behind title & pill)
-        if (edgeBlur && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            ExploreHeroBlurBand(
-                mediaLayer = mediaLayer,
-                atTop = true,
-                heightFraction = 0.44f,
-                blurRadiusDp = 22f,
-            )
-            ExploreHeroBlurBand(
-                mediaLayer = mediaLayer,
-                atTop = false,
-                heightFraction = 0.50f,
-                blurRadiusDp = 30f,
-            )
-        }
-    }
-}
-
-@Composable
-private fun BoxScope.ExploreHeroBlurBand(
-    mediaLayer: GraphicsLayer,
-    atTop: Boolean,
-    heightFraction: Float,
-    blurRadiusDp: Float,
-) {
-    val blurRadiusPx = with(LocalDensity.current) { blurRadiusDp.dp.toPx() }
-    val mask = remember(atTop) {
-        if (atTop) {
-            Brush.verticalGradient(
-                0f to Color.Black,
-                0.35f to Color.Black.copy(alpha = 0.85f),
-                1f to Color.Transparent,
-            )
-        } else {
-            Brush.verticalGradient(
-                0f to Color.Transparent,
-                0.55f to Color.Black.copy(alpha = 0.85f),
-                1f to Color.Black,
-            )
-        }
-    }
-
-    // Outer layer applies the smooth gradient alpha mask (DstIn); inner layer draws the blurred media copy.
     Box(
-        modifier = Modifier
-            .align(if (atTop) Alignment.TopCenter else Alignment.BottomCenter)
-            .fillMaxWidth()
-            .fillMaxHeight(heightFraction)
-            .graphicsLayer {
-                compositingStrategy = CompositingStrategy.Offscreen
-            }
-            .drawWithContent {
-                drawContent()
-                drawRect(brush = mask, blendMode = BlendMode.DstIn)
-            },
+        modifier = modifier
+            .fillMaxSize()
+            .clickable(onClick = onClick),
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && blurRadiusPx > 0.5f) {
-                        renderEffect = BlurEffect(blurRadiusPx, blurRadiusPx, TileMode.Clamp)
-                    }
-                }
-                .drawWithContent {
-                    val layerH = mediaLayer.size.height.toFloat()
-                    if (layerH > 0f) {
-                        val dy = if (atTop) 0f else size.height - layerH
-                        translate(top = dy) { drawLayer(mediaLayer) }
-                    }
-                },
+        // Sharp primary hero artwork
+        SmartImage(
+            crossfadeDurationMillis = 260,
+            model = imageUrl,
+            contentDescription = contentDescription,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize(),
         )
+
+        // Single pixel-aligned progressive top & bottom blur overlay (zero GraphicsLayer.record nesting)
+        if (edgeBlur && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val blurRadiusPx = with(LocalDensity.current) { 28.dp.toPx() }
+            val blurMask = remember(isLightTheme) {
+                if (isLightTheme) {
+                    Brush.verticalGradient(
+                        0.00f to Color.Black.copy(alpha = 0.80f),
+                        0.22f to Color.Transparent,
+                        0.48f to Color.Transparent,
+                        0.72f to Color.Black.copy(alpha = 0.90f),
+                        1.00f to Color.Black,
+                    )
+                } else {
+                    Brush.verticalGradient(
+                        0.00f to Color.Black.copy(alpha = 0.85f),
+                        0.24f to Color.Transparent,
+                        0.52f to Color.Transparent,
+                        0.76f to Color.Black.copy(alpha = 0.88f),
+                        1.00f to Color.Black,
+                    )
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        compositingStrategy = CompositingStrategy.Offscreen
+                    }
+                    .drawWithContent {
+                        drawContent()
+                        drawRect(brush = blurMask, blendMode = BlendMode.DstIn)
+                    },
+            ) {
+                SmartImage(
+                    crossfadeDurationMillis = 260,
+                    model = imageUrl,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            if (blurRadiusPx > 0.5f) {
+                                renderEffect = BlurEffect(blurRadiusPx, blurRadiusPx, TileMode.Clamp)
+                            }
+                        },
+                )
+            }
+        }
     }
 }
 
 @Composable
 private fun ExploreHeroPlayPill(
+    containerColor: Color,
+    contentColor: Color,
     onClick: () -> Unit,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
@@ -505,9 +464,9 @@ private fun ExploreHeroPlayPill(
                 scaleX = scale
                 scaleY = scale
             }
-            .height(35.dp)
+            .height(36.dp)
             .clip(RoundedCornerShape(50))
-            .background(HeroPillFill)
+            .background(containerColor)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -520,7 +479,7 @@ private fun ExploreHeroPlayPill(
         Icon(
             painter = painterResource(R.drawable.rounded_play_arrow_filled_24),
             contentDescription = null,
-            tint = HeroPillContent,
+            tint = contentColor,
             modifier = Modifier.size(18.dp),
         )
         Text(
@@ -528,214 +487,76 @@ private fun ExploreHeroPlayPill(
             fontFamily = GoogleSansRounded,
             fontWeight = FontWeight.Bold,
             style = MaterialTheme.typography.labelLarge,
-            color = HeroPillContent,
+            color = contentColor,
         )
     }
 }
 
 @Composable
 private fun BoxScope.ExploreHeroScrims(
+    isLightTheme: Boolean,
     pageBackgroundColor: Color,
 ) {
     Box(
         modifier = Modifier
             .matchParentSize()
             .drawWithCache {
-                val topEnd = 0.44f
-                val bottomStart = 0.48f
-                val bottomEnd = 0.96f
-                val verticalScrim = Brush.verticalGradient(
-                    0f to heroScrimBlack(0.60f),
-                    0.475f * topEnd to heroScrimBlack(0.28f),
-                    topEnd to heroScrimBlack(0f),
-                    bottomStart to heroScrimBlack(0f),
-                    bottomStart + 0.457f * (bottomEnd - bottomStart) to heroScrimBlack(0.58f),
-                    bottomEnd to heroScrimBlack(0.88f),
-                    1f to heroScrimBlack(0.88f),
-                    startY = 0f,
-                    endY = size.height,
-                )
-                val wordBackdrop = Brush.horizontalGradient(
-                    0f to Color.Black.copy(alpha = 0.42f),
-                    0.45f to Color.Black.copy(alpha = 0.18f),
-                    0.80f to Color.Transparent,
-                    endX = size.width,
-                )
-                // Smooth bottom melt into the page background so there is zero hard cutoff edge.
-                val bottomMelt = Brush.verticalGradient(
-                    0.82f to Color.Transparent,
-                    0.94f to pageBackgroundColor.copy(alpha = 0.72f),
-                    1f to pageBackgroundColor,
-                    startY = 0f,
-                    endY = size.height,
-                )
-                onDrawBehind {
-                    drawRect(verticalScrim)
-                    drawRect(wordBackdrop)
-                    drawRect(bottomMelt)
-                }
-            },
-    )
-}
-
-private fun heroScrimBlack(gradient: Float): Color =
-    Color.Black.copy(alpha = 1f - (1f - HeroDimAlpha) * (1f - gradient))
-
-// ─────────────────────────────────────────────────────────────────────────────
-// FEATHERED CURVED PAGE WIPE ENGINE (CREATED FOR PIXELMUSIC)
-// ─────────────────────────────────────────────────────────────────────────────
-
-@Composable
-private fun ExploreHeroPageWipe(
-    pageOffset: () -> Float,
-    curve: () -> Float,
-    blurEnabled: Boolean,
-    modifier: Modifier = Modifier,
-    content: @Composable BoxScope.() -> Unit,
-) {
-    val blurPx = if (blurEnabled) with(LocalDensity.current) { PageSwitchBlur.toPx() } else 0f
-    val pageLayer = rememberGraphicsLayer()
-    val sourceEdge = remember { HeroWipeEdge() }
-
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .graphicsLayer {
-                val d = pageOffset()
-                translationX = -d * size.width
-                alpha = if (abs(d) >= PageWipeHidden) 0f else 1f
-            },
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .clipToBounds()
-                .drawWithContent {
-                    if (sourceEdge.update(pageOffset(), size, curve(), blurPx)) {
-                        pageLayer.record { this@drawWithContent.drawContent() }
-                    } else {
-                        drawContent()
-                    }
-                },
-            content = content,
-        )
-        ExploreHeroWipeCopy(
-            pageLayer = pageLayer,
-            pageOffset = pageOffset,
-            curve = curve,
-            blurPx = blurPx,
-        )
-    }
-}
-
-private class HeroWipeEdge {
-    var incoming = false
-    var centerX = 0f
-    var centerY = 0f
-    var inner = 0f
-    var outer = 0f
-    var blur = 0f
-
-    fun update(d: Float, size: Size, curve: Float, blurPx: Float): Boolean {
-        val a = abs(d)
-        if (a < PageWipeSettled || a >= PageWipeHidden) return false
-        val w = size.width
-        val feather = w * PageWipeFeather
-        val progress = if (d > 0f) 1f - d else -d
-        val off = w * PageWipeCurveReach / curve.coerceIn(PageWipeFlat, 1f)
-        centerX = w + off
-        centerY = size.height / 2f
-        val from = off - feather
-        val to = hypot(centerX, centerY)
-        val r = from + (to - from) * progress
-        incoming = d > 0f
-        if (incoming) {
-            inner = r
-            outer = r + feather
-        } else {
-            inner = r - feather * PageWipeTrail
-            outer = inner + feather
-        }
-        blur = a * blurPx
-        val erases = if (incoming) inner < to else outer > off
-        return erases || blur > 0.5f
-    }
-}
-
-@Composable
-private fun ExploreHeroWipeCopy(
-    pageLayer: GraphicsLayer,
-    pageOffset: () -> Float,
-    curve: () -> Float,
-    blurPx: Float,
-) {
-    val edge = remember { HeroWipeEdge() }
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .graphicsLayer {
-                val a = abs(pageOffset())
-                val moving = a in PageWipeSettled..PageWipeHidden
-                compositingStrategy = if (moving) CompositingStrategy.Offscreen else CompositingStrategy.Auto
-                val r = if (moving && blurPx > 0f) (a * blurPx).coerceAtLeast(0f) else 0f
-                renderEffect = if (r > 0.5f && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    BlurEffect(r, r, TileMode.Clamp)
-                } else {
-                    null
-                }
-            }
-            .drawWithContent {
-                if (!edge.update(pageOffset(), size, curve(), blurPx)) return@drawWithContent
-                val w = size.width
-                val h = size.height
-                val halfH = h / 2f
-
-                fun fullyInside(radius: Float): Float =
-                    if (radius > halfH) min(w, edge.centerX - sqrt(radius * radius - halfH * halfH)) else w
-
-                val left: Float
-                val right: Float
-                val maskLeft: Float
-                val maskRight: Float
-                if (edge.incoming) {
-                    left = (edge.centerX - edge.outer).coerceAtLeast(0f)
-                    right = w
-                    maskLeft = left
-                    maskRight = fullyInside(edge.inner)
-                } else {
-                    left = 0f
-                    right = fullyInside(edge.inner)
-                    maskLeft = (edge.centerX - edge.outer).coerceAtLeast(0f)
-                    maskRight = right
-                }
-                if (right <= left) return@drawWithContent
-                clipRect(left, 0f, right, h) { drawLayer(pageLayer) }
-                if (maskRight > maskLeft) {
-                    val center = Offset(edge.centerX, edge.centerY)
-                    val stops = if (edge.incoming) {
-                        heroFeatherStops(edge.inner / edge.outer, inside = Color.Transparent, outside = Color.Black)
-                    } else {
-                        heroFeatherStops(edge.inner / edge.outer, inside = Color.Black, outside = Color.Transparent)
-                    }
-                    drawRect(
-                        brush = Brush.radialGradient(*stops, center = center, radius = edge.outer),
-                        topLeft = Offset(maskLeft, 0f),
-                        size = Size(maskRight - maskLeft, h),
-                        blendMode = BlendMode.DstOut,
+                if (isLightTheme) {
+                    // Light Mode: luminous top veil for crisp dark status bar icons, and a pure
+                    // light-background bottom melt with zero muddy black-under-white overlap.
+                    val topLightScrim = Brush.verticalGradient(
+                        0.00f to pageBackgroundColor.copy(alpha = 0.80f),
+                        0.12f to pageBackgroundColor.copy(alpha = 0.44f),
+                        0.24f to pageBackgroundColor.copy(alpha = 0.12f),
+                        0.36f to Color.Transparent,
+                        startY = 0f,
+                        endY = size.height,
                     )
+                    val bottomLightMelt = Brush.verticalGradient(
+                        0.36f to Color.Transparent,
+                        0.54f to pageBackgroundColor.copy(alpha = 0.50f),
+                        0.70f to pageBackgroundColor.copy(alpha = 0.86f),
+                        0.85f to pageBackgroundColor.copy(alpha = 0.97f),
+                        1.00f to pageBackgroundColor,
+                        startY = 0f,
+                        endY = size.height,
+                    )
+                    onDrawBehind {
+                        drawRect(topLightScrim)
+                        drawRect(bottomLightMelt)
+                    }
+                } else {
+                    // Dark Mode: cinematic dark vignette & seamless melt into dark page background.
+                    val topEnd = 0.40f
+                    val bottomStart = 0.44f
+                    val verticalScrim = Brush.verticalGradient(
+                        0.00f to heroDarkScrim(0.56f),
+                        0.18f to heroDarkScrim(0.24f),
+                        topEnd to heroDarkScrim(0f),
+                        bottomStart to heroDarkScrim(0f),
+                        0.68f to heroDarkScrim(0.58f),
+                        0.86f to pageBackgroundColor.copy(alpha = 0.92f),
+                        1.00f to pageBackgroundColor,
+                        startY = 0f,
+                        endY = size.height,
+                    )
+                    val wordBackdrop = Brush.horizontalGradient(
+                        0.00f to Color.Black.copy(alpha = 0.36f),
+                        0.45f to Color.Black.copy(alpha = 0.14f),
+                        0.78f to Color.Transparent,
+                        endX = size.width,
+                    )
+                    onDrawBehind {
+                        drawRect(verticalScrim)
+                        drawRect(wordBackdrop)
+                    }
                 }
             },
     )
 }
 
-private fun heroFeatherStops(start: Float, inside: Color, outside: Color): Array<Pair<Float, Color>> {
-    val s = start.coerceIn(0f, 0.999f)
-    return Array(FeatherEase.size) { i ->
-        val t = i / (FeatherEase.size - 1f)
-        (s + (1f - s) * t) to lerp(inside, outside, FeatherEase[i])
-    }
-}
+private fun heroDarkScrim(gradient: Float): Color =
+    Color.Black.copy(alpha = 1f - (1f - HeroDarkDimAlpha) * (1f - gradient))
 
 private fun Modifier.exploreHeroMediaDrift(pageOffset: () -> Float): Modifier = graphicsLayer {
     val d = pageOffset().coerceIn(-1f, 1f)
