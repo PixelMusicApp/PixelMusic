@@ -317,6 +317,17 @@ class YtmEditionHooks @Inject constructor(
         startupScope.launch(Dispatchers.IO) {
             kotlinx.coroutines.delay(3_500L)
             runCatching { InnerTubeXPlayer.prewarm() }
+            runCatching {
+                val addonOn = userPreferencesRepository.addonSourcesEnabledFlow.first()
+                val wifiQuality = userPreferencesRepository.streamingAudioQualityWifiFlow.first()
+                val mobileQuality = userPreferencesRepository.streamingAudioQualityMobileFlow.first()
+                val losslessSelected =
+                    wifiQuality == com.saurav.pixelmusic.data.preferences.StreamingAudioQuality.LOSSLESS ||
+                    mobileQuality == com.saurav.pixelmusic.data.preferences.StreamingAudioQuality.LOSSLESS
+                if (addonOn && losslessSelected) {
+                    pixelAddonClient.prewarmMonochromeSessionIfNeeded()
+                }
+            }
         }
     }
 
