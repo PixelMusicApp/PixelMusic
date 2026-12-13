@@ -38,7 +38,16 @@ class PixelAddonClient @Inject constructor(
 ) {
     companion object {
         private const val TAG = "PixelAddonClient"
-        private const val USER_AGENT = "LastWave-Player"
+        private const val PIXELMUSIC_USER_AGENT = "PixelMusic/4.5 (Android)"
+        private const val LASTWAVE_USER_AGENT = "LastWave-Player"
+
+        private fun userAgentFor(rootUrl: String, sourceId: String? = null): String {
+            val host = rootUrl.toHttpUrlOrNull()?.host?.lowercase(Locale.US).orEmpty()
+            val isLastWave = sourceId.equals("com.lastwave.addon", ignoreCase = true) ||
+                host == "addons.clashgram.org" || host == "lastwave.clashprojects.in" ||
+                host.endsWith(".lastwave.clashprojects.in")
+            return if (isLastWave) LASTWAVE_USER_AGENT else PIXELMUSIC_USER_AGENT
+        }
         private const val MONOCHROME_SOURCE_ID = "monochrome-tracks"
         private const val MONOCHROME_API_ROOT = "https://apiv2.monochrome.st"
         private const val STREAM_CACHE_TTL_MS = 30 * 60 * 1000L
@@ -187,7 +196,7 @@ class PixelAddonClient @Inject constructor(
             val request = Request.Builder()
                 .url(manifestUrl)
                 .header("Accept", "application/json")
-                .header("User-Agent", USER_AGENT)
+                .header("User-Agent", userAgentFor(rootUrl))
                 .get()
                 .build()
 
@@ -426,7 +435,7 @@ class PixelAddonClient @Inject constructor(
         val request = Request.Builder()
             .url(searchUrl)
             .header("Accept", "application/json")
-            .header("User-Agent", USER_AGENT)
+            .header("User-Agent", userAgentFor(source.rootUrl, source.id))
             .get()
             .build()
 
@@ -637,7 +646,7 @@ class PixelAddonClient @Inject constructor(
         val request = Request.Builder()
             .url(streamUrl)
             .header("Accept", "application/json")
-            .header("User-Agent", USER_AGENT)
+            .header("User-Agent", userAgentFor(source.rootUrl, source.id))
             .get()
             .build()
 
@@ -813,7 +822,9 @@ class PixelAddonClient @Inject constructor(
         val sampleRate = firstPositiveInt(json, rootFallback, "sampleRate", "sample_rate")
         val bitDepth = firstPositiveInt(json, rootFallback, "bitDepth", "bit_depth")
         val bitrate = firstPositiveInt(json, rootFallback, "bitrate", "bitRate")
-        val headers = parseHeaders(json.optJSONObject("headers") ?: rootFallback.optJSONObject("headers"))
+        val headers = parseHeaders(json.optJSONObject("headers") ?: rootFallback.optJSONObject("headers")).toMutableMap().apply {
+            putIfAbsent("User-Agent", userAgentFor(source.rootUrl, source.id))
+        }
 
         val rawManifestField = firstNonBlank(json, rootFallback, "manifestXml", "manifest")
         var decodedMpdXml: String? = null
