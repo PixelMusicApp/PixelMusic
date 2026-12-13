@@ -34,7 +34,8 @@ class AddonMatchStore @Inject constructor(
         private const val KEY_SOURCE_KEYS = "source_keys"
         private const val TYPE_MATCH = "match"
         private const val TYPE_NO_MATCH = "no_match"
-        const val NO_MATCH_RETRY_INTERVAL_MS = 24 * 60 * 60 * 1000L
+        // Provider catalogs and matching can recover quickly; do not suppress a track for a full day.
+        const val NO_MATCH_RETRY_INTERVAL_MS = 10 * 60 * 1000L
     }
 
     private val indexPrefs: SharedPreferences by lazy {
