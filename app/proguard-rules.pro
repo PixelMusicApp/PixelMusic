@@ -166,6 +166,10 @@
 -keep class com.saurav.pixelmusic.presentation.viewmodel.ExploreCacheModel { *; }
 -keep class saurav.shru.pixelmusic.innertube.models.** { *; }
 -keep class saurav.shru.pixelmusic.innertube.pages.** { *; }
+# Nested page models inside YouTube (MoodsAndGenresSection, MoodCategoryItem, PodcastsPage)
+# are Gson-deserialized by BrowseScreenCache; without this R8 strips their generic
+# field types and Gson fills lists with LinkedTreeMap, crashing on cast.
+-keep class saurav.shru.pixelmusic.innertube.YouTube$* { *; }
 # Keep InnerTube and YouTube API models safe from R8 minification
 -keep class saurav.shru.pixelmusic.innertube.utils.** { *; }
 -keep class com.saurav.pixelmusic.data.model.youtube.** { *; }
