@@ -307,11 +307,23 @@ fun ExploreScreen(
             maxItems = 24
         )
     }
-    var ytHistorySongs by remember { mutableStateOf<List<Song>>(emptyList()) }
+    val context = LocalContext.current
+    var ytHistorySongs by remember {
+        mutableStateOf(com.saurav.pixelmusic.data.cache.YtmHistoryCache.peekSongs())
+    }
     LaunchedEffect(Unit) {
-        if (playerViewModel.editionHooks.hasYoutubeLoginCookie()) {
-            ytHistorySongs = withContext(Dispatchers.IO) {
+        val hydrated = com.saurav.pixelmusic.data.cache.YtmHistoryCache.hydrate(context)
+        if (hydrated.isNotEmpty()) {
+            ytHistorySongs = hydrated
+        } else if (!com.saurav.pixelmusic.data.cache.YtmHistoryCache.hasLoaded() &&
+            playerViewModel.editionHooks.hasYoutubeLoginCookie()
+        ) {
+            val fetched = withContext(Dispatchers.IO) {
                 runCatching { playerViewModel.editionHooks.fetchYoutubeHistory() }.getOrDefault(emptyList())
+            }
+            com.saurav.pixelmusic.data.cache.YtmHistoryCache.save(context, fetched)
+            if (fetched.isNotEmpty()) {
+                ytHistorySongs = fetched
             }
         }
     }
@@ -453,8 +465,12 @@ fun ExploreScreen(
                     quickPicksViewModel.refresh()
                     if (playerViewModel.editionHooks.hasYoutubeLoginCookie()) {
                         scope.launch {
-                            ytHistorySongs = withContext(Dispatchers.IO) {
+                            val fetched = withContext(Dispatchers.IO) {
                                 runCatching { playerViewModel.editionHooks.fetchYoutubeHistory() }.getOrDefault(emptyList())
+                            }
+                            com.saurav.pixelmusic.data.cache.YtmHistoryCache.save(context, fetched)
+                            if (fetched.isNotEmpty()) {
+                                ytHistorySongs = fetched
                             }
                         }
                     }

@@ -74,6 +74,9 @@ class PixelMusicApplication : Application(), ImageLoaderFactory, Configuration.P
     @Inject
     lateinit var editionHooks: dagger.Lazy<EditionHooks>
 
+    @Inject
+    lateinit var thumbnailPrefetcher: dagger.Lazy<com.saurav.pixelmusic.data.image.ThumbnailPrefetcher>
+
     private val startupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     // AÑADE EL COMPANION OBJECT
@@ -196,6 +199,17 @@ startupScope.launch {
         }
 
         ProcessLifecycleOwner.get().lifecycle.addObserver(appLifecycleObserver)
+
+        // Prewarm local library album arts into Coil as soon as songs become available
+        startupScope.launch {
+            runCatching {
+                val songs = libraryStateHolder.get().allSongs.first { it.isNotEmpty() }
+                thumbnailPrefetcher.get().prefetchUrls(
+                    songs.take(32).map { it.albumArtUriString },
+                    maxCount = 28
+                )
+            }
+        }
 
         // DNS pre-warming
         startupScope.launch {

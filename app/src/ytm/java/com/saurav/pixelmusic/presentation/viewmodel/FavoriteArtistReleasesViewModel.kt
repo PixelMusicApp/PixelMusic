@@ -25,17 +25,32 @@ class FavoriteArtistReleasesViewModel @Inject constructor(
     private val musicDao: MusicDao
 ) : ViewModel() {
 
-    private val _releases = MutableStateFlow<List<YTItem>>(emptyList())
+    companion object {
+        @Volatile
+        private var cachedReleases: List<YTItem> = emptyList()
+    }
+
+    private val _releases = MutableStateFlow<List<YTItem>>(cachedReleases)
     val releases: StateFlow<List<YTItem>> = _releases.asStateFlow()
 
     private val _isLoading = MutableStateFlow(false)
     val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
 
     init {
-        loadReleases()
+        if (cachedReleases.isEmpty()) {
+            loadReleases(forceRefresh = false)
+        }
     }
 
-    fun loadReleases() {
+    fun refresh() {
+        loadReleases(forceRefresh = true)
+    }
+
+    fun loadReleases(forceRefresh: Boolean = false) {
+        if (!forceRefresh && cachedReleases.isNotEmpty()) {
+            _releases.value = cachedReleases
+            return
+        }
         viewModelScope.launch {
             _isLoading.value = true
             try {
@@ -100,7 +115,11 @@ class FavoriteArtistReleasesViewModel @Inject constructor(
                 }
 
                 // Remove duplicates and limit to 15 items
-                _releases.value = allReleases.distinctBy { it.id }.take(15)
+                val deduped = allReleases.distinctBy { it.id }.take(15)
+                if (deduped.isNotEmpty()) {
+                    cachedReleases = deduped
+                    _releases.value = deduped
+                }
             } catch (e: Exception) {
                 Timber.e(e, "Error in loadReleases")
             } finally {

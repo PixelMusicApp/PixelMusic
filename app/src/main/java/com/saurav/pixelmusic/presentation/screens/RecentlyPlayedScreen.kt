@@ -43,7 +43,15 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ContainedLoadingIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -156,19 +164,46 @@ fun RecentlyPlayedScreen(
     val haptic = LocalHapticFeedback.current
     val bottomBarHeightDp = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
-    var ytHistorySongs by remember { mutableStateOf<List<RecentlyPlayedSongUiModel>?>(null) }
+    val scope = rememberCoroutineScope()
+    val pullRefreshState = rememberPullToRefreshState()
+    var isRefreshing by remember { mutableStateOf(false) }
+    var ytHistorySongs by remember {
+        mutableStateOf<List<RecentlyPlayedSongUiModel>?>(
+            if (com.saurav.pixelmusic.data.cache.YtmHistoryCache.hasLoaded() ||
+                com.saurav.pixelmusic.data.cache.YtmHistoryCache.peekSongs().isNotEmpty()
+            ) {
+                com.saurav.pixelmusic.data.cache.YtmHistoryCache.peekAsRecentlyPlayed()
+            } else {
+                null
+            }
+        )
+    }
+
+    suspend fun refreshYtmHistory(force: Boolean) {
+        if (!playerViewModel.editionHooks.hasYoutubeLoginCookie()) {
+            ytHistorySongs = emptyList()
+            return
+        }
+        if (!force) {
+            val hydrated = com.saurav.pixelmusic.data.cache.YtmHistoryCache.hydrate(context)
+            if (hydrated.isNotEmpty()) {
+                ytHistorySongs = com.saurav.pixelmusic.data.cache.YtmHistoryCache.peekAsRecentlyPlayed()
+                return
+            }
+            if (com.saurav.pixelmusic.data.cache.YtmHistoryCache.hasLoaded()) {
+                ytHistorySongs = com.saurav.pixelmusic.data.cache.YtmHistoryCache.peekAsRecentlyPlayed()
+                return
+            }
+        }
+        val fetched = withContext(Dispatchers.IO) {
+            runCatching { playerViewModel.editionHooks.fetchYoutubeHistory() }.getOrDefault(emptyList())
+        }
+        com.saurav.pixelmusic.data.cache.YtmHistoryCache.save(context, fetched)
+        ytHistorySongs = com.saurav.pixelmusic.data.cache.YtmHistoryCache.peekAsRecentlyPlayed()
+    }
 
     LaunchedEffect(Unit) {
-        ytHistorySongs = if (playerViewModel.editionHooks.hasYoutubeLoginCookie()) {
-            playerViewModel.editionHooks.fetchYoutubeHistory().mapIndexed { index, song ->
-                RecentlyPlayedSongUiModel(
-                    song = song,
-                    lastPlayedTimestamp = System.currentTimeMillis() - (index * 60000L)
-                )
-            }
-        } else {
-            emptyList()
-        }
+        refreshYtmHistory(force = false)
     }
 
     val recentSongIds = remember(playbackHistory, selectedRange) {
@@ -252,6 +287,27 @@ fun RecentlyPlayedScreen(
             val statusBarTopPadding = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
             val rpNavBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
+            PullToRefreshBox(
+                isRefreshing = isRefreshing,
+                onRefresh = {
+                    scope.launch {
+                        isRefreshing = true
+                        refreshYtmHistory(force = true)
+                        isRefreshing = false
+                    }
+                },
+                state = pullRefreshState,
+                modifier = Modifier.fillMaxSize(),
+                indicator = {
+                    PullToRefreshDefaults.LoadingIndicator(
+                        state = pullRefreshState,
+                        isRefreshing = isRefreshing,
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(top = statusBarTopPadding + 12.dp)
+                    )
+                }
+            ) {
             Row(modifier = Modifier.fillMaxSize()) {
                 if (isLandscape) {
                     ExpressiveHeroCollageHeader(
@@ -382,6 +438,7 @@ fun RecentlyPlayedScreen(
                         }
                     }
                 }
+            }
             }
             }
         }

@@ -189,13 +189,7 @@ private const val HomeLoadingPlaceholderMinDurationMillis = 1200L
 // Tracks cold launch in-memory across the app process lifetime
 private var isColdLaunchSweepPlayed = false
 
-// Caches YTM history on Home so it loads once and only refreshes on manual pull-down
-private object HomeYtmHistoryCache {
-    @Volatile
-    var hasLoaded: Boolean = false
-    @Volatile
-    var cachedSongs: List<com.saurav.pixelmusic.presentation.model.RecentlyPlayedSongUiModel> = emptyList()
-}
+// YTM history is cached in shared disk-backed com.saurav.pixelmusic.data.cache.YtmHistoryCache
 
 @androidx.annotation.OptIn(UnstableApi::class)
 @OptIn(ExperimentalMaterial3Api::class)
@@ -302,25 +296,29 @@ fun HomeScreen(
     }
 
     var ytmHomeHistorySongs by remember {
-        mutableStateOf(HomeYtmHistoryCache.cachedSongs)
+        mutableStateOf(com.saurav.pixelmusic.data.cache.YtmHistoryCache.peekAsRecentlyPlayed())
     }
     suspend fun fetchYtmHomeHistory(force: Boolean = false) {
-        if (!force && HomeYtmHistoryCache.hasLoaded) return
+        if (!force) {
+            val hydrated = com.saurav.pixelmusic.data.cache.YtmHistoryCache.hydrate(context)
+            if (hydrated.isNotEmpty()) {
+                ytmHomeHistorySongs = com.saurav.pixelmusic.data.cache.YtmHistoryCache.peekAsRecentlyPlayed()
+                return
+            }
+            if (com.saurav.pixelmusic.data.cache.YtmHistoryCache.hasLoaded()) return
+        }
         if (!com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION && playerViewModel.editionHooks.hasYoutubeLoginCookie()) {
             val ytHistory = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 playerViewModel.editionHooks.fetchYoutubeHistory()
             }
-            HomeYtmHistoryCache.hasLoaded = true
+            com.saurav.pixelmusic.data.cache.YtmHistoryCache.save(context, ytHistory)
             if (ytHistory.isNotEmpty()) {
-                val now = System.currentTimeMillis()
-                val mapped = ytHistory.mapIndexed { idx, s ->
-                    com.saurav.pixelmusic.presentation.model.RecentlyPlayedSongUiModel(
-                        song = s,
-                        lastPlayedTimestamp = now - (idx * 60_000L)
-                    )
-                }
-                HomeYtmHistoryCache.cachedSongs = mapped
-                ytmHomeHistorySongs = mapped
+                ytmHomeHistorySongs = com.saurav.pixelmusic.data.cache.YtmHistoryCache.peekAsRecentlyPlayed()
+                com.saurav.pixelmusic.data.image.ThumbnailPrefetcher.prefetch(
+                    context = context,
+                    urls = ytHistory.map { it.albumArtUriString },
+                    maxCount = 20
+                )
             }
         }
     }
