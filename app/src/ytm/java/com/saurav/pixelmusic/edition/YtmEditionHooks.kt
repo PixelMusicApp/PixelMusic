@@ -650,7 +650,7 @@ class YtmEditionHooks @Inject constructor(
     override fun getStreamCacheKeySuffix(url: String): String =
         when {
             url.contains("saavncdn.com", ignoreCase = true) || url.contains("jiosaavn.com", ignoreCase = true) -> "_saavn"
-            pixelAddonClient.isAddonStreamUri(url) -> "_addon"
+            pixelAddonClient.isAddonStreamUri(url) -> pixelAddonClient.getStreamCacheKeySuffix(url)
             else -> ""
         }
 
@@ -696,7 +696,7 @@ class YtmEditionHooks @Inject constructor(
                     return@runCatching localPath
                 }
             }
-            if (title.isNotBlank()) {
+            if (title.isNotBlank() && addonSourcesEnabled.value) {
                 val activeQuality = YoutubeHelper.getActiveStreamingQuality(context)
                 if (activeQuality == com.saurav.pixelmusic.data.preferences.StreamingAudioQuality.LOSSLESS) {
                     val addonStream = runCatching {

@@ -1071,9 +1071,11 @@ class DualPlayerEngine @Inject constructor(
                 fun streamCacheKeyFor(resolvedUri: Uri): String {
                     val rawBase = (effectiveCacheKey ?: resolvedUri.toString())
                         .removeSuffix("_saavn")
-                        .removeSuffix("_addon")
+                        .substringBefore("_addon")
                     val s = resolvedUri.toString()
+                    val suffix = editionHooks.getStreamCacheKeySuffix(s)
                     return when {
+                        suffix.isNotEmpty() -> "${rawBase}${suffix}"
                         s.contains("saavncdn.com", ignoreCase = true) || s.contains("jiosaavn.com", ignoreCase = true) -> "${rawBase}_saavn"
                         editionHooks.isAddonStreamUri(s) -> "${rawBase}_addon"
                         else -> rawBase
@@ -1453,7 +1455,10 @@ private val inFlightResolutions = java.util.concurrent.ConcurrentHashMap<String,
                 allowLocal = true
             ) ?: return@withContext null
 
-            if (!path.startsWith("http")) {
+            if (path.startsWith("file://", ignoreCase = true)) {
+                return@withContext Uri.parse(path)
+            }
+            if (!path.startsWith("http", ignoreCase = true)) {
                 editionHooks.registerLocalFilePath(youtubeId, path)
                 return@withContext Uri.fromFile(File(path))
             }

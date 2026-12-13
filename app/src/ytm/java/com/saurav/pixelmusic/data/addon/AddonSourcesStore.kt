@@ -86,6 +86,7 @@ class AddonSourcesStore @Inject constructor(
             version = manifest.version,
             resources = manifest.resources,
             rootUrl = rootUrl,
+            defaultSettings = manifest.defaultSettings,
             enabled = if (existingIndex >= 0) existing[existingIndex].enabled else true,
             addedAtMs = if (existingIndex >= 0) existing[existingIndex].addedAtMs else System.currentTimeMillis()
         )
@@ -132,6 +133,9 @@ class AddonSourcesStore @Inject constructor(
                 put("version", source.version)
                 put("resources", JSONArray(source.resources))
                 put("rootUrl", source.rootUrl)
+                if (source.defaultSettings.isNotEmpty()) {
+                    put("defaultSettings", JSONObject(source.defaultSettings))
+                }
                 put("enabled", source.enabled)
                 put("addedAtMs", source.addedAtMs)
             }
@@ -162,6 +166,17 @@ class AddonSourcesStore @Inject constructor(
                     }
                     val storageKey = obj.optString("storageKey").takeIf { it.isNotBlank() }
                         ?: computeStorageKey(id, rootUrl)
+                    val settingsObj = obj.optJSONObject("defaultSettings")
+                    val defaultSettings = buildMap {
+                        if (settingsObj != null) {
+                            val keys = settingsObj.keys()
+                            while (keys.hasNext()) {
+                                val k = keys.next()
+                                val v = settingsObj.optString(k).trim()
+                                if (k.isNotBlank() && v.isNotBlank()) put(k, v)
+                            }
+                        }
+                    }
                     add(
                         AddonSource(
                             storageKey = storageKey,
@@ -170,6 +185,7 @@ class AddonSourcesStore @Inject constructor(
                             version = obj.optString("version").ifBlank { "1.0.0" },
                             resources = resources,
                             rootUrl = rootUrl,
+                            defaultSettings = defaultSettings,
                             enabled = obj.optBoolean("enabled", true),
                             addedAtMs = obj.optLong("addedAtMs", System.currentTimeMillis())
                         )
