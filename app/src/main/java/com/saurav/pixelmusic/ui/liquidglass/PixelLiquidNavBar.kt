@@ -64,6 +64,7 @@ fun PixelLiquidNavBar(
     navItems: ImmutableList<BottomNavItem>,
     currentRoute: String?,
     scrollConnection: FloatingTabBarScrollConnection,
+    isMiniPlayerAvailable: Boolean = true,
     onSearchIconDoubleTap: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -142,8 +143,8 @@ fun PixelLiquidNavBar(
         LocalSampledChromeDark provides null,
         LocalAccentColor provides selectedIconColor,
     ) {
-        // On Search screen, collapse the Liquid Glass nav bar to only the Home button.
-        if (currentRoute == Screen.Search.route) {
+        // On Search screen, collapse the Liquid Glass nav bar to only the Home button when the mini player is active.
+        if (currentRoute == Screen.Search.route && isMiniPlayerAvailable) {
             val homeItem = orderedItems.firstOrNull { it.screen.route == Screen.Home.route }
                 ?: orderedItems.firstOrNull()
             val glowScope = rememberCoroutineScope()

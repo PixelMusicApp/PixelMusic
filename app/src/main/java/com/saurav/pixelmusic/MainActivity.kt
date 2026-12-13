@@ -1111,7 +1111,15 @@ class MainActivity : ComponentActivity() {
             com.saurav.pixelmusic.ui.liquidglass.GlassComponent.NAV_BAR
         ) && liquidGlassAllowed
         val floatingNavBarScrollConnection = com.saurav.pixelmusic.ui.liquidglass.floatingtabbar.rememberFloatingTabBarScrollConnection()
-        val allowLiquidNavFold = currentRoute != Screen.Library.route && currentRoute != Screen.Search.route
+        val hasActiveMiniPlayerSong by remember {
+            playerViewModel.stablePlayerState
+                .map { it.currentSong?.id != null }
+                .distinctUntilChanged()
+        }.collectAsStateWithLifecycle(initialValue = false)
+        val isMiniPlayerAvailableForDocking = hasActiveMiniPlayerSong && !isMiniPlayerDismissing
+        val allowLiquidNavFold = isMiniPlayerAvailableForDocking &&
+            currentRoute != Screen.Library.route &&
+            currentRoute != Screen.Search.route
         LaunchedEffect(currentRoute, allowLiquidNavFold) {
             if (!allowLiquidNavFold) {
                 floatingNavBarScrollConnection.expand()
@@ -1125,6 +1133,7 @@ class MainActivity : ComponentActivity() {
         val isLiquidSearchDocked = useLiquidGlassNavBar &&
             !isLandscape &&
             shouldRenderNavigationBar &&
+            isMiniPlayerAvailableForDocking &&
             currentRoute == Screen.Search.route
         val isLiquidMiniPlayerDocked = isLiquidNavFolded || isLiquidSearchDocked
         val liquidDockProgress by animateFloatAsState(
@@ -1381,6 +1390,7 @@ class MainActivity : ComponentActivity() {
                                         navItems = commonNavItems,
                                         currentRoute = currentRoute,
                                         scrollConnection = floatingNavBarScrollConnection,
+                                        isMiniPlayerAvailable = isMiniPlayerAvailableForDocking,
                                         onSearchIconDoubleTap = onSearchIconDoubleTap,
                                         modifier = Modifier.fillMaxWidth()
                                     )
