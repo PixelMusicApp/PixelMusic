@@ -274,7 +274,7 @@ private fun AddonSourceRow(
                         color = MaterialTheme.colorScheme.secondaryContainer
                     ) {
                         Text(
-                            text = "v${source.version}",
+                            text = if (source.isBuiltIn) "Built-in" else "v${source.version}",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSecondaryContainer,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
@@ -290,7 +290,7 @@ private fun AddonSourceRow(
                 )
                 if (source.resources.isNotEmpty()) {
                     Text(
-                        text = source.resources.joinToString(" • "),
+                        text = if (source.isBuiltIn) "FLAC • 16-bit / 44.1 kHz CD quality" else source.resources.joinToString(" • "),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.primary,
                         maxLines = 1,
@@ -308,12 +308,14 @@ private fun AddonSourceRow(
                 )
             )
 
-            IconButton(onClick = onRemove) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_lab_delete),
-                    contentDescription = "Remove source",
-                    tint = MaterialTheme.colorScheme.error
-                )
+            if (!source.isBuiltIn) {
+                IconButton(onClick = onRemove) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_lab_delete),
+                        contentDescription = "Remove source",
+                        tint = MaterialTheme.colorScheme.error
+                    )
+                }
             }
         }
     }

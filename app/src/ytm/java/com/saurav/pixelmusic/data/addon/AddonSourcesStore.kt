@@ -25,6 +25,18 @@ class AddonSourcesStore @Inject constructor(
         private const val PREFS_NAME = "addon_sources_secure"
         private const val FALLBACK_PREFS_NAME = "addon_sources_fallback"
         private const val KEY_SOURCES_JSON = "sources_json"
+        private const val BUILTIN_MONOCHROME_STORAGE_KEY = "builtin::monochrome"
+
+        private fun createBuiltInMonochromeSource(enabled: Boolean = true) = AddonSource(
+            storageKey = BUILTIN_MONOCHROME_STORAGE_KEY,
+            id = "monochrome-tracks",
+            name = "Monochrome",
+            version = "Built-in",
+            resources = listOf("FLAC", "CD lossless"),
+            rootUrl = "https://tracks.monochrome.st",
+            enabled = enabled,
+            isBuiltIn = true
+        )
 
         fun computeStorageKey(manifestId: String, rootUrl: String): String {
             val digest = MessageDigest.getInstance("SHA-256")
@@ -109,6 +121,7 @@ class AddonSourcesStore @Inject constructor(
 
     @Synchronized
     fun removeSource(storageKey: String) {
+        if (storageKey == BUILTIN_MONOCHROME_STORAGE_KEY) return
         val updated = _sourcesFlow.value.filterNot { it.storageKey == storageKey }
         persistSources(updated)
         matchStore.removeMatchesForSource(storageKey)
@@ -118,7 +131,7 @@ class AddonSourcesStore @Inject constructor(
     fun clear() {
         val existingKeys = _sourcesFlow.value.map { it.storageKey }
         prefs.edit().remove(KEY_SOURCES_JSON).apply()
-        _sourcesFlow.value = emptyList()
+        _sourcesFlow.value = listOf(createBuiltInMonochromeSource())
         existingKeys.forEach { matchStore.removeMatchesForSource(it) }
         matchStore.clearAll()
     }
@@ -146,8 +159,8 @@ class AddonSourcesStore @Inject constructor(
     }
 
     private fun loadSources(): List<AddonSource> {
-        val raw = prefs.getString(KEY_SOURCES_JSON, null) ?: return emptyList()
-        return runCatching {
+        val raw = prefs.getString(KEY_SOURCES_JSON, null)
+        val saved = if (raw.isNullOrBlank()) emptyList() else runCatching {
             val array = JSONArray(raw)
             buildList {
                 for (i in 0 until array.length()) {
@@ -193,5 +206,10 @@ class AddonSourcesStore @Inject constructor(
                 }
             }
         }.getOrDefault(emptyList())
+        val builtInEnabled = saved.firstOrNull { it.storageKey == BUILTIN_MONOCHROME_STORAGE_KEY }?.enabled ?: true
+        return buildList {
+            add(createBuiltInMonochromeSource(builtInEnabled))
+            addAll(saved.filterNot { it.storageKey == BUILTIN_MONOCHROME_STORAGE_KEY })
+        }
     }
 }
