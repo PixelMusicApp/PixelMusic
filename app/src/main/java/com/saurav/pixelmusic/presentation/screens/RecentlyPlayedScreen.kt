@@ -129,7 +129,7 @@ import com.saurav.pixelmusic.ui.modifiers.scrollMotionBlur
 
 
 @androidx.annotation.OptIn(UnstableApi::class)
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun RecentlyPlayedScreen(
     playerViewModel: PlayerViewModel,
