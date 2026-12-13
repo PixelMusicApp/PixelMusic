@@ -165,7 +165,6 @@ import com.saurav.pixelmusic.utils.AndroidVersionCompat
 import com.saurav.pixelmusic.presentation.components.subcomps.PlayingEqIcon
 import com.saurav.pixelmusic.presentation.navigation.Screen
 import com.saurav.pixelmusic.presentation.navigation.navigateSafely
-import com.saurav.pixelmusic.presentation.navigation.navigateToSettingsSafely
 import com.saurav.pixelmusic.presentation.viewmodel.ExploreViewModel
 import com.saurav.pixelmusic.presentation.viewmodel.PlayerViewModel
 import com.saurav.pixelmusic.presentation.viewmodel.TrendingPlatform
@@ -964,7 +963,7 @@ fun ExploreScreen(
             Surface(
                 onClick = {
                     if (exploreTitleAlpha > 0.05f) {
-                        navController.navigateToSettingsSafely()
+                        navController.navigateSafely(Screen.Settings.route)
                     }
                 },
                 shape = CircleShape,

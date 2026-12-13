@@ -72,9 +72,14 @@ fun ScreenWrapper(
         animationSpec = tween(durationMillis = 420, easing = depthEasing),
         label = "dimAlpha"
     )
+    val isTransitioning = visibleEntries.size > 1
+    val shouldRoundCorners = shouldRunDepthEffects && (isUnderneath || isTransitioning)
     val cornerRadiusState = animateDpAsState(
-        targetValue = if (shouldRunDepthEffects && isUnderneath) 28.dp else 0.dp,
-        animationSpec = tween(durationMillis = 360, easing = depthEasing),
+        targetValue = if (shouldRoundCorners) 32.dp else 0.dp,
+        animationSpec = tween(
+            durationMillis = if (shouldRoundCorners) 160 else 280,
+            easing = depthEasing
+        ),
         label = "recedeCornerRadius"
     )
 
