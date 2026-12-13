@@ -43,6 +43,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.saurav.pixelmusic.presentation.components.LocalMaterialTheme
+import com.saurav.pixelmusic.ui.liquidglass.frostedSheetGlass
 
 @Composable
 fun ToggleSegmentButton(
@@ -55,6 +56,7 @@ fun ToggleSegmentButton(
     inactiveContentColor: Color = LocalMaterialTheme.current.onSurfaceVariant,
     activeCornerRadius: Dp = 8.dp,
     inactiveCornerRadius: Dp = 8.dp,
+    useFrostedGlass: Boolean = false,
     onClick: () -> Unit,
     iconId: Int,
     contentDesc: String
@@ -67,6 +69,7 @@ fun ToggleSegmentButton(
         inactiveColor = inactiveColor,
         activeCornerRadius = activeCornerRadius,
         inactiveCornerRadius = inactiveCornerRadius,
+        useFrostedGlass = useFrostedGlass,
         onClick = onClick
     ) {
         Icon(
@@ -241,6 +244,7 @@ private fun ToggleSegmentButtonContainer(
     inactiveColor: Color,
     activeCornerRadius: Dp,
     inactiveCornerRadius: Dp = 8.dp,
+    useFrostedGlass: Boolean = false,
     onClick: () -> Unit,
     content: @Composable () -> Unit
 ) {
@@ -264,6 +268,7 @@ private fun ToggleSegmentButtonContainer(
     val jiggleScaleX = 1f + (press.value * 0.08f) + (jiggle.value * 0.12f)
     val jiggleScaleY = 1f - (press.value * 0.08f) - (jiggle.value * 0.10f)
 
+    val buttonShape = RoundedCornerShape(cornerRadius)
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -271,8 +276,19 @@ private fun ToggleSegmentButtonContainer(
                 scaleX = jiggleScaleX
                 scaleY = jiggleScaleY
             }
-            .clip(RoundedCornerShape(cornerRadius))
-            .background(bgColor)
+            .then(
+                if (useFrostedGlass && active) {
+                    Modifier.frostedSheetGlass(
+                        shape = buttonShape,
+                        containerColor = bgColor,
+                        frozen = { false },
+                    )
+                } else {
+                    Modifier
+                        .clip(buttonShape)
+                        .background(bgColor)
+                }
+            )
             .pointerInput(enabled) {
                 if (!enabled) return@pointerInput
                 val pressSpec = spring<Float>(dampingRatio = 0.5f, stiffness = 450f)

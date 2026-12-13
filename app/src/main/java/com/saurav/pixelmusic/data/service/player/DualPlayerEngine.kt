@@ -1606,6 +1606,37 @@ private val inFlightResolutions = java.util.concurrent.ConcurrentHashMap<String,
         return null
     }
 
+    fun isPreparedNextReadyOrBuffering(): Boolean {
+        val aux = playerB ?: return false
+        if (aux.mediaItemCount == 0) return false
+        return aux.playbackState == Player.STATE_READY || aux.playbackState == Player.STATE_BUFFERING
+    }
+
+    fun seekMasterToAbsoluteIndex(absoluteIndex: Int) {
+        if (!::playerA.isInitialized || absoluteIndex == C.INDEX_UNSET) return
+        val snapshot = ensureQueueSnapshot()
+        if (absoluteIndex !in snapshot.indices) return
+
+        playerA.volume = 1f
+        setPauseAtEndOfMediaItems(false)
+        if (activePlayerUsesWindowedQueue) {
+            val localIndex = absoluteIndex - activeWindowStartIndex
+            if (localIndex in 0 until playerA.mediaItemCount) {
+                playerA.seekTo(localIndex, 0L)
+            } else {
+                playerA.setMediaItems(snapshot, absoluteIndex, 0L)
+                activeWindowStartIndex = 0
+                activePlayerUsesWindowedQueue = false
+            }
+        } else if (absoluteIndex in 0 until playerA.mediaItemCount) {
+            playerA.seekTo(absoluteIndex, 0L)
+        } else {
+            playerA.setMediaItems(snapshot, absoluteIndex, 0L)
+        }
+        playerA.prepare()
+        playerA.play()
+    }
+
     fun cancelNext() {
         val wasTransitionRunning = transitionRunning
         transitionJob?.cancel()
@@ -1630,14 +1661,18 @@ private val inFlightResolutions = java.util.concurrent.ConcurrentHashMap<String,
         setPauseAtEndOfMediaItems(false)
     }
 
-    fun performTransition(settings: TransitionSettings) {
+    fun performTransition(
+        settings: TransitionSettings,
+        fallbackTargetIndex: Int = C.INDEX_UNSET
+    ) {
         transitionJob?.cancel()
         transitionRunning = true
         transitionJob = scope.launch {
             try {
-                performOverlapTransition(settings)
+                performOverlapTransition(settings, fallbackTargetIndex)
             } catch (e: Exception) {
-                if (e !is kotlinx.coroutines.CancellationException) {
+                val isCancelled = e is kotlinx.coroutines.CancellationException
+                if (!isCancelled) {
                     Timber.tag("TransitionDebug").e(e, "Error performing transition")
                 }
                 playerA.volume = 1f
@@ -1645,6 +1680,9 @@ private val inFlightResolutions = java.util.concurrent.ConcurrentHashMap<String,
                 playerB?.stop()
                 if (::playerA.isInitialized) {
                     onPlayerSwappedListeners.forEach { it(playerA) }
+                    if (!isCancelled && fallbackTargetIndex != C.INDEX_UNSET) {
+                        seekMasterToAbsoluteIndex(fallbackTargetIndex)
+                    }
                 }
             } finally {
                 transitionRunning = false
@@ -1653,11 +1691,18 @@ private val inFlightResolutions = java.util.concurrent.ConcurrentHashMap<String,
         }
     }
 
-    private suspend fun performOverlapTransition(settings: TransitionSettings) {
+    private suspend fun performOverlapTransition(
+        settings: TransitionSettings,
+        fallbackTargetIndex: Int = C.INDEX_UNSET
+    ) {
         val incomingPlayer = playerB
         if (incomingPlayer == null || incomingPlayer.mediaItemCount == 0) {
             playerA.volume = 1f
             setPauseAtEndOfMediaItems(false)
+            if (fallbackTargetIndex != C.INDEX_UNSET) {
+                Timber.tag("TransitionDebug").w("playerB empty on manual transition. Falling back to playerA seek (index=%d).", fallbackTargetIndex)
+                seekMasterToAbsoluteIndex(fallbackTargetIndex)
+            }
             return
         }
 
@@ -1675,7 +1720,12 @@ private val inFlightResolutions = java.util.concurrent.ConcurrentHashMap<String,
                 Timber.tag("TransitionDebug").w("playerB not ready for transition (state=%d). Aborting and falling back to playerA.", incomingPlayer.playbackState)
                 playerA.volume = 1f
                 setPauseAtEndOfMediaItems(false)
-                
+
+                if (fallbackTargetIndex != C.INDEX_UNSET) {
+                    seekMasterToAbsoluteIndex(fallbackTargetIndex)
+                    return
+                }
+
                 val isOutgoingStalled = playerA.playbackState == Player.STATE_ENDED || 
                         playerA.playbackState == Player.STATE_BUFFERING ||
                         (!playerA.isPlaying && playerA.duration != C.TIME_UNSET && playerA.currentPosition >= playerA.duration - 40000L)

@@ -192,6 +192,8 @@ val LocalAppBackdrop = staticCompositionLocalOf<Backdrop> {
     com.saurav.pixelmusic.ui.liquidglass.backdrop.backdrops.emptyBackdrop()
 }
 
+val LocalPlayerSheetBackdrop = staticCompositionLocalOf<Backdrop?> { null }
+
 @Stable
 class PooledGlass(
     val backdrop: LayerBackdrop,
@@ -419,6 +421,7 @@ fun Modifier.frostedSheetGlass(
     shape: Shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLow,
     frozen: () -> Boolean = LocalAppBackdropFrozen.current,
+    backdrop: Backdrop = LocalAppBackdrop.current,
 ): Modifier {
     val isDark = containerColor.luminance() <= 0.5f
     if (!isGlassAllowed() || !isRenderEffectSupported()) {
@@ -426,8 +429,6 @@ fun Modifier.frostedSheetGlass(
             .clip(shape)
             .background(containerColor)
     }
-
-    val backdrop = LocalAppBackdrop.current
     val density = LocalDensity.current
     // Dedicated frosted-glass optical recipe: smooth, creamy blur + rich translucent tint,
     // no white top fade and no white rim border. Shared by bottom sheets and Frosted Blur mode.

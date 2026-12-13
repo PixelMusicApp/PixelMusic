@@ -504,6 +504,9 @@ class PlaybackStateHolder @Inject constructor(
                         .firstOrNull { activePlayer.getMediaItemAt(it).mediaId == targetMediaId }
                 }
                 if (targetIndex != null) {
+                    if (dualPlayerEngine.isTransitionRunning()) {
+                        dualPlayerEngine.cancelNext()
+                    }
                     activePlayer.seekTo(targetIndex, 0L)
                     return
                 }

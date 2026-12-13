@@ -47,6 +47,7 @@ class TransitionController @Inject constructor(
 
     private var isCrossfadeEnabled = false
     private var crossfadeDurationMs = 2000
+    private var manualSkipInProgress = false
 
     private val swapListener: (Player) -> Unit = { newPlayer ->
         Timber.tag("TransitionDebug").d("Controller detected player swap. Moving listener.")
@@ -208,7 +209,9 @@ class TransitionController @Inject constructor(
         val player = engine.masterPlayer
         if (!player.isPlaying || player.playbackState != Player.STATE_READY) return false
 
-        if (engine.isTransitionRunning()) {
+        if (manualSkipInProgress || engine.isTransitionRunning()) {
+            transitionSchedulerJob?.cancel()
+            manualSkipInProgress = false
             engine.cancelNext()
             return false
         }
@@ -226,7 +229,9 @@ class TransitionController @Inject constructor(
         val player = engine.masterPlayer
         if (!player.isPlaying || player.playbackState != Player.STATE_READY) return false
 
-        if (engine.isTransitionRunning()) {
+        if (manualSkipInProgress || engine.isTransitionRunning()) {
+            transitionSchedulerJob?.cancel()
+            manualSkipInProgress = false
             engine.cancelNext()
             return false
         }
@@ -244,40 +249,60 @@ class TransitionController @Inject constructor(
         target: DualPlayerEngine.TransitionTarget
     ) {
         transitionSchedulerJob?.cancel()
+        manualSkipInProgress = true
         engine.setPauseAtEndOfMediaItems(shouldPause = false)
 
         transitionSchedulerJob = scope.launch {
-            if (engine.isTransitionRunning()) {
-                engine.cancelNext()
-            }
+            try {
+                if (engine.isTransitionRunning()) {
+                    engine.cancelNext()
+                }
 
-            Timber.tag("TransitionDebug").d("Manual skip crossfade to: %s", target.mediaItem.mediaId)
-            engine.prepareNext(target)
+                Timber.tag("TransitionDebug").d("Manual skip crossfade to: %s", target.mediaItem.mediaId)
+                val alreadyPrepared = engine.getPreparedNextMediaId() == target.mediaItem.mediaId &&
+                    engine.isPreparedNextReadyOrBuffering()
+                if (!alreadyPrepared) {
+                    engine.prepareNext(target)
+                }
 
-            val playlistId = currentMediaItem.mediaMetadata.extras?.getString("playlistId")
-            val fromTrackId = currentMediaItem.mediaId
-            val toTrackId = target.mediaItem.mediaId
+                if (!isActive) return@launch
 
-            val settings = try {
-                if (playlistId != null) {
-                    transitionRepository.resolveTransitionSettings(playlistId, fromTrackId, toTrackId).first().settings
-                } else {
+                if (engine.getPreparedNextMediaId() != target.mediaItem.mediaId) {
+                    Timber.tag("TransitionDebug").w("Manual prepareNext failed for %s; falling back to direct seek.", target.mediaItem.mediaId)
+                    engine.seekMasterToAbsoluteIndex(target.absoluteIndex)
+                    return@launch
+                }
+
+                val playlistId = currentMediaItem.mediaMetadata.extras?.getString("playlistId")
+                val fromTrackId = currentMediaItem.mediaId
+                val toTrackId = target.mediaItem.mediaId
+
+                val settings = try {
+                    if (playlistId != null) {
+                        transitionRepository.resolveTransitionSettings(playlistId, fromTrackId, toTrackId).first().settings
+                    } else {
+                        TransitionSettings(
+                            mode = TransitionMode.OVERLAP,
+                            durationMs = crossfadeDurationMs.coerceIn(500, 12000)
+                        )
+                    }
+                } catch (e: Exception) {
                     TransitionSettings(
                         mode = TransitionMode.OVERLAP,
                         durationMs = crossfadeDurationMs.coerceIn(500, 12000)
                     )
                 }
-            } catch (e: Exception) {
-                TransitionSettings(
-                    mode = TransitionMode.OVERLAP,
-                    durationMs = crossfadeDurationMs.coerceIn(500, 12000)
+
+                if (!isActive) return@launch
+
+                engine.setPauseAtEndOfMediaItems(shouldPause = true)
+                engine.performTransition(
+                    settings = settings,
+                    fallbackTargetIndex = target.absoluteIndex
                 )
+            } finally {
+                manualSkipInProgress = false
             }
-
-            if (!isActive) return@launch
-
-            engine.setPauseAtEndOfMediaItems(shouldPause = true)
-            engine.performTransition(settings)
         }
     }
 
@@ -285,6 +310,7 @@ class TransitionController @Inject constructor(
         // Cancel any existing job first and reset pauseAtEnd so a stale `true`
         // from the previous job doesn't cause an unexpected pause.
         transitionSchedulerJob?.cancel()
+        manualSkipInProgress = false
         engine.setPauseAtEndOfMediaItems(shouldPause = false)
 
         transitionSchedulerJob = scope.launch {

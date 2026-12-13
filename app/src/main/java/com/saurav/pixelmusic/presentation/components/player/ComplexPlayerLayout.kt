@@ -1,6 +1,9 @@
 package com.saurav.pixelmusic.presentation.components.player
 
 import com.saurav.pixelmusic.presentation.components.expressiveTapColorWave
+import com.saurav.pixelmusic.ui.liquidglass.LocalGlassEffectConfig
+import com.saurav.pixelmusic.ui.liquidglass.frostedSheetGlass
+import com.saurav.pixelmusic.ui.liquidglass.isGlassAllowed
 
 import android.content.res.Configuration
 import android.os.SystemClock
@@ -2609,36 +2612,48 @@ private fun ExpressiveMorphingStackButton(
         label = "stackButtonScale"
     )
 
+    val useFrostedGlass = LocalGlassEffectConfig.current.globalEnabled && isGlassAllowed()
+
     Box(
         modifier = modifier
             .graphicsLayer {
                 scaleX = pressScale
                 scaleY = pressScale
             }
-            .drawBehind {
-                val w = size.width.coerceAtLeast(1f)
-                val h = size.height.coerceAtLeast(1f)
-                val fullCornerPx = cornerRadius.toPx()
-                val rx: Float
-                val ry: Float
-                if (miniCornerDp != null && morphTracker != null && expansionFractionProvider != null && miniBtnSizePx > 0f) {
-                    val t = morphTracker.evaluate(expansionFractionProvider()).sizeT
-                    val miniCornerPx = miniCornerDp.toPx()
-                    val targetVisualR = androidx.compose.ui.util.lerp(miniCornerPx, fullCornerPx, t)
-                    val sx = (androidx.compose.ui.util.lerp(miniBtnSizePx, w, t) / w).coerceAtLeast(0.01f)
-                    val sy = (androidx.compose.ui.util.lerp(miniBtnSizePx, h, t) / h).coerceAtLeast(0.01f)
-                    rx = (targetVisualR / sx).coerceIn(0f, w * 0.5f)
-                    ry = (targetVisualR / sy).coerceIn(0f, h * 0.5f)
+            .then(
+                if (useFrostedGlass) {
+                    Modifier.frostedSheetGlass(
+                        shape = RoundedCornerShape(cornerRadius),
+                        containerColor = containerColor,
+                        frozen = { false },
+                    )
                 } else {
-                    val r = fullCornerPx.coerceIn(0f, minOf(w, h) * 0.5f)
-                    rx = r
-                    ry = r
+                    Modifier.drawBehind {
+                        val w = size.width.coerceAtLeast(1f)
+                        val h = size.height.coerceAtLeast(1f)
+                        val fullCornerPx = cornerRadius.toPx()
+                        val rx: Float
+                        val ry: Float
+                        if (miniCornerDp != null && morphTracker != null && expansionFractionProvider != null && miniBtnSizePx > 0f) {
+                            val t = morphTracker.evaluate(expansionFractionProvider()).sizeT
+                            val miniCornerPx = miniCornerDp.toPx()
+                            val targetVisualR = androidx.compose.ui.util.lerp(miniCornerPx, fullCornerPx, t)
+                            val sx = (androidx.compose.ui.util.lerp(miniBtnSizePx, w, t) / w).coerceAtLeast(0.01f)
+                            val sy = (androidx.compose.ui.util.lerp(miniBtnSizePx, h, t) / h).coerceAtLeast(0.01f)
+                            rx = (targetVisualR / sx).coerceIn(0f, w * 0.5f)
+                            ry = (targetVisualR / sy).coerceIn(0f, h * 0.5f)
+                        } else {
+                            val r = fullCornerPx.coerceIn(0f, minOf(w, h) * 0.5f)
+                            rx = r
+                            ry = r
+                        }
+                        drawRoundRect(
+                            color = containerColor,
+                            cornerRadius = CornerRadius(rx, ry)
+                        )
+                    }
                 }
-                drawRoundRect(
-                    color = containerColor,
-                    cornerRadius = CornerRadius(rx, ry)
-                )
-            }
+            )
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)

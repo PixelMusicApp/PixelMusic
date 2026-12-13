@@ -4,6 +4,13 @@ import com.saurav.pixelmusic.presentation.components.player.styles.ExpressivePla
 import com.saurav.pixelmusic.presentation.components.player.styles.LyricStagePlayerLayout
 import com.saurav.pixelmusic.presentation.components.player.styles.PillarsPlayerLayout
 import com.saurav.pixelmusic.presentation.components.player.styles.PlayerStyleParams
+import com.saurav.pixelmusic.ui.liquidglass.LocalAppBackdrop
+import com.saurav.pixelmusic.ui.liquidglass.LocalGlassEffectConfig
+import com.saurav.pixelmusic.ui.liquidglass.LocalPlayerSheetBackdrop
+import com.saurav.pixelmusic.ui.liquidglass.backdrop.backdrops.layerBackdrop
+import com.saurav.pixelmusic.ui.liquidglass.backdrop.backdrops.rememberLayerBackdrop
+import com.saurav.pixelmusic.ui.liquidglass.frostedSheetGlass
+import com.saurav.pixelmusic.ui.liquidglass.isGlassAllowed
 import android.annotation.SuppressLint
 import android.os.Build
 import androidx.compose.animation.core.Animatable
@@ -1040,6 +1047,9 @@ fun FullPlayerContent(
         val fallbackFullWidthPx = with(density) { configuration.screenWidthDp.dp.toPx() }
         val fallbackFullHeightPx = with(density) { configuration.screenHeightDp.dp.toPx() }
 
+        val useNowPlayingGlass = LocalGlassEffectConfig.current.globalEnabled && isGlassAllowed()
+        val nowPlayingBgBackdrop = rememberLayerBackdrop()
+
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -1049,6 +1059,17 @@ fun FullPlayerContent(
             val fullWidthPx = fallbackFullWidthPx
             val fullHeightPx = fallbackFullHeightPx
 
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(
+                        if (useNowPlayingGlass) {
+                            Modifier.layerBackdrop(nowPlayingBgBackdrop)
+                        } else {
+                            Modifier
+                        }
+                    )
+            ) {
             if (isImmersive && !isImmersiveExtended) {
                 // ==========================================
                 // 1. STANDARD IMMERSIVE MODE (WITH MORPHING ARTWORK)
@@ -1364,8 +1385,18 @@ fun FullPlayerContent(
                             )
                     )
                 }
+            } else if (useNowPlayingGlass) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(LocalMaterialTheme.current.primaryContainer)
+                )
+            }
             }
 
+            CompositionLocalProvider(
+                LocalAppBackdrop provides if (useNowPlayingGlass) nowPlayingBgBackdrop else LocalAppBackdrop.current
+            ) {
             if (isComplex) {
                 val isComplexMetadataForCurrent = playbackAudioMetadata.mediaId == null || playbackAudioMetadata.mediaId == song.id
                 val complexAddonFormat = if (isComplexMetadataForCurrent) playbackAudioMetadata.addonFormat else null
@@ -1545,6 +1576,7 @@ fun FullPlayerContent(
                         isFullScreenArt = isImmersive
                     )
                 }
+            }
             }
 
         }
@@ -1931,11 +1963,17 @@ fun FullPlayerContent(
         )
 
         val sheetShape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)
+        val useMoreSheetFrostedGlass = LocalGlassEffectConfig.current.globalEnabled && isGlassAllowed()
+        val moreSheetContainerColor = LocalMaterialTheme.current.surfaceContainerHigh
+        val moreSheetBackdrop = LocalPlayerSheetBackdrop.current ?: LocalAppBackdrop.current
+        CompositionLocalProvider(
+            LocalAppBackdrop provides moreSheetBackdrop
+        ) {
         SmoothModalBottomSheet(
             onDismissRequest = { showSongInfoBottomSheet = false },
             sheetState = songOptionsSheetState,
             dragHandle = null,
-            containerColor = Color.Transparent,
+            containerColor = moreSheetContainerColor,
             shape = sheetShape,
             contentWindowInsets = { WindowInsets(0, 0, 0, 0) }
         ) {
@@ -1954,7 +1992,13 @@ fun FullPlayerContent(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(sheetShape)
-                            .background(LocalMaterialTheme.current.surfaceContainerHigh)
+                            .then(
+                                if (useMoreSheetFrostedGlass) {
+                                    Modifier
+                                } else {
+                                    Modifier.background(moreSheetContainerColor)
+                                }
+                            )
                             .navigationBarsPadding()
                             .padding(bottom = 16.dp)
                     ) {
@@ -1992,8 +2036,12 @@ fun FullPlayerContent(
                             Surface(
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = headerCardShape,
-                                color = LocalMaterialTheme.current.surfaceContainerHigh,
-                                tonalElevation = 2.dp,
+                                color = if (useMoreSheetFrostedGlass) {
+                                    LocalMaterialTheme.current.surfaceContainerHigh.copy(alpha = 0.35f)
+                                } else {
+                                    LocalMaterialTheme.current.surfaceContainerHigh
+                                },
+                                tonalElevation = if (useMoreSheetFrostedGlass) 0.dp else 2.dp,
                                 shadowElevation = 0.dp,
                                 onClick = { navigateToOrigin() }
                             ) {
@@ -4430,9 +4478,18 @@ private fun BottomToggleRow(
     } else {
         Color.White.copy(alpha = 0.85f)
     }
-    val containerModifier = modifier
-        .clip(rowShape)
-        .background(color = containerBg, shape = rowShape)
+    val useFrostedGlass = LocalGlassEffectConfig.current.globalEnabled && isGlassAllowed()
+    val containerModifier = if (useFrostedGlass) {
+        modifier.frostedSheetGlass(
+            shape = rowShape,
+            containerColor = containerBg,
+            frozen = { false },
+        )
+    } else {
+        modifier
+            .clip(rowShape)
+            .background(color = containerBg, shape = rowShape)
+    }
 
     Box(
         modifier = containerModifier
@@ -4468,6 +4525,7 @@ private fun BottomToggleRow(
                 activeContentColor = activeContent1,
                 inactiveColor = inactiveBg,
                 inactiveContentColor = inactiveContentColor,
+                useFrostedGlass = useFrostedGlass,
                 onClick = onShuffleToggle,
                 iconId = R.drawable.rounded_shuffle_24,
                 contentDesc = "Aleatorio"
@@ -4486,6 +4544,7 @@ private fun BottomToggleRow(
                 activeContentColor = activeContent2,
                 inactiveColor = inactiveBg,
                 inactiveContentColor = inactiveContentColor,
+                useFrostedGlass = useFrostedGlass,
                 onClick = onRepeatToggle,
                 iconId = repeatIcon,
                 contentDesc = "Repetir"
@@ -4499,6 +4558,7 @@ private fun BottomToggleRow(
                 activeContentColor = activeContent3,
                 inactiveColor = inactiveBg,
                 inactiveContentColor = inactiveContentColor,
+                useFrostedGlass = useFrostedGlass,
                 onClick = onFavoriteToggle,
                 iconId = if (isFavorite) R.drawable.round_favorite_24 else R.drawable.rounded_favorite_24,
                 contentDesc = "Favorito"

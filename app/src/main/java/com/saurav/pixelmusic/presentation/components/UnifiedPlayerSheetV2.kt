@@ -64,8 +64,10 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import com.saurav.pixelmusic.data.model.Song
 import com.saurav.pixelmusic.data.preferences.sanitizeNavBarCornerRadius
 import com.saurav.pixelmusic.ui.liquidglass.GlassComponent
+import com.saurav.pixelmusic.ui.liquidglass.LocalAppBackdrop
 import com.saurav.pixelmusic.ui.liquidglass.LocalAppBackdropFrozen
 import com.saurav.pixelmusic.ui.liquidglass.LocalGlassEffectConfig
+import com.saurav.pixelmusic.ui.liquidglass.backdrop.backdrops.rememberLayerBackdrop
 import com.saurav.pixelmusic.ui.liquidglass.isGlassAllowed
 import com.saurav.pixelmusic.ui.liquidglass.liquidGlass
 import com.saurav.pixelmusic.ui.liquidglass.shapes.ContinuousRoundedRectangle
@@ -694,6 +696,7 @@ fun UnifiedPlayerSheetV2(
                         val glassConfigForLayer = LocalGlassEffectConfig.current
                         val miniPlayerGlassLayerEnabled = glassConfigForLayer.isEnabledFor(GlassComponent.MINI_PLAYER) &&
                             isGlassAllowed()
+                        val playerSheetBackdrop = rememberLayerBackdrop()
                         if (miniPlayerGlassLayerEnabled) {
                             val backdropFrozen = LocalAppBackdropFrozen.current
                             Box(
@@ -711,6 +714,7 @@ fun UnifiedPlayerSheetV2(
                             )
                         }
                         UnifiedPlayerMiniAndFullLayers(
+                            playerSheetBackdrop = playerSheetBackdrop,
                             isCompactMiniPlayer = isCompactMiniPlayer,
                             currentSong = infrequentPlayerState.currentSong,
                             miniPlayerScheme = miniPlayerScheme,
