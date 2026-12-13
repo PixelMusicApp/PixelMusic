@@ -696,16 +696,23 @@ class YtmEditionHooks @Inject constructor(
                     return@runCatching localPath
                 }
             }
-            if (title.isNotBlank() && addonSourcesEnabled.value) {
+            val addonEnabledNow = userPreferencesRepository.addonSourcesEnabledFlow.first()
+            if (title.isNotBlank() && addonEnabledNow) {
                 val activeQuality = YoutubeHelper.getActiveStreamingQuality(context)
+                Timber.tag("YtmEditionHooks").i("Lossless route: addonEnabled=%s quality=%s title=%s", addonEnabledNow, activeQuality, title)
                 if (activeQuality == com.saurav.pixelmusic.data.preferences.StreamingAudioQuality.LOSSLESS) {
                     val addonStream = runCatching {
                         pixelAddonClient.resolveStreamForTrack(youtubeId, title, artist)
                     }.getOrNull()
                     if (addonStream != null && addonStream.playableUri.isNotBlank()) {
+                        Timber.tag("YtmEditionHooks").i("Using add-on stream: source=%s format=%s", addonStream.sourceName, addonStream.format)
                         return@runCatching addonStream.playableUri
+                    } else {
+                        Timber.tag("YtmEditionHooks").w("No lossless add-on stream resolved; falling back to YouTube")
                     }
                 }
+            } else {
+                Timber.tag("YtmEditionHooks").w("Lossless add-on route skipped: titleBlank=%s addonEnabled=%s", title.isBlank(), addonEnabledNow)
             }
             val ytSong = com.saurav.pixelmusic.data.model.youtube.Song(
                 youtubeId = youtubeId,
