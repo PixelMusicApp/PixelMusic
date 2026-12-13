@@ -48,6 +48,9 @@ class PixelAddonClient @Inject constructor(
                 host.endsWith(".lastwave.clashprojects.in")
             return if (isLastWave) LASTWAVE_USER_AGENT else PIXELMUSIC_USER_AGENT
         }
+
+        private fun safeHost(url: String): String =
+            url.toHttpUrlOrNull()?.host?.lowercase(Locale.US) ?: "unknown-host"
         private const val MONOCHROME_SOURCE_ID = "monochrome-tracks"
         private const val MONOCHROME_API_ROOT = "https://apiv2.monochrome.st"
         private const val STREAM_CACHE_TTL_MS = 30 * 60 * 1000L
@@ -245,7 +248,12 @@ class PixelAddonClient @Inject constructor(
         artist: String
     ): AddonStreamResult? = withContext(Dispatchers.IO) {
         val enabledSources = sourcesStore.getEnabledSources()
-        Timber.tag(TAG).i("Lossless resolution requested: title=%s, enabledSources=%s", title, enabledSources.map { "${it.name}:${it.enabled}:${it.rootUrl}" })
+        // Add-on roots may contain private per-user bearer tokens. Never log full URLs.
+        Timber.tag(TAG).i(
+            "Lossless resolution requested: title=%s, enabledSources=%s",
+            title,
+            enabledSources.map { "${it.name}:${it.enabled}:${safeHost(it.rootUrl)}" }
+        )
         if (enabledSources.isEmpty()) {
             Timber.tag(TAG).w("Lossless resolution skipped: no enabled add-on sources")
             return@withContext null
@@ -285,11 +293,21 @@ class PixelAddonClient @Inject constructor(
                 val result = runCatching {
                     resolveFromSource(source, cleanId, searchQuery, cleanTitle, cleanArtist)
                 }.onFailure { err ->
-                    Timber.tag(TAG).d(err, "Add-on %s failed; continuing fallback", source.name)
+                    // Exception messages can contain the private addon URL or signed media URL.
+                    Timber.tag(TAG).w(
+                        "Add-on %s resolution failed (%s); continuing fallback",
+                        source.name,
+                        err.javaClass.simpleName
+                    )
                 }.getOrNull()
 
                 if (result != null) {
-                    Timber.tag(TAG).i("Lossless resolved: source=%s format=%s uri=%s", result.sourceName, result.format, result.playableUri.take(120))
+                    Timber.tag(TAG).i(
+                        "Lossless resolved: source=%s format=%s host=%s",
+                        result.sourceName,
+                        result.format,
+                        safeHost(result.playableUri)
+                    )
                     streamCache.put(cleanId, CachedStreamEntry(result, System.currentTimeMillis()))
                     registerActiveMetadata(cleanId, result)
                     return@withTimeoutOrNull result
@@ -420,12 +438,11 @@ class PixelAddonClient @Inject constructor(
         if (source.id == MONOCHROME_SOURCE_ID) return searchMonochromeTracks(source, query)
         val params = LinkedHashMap<String, String>(source.defaultSettings).apply {
             put("q", query)
-            // LastWave's public add-on contract expects an explicit Atmos preference.
-            // Atmos is opt-in; ordinary stereo/lossless lookups must send "none".
-            putIfAbsent(
-                "atmos",
-                if (get("quality").equals("atmos", ignoreCase = true)) "auto" else "none"
-            )
+            // This resolver is entered only for PixelMusic's Lossless quality.
+            // Do not let an add-on's saved tier setting silently downgrade this request.
+            put("quality", "lossless")
+            // Atmos is opt-in and is never requested by the stereo Lossless route.
+            put("atmos", "none")
         }
         val searchUrl = buildEndpointUrl(
             rootUrl = source.rootUrl,
@@ -630,14 +647,12 @@ class PixelAddonClient @Inject constructor(
         trackId: String
     ): AddonStreamResult? {
         if (source.id == MONOCHROME_SOURCE_ID) return fetchMonochromeStream(source, trackId)
-        val params = LinkedHashMap<String, String>(source.defaultSettings)
-        if (!params.containsKey("quality")) {
-            params["quality"] = "lossless"
+        val params = LinkedHashMap<String, String>(source.defaultSettings).apply {
+            // Playback reached this method only after Lossless was selected.
+            // Always request the actual tier selected in PixelMusic.
+            put("quality", "lossless")
+            put("atmos", "none")
         }
-        params.putIfAbsent(
-            "atmos",
-            if (params["quality"].equals("atmos", ignoreCase = true)) "auto" else "none"
-        )
         val streamUrl = buildEndpointUrl(
             rootUrl = source.rootUrl,
             extraPathSegments = listOf("stream", trackId),
@@ -1022,8 +1037,8 @@ class PixelAddonClient @Inject constructor(
                     !hasFlacSignature(bytes, read)
                 ) {
                     Timber.tag(TAG).w(
-                        "Rejected stream advertised as FLAC but missing FLAC signature: %s",
-                        url.take(160)
+                        "Rejected stream advertised as FLAC but missing FLAC signature (host=%s)",
+                        safeHost(url)
                     )
                     return@use false
                 }
