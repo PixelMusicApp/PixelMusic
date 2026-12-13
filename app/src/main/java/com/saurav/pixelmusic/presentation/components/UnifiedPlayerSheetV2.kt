@@ -528,6 +528,8 @@ fun UnifiedPlayerSheetV2(
     val miniReadyAlpha = sheetThemeState.miniReadyAlpha
     val miniAppearScale = sheetThemeState.miniAppearScale
     val playerAreaBackground = sheetThemeState.playerAreaBackground
+    val playerSheetBackdrop = rememberLayerBackdrop()
+    val usePlayerSheetBackdrop = LocalGlassEffectConfig.current.globalEnabled && isGlassAllowed()
     // Elevation is only visible in the mini/collapsed state (expansion < 0.18).
     // miniReadyAlpha fades the shadow in during the initial song-appear animation.
     val visualCardShadowElevation by remember(showQueueSheet, miniReadyAlpha) {
@@ -696,7 +698,6 @@ fun UnifiedPlayerSheetV2(
                         val glassConfigForLayer = LocalGlassEffectConfig.current
                         val miniPlayerGlassLayerEnabled = glassConfigForLayer.isEnabledFor(GlassComponent.MINI_PLAYER) &&
                             isGlassAllowed()
-                        val playerSheetBackdrop = rememberLayerBackdrop()
                         if (miniPlayerGlassLayerEnabled) {
                             val backdropFrozen = LocalAppBackdropFrozen.current
                             Box(
@@ -769,31 +770,35 @@ fun UnifiedPlayerSheetV2(
                 sheetActionHandlers.animateQueueSheet(false)
             }
 
-            UnifiedPlayerQueueAndSongInfoHost(
-                shouldRenderHost = shouldRenderQueueHost,
-                isQueueTelemetryActive = isQueueTelemetryActive,
-                albumColorScheme = albumColorScheme,
-                queueScrimAlpha = queueScrimAlpha,
-                showQueueSheet = showQueueSheet,
-                queueHiddenOffsetPx = queueHiddenOffsetPx,
-                queueSheetOffset = queueSheetOffset,
-                queueSheetHeightPx = queueSheetHeightPx,
-                onQueueSheetHeightPxChange = onQueueSheetHeightPxChange,
-                configurationResetKey = configuration,
-                currentQueueSourceName = currentQueueSourceName,
-                infrequentPlayerState = infrequentPlayerState,
-                playerViewModel = playerViewModel,
-                selectedSongForInfo = selectedSongForInfo,
-                onSelectedSongForInfoChange = sheetActionHandlers.onSelectedSongForInfoChange,
-                onAnimateQueueSheet = sheetActionHandlers.animateQueueSheet,
-                onBeginQueueDrag = sheetActionHandlers.beginQueueDrag,
-                onDragQueueBy = sheetActionHandlers.dragQueueBy,
-                onEndQueueDrag = sheetActionHandlers.endQueueDrag,
-                onLaunchSaveQueueOverlay = sheetActionHandlers.onLaunchSaveQueueOverlay,
-                onNavigateToAlbum = sheetActionHandlers.onNavigateToAlbum,
-                onNavigateToArtist = sheetActionHandlers.onNavigateToArtist,
-                onNavigateToGenre = sheetActionHandlers.onNavigateToGenre
-            )
+            CompositionLocalProvider(
+                LocalAppBackdrop provides if (usePlayerSheetBackdrop) playerSheetBackdrop else LocalAppBackdrop.current
+            ) {
+                UnifiedPlayerQueueAndSongInfoHost(
+                    shouldRenderHost = shouldRenderQueueHost,
+                    isQueueTelemetryActive = isQueueTelemetryActive,
+                    albumColorScheme = albumColorScheme,
+                    queueScrimAlpha = queueScrimAlpha,
+                    showQueueSheet = showQueueSheet,
+                    queueHiddenOffsetPx = queueHiddenOffsetPx,
+                    queueSheetOffset = queueSheetOffset,
+                    queueSheetHeightPx = queueSheetHeightPx,
+                    onQueueSheetHeightPxChange = onQueueSheetHeightPxChange,
+                    configurationResetKey = configuration,
+                    currentQueueSourceName = currentQueueSourceName,
+                    infrequentPlayerState = infrequentPlayerState,
+                    playerViewModel = playerViewModel,
+                    selectedSongForInfo = selectedSongForInfo,
+                    onSelectedSongForInfoChange = sheetActionHandlers.onSelectedSongForInfoChange,
+                    onAnimateQueueSheet = sheetActionHandlers.animateQueueSheet,
+                    onBeginQueueDrag = sheetActionHandlers.beginQueueDrag,
+                    onDragQueueBy = sheetActionHandlers.dragQueueBy,
+                    onEndQueueDrag = sheetActionHandlers.endQueueDrag,
+                    onLaunchSaveQueueOverlay = sheetActionHandlers.onLaunchSaveQueueOverlay,
+                    onNavigateToAlbum = sheetActionHandlers.onNavigateToAlbum,
+                    onNavigateToArtist = sheetActionHandlers.onNavigateToArtist,
+                    onNavigateToGenre = sheetActionHandlers.onNavigateToGenre
+                )
+            }
         }
     }
     }
