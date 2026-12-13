@@ -135,6 +135,7 @@ import com.saurav.pixelmusic.data.model.Song
 import com.saurav.pixelmusic.data.preferences.AppBackgroundStyle
 import com.saurav.pixelmusic.data.remote.youtube.toNativeSong
 import com.saurav.pixelmusic.data.remote.youtube.upgradeThumbnailUrlToHighQuality
+import com.saurav.pixelmusic.presentation.components.ExploreHeroCarousel
 import com.saurav.pixelmusic.presentation.components.PlaylistCover
 import com.saurav.pixelmusic.presentation.components.QuickPicksSection
 import com.saurav.pixelmusic.presentation.components.SmartImage
@@ -318,7 +319,7 @@ fun ExploreScreen(
             val lastVisibleItem = layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
             totalItems > 0 && lastVisibleItem >= totalItems - 6
         }.collect { nearEnd ->
-            if (nearEnd && uiState.selectedFilter != "Charts" && uiState.selectedFilter != "Moods & Genres") {
+            if (nearEnd && uiState.selectedFilter != "Charts") {
                 exploreViewModel.loadMore()
             }
         }
@@ -565,31 +566,28 @@ fun ExploreScreen(
                                 }
                             }
 
-                            // ── 4. MOODS & GENRES VIEW ─────────────────────────────────────
-                            else if (uiState.selectedFilter == "Moods & Genres") {
-                                item(key = "moods_genres_grid_section") {
-                                    ExploreMoodsAndGenresSection(
-                                        remoteSections = uiState.moodsAndGenresSections,
-                                        navController = navController,
-                                        onSelectQuickMood = { exploreViewModel.setSelectedMood(it) }
-                                    )
-                                }
-                            }
-
-                            // ── 5. DEFAULT VIEW ("All", "For You", "New Releases") ─────────
+                            // ── 4. DEFAULT VIEW ("All", "For You", "New Releases") ─────────
                             else {
-                                // A. Featured Spotlight Pager
+                                // A. New Releases Editorial Hero Carousel
                                 if ((uiState.selectedFilter == "All" || uiState.selectedFilter == "New Releases") &&
                                     uiState.newReleaseAlbums.isNotEmpty()
                                 ) {
                                     item(key = "explore_hero_spotlight_pager") {
-                                        ExploreHeroSpotlightPager(
+                                        ExploreHeroCarousel(
                                             albums = uiState.newReleaseAlbums.take(6),
                                             onAlbumClick = { album ->
                                                 navController.navigateSafely(Screen.AlbumDetail.createRoute(album.browseId))
                                             },
                                             onSeeAllNewReleases = {
                                                 navController.navigateSafely(Screen.NewReleases.route)
+                                            },
+                                            heroScrollProgressProvider = {
+                                                when {
+                                                    listState.firstVisibleItemIndex > 1 -> 1f
+                                                    listState.firstVisibleItemIndex == 1 ->
+                                                        (listState.firstVisibleItemScrollOffset / 900f).coerceIn(0f, 1f)
+                                                    else -> 0f
+                                                }
                                             }
                                         )
                                     }
@@ -1102,7 +1100,7 @@ private fun ExploreFilterAndMoodDock(
     onFilterClick: (String) -> Unit
 ) {
     val categories = remember {
-        listOf("All", "For You", "New Releases", "Charts", "Moods & Genres")
+        listOf("All", "For You", "New Releases", "Charts")
     }
 
     Row(
@@ -1176,6 +1174,15 @@ private fun InlineMoodsAndVibesSection(
             label = "inlineMoodContent"
         ) { (_, loading, primarySection) ->
             when {
+                primarySection != null && primarySection.items.isNotEmpty() -> {
+                    RenderExpressiveExploreShelf(
+                        section = primarySection,
+                        shelfIndex = 0,
+                        navController = navController,
+                        playerViewModel = playerViewModel,
+                        onSongMoreOptions = onSongMoreOptions
+                    )
+                }
                 loading -> {
                     Box(
                         modifier = Modifier
@@ -1186,19 +1193,10 @@ private fun InlineMoodsAndVibesSection(
                         ContainedLoadingIndicator(modifier = Modifier.size(38.dp))
                     }
                 }
-                primarySection != null && primarySection.items.isNotEmpty() -> {
-                    RenderExpressiveExploreShelf(
-                        section = primarySection,
-                        shelfIndex = 0,
-                        navController = navController,
-                        playerViewModel = playerViewModel,
-                        onSongMoreOptions = onSongMoreOptions
-                    )
-                }
                 else -> {
                     ExploreEmptyState(
                         message = "No tracks for \"$selectedMood\"",
-                        subMessage = "Tap another vibe above."
+                        subMessage = "Tap a vibe above to refresh."
                     )
                 }
             }
@@ -1381,218 +1379,6 @@ private fun SocialTrendingSection(
                     }
                 }
             }
-        }
-    }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// 2. HERO SPOTLIGHT PAGER (CLEAN BORDERLESS SURFACE + PEEKING VINYL)
-// ─────────────────────────────────────────────────────────────────────────────
-
-@Composable
-private fun ExploreHeroSpotlightPager(
-    albums: List<AlbumItem>,
-    onAlbumClick: (AlbumItem) -> Unit,
-    onSeeAllNewReleases: () -> Unit
-) {
-    if (albums.isEmpty()) return
-    val pagerState = rememberPagerState(pageCount = { albums.size })
-    val colorScheme = MaterialTheme.colorScheme
-
-    LaunchedEffect(pagerState.currentPage, albums.size) {
-        if (albums.size > 1) {
-            delay(5500L)
-            val next = (pagerState.currentPage + 1) % albums.size
-            pagerState.animateScrollToPage(
-                page = next,
-                animationSpec = tween(durationMillis = 650, easing = FastOutSlowInEasing)
-            )
-        }
-    }
-
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        HorizontalPager(
-            state = pagerState,
-            contentPadding = PaddingValues(horizontal = 16.dp),
-            pageSpacing = 14.dp,
-            modifier = Modifier.fillMaxWidth()
-        ) { page ->
-            val album = albums[page]
-            val hqThumb = remember(album.thumbnail) { upgradeThumbnailUrlToHighQuality(album.thumbnail) }
-
-            Card(
-                onClick = { onAlbumClick(album) },
-                shape = AbsoluteSmoothCornerShape(26.dp, 60),
-                colors = CardDefaults.cardColors(containerColor = colorScheme.surfaceContainerHigh),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(204.dp)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 20.dp, vertical = 18.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(end = 14.dp),
-                        verticalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = "Featured Release",
-                            fontFamily = GoogleSansRounded,
-                            fontWeight = FontWeight.SemiBold,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = colorScheme.primary
-                        )
-
-                        Spacer(modifier = Modifier.height(6.dp))
-
-                        Text(
-                            text = album.title,
-                            fontFamily = GoogleSansRounded,
-                            fontWeight = FontWeight.ExtraBold,
-                            style = MaterialTheme.typography.headlineSmall.copy(lineHeight = 28.sp),
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            color = colorScheme.onSurface
-                        )
-
-                        Spacer(modifier = Modifier.height(4.dp))
-
-                        Text(
-                            text = album.artists?.joinToString { it.name }.orEmpty().ifBlank { "New Release" } +
-                                    (album.year?.let { " • $it" } ?: ""),
-                            fontFamily = GoogleSansRounded,
-                            fontWeight = FontWeight.Medium,
-                            style = MaterialTheme.typography.bodyMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            color = colorScheme.onSurfaceVariant
-                        )
-
-                        Spacer(modifier = Modifier.weight(1f))
-
-                        Surface(
-                            onClick = { onAlbumClick(album) },
-                            shape = RoundedCornerShape(50),
-                            color = colorScheme.primary
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Icon(
-                                    painter = painterResource(R.drawable.rounded_play_arrow_filled_24),
-                                    contentDescription = null,
-                                    tint = colorScheme.onPrimary,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Text(
-                                    text = "Listen Now",
-                                    fontFamily = GoogleSansRounded,
-                                    fontWeight = FontWeight.Bold,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = colorScheme.onPrimary
-                                )
-                            }
-                        }
-                    }
-
-                    // Album Sleeve + Peeking Vinyl Disc
-                    Box(
-                        modifier = Modifier
-                            .width(152.dp)
-                            .height(136.dp),
-                        contentAlignment = Alignment.CenterStart
-                    ) {
-                        val primaryCol = colorScheme.primary
-                        val surfaceCol = colorScheme.surfaceContainerHigh
-                        Canvas(
-                            modifier = Modifier
-                                .size(122.dp)
-                                .align(Alignment.CenterEnd)
-                        ) {
-                            val r = size.minDimension * 0.5f
-                            drawCircle(color = Color(0xFF16161A), radius = r)
-                            drawCircle(
-                                color = Color.White.copy(alpha = 0.10f),
-                                radius = r * 0.82f,
-                                style = Stroke(width = 1.2.dp.toPx())
-                            )
-                            drawCircle(
-                                color = Color.White.copy(alpha = 0.07f),
-                                radius = r * 0.65f,
-                                style = Stroke(width = 1.dp.toPx())
-                            )
-                            drawCircle(color = primaryCol, radius = r * 0.32f)
-                            drawCircle(color = surfaceCol, radius = r * 0.09f)
-                        }
-
-                        SmartImage(
-                            crossfadeDurationMillis = 0,
-                            model = hqThumb,
-                            contentDescription = album.title,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .size(132.dp)
-                                .clip(AbsoluteSmoothCornerShape(20.dp, 60))
-                        )
-                    }
-                }
-            }
-        }
-
-        // Page Indicators
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 24.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                repeat(albums.size) { idx ->
-                    val isCurrent = pagerState.currentPage == idx
-                    val width by animateDpAsState(
-                        targetValue = if (isCurrent) 24.dp else 7.dp,
-                        animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium),
-                        label = "PagerDotWidth_$idx"
-                    )
-                    Box(
-                        modifier = Modifier
-                            .height(7.dp)
-                            .width(width)
-                            .clip(RoundedCornerShape(50))
-                            .background(
-                                if (isCurrent) colorScheme.primary
-                                else colorScheme.onSurfaceVariant.copy(alpha = 0.25f)
-                            )
-                    )
-                }
-            }
-
-            Text(
-                text = "All New Releases",
-                fontFamily = GoogleSansRounded,
-                fontWeight = FontWeight.Bold,
-                style = MaterialTheme.typography.labelLarge,
-                color = colorScheme.primary,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable(onClick = onSeeAllNewReleases)
-                    .padding(horizontal = 8.dp, vertical = 4.dp)
-            )
         }
     }
 }

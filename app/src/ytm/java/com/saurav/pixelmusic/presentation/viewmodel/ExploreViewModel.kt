@@ -108,10 +108,10 @@ class ExploreViewModel @Inject constructor(
     private var stage2Job: kotlinx.coroutines.Job? = null
     private var stage3Job: kotlinx.coroutines.Job? = null
 
-    /** Simple in-memory cache so re-tapping a mood or chart region doesn't refetch. */
-    private val moodCache = java.util.concurrent.ConcurrentHashMap<String, List<HomePage.Section>>()
+    /** Daily disk-backed + in-memory cache for Moods & Vibes, Charts, and Trending. */
+    private val moodCache = java.util.concurrent.ConcurrentHashMap<String, DailyCachedMoodEntry>()
     private val chartsCache = java.util.concurrent.ConcurrentHashMap<String, ChartsPage>()
-    private val trendingCache = java.util.concurrent.ConcurrentHashMap<String, List<TrendingTrackItem>>()
+    private val trendingCache = java.util.concurrent.ConcurrentHashMap<String, DailyCachedTrendingEntry>()
     private var cachedMoodsAndGenres: List<YouTube.MoodsAndGenresSection>? = null
     private val trendingHttp by lazy {
         OkHttpClient.Builder()
@@ -130,6 +130,16 @@ class ExploreViewModel @Inject constructor(
     private val cacheFile by lazy {
         java.io.File(context.cacheDir, "explore_cache.json")
     }
+
+    private val dailyCacheFile by lazy {
+        java.io.File(context.cacheDir, "explore_daily_cache.json")
+    }
+
+    private fun todayKey(): String =
+        java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).format(java.util.Date())
+
+    private fun isFreshToday(dayKey: String, timestamp: Long): Boolean =
+        dayKey == todayKey() && (System.currentTimeMillis() - timestamp) < 24L * 60L * 60L * 1000L
 
     private val explorePrefs by lazy { context.getSharedPreferences("explore_guest_cache", Context.MODE_PRIVATE) }
 
@@ -151,6 +161,7 @@ class ExploreViewModel @Inject constructor(
 
     private fun restoreFromCache() {
         try {
+            restoreDailyCache()
             if (!cacheFile.exists()) return
             val json = cacheFile.readText()
             val cachedData = gson.fromJson(json, ExploreCacheModel::class.java) ?: return
@@ -185,6 +196,95 @@ class ExploreViewModel @Inject constructor(
         } catch (e: Exception) {
             Timber.e(e, "Failed to restore explore data from cache")
             _uiState.update { it.copy(isLoading = false) }
+        }
+    }
+
+    private fun restoreDailyCache() {
+        try {
+            if (!dailyCacheFile.exists()) return
+            val json = dailyCacheFile.readText()
+            val parsed = gson.fromJson(json, ExploreDailyCacheModel::class.java) ?: return
+            if (parsed.cacheVersion != ExploreDailyCacheModel.CURRENT_CACHE_VERSION) return
+
+            parsed.moods?.forEach { (k, v) ->
+                if (!k.isNullOrBlank() && v != null && v.sections.isNotEmpty()) {
+                    moodCache[k] = v
+                }
+            }
+            parsed.trending?.forEach { (k, v) ->
+                if (!k.isNullOrBlank() && v != null && v.tracks.isNotEmpty()) {
+                    trendingCache[k] = v
+                }
+            }
+
+            val current = _uiState.value
+            val activeMood = current.selectedMood ?: "Feel good"
+            val cachedMood = moodCache[activeMood]?.sections.orEmpty()
+            val (regionCode, regionName) = resolveTrendingRegion()
+            val trendKey = "${current.selectedTrendingPlatform.name}_$regionCode"
+            val cachedTrend = trendingCache[trendKey]?.tracks.orEmpty()
+
+            if (cachedMood.isNotEmpty() || cachedTrend.isNotEmpty()) {
+                _uiState.update { state ->
+                    state.copy(
+                        moodSections = if (cachedMood.isNotEmpty()) cachedMood else state.moodSections,
+                        trendingTracks = if (cachedTrend.isNotEmpty()) cachedTrend else state.trendingTracks,
+                        trendingRegionLabel = regionName
+                    )
+                }
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Timber.e(e, "Failed to restore daily Explore cache")
+        }
+    }
+
+    private fun persistDailyCache() {
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val model = ExploreDailyCacheModel(
+                    moods = HashMap(moodCache),
+                    trending = HashMap(trendingCache),
+                    cacheVersion = ExploreDailyCacheModel.CURRENT_CACHE_VERSION
+                )
+                dailyCacheFile.writeText(gson.toJson(model))
+            } catch (e: Exception) {
+                Timber.e(e, "Failed to persist daily Explore cache")
+            }
+        }
+    }
+
+    private fun ensureDailyMoodAndTrendingLoaded(forceRefresh: Boolean) {
+        val activeMood = _uiState.value.selectedMood ?: "Feel good"
+        val moodEntry = moodCache[activeMood]
+        val moodFresh = moodEntry != null && moodEntry.sections.isNotEmpty() &&
+            isFreshToday(moodEntry.dayKey, moodEntry.timestamp)
+        if (forceRefresh || !moodFresh) {
+            loadMoodInternal(
+                mood = activeMood,
+                keepExistingWhileLoading = moodEntry != null && moodEntry.sections.isNotEmpty()
+            )
+        } else if (_uiState.value.moodSections.isEmpty()) {
+            _uiState.update { it.copy(moodSections = moodEntry.sections, isMoodLoading = false) }
+        }
+
+        val platform = _uiState.value.selectedTrendingPlatform
+        val (regionCode, regionName) = resolveTrendingRegion()
+        val trendKey = "${platform.name}_$regionCode"
+        val trendEntry = trendingCache[trendKey]
+        val trendFresh = trendEntry != null && trendEntry.tracks.isNotEmpty() &&
+            isFreshToday(trendEntry.dayKey, trendEntry.timestamp)
+        if (forceRefresh || !trendFresh) {
+            loadTrendingForPlatform(platform, force = true)
+        } else if (_uiState.value.trendingTracks.isEmpty()) {
+            _uiState.update {
+                it.copy(
+                    trendingTracks = trendEntry.tracks,
+                    trendingRegionLabel = regionName,
+                    isTrendingLoading = false
+                )
+            }
         }
     }
 
@@ -235,8 +335,10 @@ class ExploreViewModel @Inject constructor(
         if (forceRefresh) {
             _uiState.update { it.copy(isRefreshing = true, error = null) }
         } else if (hasCachedData) {
-            // Load once and keep cached across navigations & app restarts; refresh only on manual pull-down
+            // Keep main Explore cached across navigations & app restarts, while ensuring daily
+            // Moods & Vibes and Trending sections are loaded once per day.
             _uiState.update { it.copy(isLoading = false, error = null) }
+            ensureDailyMoodAndTrendingLoaded(forceRefresh = false)
             return
         } else {
             _uiState.update { it.copy(isLoading = true, error = null) }
@@ -410,15 +512,9 @@ class ExploreViewModel @Inject constructor(
                     }
                 }
 
-                // 6. Preload default inline Moods & Vibes section + location-aware Trending
+                // 6. Ensure daily Moods & Vibes + location-aware Trending are loaded & cached
                 launch(Dispatchers.IO) {
-                    val activeMood = _uiState.value.selectedMood ?: "Feel good"
-                    if (_uiState.value.moodSections.isEmpty()) {
-                        loadMoodInternal(activeMood)
-                    }
-                }
-                launch(Dispatchers.IO) {
-                    loadTrendingForPlatform(_uiState.value.selectedTrendingPlatform, force = false)
+                    ensureDailyMoodAndTrendingLoaded(forceRefresh = forceRefresh)
                 }
             }
 
@@ -802,19 +898,29 @@ class ExploreViewModel @Inject constructor(
     // MOODS
     // ─────────────────────────────────────────────────────────────────────
 
+    /**
+     * Manual pill tap: show cached sections immediately if available, and always refresh
+     * from the network so tapping a pill loads newer tracks and updates today's cache.
+     */
     fun setSelectedMood(mood: String?) {
         val targetMood = mood ?: "Feel good"
-        val cached = moodCache[targetMood]
-        if (cached != null && cached.isNotEmpty()) {
-            _uiState.update { it.copy(selectedMood = targetMood, moodSections = cached, isMoodLoading = false) }
-            return
+        val cached = moodCache[targetMood]?.sections.orEmpty()
+        if (cached.isNotEmpty()) {
+            _uiState.update { it.copy(selectedMood = targetMood, moodSections = cached) }
         }
-        loadMoodInternal(targetMood)
+        loadMoodInternal(targetMood, keepExistingWhileLoading = cached.isNotEmpty())
     }
 
-    private fun loadMoodInternal(mood: String) {
+    private fun loadMoodInternal(mood: String, keepExistingWhileLoading: Boolean = false) {
         viewModelScope.launch {
-            _uiState.update { it.copy(selectedMood = mood, isMoodLoading = true, moodSections = emptyList()) }
+            val existingCached = moodCache[mood]?.sections.orEmpty()
+            _uiState.update {
+                it.copy(
+                    selectedMood = mood,
+                    isMoodLoading = true,
+                    moodSections = if (keepExistingWhileLoading && existingCached.isNotEmpty()) existingCached else emptyList()
+                )
+            }
             try {
                 val sections = withContext(Dispatchers.IO) {
                     if (mood.equals("Podcasts", ignoreCase = true)) {
@@ -909,12 +1015,21 @@ class ExploreViewModel @Inject constructor(
                 }
                 val cleanSections = deduplicateSections(sections)
                 if (cleanSections.isNotEmpty()) {
-                    moodCache[mood] = cleanSections
+                    moodCache[mood] = DailyCachedMoodEntry(
+                        sections = cleanSections,
+                        dayKey = todayKey(),
+                        timestamp = System.currentTimeMillis()
+                    )
+                    persistDailyCache()
+                    _uiState.update { it.copy(isMoodLoading = false, moodSections = cleanSections) }
+                } else {
+                    val fallback = moodCache[mood]?.sections.orEmpty()
+                    _uiState.update { it.copy(isMoodLoading = false, moodSections = fallback) }
                 }
-                _uiState.update { it.copy(isMoodLoading = false, moodSections = cleanSections) }
             } catch (e: Exception) {
                 Timber.e(e, "Failed to load mood: $mood")
-                _uiState.update { it.copy(isMoodLoading = false, moodSections = emptyList()) }
+                val fallback = moodCache[mood]?.sections.orEmpty()
+                _uiState.update { it.copy(isMoodLoading = false, moodSections = fallback) }
             }
         }
     }
@@ -950,8 +1065,12 @@ class ExploreViewModel @Inject constructor(
     // LOCATION-AWARE TRENDING (Apple Music / Spotify / Instagram)
     // ─────────────────────────────────────────────────────────────────────
 
+    /**
+     * Manual pill tap: show cached tracks immediately if available, and always refresh
+     * from the network so tapping a platform pill loads newer tracks and updates today's cache.
+     */
     fun setTrendingPlatform(platform: TrendingPlatform) {
-        loadTrendingForPlatform(platform, force = false)
+        loadTrendingForPlatform(platform, force = true)
     }
 
     private fun resolveTrendingRegion(): Pair<String, String> {
@@ -968,12 +1087,16 @@ class ExploreViewModel @Inject constructor(
     fun loadTrendingForPlatform(platform: TrendingPlatform, force: Boolean = false) {
         val (regionCode, regionName) = resolveTrendingRegion()
         val cacheKey = "${platform.name}_$regionCode"
-        val cached = trendingCache[cacheKey]
-        if (!force && !cached.isNullOrEmpty()) {
+        val cachedEntry = trendingCache[cacheKey]
+        val cachedTracks = cachedEntry?.tracks.orEmpty()
+        val isFresh = cachedEntry != null && cachedTracks.isNotEmpty() &&
+            isFreshToday(cachedEntry.dayKey, cachedEntry.timestamp)
+
+        if (!force && isFresh) {
             _uiState.update {
                 it.copy(
                     selectedTrendingPlatform = platform,
-                    trendingTracks = cached,
+                    trendingTracks = cachedTracks,
                     isTrendingLoading = false,
                     trendingRegionLabel = regionName
                 )
@@ -985,6 +1108,7 @@ class ExploreViewModel @Inject constructor(
             _uiState.update {
                 it.copy(
                     selectedTrendingPlatform = platform,
+                    trendingTracks = if (cachedTracks.isNotEmpty()) cachedTracks else emptyList(),
                     isTrendingLoading = true,
                     trendingRegionLabel = regionName
                 )
@@ -999,18 +1123,23 @@ class ExploreViewModel @Inject constructor(
                 }.getOrDefault(emptyList())
             }
             if (tracks.isNotEmpty()) {
-                trendingCache[cacheKey] = tracks
+                trendingCache[cacheKey] = DailyCachedTrendingEntry(
+                    tracks = tracks,
+                    dayKey = todayKey(),
+                    timestamp = System.currentTimeMillis()
+                )
+                persistDailyCache()
             }
             _uiState.update {
                 it.copy(
                     isTrendingLoading = false,
-                    trendingTracks = if (tracks.isNotEmpty()) tracks else it.trendingTracks
+                    trendingTracks = if (tracks.isNotEmpty()) tracks else cachedTracks
                 )
             }
         }
     }
 
-    private fun fetchAppleMusicTrending(countryCode: String, regionName: String): List<TrendingTrackItem> {
+    private suspend fun fetchAppleMusicTrending(countryCode: String, regionName: String): List<TrendingTrackItem> {
         val codeLower = countryCode.lowercase(Locale.US)
         val urlsToTry = listOf(
             "https://rss.applemarketingtools.com/api/v2/$codeLower/music/most-played/15/songs.json",
@@ -1051,7 +1180,19 @@ class ExploreViewModel @Inject constructor(
             }
             if (items.isNotEmpty()) return items
         }
-        return emptyList()
+        val fallback = YouTube.search("Apple Music Top 100 $regionName", YouTube.SearchFilter.FILTER_SONG)
+            .getOrNull()?.items?.filterIsInstance<SongItem>().orEmpty().take(15)
+        return fallback.mapIndexed { idx, item ->
+            TrendingTrackItem(
+                rank = idx + 1,
+                title = item.title,
+                artist = item.artists.joinToString { it.name },
+                artworkUrl = upgradeThumbnailUrlToHighQuality(item.thumbnail) ?: item.thumbnail,
+                platform = TrendingPlatform.APPLE_MUSIC,
+                regionLabel = regionName,
+                resolvedSong = item.toNativeSong()
+            )
+        }
     }
 
     private suspend fun fetchSpotifyTrending(countryCode: String, regionName: String): List<TrendingTrackItem> {
@@ -1160,6 +1301,31 @@ data class ExploreCacheModel(
 ) {
     companion object {
         const val CURRENT_CACHE_VERSION = 2
+    }
+}
+
+@androidx.annotation.Keep
+data class DailyCachedMoodEntry(
+    val sections: List<HomePage.Section> = emptyList(),
+    val dayKey: String = "",
+    val timestamp: Long = 0L
+)
+
+@androidx.annotation.Keep
+data class DailyCachedTrendingEntry(
+    val tracks: List<TrendingTrackItem> = emptyList(),
+    val dayKey: String = "",
+    val timestamp: Long = 0L
+)
+
+@androidx.annotation.Keep
+data class ExploreDailyCacheModel(
+    val moods: Map<String, DailyCachedMoodEntry>? = null,
+    val trending: Map<String, DailyCachedTrendingEntry>? = null,
+    val cacheVersion: Int = 0
+) {
+    companion object {
+        const val CURRENT_CACHE_VERSION = 1
     }
 }
 
