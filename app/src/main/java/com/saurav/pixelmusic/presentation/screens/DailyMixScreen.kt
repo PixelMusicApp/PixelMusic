@@ -42,7 +42,14 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ContainedLoadingIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -113,7 +120,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 
 @androidx.annotation.OptIn(UnstableApi::class)
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun DailyMixScreen(
     mainViewModel: MainViewModel = hiltViewModel(),
@@ -280,6 +287,9 @@ fun DailyMixScreen(
         } else {
             val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
             val dmStatusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+            val dmScope = rememberCoroutineScope()
+            val dmPullRefreshState = rememberPullToRefreshState()
+            var isRefreshingDailyMix by remember { mutableStateOf(false) }
             val dmNavBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
             val totalDuration = remember(dailyMixSongs) { dailyMixSongs.sumOf { it.duration } }
             val dmSubtitle = if (dailyMixSongs.isNotEmpty()) {
@@ -403,6 +413,28 @@ fun DailyMixScreen(
                 }
             }
 
+            PullToRefreshBox(
+                isRefreshing = isRefreshingDailyMix,
+                onRefresh = {
+                    dmScope.launch {
+                        isRefreshingDailyMix = true
+                        playerViewModel.forceUpdateDailyMix()
+                        delay(700L)
+                        isRefreshingDailyMix = false
+                    }
+                },
+                state = dmPullRefreshState,
+                modifier = Modifier.fillMaxSize(),
+                indicator = {
+                    PullToRefreshDefaults.LoadingIndicator(
+                        state = dmPullRefreshState,
+                        isRefreshing = isRefreshingDailyMix,
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(top = dmStatusTop + 12.dp)
+                    )
+                }
+            ) {
             Row(modifier = Modifier.fillMaxSize()) {
                 if (isLandscape) {
                     ExpressiveHeroCollageHeader(
@@ -505,6 +537,7 @@ fun DailyMixScreen(
                         }
                     )
                 }
+            }
             }
             }
         }

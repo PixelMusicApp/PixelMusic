@@ -102,51 +102,48 @@ class ExploreViewModel @Inject constructor(
     @ApplicationContext private val context: Context
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(ExploreUiState())
+    private val _uiState = MutableStateFlow(
+        com.saurav.pixelmusic.data.cache.ExploreScreenCache.buildInitialUiState()
+    )
     val uiState: StateFlow<ExploreUiState> = _uiState.asStateFlow()
 
     private var stage2Job: kotlinx.coroutines.Job? = null
     private var stage3Job: kotlinx.coroutines.Job? = null
 
-    /** Daily disk-backed + in-memory cache for Moods & Vibes, Charts, and Trending. */
-    private val moodCache = java.util.concurrent.ConcurrentHashMap<String, DailyCachedMoodEntry>()
-    private val chartsCache = java.util.concurrent.ConcurrentHashMap<String, ChartsPage>()
-    private val trendingCache = java.util.concurrent.ConcurrentHashMap<String, DailyCachedTrendingEntry>()
-    private var cachedMoodsAndGenres: List<YouTube.MoodsAndGenresSection>? = null
+    /** Shared process-wide disk-backed caches for Moods & Vibes, Charts, and Trending. */
+    private val moodCache get() = com.saurav.pixelmusic.data.cache.ExploreScreenCache.moodCache
+    private val chartsCache get() = com.saurav.pixelmusic.data.cache.ExploreScreenCache.chartsCache
+    private val trendingCache get() = com.saurav.pixelmusic.data.cache.ExploreScreenCache.trendingCache
+    private var cachedMoodsAndGenres: List<YouTube.MoodsAndGenresSection>?
+        get() = com.saurav.pixelmusic.data.cache.ExploreScreenCache.moodsAndGenresSections.takeIf { it.isNotEmpty() }
+        set(value) {
+            if (!value.isNullOrEmpty()) {
+                com.saurav.pixelmusic.data.cache.ExploreScreenCache.moodsAndGenresSections = value
+            }
+        }
     private val trendingHttp by lazy {
         OkHttpClient.Builder()
             .connectTimeout(12, TimeUnit.SECONDS)
             .readTimeout(15, TimeUnit.SECONDS)
             .build()
     }
-    private var lastCacheTimestamp: Long = 0L
-
-    private val gson by lazy {
-        com.google.gson.GsonBuilder()
-            .registerTypeAdapter(YTItem::class.java, YTItemTypeAdapter())
-            .create()
-    }
-
-    private val cacheFile by lazy {
-        java.io.File(context.cacheDir, "explore_cache.json")
-    }
-
-    private val dailyCacheFile by lazy {
-        java.io.File(context.cacheDir, "explore_daily_cache.json")
-    }
 
     private fun todayKey(): String =
         java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).format(java.util.Date())
-
-    private fun isFreshToday(dayKey: String, timestamp: Long): Boolean =
-        dayKey == todayKey() && (System.currentTimeMillis() - timestamp) < 24L * 60L * 60L * 1000L
 
     private val explorePrefs by lazy { context.getSharedPreferences("explore_guest_cache", Context.MODE_PRIVATE) }
 
     init {
         viewModelScope.launch {
-            withContext(Dispatchers.IO) {
-                restoreFromCache()
+            if (!com.saurav.pixelmusic.data.cache.ExploreScreenCache.isHydrated) {
+                val artUrls = com.saurav.pixelmusic.data.cache.ExploreScreenCache.hydrate(context)
+                val hydrated = com.saurav.pixelmusic.data.cache.ExploreScreenCache.buildInitialUiState()
+                _uiState.update { current ->
+                    hydrated.copy(recentMixes = current.recentMixes)
+                }
+                if (artUrls.isNotEmpty()) {
+                    thumbnailPrefetcher.prefetchUrls(artUrls, maxCount = 28)
+                }
             }
             loadDataInternal(forceRefresh = false)
         }
@@ -159,111 +156,25 @@ class ExploreViewModel @Inject constructor(
         }
     }
 
-    private fun restoreFromCache() {
-        try {
-            restoreDailyCache()
-            if (!cacheFile.exists()) return
-            val json = cacheFile.readText()
-            val cachedData = gson.fromJson(json, ExploreCacheModel::class.java) ?: return
-            if (cachedData.cacheVersion != ExploreCacheModel.CURRENT_CACHE_VERSION) return
-
-            val safeSections = cachedData.sections?.filterNotNull().orEmpty()
-            val safeAlbums = cachedData.albums?.filterNotNull().orEmpty()
-            lastCacheTimestamp = cachedData.timestamp
-
-            if (cachedData.charts != null) {
-                chartsCache["IN"] = cachedData.charts
-            }
-
-            _uiState.update { current ->
-                current.copy(
-                    homePageSections = safeSections,
-                    newReleaseAlbums = safeAlbums,
-                    chartsPage = cachedData.charts,
-                    homePageContinuation = cachedData.continuation,
-                    isLoading = false
-                )
-            }
-            val cachedThumbUrls = buildList {
-                safeSections.take(3).forEach { section ->
-                    section.items.take(8).forEach { add(it.thumbnail) }
-                }
-                safeAlbums.take(8).forEach { add(it.thumbnail) }
-            }
-            thumbnailPrefetcher.prefetchUrls(cachedThumbUrls, maxCount = 28)
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Timber.e(e, "Failed to restore explore data from cache")
-            _uiState.update { it.copy(isLoading = false) }
-        }
-    }
-
-    private fun restoreDailyCache() {
-        try {
-            if (!dailyCacheFile.exists()) return
-            val json = dailyCacheFile.readText()
-            val parsed = gson.fromJson(json, ExploreDailyCacheModel::class.java) ?: return
-            if (parsed.cacheVersion != ExploreDailyCacheModel.CURRENT_CACHE_VERSION) return
-
-            parsed.moods?.forEach { (k, v) ->
-                if (!k.isNullOrBlank() && v != null && v.sections.isNotEmpty()) {
-                    moodCache[k] = v
-                }
-            }
-            parsed.trending?.forEach { (k, v) ->
-                if (!k.isNullOrBlank() && v != null && v.tracks.isNotEmpty()) {
-                    trendingCache[k] = v
-                }
-            }
-
-            val current = _uiState.value
-            val activeMood = current.selectedMood ?: "Feel good"
-            val cachedMood = moodCache[activeMood]?.sections.orEmpty()
-            val (regionCode, regionName) = resolveTrendingRegion()
-            val trendKey = "${current.selectedTrendingPlatform.name}_$regionCode"
-            val cachedTrend = trendingCache[trendKey]?.tracks.orEmpty()
-
-            if (cachedMood.isNotEmpty() || cachedTrend.isNotEmpty()) {
-                _uiState.update { state ->
-                    state.copy(
-                        moodSections = if (cachedMood.isNotEmpty()) cachedMood else state.moodSections,
-                        trendingTracks = if (cachedTrend.isNotEmpty()) cachedTrend else state.trendingTracks,
-                        trendingRegionLabel = regionName
-                    )
-                }
-            }
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Timber.e(e, "Failed to restore daily Explore cache")
-        }
-    }
-
     private fun persistDailyCache() {
         viewModelScope.launch(Dispatchers.IO) {
-            try {
-                val model = ExploreDailyCacheModel(
-                    moods = HashMap(moodCache),
-                    trending = HashMap(trendingCache),
-                    cacheVersion = ExploreDailyCacheModel.CURRENT_CACHE_VERSION
-                )
-                dailyCacheFile.writeText(gson.toJson(model))
-            } catch (e: Exception) {
-                Timber.e(e, "Failed to persist daily Explore cache")
-            }
+            com.saurav.pixelmusic.data.cache.ExploreScreenCache.persistDaily(context)
         }
     }
 
+    /**
+     * Manual-only refresh: when cached mood/trending exists, render it immediately without
+     * hitting the network. Only fetch when forceRefresh=true (manual pull-to-refresh) or
+     * when the cache is completely empty (first-ever load).
+     */
     private fun ensureDailyMoodAndTrendingLoaded(forceRefresh: Boolean) {
         val activeMood = _uiState.value.selectedMood ?: "Feel good"
         val moodEntry = moodCache[activeMood]
-        val moodFresh = moodEntry != null && moodEntry.sections.isNotEmpty() &&
-            isFreshToday(moodEntry.dayKey, moodEntry.timestamp)
-        if (forceRefresh || !moodFresh) {
+        val hasCachedMood = moodEntry != null && moodEntry.sections.isNotEmpty()
+        if (forceRefresh || !hasCachedMood) {
             loadMoodInternal(
                 mood = activeMood,
-                keepExistingWhileLoading = moodEntry != null && moodEntry.sections.isNotEmpty()
+                keepExistingWhileLoading = hasCachedMood
             )
         } else if (_uiState.value.moodSections.isEmpty()) {
             _uiState.update { it.copy(moodSections = moodEntry.sections, isMoodLoading = false) }
@@ -273,9 +184,8 @@ class ExploreViewModel @Inject constructor(
         val (regionCode, regionName) = resolveTrendingRegion()
         val trendKey = "${platform.name}_$regionCode"
         val trendEntry = trendingCache[trendKey]
-        val trendFresh = trendEntry != null && trendEntry.tracks.isNotEmpty() &&
-            isFreshToday(trendEntry.dayKey, trendEntry.timestamp)
-        if (forceRefresh || !trendFresh) {
+        val hasCachedTrend = trendEntry != null && trendEntry.tracks.isNotEmpty()
+        if (forceRefresh || !hasCachedTrend) {
             loadTrendingForPlatform(platform, force = true)
         } else if (_uiState.value.trendingTracks.isEmpty()) {
             _uiState.update {
@@ -290,22 +200,7 @@ class ExploreViewModel @Inject constructor(
 
     private fun persistToCache(state: ExploreUiState) {
         viewModelScope.launch(Dispatchers.IO) {
-            try {
-                val now = System.currentTimeMillis()
-                lastCacheTimestamp = now
-                val cache = ExploreCacheModel(
-                    sections = state.homePageSections,
-                    albums = state.newReleaseAlbums,
-                    charts = state.chartsPage,
-                    continuation = state.homePageContinuation,
-                    timestamp = now,
-                    cacheVersion = ExploreCacheModel.CURRENT_CACHE_VERSION
-                )
-                val json = gson.toJson(cache)
-                cacheFile.writeText(json)
-            } catch (e: Exception) {
-                Timber.e(e, "Failed to persist explore data to cache")
-            }
+            com.saurav.pixelmusic.data.cache.ExploreScreenCache.persistMain(context, state)
         }
     }
 
@@ -899,16 +794,17 @@ class ExploreViewModel @Inject constructor(
     // ─────────────────────────────────────────────────────────────────────
 
     /**
-     * Manual pill tap: show cached sections immediately if available, and always refresh
-     * from the network so tapping a pill loads newer tracks and updates today's cache.
+     * Pill tap: show cached sections immediately without hitting the network.
+     * Only fetch from network if this mood has never been cached yet; user can swipe down to refresh.
      */
     fun setSelectedMood(mood: String?) {
         val targetMood = mood ?: "Feel good"
         val cached = moodCache[targetMood]?.sections.orEmpty()
         if (cached.isNotEmpty()) {
-            _uiState.update { it.copy(selectedMood = targetMood, moodSections = cached) }
+            _uiState.update { it.copy(selectedMood = targetMood, moodSections = cached, isMoodLoading = false) }
+            return
         }
-        loadMoodInternal(targetMood, keepExistingWhileLoading = cached.isNotEmpty())
+        loadMoodInternal(targetMood, keepExistingWhileLoading = false)
     }
 
     private fun loadMoodInternal(mood: String, keepExistingWhileLoading: Boolean = false) {
@@ -1066,11 +962,11 @@ class ExploreViewModel @Inject constructor(
     // ─────────────────────────────────────────────────────────────────────
 
     /**
-     * Manual pill tap: show cached tracks immediately if available, and always refresh
-     * from the network so tapping a platform pill loads newer tracks and updates today's cache.
+     * Pill tap: show cached tracks immediately without hitting the network.
+     * Only fetch from network if this platform has never been cached yet; user can swipe down to refresh.
      */
     fun setTrendingPlatform(platform: TrendingPlatform) {
-        loadTrendingForPlatform(platform, force = true)
+        loadTrendingForPlatform(platform, force = false)
     }
 
     private fun resolveTrendingRegion(): Pair<String, String> {
@@ -1089,10 +985,8 @@ class ExploreViewModel @Inject constructor(
         val cacheKey = "${platform.name}_$regionCode"
         val cachedEntry = trendingCache[cacheKey]
         val cachedTracks = cachedEntry?.tracks.orEmpty()
-        val isFresh = cachedEntry != null && cachedTracks.isNotEmpty() &&
-            isFreshToday(cachedEntry.dayKey, cachedEntry.timestamp)
 
-        if (!force && isFresh) {
+        if (!force && cachedTracks.isNotEmpty()) {
             _uiState.update {
                 it.copy(
                     selectedTrendingPlatform = platform,

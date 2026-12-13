@@ -106,13 +106,13 @@ fun ChartsScreen(
     playerViewModel: PlayerViewModel,
     onBackClick: () -> Unit
 ) {
-    var isLoading by remember { mutableStateOf(true) }
-    var isRefreshing by remember { mutableStateOf(false) }
     var selectedCountryName by remember { mutableStateOf("India") }
     var selectedCountryCode by remember { mutableStateOf<String?>("IN") }
     var chartsPage by remember {
         mutableStateOf(com.saurav.pixelmusic.data.cache.BrowseScreenCache.peekCharts(selectedCountryCode))
     }
+    var isLoading by remember { mutableStateOf(chartsPage == null) }
+    var isRefreshing by remember { mutableStateOf(false) }
     var showCountryMenu by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val context = androidx.compose.ui.platform.LocalContext.current

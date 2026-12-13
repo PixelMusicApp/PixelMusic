@@ -117,7 +117,8 @@ class YtmEditionHooks @Inject constructor(
     private val userPreferencesRepository: UserPreferencesRepository,
     private val lastFmWebClient: LastFmWebClient,
     private val lastFmWebSessionStore: LastFmWebSessionStore,
-    private val pixelAddonClient: PixelAddonClient
+    private val pixelAddonClient: PixelAddonClient,
+    private val thumbnailPrefetcher: com.saurav.pixelmusic.data.image.ThumbnailPrefetcher
 ) : EditionHooks {
 
     companion object {
@@ -225,6 +226,31 @@ class YtmEditionHooks @Inject constructor(
         userPreferencesRepository: UserPreferencesRepository
     ) {
         InnerTubeXPlayer.initialize(app)
+        // Immediately prewarm cached feeds (Quick Picks, Explore, YTM History, Browse screens)
+        // and prefetch their album arts into Coil so screens open already loaded with zero flicker.
+        startupScope.launch(Dispatchers.IO) {
+            runCatching {
+                val qpSongs = com.saurav.pixelmusic.data.cache.QuickPicksCache.hydrate(app)
+                if (qpSongs.isNotEmpty()) {
+                    thumbnailPrefetcher.prefetchUrls(qpSongs.map { it.albumArtUriString }, maxCount = 24)
+                }
+            }
+            runCatching {
+                val exploreArtUrls = com.saurav.pixelmusic.data.cache.ExploreScreenCache.hydrate(app)
+                if (exploreArtUrls.isNotEmpty()) {
+                    thumbnailPrefetcher.prefetchUrls(exploreArtUrls, maxCount = 32)
+                }
+            }
+            runCatching {
+                val historySongs = com.saurav.pixelmusic.data.cache.YtmHistoryCache.hydrate(app)
+                if (historySongs.isNotEmpty()) {
+                    thumbnailPrefetcher.prefetchUrls(historySongs.map { it.albumArtUriString }, maxCount = 20)
+                }
+            }
+            runCatching {
+                com.saurav.pixelmusic.data.cache.BrowseScreenCache.prewarm(app, thumbnailPrefetcher)
+            }
+        }
         startupScope.launch(Dispatchers.IO) {
             userPreferencesRepository.explicitContentCountryFlow.collect { explicitCountry ->
                 val resolvedGl = explicitCountry?.uppercase()?.takeIf { it.isNotBlank() && it != "AUTO" }

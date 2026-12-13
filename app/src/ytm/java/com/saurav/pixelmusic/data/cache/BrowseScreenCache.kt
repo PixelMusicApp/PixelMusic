@@ -21,8 +21,10 @@ import saurav.shru.pixelmusic.innertube.models.SongItem
 import saurav.shru.pixelmusic.innertube.models.YTItem
 import saurav.shru.pixelmusic.innertube.pages.ChartsPage
 import timber.log.Timber
+import com.saurav.pixelmusic.data.image.ThumbnailPrefetcher
 import java.io.File
 import java.lang.reflect.Type
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -216,6 +218,41 @@ object BrowseScreenCache {
             } catch (e: Exception) {
                 Timber.w(e, "Failed to write mood detail cache")
             }
+        }
+    }
+
+    /**
+     * Hydrates cached browse screens into RAM at app startup and prefetches their artwork
+     * into Coil so Charts, New Releases, Moods & Genres, and Podcasts open instantaneously.
+     */
+    suspend fun prewarm(context: Context, thumbnailPrefetcher: ThumbnailPrefetcher) {
+        val appCtx = context.applicationContext
+        val deviceCountry = Locale.getDefault().country.uppercase(Locale.US).takeIf { it.isNotBlank() }
+        val urls = mutableListOf<String?>()
+
+        runCatching {
+            getNewReleases(appCtx)?.take(12)?.forEach { urls.add(it.thumbnail) }
+        }
+        runCatching {
+            val charts = getCharts(appCtx, "IN")
+                ?: deviceCountry?.let { getCharts(appCtx, it) }
+                ?: getCharts(appCtx, null)
+            charts?.sections?.take(2)?.forEach { sec ->
+                sec.items.take(8).forEach { urls.add(it.thumbnail) }
+            }
+        }
+        runCatching {
+            val podcasts = getPodcasts(appCtx)
+            podcasts?.savedShows?.take(8)?.forEach { urls.add(it.thumbnail) }
+            podcasts?.browseSections?.take(2)?.forEach { sec ->
+                sec.items.take(6).forEach { urls.add(it.thumbnail) }
+            }
+        }
+        runCatching {
+            getMoodsAndGenres(appCtx)
+        }
+        if (urls.isNotEmpty()) {
+            thumbnailPrefetcher.prefetchUrls(urls, maxCount = 24)
         }
     }
 

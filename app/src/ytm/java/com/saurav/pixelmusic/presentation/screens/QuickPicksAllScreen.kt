@@ -57,8 +57,12 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -101,6 +105,7 @@ import com.saurav.pixelmusic.ui.modifiers.scrollMotionBlur
 
 
 @androidx.annotation.OptIn(UnstableApi::class)
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun QuickPicksAllScreen(
     playerViewModel: PlayerViewModel,
@@ -143,6 +148,7 @@ fun QuickPicksAllScreen(
 
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val statusBarTopPadding = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val pullRefreshState = rememberPullToRefreshState()
     val subtitleText = when {
         isLoading -> "Fetching from YouTube..."
         songs.isNotEmpty() -> "${songs.size} songs from YouTube"
@@ -180,6 +186,21 @@ fun QuickPicksAllScreen(
             )
         }
 
+        PullToRefreshBox(
+            isRefreshing = isLoading && songs.isNotEmpty(),
+            onRefresh = { quickPicksViewModel.refresh() },
+            state = pullRefreshState,
+            modifier = Modifier.fillMaxSize(),
+            indicator = {
+                PullToRefreshDefaults.LoadingIndicator(
+                    state = pullRefreshState,
+                    isRefreshing = isLoading && songs.isNotEmpty(),
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = statusBarTopPadding + 12.dp)
+                )
+            }
+        ) {
         Row(modifier = Modifier.fillMaxSize()) {
             if (isLandscape) {
                 ExpressiveHeroCollageHeader(
@@ -337,6 +358,7 @@ fun QuickPicksAllScreen(
                 }
             }
             }
+        }
         }
 
         ProgressiveStatusBarHeaderBackdrop(

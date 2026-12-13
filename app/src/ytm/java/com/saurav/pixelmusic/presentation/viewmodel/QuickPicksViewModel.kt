@@ -41,13 +41,6 @@ import javax.inject.Inject
 import com.saurav.pixelmusic.data.stats.PlaybackStatsRepository
 import saurav.shru.pixelmusic.innertube.models.ArtistItem
 
-private const val PREFS_NAME = "quick_picks_cache"
-private const val KEY_SONGS = "songs_json"
-private const val KEY_CATEGORIES = "categories_json"
-private const val KEY_CACHE_TIMESTAMP = "cache_timestamp"
-// Cache valid for 4 hours (shorter than before so new releases appear faster)
-private const val CACHE_MAX_AGE_MS = 4 * 60 * 60 * 1000L
-
 @HiltViewModel
 class QuickPicksViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
@@ -59,31 +52,56 @@ class QuickPicksViewModel @Inject constructor(
     private val thumbnailPrefetcher: com.saurav.pixelmusic.data.image.ThumbnailPrefetcher
 ) : ViewModel() {
 
-    private val _quickPicks = MutableStateFlow<List<Song>>(emptyList())
+    private val _quickPicks = MutableStateFlow<List<Song>>(
+        com.saurav.pixelmusic.data.cache.QuickPicksCache.peekSongs()
+    )
     val quickPicks: StateFlow<List<Song>> = _quickPicks.asStateFlow()
 
     private val _isLoading = MutableStateFlow(false)
     val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
 
-    private val _categories = MutableStateFlow<List<String>>(listOf("All"))
+    private val _categories = MutableStateFlow<List<String>>(
+        com.saurav.pixelmusic.data.cache.QuickPicksCache.peekCategories()
+    )
     val categories: StateFlow<List<String>> = _categories.asStateFlow()
 
     private val _selectedCategory = MutableStateFlow("All")
     val selectedCategory: StateFlow<String> = _selectedCategory.asStateFlow()
 
-    private val prefs by lazy { context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
     private var loadJob: Job? = null
 
     init {
+        // Keep all QuickPicksViewModel instances (Home, Explore, QuickPicksAll) synchronized
         viewModelScope.launch {
-            val isCacheFresh = loadFromCache()
-            if (!isCacheFresh) {
-                loadQuickPicks("All", forceRefresh = _quickPicks.value.isNotEmpty())
+            com.saurav.pixelmusic.data.cache.QuickPicksCache.songsFlow.collect { cachedSongs ->
+                if (_selectedCategory.value == "All" && cachedSongs.isNotEmpty()) {
+                    _quickPicks.value = cachedSongs
+                }
             }
         }
         viewModelScope.launch {
-            userPreferencesRepository.discoverFlow.collect { _ ->
-                if (_selectedCategory.value == "All") {
+            com.saurav.pixelmusic.data.cache.QuickPicksCache.categoriesFlow.collect { cachedCats ->
+                if (cachedCats.isNotEmpty()) {
+                    _categories.value = cachedCats
+                }
+            }
+        }
+        // Hydrate from disk if startup prewarm hasn't finished yet; NEVER auto-refresh when cached
+        viewModelScope.launch {
+            val cached = com.saurav.pixelmusic.data.cache.QuickPicksCache.hydrate(context)
+            if (cached.isNotEmpty()) {
+                _quickPicks.value = cached
+                _categories.value = com.saurav.pixelmusic.data.cache.QuickPicksCache.peekCategories()
+                thumbnailPrefetcher.prefetchUrls(cached.map { it.albumArtUriString }, maxCount = 24)
+            } else {
+                loadQuickPicks("All", forceRefresh = false)
+            }
+        }
+        viewModelScope.launch {
+            userPreferencesRepository.discoverFlow.collect { discover ->
+                if (discover == QuickPicks.DONT_SHOW) {
+                    _quickPicks.value = emptyList()
+                } else if (_selectedCategory.value == "All" && _quickPicks.value.isEmpty()) {
                     loadQuickPicks("All", forceRefresh = false)
                 }
             }
@@ -100,68 +118,22 @@ class QuickPicksViewModel @Inject constructor(
     fun setCategory(category: String) {
         if (_selectedCategory.value == category && !_isLoading.value) return
         _selectedCategory.value = category
-        loadQuickPicks(category, forceRefresh = true) // Fetch new data when category changes
+        if (category == "All") {
+            val cachedAll = com.saurav.pixelmusic.data.cache.QuickPicksCache.peekSongs()
+            if (cachedAll.isNotEmpty()) {
+                _quickPicks.value = cachedAll
+                return
+            }
+        }
+        loadQuickPicks(category, forceRefresh = true)
     }
 
     fun refresh() {
         loadQuickPicks(_selectedCategory.value, forceRefresh = true) // Manual swipe down
     }
 
-    // ─────────────────────────────────────────────────────────────────────────
-    // Cache helpers
-    // ─────────────────────────────────────────────────────────────────────────
-
-    private suspend fun loadFromCache(): Boolean {
-        return try {
-            val cached = withContext(Dispatchers.IO) {
-                val songsJson = prefs.getString(KEY_SONGS, null) ?: return@withContext null
-                val categoriesJson = prefs.getString(KEY_CATEGORIES, null)
-                val cachedAt = prefs.getLong(KEY_CACHE_TIMESTAMP, 0L)
-
-                val songsArray = JSONArray(songsJson)
-                val songs = ArrayList<Song>(songsArray.length())
-                for (i in 0 until songsArray.length()) {
-                    songs.add(songFromJson(songsArray.getJSONObject(i)))
-                }
-
-                val cats = if (categoriesJson != null) {
-                    val catArray = JSONArray(categoriesJson)
-                    ArrayList<String>(catArray.length()).apply {
-                        for (i in 0 until catArray.length()) add(catArray.getString(i))
-                    }
-                } else {
-                    emptyList()
-                }
-
-                Triple(songs, cats, cachedAt)
-            } ?: return false
-
-            if (cached.first.isNotEmpty()) {
-                _quickPicks.value = cached.first
-                thumbnailPrefetcher.prefetchUrls(cached.first.map { it.albumArtUriString }, maxCount = 20)
-            }
-            if (cached.second.isNotEmpty()) _categories.value = cached.second
-            cached.first.isNotEmpty() && (System.currentTimeMillis() - cached.third) < CACHE_MAX_AGE_MS
-        } catch (e: Exception) {
-            Timber.tag("QuickPicks").w(e, "Failed to load cache")
-            false
-        }
-    }
-
     private fun saveToCache(songs: List<Song>, categories: List<String>) {
-        try {
-            val songsArray = JSONArray()
-            songs.forEach { songsArray.put(songToJson(it)) }
-            val catArray = JSONArray()
-            categories.forEach { catArray.put(it) }
-            prefs.edit()
-                .putString(KEY_SONGS, songsArray.toString())
-                .putString(KEY_CATEGORIES, catArray.toString())
-                .putLong(KEY_CACHE_TIMESTAMP, System.currentTimeMillis())
-                .apply()
-        } catch (e: Exception) {
-            Timber.tag("QuickPicks").w(e, "Failed to save cache")
-        }
+        com.saurav.pixelmusic.data.cache.QuickPicksCache.save(context, songs, categories)
     }
 
     private fun songToJson(song: Song): JSONObject = JSONObject().apply {
