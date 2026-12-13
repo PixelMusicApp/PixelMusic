@@ -44,10 +44,12 @@ fun ExpressiveHeroCollageHeader(
     showCollage: Boolean = true,
     isLandscapeFullHeight: Boolean = false,
     bottomContentPadding: Dp = 14.dp,
+    artworkUriOverride: String? = null,
     trailingAction: (@Composable () -> Unit)? = null
 ) {
-    val topAlbumArt = remember(songs) {
-        songs.firstOrNull { !it.albumArtUriString.isNullOrBlank() }?.albumArtUriString
+    val topAlbumArt = remember(artworkUriOverride, songs) {
+        artworkUriOverride?.takeIf { it.isNotBlank() }
+            ?: songs.firstOrNull { !it.albumArtUriString.isNullOrBlank() }?.albumArtUriString
     }
 
     val surfaceColor = MaterialTheme.colorScheme.surface
