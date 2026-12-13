@@ -14,8 +14,9 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import android.annotation.SuppressLint
 import android.webkit.CookieManager
-import android.webkit.JavascriptInterface
 import android.webkit.WebView
+import androidx.compose.foundation.layout.Box
+import com.saurav.pixelmusic.data.addon.MonochromeChallengeBridge
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
@@ -428,6 +429,8 @@ private fun MonochromeChallengeWebView(
     onTokenReceived: (String) -> Unit
 ) {
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
+    var isLoading by remember { mutableStateOf(true) }
+    var challengeError by remember { mutableStateOf<String?>(null) }
 
     DisposableEffect(Unit) {
         onDispose {
@@ -443,44 +446,84 @@ private fun MonochromeChallengeWebView(
         }
     }
 
-    AndroidView(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(76.dp),
-        factory = { ctx ->
-            WebView(ctx).apply {
-                webViewRef = this
-                setBackgroundColor(android.graphics.Color.TRANSPARENT)
-                runCatching {
-                    val cm = CookieManager.getInstance()
-                    cm.setAcceptCookie(true)
-                    cm.setAcceptThirdPartyCookies(this, true)
-                }
-                settings.apply {
-                    javaScriptEnabled = true
-                    domStorageEnabled = true
-                    databaseEnabled = true
-                    userAgentString = MonochromeSessionManager.MONOCHROME_USER_AGENT
-                }
-                addJavascriptInterface(
-                    object {
-                        @JavascriptInterface
-                        fun onChallengeMessage(state: String, token: String) {
-                            if (state == "done" && token.isNotBlank()) {
-                                post { onTokenReceived(token) }
-                            }
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(84.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            AndroidView(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(84.dp),
+                factory = { ctx ->
+                    WebView(ctx).apply {
+                        webViewRef = this
+                        setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                        runCatching {
+                            val cm = CookieManager.getInstance()
+                            cm.setAcceptCookie(true)
+                            cm.setAcceptThirdPartyCookies(this, true)
                         }
-                    },
-                    MonochromeSessionManager.JS_BRIDGE_NAME
-                )
-                loadDataWithBaseURL(
-                    MonochromeSessionManager.CHALLENGE_BASE_URL,
-                    MonochromeSessionManager.buildChallengeWrapperHtml(),
-                    "text/html",
-                    "utf-8",
-                    null
+                        settings.apply {
+                            javaScriptEnabled = true
+                            domStorageEnabled = true
+                            databaseEnabled = true
+                            userAgentString = MonochromeSessionManager.MONOCHROME_USER_AGENT
+                        }
+                        addJavascriptInterface(
+                            MonochromeChallengeBridge { state, token ->
+                                post {
+                                    when (state) {
+                                        "ready", "interactive", "idle" -> {
+                                            isLoading = false
+                                            challengeError = null
+                                        }
+                                        "done" -> {
+                                            isLoading = false
+                                            if (token.isNotBlank()) {
+                                                onTokenReceived(token)
+                                            }
+                                        }
+                                        "error" -> {
+                                            isLoading = false
+                                            challengeError = token.ifBlank { "Challenge failed to load" }
+                                        }
+                                    }
+                                }
+                            },
+                            MonochromeSessionManager.JS_BRIDGE_NAME
+                        )
+                        loadDataWithBaseURL(
+                            MonochromeSessionManager.CHALLENGE_BASE_URL,
+                            MonochromeSessionManager.buildTurnstileHtml(interactive = true),
+                            "text/html",
+                            "utf-8",
+                            null
+                        )
+                    }
+                }
+            )
+            if (isLoading) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(22.dp),
+                    strokeWidth = 2.5.dp,
+                    color = MaterialTheme.colorScheme.primary
                 )
             }
         }
-    )
+
+        challengeError?.let { err ->
+            Text(
+                text = "Verification error ($err). Tap Cancel and try again.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.error
+            )
+        }
+    }
 }

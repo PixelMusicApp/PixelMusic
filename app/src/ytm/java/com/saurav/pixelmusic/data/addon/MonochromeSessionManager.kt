@@ -4,13 +4,17 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.SharedPreferences
 import android.graphics.Color
+import android.util.Log
+import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.annotation.Keep
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -27,7 +31,6 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
-import timber.log.Timber
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
@@ -42,15 +45,29 @@ sealed interface MonochromeSessionState {
     data class Failed(val message: String) : MonochromeSessionState
 }
 
+@Keep
+class MonochromeChallengeBridge(
+    private val onMessage: (state: String, token: String) -> Unit
+) {
+    @Keep
+    @JavascriptInterface
+    fun onChallengeMessage(state: String?, token: String?) {
+        onMessage(state.orEmpty(), token.orEmpty())
+    }
+}
+
 /**
  * Manages the Cloudflare Turnstile-backed playback session required by Monochrome's
  * audio backends (`apiv2.monochrome.st` / `tracks.monochrome.st`).
  *
  * Strategy for seamless playback:
  * 1. Reuses a persisted session token until 30 minutes before expiry.
- * 2. Attempts silent headless Turnstile verification (`appearance: interaction-only`) automatically.
+ * 2. Renders Cloudflare Turnstile directly on the `https://monochrome.st/` origin in a short-lived
+ *    headless WebView (`appearance: interaction-only`) so verification succeeds silently in the
+ *    background with zero user interaction.
  * 3. If Cloudflare requests an interactive tap, fails fast (without stalling playback) and exposes
- *    [MonochromeSessionState.NeedsVerification] so the user can complete it once in Add-on Sources.
+ *    [MonochromeSessionState.NeedsVerification] so the user can complete a visible widget once in
+ *    Add-on Sources.
  */
 @Singleton
 class MonochromeSessionManager @Inject constructor(
@@ -62,60 +79,90 @@ class MonochromeSessionManager @Inject constructor(
         private const val KEY_SESSION = "session"
         private const val KEY_EXPIRES = "expires"
 
-        const val CHALLENGE_BASE_URL = "https://tauri.localhost"
-        const val CHALLENGE_IFRAME_URL = "https://monochrome.st/challenge"
+        const val CHALLENGE_BASE_URL = "https://monochrome.st/"
+        const val TURNSTILE_SITE_KEY = "0x4AAAAAAGmew3RJQYpSCpQZ"
         const val JS_BRIDGE_NAME = "MonochromeBridge"
         const val MONOCHROME_USER_AGENT =
             "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
 
         private const val SESSION_ENDPOINT = "https://apiv2.monochrome.st/session"
         private const val RENEW_MARGIN_SECS = 30L * 60L
-        private const val SILENT_CHALLENGE_TIMEOUT_MS = 10_000L
+        private const val SILENT_CHALLENGE_TIMEOUT_MS = 12_000L
         private const val SILENT_FAILURE_COOLDOWN_MS = 60_000L
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
 
-        fun buildChallengeWrapperHtml(): String = """
-            <!doctype html>
-            <html>
-              <head>
-                <meta charset="utf-8" />
-                <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-                <style>
-                  html, body {
-                    margin: 0;
-                    padding: 0;
-                    width: 100%;
-                    height: 100%;
-                    background: transparent;
-                    overflow: hidden;
-                    display: flex;
-                    align-items: center;
-                    justify-content: center;
-                  }
-                  iframe {
-                    border: 0;
-                    width: 300px;
-                    height: 65px;
-                    background: transparent;
-                    display: block;
-                  }
-                </style>
-              </head>
-              <body>
-                <iframe src="$CHALLENGE_IFRAME_URL" title="Playback check"></iframe>
-                <script>
-                  window.addEventListener('message', function(e) {
-                    if (e.origin !== 'https://monochrome.st') return;
-                    var d = e.data;
-                    if (!d || d.type !== 'monochrome-challenge') return;
-                    if (window.$JS_BRIDGE_NAME && typeof window.$JS_BRIDGE_NAME.onChallengeMessage === 'function') {
-                      window.$JS_BRIDGE_NAME.onChallengeMessage(String(d.state || ''), String(d.token || ''));
-                    }
-                  });
-                </script>
-              </body>
-            </html>
-        """.trimIndent()
+        fun buildTurnstileHtml(interactive: Boolean): String {
+            val appearance = if (interactive) "always" else "interaction-only"
+            return """
+                <!doctype html>
+                <html>
+                  <head>
+                    <meta charset="utf-8" />
+                    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+                    <style>
+                      html, body {
+                        margin: 0;
+                        padding: 0;
+                        width: 100%;
+                        height: 100%;
+                        background: transparent;
+                        overflow: hidden;
+                        display: flex;
+                        align-items: center;
+                        justify-content: center;
+                      }
+                      #w {
+                        min-width: 300px;
+                        min-height: 65px;
+                        display: flex;
+                        align-items: center;
+                        justify-content: center;
+                      }
+                    </style>
+                    <script>
+                      function notifyHost(state, token) {
+                        try {
+                          if (window.$JS_BRIDGE_NAME && typeof window.$JS_BRIDGE_NAME.onChallengeMessage === 'function') {
+                            window.$JS_BRIDGE_NAME.onChallengeMessage(String(state || ''), String(token || ''));
+                          }
+                        } catch (e) {}
+                      }
+                      window.onTurnstileReady = function() {
+                        try {
+                          notifyHost('ready', '');
+                          var widgetId = turnstile.render('#w', {
+                            sitekey: '$TURNSTILE_SITE_KEY',
+                            appearance: '$appearance',
+                            theme: 'auto',
+                            'before-interactive-callback': function() { notifyHost('interactive', ''); },
+                            'after-interactive-callback': function() { notifyHost('idle', ''); },
+                            callback: function(token) { notifyHost('done', token); },
+                            'error-callback': function(code) { notifyHost('error', String(code || 'turnstile_error')); },
+                            'expired-callback': function() {
+                              try { turnstile.reset(widgetId); } catch (e) {}
+                            },
+                            'timeout-callback': function() {
+                              try { turnstile.reset(widgetId); } catch (e) {}
+                            }
+                          });
+                        } catch (err) {
+                          notifyHost('error', String(err && err.message ? err.message : err));
+                        }
+                      };
+                    </script>
+                    <script
+                      src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=onTurnstileReady"
+                      async
+                      defer
+                      onerror="notifyHost('error', 'script_load_failed')"
+                    ></script>
+                  </head>
+                  <body>
+                    <div id="w"></div>
+                  </body>
+                </html>
+            """.trimIndent()
+        }
     }
 
     private data class StoredSession(
@@ -213,20 +260,20 @@ class MonochromeSessionManager @Inject constructor(
                 ChallengeOutcome.InteractiveRequired -> {
                     silentBlockedUntilMs = System.currentTimeMillis() + SILENT_FAILURE_COOLDOWN_MS
                     _sessionState.value = MonochromeSessionState.NeedsVerification
-                    Timber.tag(TAG).w("Monochrome Turnstile requires interactive verification")
+                    Log.w(TAG, "Monochrome Turnstile requires interactive verification")
                     null
                 }
                 is ChallengeOutcome.Error -> {
                     silentBlockedUntilMs = System.currentTimeMillis() + SILENT_FAILURE_COOLDOWN_MS
                     _sessionState.value = MonochromeSessionState.NeedsVerification
-                    Timber.tag(TAG).w("Monochrome silent verification failed: %s", outcome.reason)
+                    Log.w(TAG, "Monochrome silent verification failed: ${outcome.reason}")
                     null
                 }
             }
         } catch (t: Throwable) {
             silentBlockedUntilMs = System.currentTimeMillis() + SILENT_FAILURE_COOLDOWN_MS
             _sessionState.value = MonochromeSessionState.Failed(t.message ?: "Verification failed")
-            Timber.tag(TAG).w(t, "Monochrome silent session renewal threw")
+            Log.w(TAG, "Monochrome silent session renewal threw", t)
             null
         } finally {
             mutex.withLock {
@@ -278,10 +325,11 @@ class MonochromeSessionManager @Inject constructor(
                 saveStoredSession(StoredSession(session = session, expiresEpochSec = expires))
                 silentBlockedUntilMs = 0L
                 _sessionState.value = MonochromeSessionState.Active(expires)
+                Log.i(TAG, "Monochrome playback session acquired (expires=$expires)")
                 session
             }
         }.onFailure { err ->
-            Timber.tag(TAG).w(err, "Monochrome token exchange failed")
+            Log.w(TAG, "Monochrome token exchange failed", err)
             _sessionState.value = MonochromeSessionState.Failed(err.message ?: "Session exchange failed")
         }
     }
@@ -334,25 +382,30 @@ class MonochromeSessionManager @Inject constructor(
                         userAgentString = MONOCHROME_USER_AGENT
                     }
 
-                    val bridge = object {
-                        @JavascriptInterface
-                        fun onChallengeMessage(state: String, token: String) {
-                            created.post {
-                                when (state) {
-                                    "done" -> {
-                                        if (token.isNotBlank()) {
-                                            finish(ChallengeOutcome.Token(token))
-                                        } else {
-                                            finish(ChallengeOutcome.Error("Empty Turnstile token"))
-                                        }
+                    val bridge = MonochromeChallengeBridge { state, token ->
+                        created.post {
+                            when (state) {
+                                "done" -> {
+                                    if (token.isNotBlank()) {
+                                        finish(ChallengeOutcome.Token(token))
+                                    } else {
+                                        finish(ChallengeOutcome.Error("Empty Turnstile token"))
                                     }
-                                    "interactive" -> finish(ChallengeOutcome.InteractiveRequired)
-                                    "error" -> finish(ChallengeOutcome.Error("Turnstile challenge error"))
                                 }
+                                "interactive" -> finish(ChallengeOutcome.InteractiveRequired)
+                                "error" -> finish(ChallengeOutcome.Error(token.ifBlank { "Turnstile challenge error" }))
                             }
                         }
                     }
                     created.addJavascriptInterface(bridge, JS_BRIDGE_NAME)
+                    created.webChromeClient = object : WebChromeClient() {
+                        override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean {
+                            if (consoleMessage != null && consoleMessage.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
+                                Log.w(TAG, "WebView console error: ${consoleMessage.message()}")
+                            }
+                            return super.onConsoleMessage(consoleMessage)
+                        }
+                    }
                     created.webViewClient = object : WebViewClient() {
                         override fun onReceivedError(
                             view: WebView?,
@@ -360,7 +413,7 @@ class MonochromeSessionManager @Inject constructor(
                             error: WebResourceError?
                         ) {
                             if (request?.isForMainFrame == true) {
-                                finish(ChallengeOutcome.Error("Challenge page error"))
+                                finish(ChallengeOutcome.Error("Challenge page error: ${error?.description}"))
                             }
                         }
 
@@ -375,7 +428,7 @@ class MonochromeSessionManager @Inject constructor(
 
                     created.loadDataWithBaseURL(
                         CHALLENGE_BASE_URL,
-                        buildChallengeWrapperHtml(),
+                        buildTurnstileHtml(interactive = false),
                         "text/html",
                         "utf-8",
                         null
