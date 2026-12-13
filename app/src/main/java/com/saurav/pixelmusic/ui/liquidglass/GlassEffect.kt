@@ -234,6 +234,18 @@ fun Modifier.liquidGlass(
             .background(base.copy(alpha = 0.85f))
             .then(if (tint != null) Modifier.background(tint.copy(alpha = config.surfaceOpacity.coerceIn(0f, 1f))) else Modifier)
     }
+    if (config.style == GlassStyle.BLUR) {
+        val containerColor = if (config.surfaceTintColor.isSpecified) {
+            config.surfaceTintColor
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerLow
+        }
+        return this.frostedSheetGlass(
+            shape = shape,
+            containerColor = containerColor,
+            frozen = frozen,
+        )
+    }
     val pool = LocalPooledGlass.current
     val usePool = pool != null &&
         blurRadiusDp == pool.blurRadiusDp &&
@@ -417,9 +429,9 @@ fun Modifier.frostedSheetGlass(
 
     val backdrop = LocalAppBackdrop.current
     val density = LocalDensity.current
-    // Fixed, dedicated frosted-glass optical recipe: clean subtle blur + rich translucent tint,
-    // no white top fade and no white rim border.
-    val frostedBlurDp = 18f
+    // Dedicated frosted-glass optical recipe: smooth, creamy blur + rich translucent tint,
+    // no white top fade and no white rim border. Shared by bottom sheets and Frosted Blur mode.
+    val frostedBlurDp = 28f
     val resolutionScale = 0.30f
     val blurPx = with(density) { frostedBlurDp.dp.toPx() } * resolutionScale
     val saturation = 1.25f
