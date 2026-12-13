@@ -56,6 +56,25 @@ class PixelAddonClient @Inject constructor(
             "lossless", "flac", "max", "high"
         )
 
+        /**
+         * FLAC is a codec/container claim, not something that can be established from
+         * a URL suffix or a provider-supplied MIME type. Require the native FLAC marker
+         * before passing a stream advertised as FLAC to Media3.
+         */
+        internal fun declaresFlac(format: String?, mimeType: String?): Boolean {
+            return sequenceOf(format, mimeType)
+                .filterNotNull()
+                .any { it.substringBefore(';').contains("flac", ignoreCase = true) }
+        }
+
+        internal fun hasFlacSignature(bytes: ByteArray, length: Int): Boolean {
+            return length >= 4 &&
+                bytes[0] == 'f'.code.toByte() &&
+                bytes[1] == 'L'.code.toByte() &&
+                bytes[2] == 'a'.code.toByte() &&
+                bytes[3] == 'C'.code.toByte()
+        }
+
         private val TITLE_NOISE_REGEX = Regex(
             """(\s*[\(\[](?:official\s*(?:music\s*)?(?:video|audio|lyric\s*video|visualizer)|lyrics?|audio|hd|4k|hq|mv|explicit|clean\s*version)[\)\]])+""",
             RegexOption.IGNORE_CASE
@@ -349,7 +368,12 @@ class PixelAddonClient @Inject constructor(
 
         val streamResult = fetchStream(source, youtubeId, bestMatch.id)
             ?: bestMatch.streamUrl?.takeIf { it.startsWith("http", ignoreCase = true) }?.let { directUrl ->
-                if (!probePlayableAudioUrl(directUrl, emptyMap())) return@let null
+                if (!probePlayableAudioUrl(
+                        directUrl,
+                        emptyMap(),
+                        expectedFormat = bestMatch.format
+                    )
+                ) return@let null
                 AddonStreamResult(
                     playableUri = directUrl,
                     mimeType = inferMimeType(bestMatch.format, null, directUrl),
@@ -812,8 +836,14 @@ class PixelAddonClient @Inject constructor(
 
         if (directUrl != null && (directUrl.startsWith("http://", ignoreCase = true) || directUrl.startsWith("https://", ignoreCase = true))) {
             val effectiveMime = inferMimeType(rawFormat, btsMimeType ?: rawMime, directUrl)
-            if (!probePlayableAudioUrl(directUrl, headers)) {
-                Timber.tag(TAG).d("Rejected unplayable or non-audio stream URL from add-on %s", source.name)
+            if (!probePlayableAudioUrl(
+                    directUrl,
+                    headers,
+                    expectedFormat = rawFormat,
+                    expectedMimeType = btsMimeType ?: rawMime
+                )
+            ) {
+                Timber.tag(TAG).d("Rejected unplayable, mislabeled, or non-audio stream URL from add-on %s", source.name)
                 return null
             }
             val formatLabel = normalizeFormatLabel(rawFormat, effectiveMime)
@@ -916,7 +946,12 @@ class PixelAddonClient @Inject constructor(
         }.getOrNull()
     }
 
-    private fun probePlayableAudioUrl(url: String, headers: Map<String, String>): Boolean {
+    private fun probePlayableAudioUrl(
+        url: String,
+        headers: Map<String, String>,
+        expectedFormat: String? = null,
+        expectedMimeType: String? = null
+    ): Boolean {
         return runCatching {
             val reqBuilder = Request.Builder()
                 .url(url)
@@ -944,6 +979,19 @@ class PixelAddonClient @Inject constructor(
                     read += n
                 }
                 if (read < 4) return@use false
+
+                // A provider may return an .m4a URL while claiming the bytes are FLAC.
+                // Do not let a generic audio MIME type or a plausible URL bypass this
+                // check: FLAC streams must begin with the native "fLaC" marker.
+                if (declaresFlac(expectedFormat, expectedMimeType) &&
+                    !hasFlacSignature(bytes, read)
+                ) {
+                    Timber.tag(TAG).w(
+                        "Rejected stream advertised as FLAC but missing FLAC signature: %s",
+                        url.take(160)
+                    )
+                    return@use false
+                }
 
                 // Reject HTML/JSON error pages masquerading with generic content types
                 val prefixText = String(bytes, 0, minOf(read, 64), Charsets.UTF_8).trimStart()
