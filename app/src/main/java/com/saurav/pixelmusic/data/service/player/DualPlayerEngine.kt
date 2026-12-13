@@ -711,8 +711,11 @@ class DualPlayerEngine @Inject constructor(
                 userPreferencesRepository.streamingAudioQualityWifiFlow,
                 userPreferencesRepository.streamingAudioQualityMobileFlow,
                 userPreferencesRepository.forceHighQualityOnMobileFlow,
-                connectivityStateHolder.isMeteredNetwork
-            ) { wifi, mobile, forceHigh, isMetered -> listOf(wifi, mobile, forceHigh, isMetered) }
+                connectivityStateHolder.isMeteredNetwork,
+                userPreferencesRepository.addonSourcesEnabledFlow
+            ) { wifi, mobile, forceHigh, isMetered, addonEnabled ->
+                listOf(wifi, mobile, forceHigh, isMetered, addonEnabled)
+            }
                 .collect {
                     if (isFirstEmission) {
                         isFirstEmission = false
