@@ -17,7 +17,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import timber.log.Timber
 import java.io.File
-import java.nio.ByteBuffer
 import java.security.MessageDigest
 import java.text.Normalizer
 import java.util.Locale
@@ -33,19 +32,14 @@ import javax.inject.Singleton
 class PixelAddonClient @Inject constructor(
     @ApplicationContext private val context: Context,
     private val sourcesStore: AddonSourcesStore,
-    private val matchStore: AddonMatchStore,
-    private val monochromeSessionManager: MonochromeSessionManager
+    private val matchStore: AddonMatchStore
 ) {
     companion object {
         private const val TAG = "PixelAddonClient"
         private const val USER_AGENT = "PixelMusic/4.5 (Android)"
-        private const val MONOCHROME_SOURCE_ID = "monochrome-tracks"
-        private const val MONOCHROME_API_ROOT = "https://apiv2.monochrome.st"
-        private const val MONOCHROME_USER_AGENT = MonochromeSessionManager.MONOCHROME_USER_AGENT
         private const val STREAM_CACHE_TTL_MS = 30 * 60 * 1000L
         private const val FAILED_COOLDOWN_MS = 10 * 60 * 1000L
         private const val PLAYBACK_RESOLUTION_BUDGET_MS = 12_000L
-        private const val PLAYBACK_RESOLUTION_WITH_SESSION_BUDGET_MS = 18_000L
         private val ENCRYPTION_FIELD_NAMES = listOf(
             "encryption", "encryptionType", "encryptionKey", "contentKey",
             "decryptionKey", "cencKey", "key", "keyId", "cipher", "iv",
@@ -75,32 +69,7 @@ class PixelAddonClient @Inject constructor(
         val cachedAtMs: Long
     )
 
-    private data class FlacStreamInfo(
-        val sampleRate: Int,
-        val bitDepth: Int
-    )
 
-    private sealed interface FlacProbeResult {
-        data class Success(val info: FlacStreamInfo) : FlacProbeResult
-        data object Unauthorized : FlacProbeResult
-        data object Failed : FlacProbeResult
-    }
-
-    val monochromeSessionState = monochromeSessionManager.sessionState
-
-    suspend fun prewarmMonochromeSessionIfNeeded() {
-        val monochromeEnabled = sourcesStore.getEnabledSources().any { it.id == MONOCHROME_SOURCE_ID }
-        if (!monochromeEnabled) return
-        runCatching { monochromeSessionManager.ensureSession() }
-    }
-
-    suspend fun completeMonochromeVerification(token: String): Result<String> {
-        val result = monochromeSessionManager.exchangeTurnstileToken(token)
-        if (result.isSuccess) {
-            clearCaches()
-        }
-        return result
-    }
 
     private val playbackHttpClient: OkHttpClient by lazy {
         com.saurav.pixelmusic.data.network.NetworkProxyConfig.applyTo(OkHttpClient.Builder())
@@ -249,15 +218,7 @@ class PixelAddonClient @Inject constructor(
             .joinToString(" ")
             .trim()
 
-        val needsMonochromeSession = enabledSources.any { it.id == MONOCHROME_SOURCE_ID } &&
-            !monochromeSessionManager.hasFreshSession()
-        val budgetMs = if (needsMonochromeSession) {
-            PLAYBACK_RESOLUTION_WITH_SESSION_BUDGET_MS
-        } else {
-            PLAYBACK_RESOLUTION_BUDGET_MS
-        }
-
-        withTimeoutOrNull(budgetMs) {
+        withTimeoutOrNull(PLAYBACK_RESOLUTION_BUDGET_MS) {
             for (source in enabledSources) {
                 val result = runCatching {
                     resolveFromSource(source, cleanId, searchQuery, cleanTitle, cleanArtist)
@@ -389,7 +350,6 @@ class PixelAddonClient @Inject constructor(
     }
 
     private fun searchTracks(source: AddonSource, query: String): List<AddonSearchTrack>? {
-        if (source.id == MONOCHROME_SOURCE_ID) return searchMonochromeTracks(source, query)
         val params = LinkedHashMap<String, String>(source.defaultSettings).apply {
             put("q", query)
         }
@@ -480,101 +440,6 @@ class PixelAddonClient @Inject constructor(
         }
     }
 
-    private fun searchMonochromeTracks(source: AddonSource, query: String): List<AddonSearchTrack>? {
-        val searchUrl = buildEndpointUrl(
-            rootUrl = source.rootUrl,
-            extraPathSegments = listOf("search", "tracks"),
-            queryParams = mapOf("q" to query, "limit" to "15")
-        )
-        val request = Request.Builder()
-            .url(searchUrl)
-            .header("Accept", "application/json")
-            .header("Origin", "https://monochrome.st")
-            .header("Referer", "https://monochrome.st/")
-            .header("User-Agent", MONOCHROME_USER_AGENT)
-            .get()
-            .build()
-
-        playbackHttpClient.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) {
-                Timber.tag(TAG).w("Monochrome search failed: HTTP %d url=%s", response.code, searchUrl)
-                return null
-            }
-            val body = response.body?.string()?.trim().orEmpty()
-            if (body.isBlank()) {
-                Timber.tag(TAG).w("Monochrome search returned an empty body")
-                return emptyList()
-            }
-            val array = extractTrackArray(body) ?: run {
-                Timber.tag(TAG).w("Monochrome search response did not contain a tracks array: %s", body.take(500))
-                return null
-            }
-
-            return buildList {
-                for (i in 0 until array.length()) {
-                    val item = array.optJSONObject(i) ?: continue
-                    if (item.has("playable") && !item.optBoolean("playable", true)) continue
-
-                    val id = item.optString("trackId").trim().ifBlank { item.optString("id").trim() }
-                    if (id.isBlank() || id.length > 24 || id.any { it !in '0'..'9' }) continue
-                    val title = item.optString("title").trim().ifBlank { item.optString("name").trim() }
-                    if (title.isBlank()) continue
-
-                    val artistNames = buildList {
-                        val names = item.optJSONArray("artistNames")
-                        if (names != null) {
-                            for (index in 0 until names.length()) {
-                                names.optString(index).trim().takeIf { it.isNotBlank() }?.let(::add)
-                            }
-                        }
-                        if (isEmpty()) {
-                            val artists = item.optJSONArray("artists")
-                            if (artists != null) {
-                                for (index in 0 until artists.length()) {
-                                    val entry = artists.opt(index)
-                                    val name = when (entry) {
-                                        is JSONObject -> entry.optString("name").trim().ifBlank { entry.optString("displayName").trim() }
-                                        else -> entry?.toString()?.trim().orEmpty()
-                                    }
-                                    if (name.isNotBlank()) add(name)
-                                }
-                            }
-                        }
-                    }
-                    val artist = artistNames.joinToString(", ").ifBlank {
-                        item.optString("artist").trim().takeIf { it.isNotBlank() && it != "null" }.orEmpty()
-                    }
-                    val album = item.optString("albumTitle").trim()
-                        .ifBlank { item.optString("releaseTitle").trim() }
-                        .ifBlank {
-                            when (val raw = item.opt("album")) {
-                                is JSONObject -> raw.optString("title").trim().ifBlank { raw.optString("name").trim() }
-                                is String -> raw.trim()
-                                else -> ""
-                            }
-                        }
-                    val durationMs = item.optLong("duration", -1L).takeIf { it >= 0L }
-                        ?: item.optLong("durationMs", -1L).takeIf { it >= 0L }
-                    val durationSec = durationMs?.div(1000L)?.coerceAtMost(Int.MAX_VALUE.toLong())?.toInt()
-                    val isrc = item.optString("isrc").trim().takeIf { it.isNotBlank() && it != "null" }
-
-                    add(
-                        AddonSearchTrack(
-                            id = id,
-                            title = title,
-                            artist = artist.takeIf { it.isNotBlank() },
-                            artists = artistNames,
-                            album = album.takeIf { it.isNotBlank() },
-                            durationSec = durationSec,
-                            format = "FLAC",
-                            isrc = isrc
-                        )
-                    )
-                }
-            }
-        }
-    }
-
     private fun extractTrackArray(body: String): JSONArray? {
         if (body.startsWith("[")) return JSONArray(body)
         val obj = JSONObject(body)
@@ -593,12 +458,11 @@ class PixelAddonClient @Inject constructor(
         return null
     }
 
-    private suspend fun fetchStream(
+    private fun fetchStream(
         source: AddonSource,
         youtubeId: String,
         trackId: String
     ): AddonStreamResult? {
-        if (source.id == MONOCHROME_SOURCE_ID) return fetchMonochromeStream(source, trackId)
         val params = LinkedHashMap<String, String>(source.defaultSettings)
         if (!params.containsKey("quality")) {
             params["quality"] = "lossless"
@@ -636,111 +500,6 @@ class PixelAddonClient @Inject constructor(
             }
             return null
         }
-    }
-
-    private suspend fun fetchMonochromeStream(source: AddonSource, trackId: String): AddonStreamResult? {
-        if (trackId.isBlank() || trackId.length > 24 || trackId.any { it !in '0'..'9' }) return null
-        val headers = mapOf(
-            "User-Agent" to MONOCHROME_USER_AGENT,
-            "Origin" to "https://monochrome.st",
-            "Referer" to "https://monochrome.st/",
-            "Accept" to "audio/flac, application/octet-stream;q=0.9, */*;q=0.8"
-        )
-
-        var session = monochromeSessionManager.ensureSession() ?: return null
-        var renewed = false
-
-        while (true) {
-            val candidateUrls = buildList {
-                val listenParams = linkedMapOf("q" to "lossless").apply {
-                    if (session.isNotBlank()) put("s", session)
-                }
-                add(buildEndpointUrl(MONOCHROME_API_ROOT, listOf("listen", trackId), listenParams))
-                val trackParams = if (session.isNotBlank()) mapOf("s" to session) else emptyMap()
-                add(buildEndpointUrl(source.rootUrl, listOf("track", trackId), trackParams))
-            }
-
-            var gotUnauthorized = false
-            for (streamUrl in candidateUrls) {
-                when (val probe = probeMonochromeFlac(streamUrl, headers)) {
-                    is FlacProbeResult.Success -> {
-                        return AddonStreamResult(
-                            playableUri = streamUrl,
-                            mimeType = MimeTypes.AUDIO_FLAC,
-                            format = "FLAC",
-                            bitDepth = probe.info.bitDepth,
-                            sampleRate = probe.info.sampleRate,
-                            bitrate = null,
-                            headers = headers,
-                            sourceId = source.id,
-                            sourceName = source.name,
-                            isDashManifest = false
-                        )
-                    }
-                    FlacProbeResult.Unauthorized -> {
-                        gotUnauthorized = true
-                        break
-                    }
-                    FlacProbeResult.Failed -> Unit
-                }
-            }
-
-            if (gotUnauthorized && !renewed) {
-                renewed = true
-                monochromeSessionManager.invalidateSession()
-                session = monochromeSessionManager.ensureSession(forceRefresh = true) ?: return null
-                continue
-            }
-            return null
-        }
-    }
-
-    /** Reads the FLAC STREAMINFO block instead of trusting the provider's quality label. */
-    private fun probeMonochromeFlac(url: String, headers: Map<String, String>): FlacProbeResult {
-        return runCatching {
-            val requestBuilder = Request.Builder()
-                .url(url)
-                .header("Range", "bytes=0-41")
-                .get()
-            headers.forEach { (key, value) -> requestBuilder.header(key, value) }
-            playbackHttpClient.newCall(requestBuilder.build()).execute().use { response ->
-                if (response.code == 401) {
-                    Timber.tag(TAG).w("Monochrome stream probe unauthorized (401); session renewal required")
-                    return@use FlacProbeResult.Unauthorized
-                }
-                if (!response.isSuccessful) {
-                    Timber.tag(TAG).w("Monochrome stream probe failed: HTTP %d url=%s", response.code, response.request.url)
-                    return@use FlacProbeResult.Failed
-                }
-                val input = response.body?.byteStream() ?: return@use FlacProbeResult.Failed
-                val bytes = ByteArray(42)
-                var offset = 0
-                while (offset < bytes.size) {
-                    val count = input.read(bytes, offset, bytes.size - offset)
-                    if (count <= 0) break
-                    offset += count
-                }
-                if (offset < bytes.size) return@use FlacProbeResult.Failed
-                if (bytes[0] != 'f'.code.toByte() || bytes[1] != 'L'.code.toByte() ||
-                    bytes[2] != 'a'.code.toByte() || bytes[3] != 'C'.code.toByte()
-                ) {
-                    Timber.tag(TAG).w("Monochrome stream endpoint did not return FLAC: contentType=%s finalUrl=%s", response.header("Content-Type"), response.request.url)
-                    return@use FlacProbeResult.Failed
-                }
-
-                val blockType = bytes[4].toInt() and 0x7F
-                val blockLength = ((bytes[5].toInt() and 0xFF) shl 16) or
-                    ((bytes[6].toInt() and 0xFF) shl 8) or
-                    (bytes[7].toInt() and 0xFF)
-                if (blockType != 0 || blockLength < 34) return@use FlacProbeResult.Failed
-
-                val packedStreamInfo = ByteBuffer.wrap(bytes, 18, 8).long
-                val sampleRate = ((packedStreamInfo ushr 44) and 0xFFFFF).toInt()
-                val bitDepth = (((packedStreamInfo ushr 36) and 0x1F).toInt()) + 1
-                if (sampleRate <= 0 || bitDepth !in 4..32) return@use FlacProbeResult.Failed
-                FlacProbeResult.Success(FlacStreamInfo(sampleRate = sampleRate, bitDepth = bitDepth))
-            }
-        }.getOrDefault(FlacProbeResult.Failed)
     }
 
     private fun extractStreamPayloads(root: JSONObject): List<JSONObject> {
