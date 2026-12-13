@@ -17,7 +17,8 @@ data class AddonSource(
     val rootUrl: String,
     val defaultSettings: Map<String, String> = emptyMap(),
     val enabled: Boolean = true,
-    val addedAtMs: Long = System.currentTimeMillis()
+    val addedAtMs: Long = System.currentTimeMillis(),
+    val isBuiltIn: Boolean = false
 )
 
 data class AddonSearchTrack(

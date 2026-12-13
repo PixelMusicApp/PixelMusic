@@ -17,6 +17,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import timber.log.Timber
 import java.io.File
+import java.nio.ByteBuffer
 import java.security.MessageDigest
 import java.text.Normalizer
 import java.util.Locale
@@ -37,6 +38,8 @@ class PixelAddonClient @Inject constructor(
     companion object {
         private const val TAG = "PixelAddonClient"
         private const val USER_AGENT = "PixelMusic/4.5 (Android)"
+        private const val MONOCHROME_SOURCE_ID = "monochrome-tracks"
+        private const val MONOCHROME_USER_AGENT = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
         private const val STREAM_CACHE_TTL_MS = 30 * 60 * 1000L
         private const val FAILED_COOLDOWN_MS = 10 * 60 * 1000L
         private const val PLAYBACK_RESOLUTION_BUDGET_MS = 12_000L
@@ -67,6 +70,11 @@ class PixelAddonClient @Inject constructor(
     private data class CachedStreamEntry(
         val result: AddonStreamResult,
         val cachedAtMs: Long
+    )
+
+    private data class FlacStreamInfo(
+        val sampleRate: Int,
+        val bitDepth: Int
     )
 
     private val playbackHttpClient: OkHttpClient by lazy {
@@ -342,6 +350,7 @@ class PixelAddonClient @Inject constructor(
     }
 
     private fun searchTracks(source: AddonSource, query: String): List<AddonSearchTrack>? {
+        if (source.id == MONOCHROME_SOURCE_ID) return searchMonochromeTracks(source, query)
         val params = LinkedHashMap<String, String>(source.defaultSettings).apply {
             put("q", query)
         }
@@ -432,6 +441,90 @@ class PixelAddonClient @Inject constructor(
         }
     }
 
+    private fun searchMonochromeTracks(source: AddonSource, query: String): List<AddonSearchTrack>? {
+        val searchUrl = buildEndpointUrl(
+            rootUrl = source.rootUrl,
+            extraPathSegments = listOf("search", "tracks"),
+            queryParams = mapOf("q" to query, "limit" to "15")
+        )
+        val request = Request.Builder()
+            .url(searchUrl)
+            .header("Accept", "application/json")
+            .header("User-Agent", MONOCHROME_USER_AGENT)
+            .get()
+            .build()
+
+        playbackHttpClient.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) return null
+            val body = response.body?.string()?.trim().orEmpty()
+            if (body.isBlank()) return emptyList()
+            val array = extractTrackArray(body) ?: return emptyList()
+
+            return buildList {
+                for (i in 0 until array.length()) {
+                    val item = array.optJSONObject(i) ?: continue
+                    if (item.has("playable") && !item.optBoolean("playable", true)) continue
+
+                    val id = item.optString("trackId").trim().ifBlank { item.optString("id").trim() }
+                    if (id.isBlank() || id.length > 24 || id.any { it !in '0'..'9' }) continue
+                    val title = item.optString("title").trim().ifBlank { item.optString("name").trim() }
+                    if (title.isBlank()) continue
+
+                    val artistNames = buildList {
+                        val names = item.optJSONArray("artistNames")
+                        if (names != null) {
+                            for (index in 0 until names.length()) {
+                                names.optString(index).trim().takeIf { it.isNotBlank() }?.let(::add)
+                            }
+                        }
+                        if (isEmpty()) {
+                            val artists = item.optJSONArray("artists")
+                            if (artists != null) {
+                                for (index in 0 until artists.length()) {
+                                    val entry = artists.opt(index)
+                                    val name = when (entry) {
+                                        is JSONObject -> entry.optString("name").trim().ifBlank { entry.optString("displayName").trim() }
+                                        else -> entry?.toString()?.trim().orEmpty()
+                                    }
+                                    if (name.isNotBlank()) add(name)
+                                }
+                            }
+                        }
+                    }
+                    val artist = artistNames.joinToString(", ").ifBlank {
+                        item.optString("artist").trim().takeIf { it.isNotBlank() && it != "null" }.orEmpty()
+                    }
+                    val album = item.optString("albumTitle").trim()
+                        .ifBlank { item.optString("releaseTitle").trim() }
+                        .ifBlank {
+                            when (val raw = item.opt("album")) {
+                                is JSONObject -> raw.optString("title").trim().ifBlank { raw.optString("name").trim() }
+                                is String -> raw.trim()
+                                else -> ""
+                            }
+                        }
+                    val durationMs = item.optLong("duration", -1L).takeIf { it >= 0L }
+                        ?: item.optLong("durationMs", -1L).takeIf { it >= 0L }
+                    val durationSec = durationMs?.div(1000L)?.coerceAtMost(Int.MAX_VALUE.toLong())?.toInt()
+                    val isrc = item.optString("isrc").trim().takeIf { it.isNotBlank() && it != "null" }
+
+                    add(
+                        AddonSearchTrack(
+                            id = id,
+                            title = title,
+                            artist = artist.takeIf { it.isNotBlank() },
+                            artists = artistNames,
+                            album = album.takeIf { it.isNotBlank() },
+                            durationSec = durationSec,
+                            format = "FLAC",
+                            isrc = isrc
+                        )
+                    )
+                }
+            }
+        }
+    }
+
     private fun extractTrackArray(body: String): JSONArray? {
         if (body.startsWith("[")) return JSONArray(body)
         val obj = JSONObject(body)
@@ -455,6 +548,7 @@ class PixelAddonClient @Inject constructor(
         youtubeId: String,
         trackId: String
     ): AddonStreamResult? {
+        if (source.id == MONOCHROME_SOURCE_ID) return fetchMonochromeStream(source, trackId)
         val params = LinkedHashMap<String, String>(source.defaultSettings)
         if (!params.containsKey("quality")) {
             params["quality"] = "lossless"
@@ -492,6 +586,66 @@ class PixelAddonClient @Inject constructor(
             }
             return null
         }
+    }
+
+    private fun fetchMonochromeStream(source: AddonSource, trackId: String): AddonStreamResult? {
+        if (trackId.isBlank() || trackId.length > 24 || trackId.any { it !in '0'..'9' }) return null
+        val streamUrl = buildEndpointUrl(source.rootUrl, listOf("track", trackId))
+        val headers = mapOf(
+            "User-Agent" to MONOCHROME_USER_AGENT,
+            "Accept" to "audio/flac, application/octet-stream;q=0.9, */*;q=0.8"
+        )
+        val streamInfo = probeMonochromeFlac(streamUrl, headers) ?: return null
+        return AddonStreamResult(
+            playableUri = streamUrl,
+            mimeType = MimeTypes.AUDIO_FLAC,
+            format = "FLAC",
+            bitDepth = streamInfo.bitDepth,
+            sampleRate = streamInfo.sampleRate,
+            bitrate = null,
+            headers = headers,
+            sourceId = source.id,
+            sourceName = source.name,
+            isDashManifest = false
+        )
+    }
+
+    /** Reads the FLAC STREAMINFO block instead of trusting the provider's quality label. */
+    private fun probeMonochromeFlac(url: String, headers: Map<String, String>): FlacStreamInfo? {
+        return runCatching {
+            val requestBuilder = Request.Builder()
+                .url(url)
+                .header("Range", "bytes=0-41")
+                .get()
+            headers.forEach { (key, value) -> requestBuilder.header(key, value) }
+            playbackHttpClient.newCall(requestBuilder.build()).execute().use { response ->
+                if (!response.isSuccessful) return@use null
+                val input = response.body?.byteStream() ?: return@use null
+                val bytes = ByteArray(42)
+                var offset = 0
+                while (offset < bytes.size) {
+                    val count = input.read(bytes, offset, bytes.size - offset)
+                    if (count <= 0) break
+                    offset += count
+                }
+                if (offset < bytes.size) return@use null
+                if (bytes[0] != 'f'.code.toByte() || bytes[1] != 'L'.code.toByte() ||
+                    bytes[2] != 'a'.code.toByte() || bytes[3] != 'C'.code.toByte()
+                ) return@use null
+
+                val blockType = bytes[4].toInt() and 0x7F
+                val blockLength = ((bytes[5].toInt() and 0xFF) shl 16) or
+                    ((bytes[6].toInt() and 0xFF) shl 8) or
+                    (bytes[7].toInt() and 0xFF)
+                if (blockType != 0 || blockLength < 34) return@use null
+
+                val packedStreamInfo = ByteBuffer.wrap(bytes, 18, 8).long
+                val sampleRate = ((packedStreamInfo ushr 44) and 0xFFFFF).toInt()
+                val bitDepth = (((packedStreamInfo ushr 36) and 0x1F).toInt()) + 1
+                if (sampleRate <= 0 || bitDepth !in 4..32) return@use null
+                FlacStreamInfo(sampleRate = sampleRate, bitDepth = bitDepth)
+            }
+        }.getOrNull()
     }
 
     private fun extractStreamPayloads(root: JSONObject): List<JSONObject> {
