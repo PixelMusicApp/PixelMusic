@@ -714,12 +714,20 @@ class YtmEditionHooks @Inject constructor(
                 if (activeQuality == com.saurav.pixelmusic.data.preferences.StreamingAudioQuality.LOSSLESS) {
                     val addonStream = runCatching {
                         pixelAddonClient.resolveStreamForTrack(youtubeId, title, artist)
+                    }.onFailure {
+                        // Keep the cause class for diagnostics without leaking provider URLs.
+                        Timber.tag("YtmEditionHooks").w(
+                            "Lossless add-on resolver failed (%s)",
+                            it.javaClass.simpleName
+                        )
                     }.getOrNull()
                     if (addonStream != null && addonStream.playableUri.isNotBlank()) {
                         Timber.tag("YtmEditionHooks").i("Using add-on stream: source=%s format=%s", addonStream.sourceName, addonStream.format)
                         return@runCatching addonStream.playableUri
                     } else {
-                        Timber.tag("YtmEditionHooks").w("No lossless add-on stream resolved; falling back to YouTube")
+                        Timber.tag("YtmEditionHooks").w(
+                            "No lossless add-on stream resolved; using the standard best-quality fallback"
+                        )
                     }
                 }
             } else {
