@@ -83,10 +83,10 @@ import coil.request.ImageRequest
 import coil.size.Size as CoilSize
 import coil.transform.Transformation
 import com.saurav.pixelmusic.R
+import com.saurav.pixelmusic.data.model.Song
 import com.saurav.pixelmusic.data.remote.youtube.upgradeThumbnailUrlToHighQuality
 import com.saurav.pixelmusic.ui.theme.GoogleSansRounded
 import kotlinx.coroutines.delay
-import saurav.shru.pixelmusic.innertube.models.AlbumItem
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.roundToInt
@@ -118,7 +118,7 @@ private const val PageWipeHidden = 0.999f
 private val FeatherEase = floatArrayOf(0f, 0.104f, 0.352f, 0.648f, 0.896f, 1f)
 
 /**
- * Full-bleed edge-to-edge New Releases hero carousel created for PixelMusic's Explore screen.
+ * Full-bleed edge-to-edge Recently Played hero carousel created for PixelMusic's Explore screen.
  *
  * Extends behind the status bar and floating Explore header, with progressive top & bottom
  * fade blur, a dreamy blurry curved wipe transition (without nested GraphicsLayer recordings
@@ -128,13 +128,15 @@ private val FeatherEase = floatArrayOf(0f, 0.104f, 0.352f, 0.648f, 0.896f, 1f)
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ExploreHeroCarousel(
-    albums: List<AlbumItem>,
-    onAlbumClick: (AlbumItem) -> Unit,
-    onSeeAllNewReleases: () -> Unit,
+    songs: List<Song>,
+    currentSongId: String? = null,
+    isPlaying: Boolean = false,
+    onSongClick: (Song) -> Unit,
+    onSeeAllHistory: () -> Unit,
     heroScrollProgressProvider: () -> Float = { 0f },
     modifier: Modifier = Modifier,
 ) {
-    if (albums.isEmpty()) return
+    if (songs.isEmpty()) return
 
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
@@ -146,9 +148,9 @@ fun ExploreHeroCarousel(
     val pageBackgroundColor = colorScheme.background
     val isLightTheme = pageBackgroundColor.luminance() > 0.5f
 
-    val isSingleItem = albums.size == 1
+    val isSingleItem = songs.size == 1
     val pagerState = rememberPagerState(
-        initialPage = if (isSingleItem) 0 else (Int.MAX_VALUE / 2) - ((Int.MAX_VALUE / 2) % albums.size),
+        initialPage = if (isSingleItem) 0 else (Int.MAX_VALUE / 2) - ((Int.MAX_VALUE / 2) % songs.size),
         pageCount = { if (isSingleItem) 1 else Int.MAX_VALUE },
     )
 
@@ -159,7 +161,7 @@ fun ExploreHeroCarousel(
 
     // Auto-advance every 5.5s; pauses while dragging, backgrounded, or scrolled past 8% of hero.
     if (!isSingleItem) {
-        LaunchedEffect(pagerState, albums.size, dragging, lifecycle) {
+        LaunchedEffect(pagerState, songs.size, dragging, lifecycle) {
             if (dragging) return@LaunchedEffect
             lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 while (true) {
@@ -173,10 +175,10 @@ fun ExploreHeroCarousel(
             }
         }
 
-        // Prefetch the next album cover so wipes never reveal an unloaded frame.
-        LaunchedEffect(pagerState.currentPage, albums) {
-            val nextAlbum = albums[(pagerState.currentPage + 1).mod(albums.size)]
-            val nextUrl = upgradeThumbnailUrlToHighQuality(nextAlbum.thumbnail) ?: nextAlbum.thumbnail
+        // Prefetch the next song cover so wipes never reveal an unloaded frame.
+        LaunchedEffect(pagerState.currentPage, songs) {
+            val nextSong = songs[(pagerState.currentPage + 1).mod(songs.size)]
+            val nextUrl = upgradeThumbnailUrlToHighQuality(nextSong.albumArtUriString) ?: nextSong.albumArtUriString
             if (!nextUrl.isNullOrBlank()) {
                 val request = ImageRequest.Builder(context)
                     .data(nextUrl)
@@ -220,9 +222,14 @@ fun ExploreHeroCarousel(
                 userScrollEnabled = !isSingleItem,
                 modifier = Modifier.fillMaxSize(),
             ) { page ->
-                val album = albums[page.mod(albums.size)]
+                val song = songs[page.mod(songs.size)]
+                val isThisSongPlaying = isPlaying && currentSongId != null && (
+                    currentSongId == song.id ||
+                        (song.youtubeId != null && currentSongId == "youtube_${song.youtubeId}")
+                    )
                 ExploreHeroPage(
-                    album = album,
+                    song = song,
+                    isThisSongPlaying = isThisSongPlaying,
                     pageOffset = { pagerState.offsetOf(page) },
                     wipeCurve = { wipeCurve },
                     blurEnabled = blurSupported,
@@ -230,16 +237,12 @@ fun ExploreHeroCarousel(
                     heroAspectRatio = heroAspectRatio,
                     isLightTheme = isLightTheme,
                     pageBackgroundColor = pageBackgroundColor,
-                    onOpenAlbum = {
-                        if (album.browseId.isNotBlank()) {
-                            onAlbumClick(album)
-                        }
-                    },
+                    onPlaySong = { onSongClick(song) },
                 )
             }
         }
 
-        // Compact page indicators + All New Releases link
+        // Compact page indicators + All History link
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -247,12 +250,12 @@ fun ExploreHeroCarousel(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            val activeIndex = pagerState.currentPage.mod(albums.size)
+            val activeIndex = pagerState.currentPage.mod(songs.size)
             Row(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                repeat(albums.size) { idx ->
+                repeat(songs.size) { idx ->
                     val isCurrent = activeIndex == idx
                     val width by animateDpAsState(
                         targetValue = if (isCurrent) 24.dp else 7.dp,
@@ -273,14 +276,14 @@ fun ExploreHeroCarousel(
             }
 
             Text(
-                text = "All New Releases",
+                text = "All History",
                 fontFamily = GoogleSansRounded,
                 fontWeight = FontWeight.Bold,
                 style = MaterialTheme.typography.labelLarge,
                 color = colorScheme.primary,
                 modifier = Modifier
                     .clip(RoundedCornerShape(8.dp))
-                    .clickable(onClick = onSeeAllNewReleases)
+                    .clickable(onClick = onSeeAllHistory)
                     .padding(horizontal = 8.dp, vertical = 4.dp),
             )
         }
@@ -292,7 +295,8 @@ private fun PagerState.offsetOf(page: Int): Float =
 
 @Composable
 private fun ExploreHeroPage(
-    album: AlbumItem,
+    song: Song,
+    isThisSongPlaying: Boolean,
     pageOffset: () -> Float,
     wipeCurve: () -> Float,
     blurEnabled: Boolean,
@@ -300,17 +304,23 @@ private fun ExploreHeroPage(
     heroAspectRatio: Float,
     isLightTheme: Boolean,
     pageBackgroundColor: Color,
-    onOpenAlbum: () -> Unit,
+    onPlaySong: () -> Unit,
 ) {
     val colorScheme = MaterialTheme.colorScheme
-    val hqThumb = remember(album.thumbnail) {
-        upgradeThumbnailUrlToHighQuality(album.thumbnail) ?: album.thumbnail
+    val hqThumb = remember(song.albumArtUriString) {
+        upgradeThumbnailUrlToHighQuality(song.albumArtUriString) ?: song.albumArtUriString
     }
-    val artistLine = remember(album.artists) {
-        album.artists?.joinToString(", ") { it.name }.orEmpty().ifBlank { "New Release" }
+    val artistLine = remember(song.displayArtist) {
+        song.displayArtist.ifBlank { "Unknown Artist" }
     }
-    val labelText = remember(album.year) {
-        if (album.year != null) "Featured Release • ${album.year}" else "Featured Release"
+    val labelText = remember(song.album, song.title) {
+        val albumName = song.album.takeIf {
+            it.isNotBlank() &&
+                !it.equals("YouTube Music", ignoreCase = true) &&
+                !it.equals(song.title, ignoreCase = true) &&
+                !it.equals("<unknown>", ignoreCase = true)
+        }
+        if (albumName != null) "Recently Played • $albumName" else "Recently Played"
     }
 
     val eyebrowColor = if (isLightTheme) colorScheme.primary else HeroDarkLabelColor
@@ -332,10 +342,10 @@ private fun ExploreHeroPage(
         // Full-bleed artwork + Coil-cached progressive top/bottom fade blur overlay (zero nested RenderEffects)
         ExploreHeroMedia(
             imageUrl = hqThumb,
-            contentDescription = album.title,
+            contentDescription = song.title,
             heroAspectRatio = heroAspectRatio,
             isLightTheme = isLightTheme,
-            onClick = onOpenAlbum,
+            onClick = onPlaySong,
             modifier = Modifier.exploreHeroMediaDrift(pageOffset),
         )
 
@@ -370,7 +380,7 @@ private fun ExploreHeroPage(
                 Spacer(modifier = Modifier.height(4.dp))
 
                 AnimatedContent(
-                    targetState = album.title,
+                    targetState = song.title,
                     transitionSpec = {
                         fadeIn(tween(220)) togetherWith fadeOut(tween(140))
                     },
@@ -405,9 +415,10 @@ private fun ExploreHeroPage(
                 Spacer(modifier = Modifier.height(14.dp))
 
                 ExploreHeroPlayPill(
+                    isPlaying = isThisSongPlaying,
                     containerColor = pillFillColor,
                     contentColor = pillContentColor,
-                    onClick = onOpenAlbum,
+                    onClick = onPlaySong,
                 )
             }
         }
@@ -715,6 +726,7 @@ private class HeroEdgeBlurTransformation(
 
 @Composable
 private fun ExploreHeroPlayPill(
+    isPlaying: Boolean,
     containerColor: Color,
     contentColor: Color,
     onClick: () -> Unit,
@@ -746,13 +758,16 @@ private fun ExploreHeroPlayPill(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Icon(
-            painter = painterResource(R.drawable.rounded_play_arrow_filled_24),
+            painter = painterResource(
+                if (isPlaying) R.drawable.rounded_pause_filled_24
+                else R.drawable.rounded_play_arrow_filled_24
+            ),
             contentDescription = null,
             tint = contentColor,
             modifier = Modifier.size(18.dp),
         )
         Text(
-            text = "Listen Now",
+            text = if (isPlaying) "Pause" else "Play Now",
             fontFamily = GoogleSansRounded,
             fontWeight = FontWeight.Bold,
             style = MaterialTheme.typography.labelLarge,

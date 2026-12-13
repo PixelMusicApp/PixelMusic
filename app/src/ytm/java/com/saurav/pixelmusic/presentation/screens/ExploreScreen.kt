@@ -141,6 +141,8 @@ import com.saurav.pixelmusic.presentation.components.QuickPicksSection
 import com.saurav.pixelmusic.presentation.components.SmartImage
 import com.saurav.pixelmusic.presentation.components.PlaylistBottomSheet
 import com.saurav.pixelmusic.presentation.components.SongInfoBottomSheet
+import com.saurav.pixelmusic.presentation.model.collectRecentlyPlayedSongIds
+import com.saurav.pixelmusic.presentation.model.mapRecentlyPlayedSongs
 import com.saurav.pixelmusic.presentation.viewmodel.PlaylistViewModel
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -171,8 +173,10 @@ import com.saurav.pixelmusic.presentation.viewmodel.TrendingTrackItem
 import com.saurav.pixelmusic.presentation.viewmodel.QuickPicksViewModel
 import com.saurav.pixelmusic.ui.modifiers.scrollMotionBlur
 import com.saurav.pixelmusic.ui.theme.GoogleSansRounded
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
@@ -287,6 +291,41 @@ fun ExploreScreen(
     val currentSongId by remember(playerViewModel.stablePlayerState) {
         playerViewModel.stablePlayerState.map { it.currentSong?.id }.distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = null)
+    val playbackHistory by playerViewModel.playbackHistory.collectAsStateWithLifecycle()
+    val recentSongIds = remember(playbackHistory) {
+        collectRecentlyPlayedSongIds(
+            playbackHistory = playbackHistory,
+            maxItems = 24
+        )
+    }
+    val recentlyPlayedSourceSongs by remember(recentSongIds, playerViewModel) {
+        playerViewModel.observeSongs(recentSongIds)
+    }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val localRecentlyPlayedSongs = remember(playbackHistory, recentlyPlayedSourceSongs) {
+        mapRecentlyPlayedSongs(
+            playbackHistory = playbackHistory,
+            songs = recentlyPlayedSourceSongs,
+            maxItems = 24
+        )
+    }
+    var ytHistorySongs by remember { mutableStateOf<List<Song>>(emptyList()) }
+    LaunchedEffect(Unit) {
+        if (playerViewModel.editionHooks.hasYoutubeLoginCookie()) {
+            ytHistorySongs = withContext(Dispatchers.IO) {
+                runCatching { playerViewModel.editionHooks.fetchYoutubeHistory() }.getOrDefault(emptyList())
+            }
+        }
+    }
+    val heroHistorySongs = remember(localRecentlyPlayedSongs, ytHistorySongs) {
+        val combined = localRecentlyPlayedSongs.map { it.song } + ytHistorySongs
+        val seen = LinkedHashSet<String>()
+        combined.filter { song ->
+            val ytId = song.youtubeId
+                ?: if (song.id.startsWith("youtube_")) song.id.substringAfter("youtube_") else null
+            val key = if (!ytId.isNullOrBlank()) "youtube_$ytId" else song.id
+            seen.add(key)
+        }
+    }
     val isMotionBlurEnabled by playerViewModel.userPreferencesRepository.uiMotionBlurEnabledFlow
         .collectAsStateWithLifecycle(initialValue = true)
     val quickPicksDisplayMode by playerViewModel.quickPicksDisplayMode.collectAsStateWithLifecycle()
@@ -413,6 +452,13 @@ fun ExploreScreen(
                 onRefresh = {
                     exploreViewModel.loadData(forceRefresh = true)
                     quickPicksViewModel.refresh()
+                    if (playerViewModel.editionHooks.hasYoutubeLoginCookie()) {
+                        scope.launch {
+                            ytHistorySongs = withContext(Dispatchers.IO) {
+                                runCatching { playerViewModel.editionHooks.fetchYoutubeHistory() }.getOrDefault(emptyList())
+                            }
+                        }
+                    }
                 },
                 state = pullRefreshState,
                 modifier = Modifier.fillMaxSize(),
@@ -464,7 +510,7 @@ fun ExploreScreen(
                             }
                         }
                     } else {
-                        val hasTopHero = uiState.newReleaseAlbums.isNotEmpty()
+                        val hasTopHero = uiState.selectedFilter != "Charts" && heroHistorySongs.isNotEmpty()
                         LazyColumn(
                             state = listState,
                             modifier = Modifier
@@ -563,18 +609,30 @@ fun ExploreScreen(
 
                             // ── 4. DEFAULT VIEW ("All", "For You", "New Releases") ─────────
                             else {
-                                // A. New Releases Editorial Hero Carousel
-                                if ((uiState.selectedFilter == "All" || uiState.selectedFilter == "New Releases") &&
-                                    uiState.newReleaseAlbums.isNotEmpty()
-                                ) {
+                                // A. Recently Played Editorial Hero Carousel
+                                if (heroHistorySongs.isNotEmpty()) {
                                     item(key = "explore_hero_spotlight_pager") {
                                         ExploreHeroCarousel(
-                                            albums = uiState.newReleaseAlbums.take(6),
-                                            onAlbumClick = { album ->
-                                                navController.navigateSafely(Screen.AlbumDetail.createRoute(album.browseId))
+                                            songs = heroHistorySongs.take(6),
+                                            currentSongId = currentSongId,
+                                            isPlaying = isPlaying,
+                                            onSongClick = { song ->
+                                                val isSameSong = currentSongId != null && (
+                                                    currentSongId == song.id ||
+                                                        (song.youtubeId != null && currentSongId == "youtube_${song.youtubeId}")
+                                                    )
+                                                if (isSameSong) {
+                                                    playerViewModel.playPause()
+                                                } else {
+                                                    playerViewModel.showAndPlaySong(
+                                                        song,
+                                                        heroHistorySongs,
+                                                        "Recently Played"
+                                                    )
+                                                }
                                             },
-                                            onSeeAllNewReleases = {
-                                                navController.navigateSafely(Screen.NewReleases.route)
+                                            onSeeAllHistory = {
+                                                navController.navigateSafely(Screen.RecentlyPlayed.route)
                                             },
                                             heroScrollProgressProvider = {
                                                 when {
@@ -620,7 +678,7 @@ fun ExploreScreen(
                                     }
                                     item(key = "new_releases_carousel") {
                                         VinylAlbumShowcaseCarousel(
-                                            albums = if (uiState.selectedFilter == "New Releases") uiState.newReleaseAlbums else uiState.newReleaseAlbums.drop(1),
+                                            albums = uiState.newReleaseAlbums,
                                             onAlbumClick = { album ->
                                                 navController.navigateSafely(Screen.AlbumDetail.createRoute(album.browseId))
                                             }
@@ -838,7 +896,7 @@ fun ExploreScreen(
         }
 
         // Top progressive blur backdrop fades in once scrolled past the full-bleed hero
-        val hasHeroAtTop = uiState.newReleaseAlbums.isNotEmpty()
+        val hasHeroAtTop = uiState.selectedFilter != "Charts" && heroHistorySongs.isNotEmpty()
         ProgressiveHeaderBackdrop(
             scrimColor = if (isCustomBackground) colorScheme.background.copy(alpha = 0.35f) else scrimTopColor,
             glassState = exploreGlassState,
