@@ -463,24 +463,18 @@ fun ExploreScreen(
                             }
                         }
                     } else {
+                        val hasTopHero = uiState.newReleaseAlbums.isNotEmpty()
                         LazyColumn(
                             state = listState,
                             modifier = Modifier
                                 .fillMaxSize()
                                 .scrollMotionBlur(listState, enabled = isMotionBlurEnabled),
                             contentPadding = PaddingValues(
-                                top = statusBarHeight + 76.dp,
+                                top = if (hasTopHero) 0.dp else statusBarHeight + 76.dp,
                                 bottom = paddingValuesParent.calculateBottomPadding() + 160.dp
                             ),
                             verticalArrangement = Arrangement.spacedBy(22.dp)
                         ) {
-                            // ── 1. CLEAN TOP FILTER CHIPS ──────────────────────────────────
-                            item(key = "explore_filters") {
-                                ExploreFilterAndMoodDock(
-                                    selectedFilter = uiState.selectedFilter,
-                                    onFilterClick = { exploreViewModel.setSelectedFilter(it) }
-                                )
-                            }
 
                             // ── 2. CHARTS VIEW ─────────────────────────────────────────────
                             if (uiState.selectedFilter == "Charts") {
@@ -583,10 +577,8 @@ fun ExploreScreen(
                                             },
                                             heroScrollProgressProvider = {
                                                 when {
-                                                    listState.firstVisibleItemIndex > 1 -> 1f
-                                                    listState.firstVisibleItemIndex == 1 ->
-                                                        (listState.firstVisibleItemScrollOffset / 900f).coerceIn(0f, 1f)
-                                                    else -> 0f
+                                                    listState.firstVisibleItemIndex > 0 -> 1f
+                                                    else -> (listState.firstVisibleItemScrollOffset / 900f).coerceIn(0f, 1f)
                                                 }
                                             }
                                         )
@@ -844,7 +836,8 @@ fun ExploreScreen(
             colorScheme.background
         }
 
-        // Top progressive blur backdrop (PixelMusic style)
+        // Top progressive blur backdrop fades in once scrolled past the full-bleed hero
+        val hasHeroAtTop = uiState.newReleaseAlbums.isNotEmpty()
         ProgressiveHeaderBackdrop(
             scrimColor = if (isCustomBackground) colorScheme.background.copy(alpha = 0.35f) else scrimTopColor,
             glassState = exploreGlassState,
@@ -852,6 +845,9 @@ fun ExploreScreen(
                 .fillMaxWidth()
                 .align(Alignment.TopCenter)
                 .height(statusBarHeight + 76.dp)
+                .graphicsLayer {
+                    alpha = if (hasHeroAtTop) (1f - exploreTitleAlpha).coerceIn(0f, 1f) else 1f
+                }
         )
 
         // Top bar with Explore text pill on the left and Settings button on the right
@@ -1091,35 +1087,6 @@ private fun ExploreFilterChip(
             color = contentColor,
             maxLines = 1
         )
-    }
-}
-
-@Composable
-private fun ExploreFilterAndMoodDock(
-    selectedFilter: String,
-    onFilterClick: (String) -> Unit
-) {
-    val categories = remember {
-        listOf("All", "For You", "New Releases", "Charts")
-    }
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 2.dp)
-            .horizontalScroll(rememberScrollState())
-            .animateContentSize(spring(dampingRatio = 0.72f, stiffness = 380f)),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        categories.forEach { category ->
-            val isSelected = selectedFilter == category
-            ExploreFilterChip(
-                text = category,
-                isSelected = isSelected,
-                onClick = { onFilterClick(category) }
-            )
-        }
     }
 }
 
