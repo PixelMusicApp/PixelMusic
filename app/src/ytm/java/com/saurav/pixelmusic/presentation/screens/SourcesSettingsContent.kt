@@ -14,7 +14,10 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import android.annotation.SuppressLint
 import android.webkit.CookieManager
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
+import android.webkit.WebViewClient
 import androidx.compose.foundation.layout.Box
 import com.saurav.pixelmusic.data.addon.MonochromeChallengeBridge
 import androidx.compose.material3.Button
@@ -474,7 +477,20 @@ private fun MonochromeChallengeWebView(
                             javaScriptEnabled = true
                             domStorageEnabled = true
                             databaseEnabled = true
-                            userAgentString = MonochromeSessionManager.MONOCHROME_USER_AGENT
+                            javaScriptCanOpenWindowsAutomatically = true
+                        }
+                        webViewClient = object : WebViewClient() {
+                            override fun shouldInterceptRequest(
+                                view: WebView?,
+                                request: WebResourceRequest?
+                            ): WebResourceResponse? {
+                                if (request?.isForMainFrame == true &&
+                                    request.url?.toString() == MonochromeSessionManager.CHALLENGE_PAGE_URL
+                                ) {
+                                    return MonochromeSessionManager.createChallengeWebResourceResponse(interactive = true)
+                                }
+                                return super.shouldInterceptRequest(view, request)
+                            }
                         }
                         addJavascriptInterface(
                             MonochromeChallengeBridge { state, token ->
@@ -499,13 +515,7 @@ private fun MonochromeChallengeWebView(
                             },
                             MonochromeSessionManager.JS_BRIDGE_NAME
                         )
-                        loadDataWithBaseURL(
-                            MonochromeSessionManager.CHALLENGE_BASE_URL,
-                            MonochromeSessionManager.buildTurnstileHtml(interactive = true),
-                            "text/html",
-                            "utf-8",
-                            null
-                        )
+                        loadUrl(MonochromeSessionManager.CHALLENGE_PAGE_URL)
                     }
                 }
             )
