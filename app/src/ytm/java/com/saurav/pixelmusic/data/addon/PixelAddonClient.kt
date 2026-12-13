@@ -189,7 +189,11 @@ class PixelAddonClient @Inject constructor(
         artist: String
     ): AddonStreamResult? = withContext(Dispatchers.IO) {
         val enabledSources = sourcesStore.getEnabledSources()
-        if (enabledSources.isEmpty()) return@withContext null
+        Timber.tag(TAG).i("Lossless resolution requested: title=%s, enabledSources=%s", title, enabledSources.map { "${it.name}:${it.enabled}:${it.rootUrl}" })
+        if (enabledSources.isEmpty()) {
+            Timber.tag(TAG).w("Lossless resolution skipped: no enabled add-on sources")
+            return@withContext null
+        }
 
         val cleanId = youtubeId.removePrefix("youtube://").removePrefix("youtube_")
         val failedUntil = failedTrackCooldown[cleanId]
@@ -229,11 +233,13 @@ class PixelAddonClient @Inject constructor(
                 }.getOrNull()
 
                 if (result != null) {
+                    Timber.tag(TAG).i("Lossless resolved: source=%s format=%s uri=%s", result.sourceName, result.format, result.playableUri.take(120))
                     streamCache.put(cleanId, CachedStreamEntry(result, System.currentTimeMillis()))
                     registerActiveMetadata(cleanId, result)
                     return@withTimeoutOrNull result
                 }
             }
+            Timber.tag(TAG).w("Lossless resolution failed for title=%s across %d enabled source(s)", title, enabledSources.size)
             null
         }
     }
@@ -450,15 +456,26 @@ class PixelAddonClient @Inject constructor(
         val request = Request.Builder()
             .url(searchUrl)
             .header("Accept", "application/json")
+            .header("Origin", "https://monochrome.st")
+            .header("Referer", "https://monochrome.st/")
             .header("User-Agent", MONOCHROME_USER_AGENT)
             .get()
             .build()
 
         playbackHttpClient.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) return null
+            if (!response.isSuccessful) {
+                Timber.tag(TAG).w("Monochrome search failed: HTTP %d url=%s", response.code, searchUrl)
+                return null
+            }
             val body = response.body?.string()?.trim().orEmpty()
-            if (body.isBlank()) return emptyList()
-            val array = extractTrackArray(body) ?: return emptyList()
+            if (body.isBlank()) {
+                Timber.tag(TAG).w("Monochrome search returned an empty body")
+                return emptyList()
+            }
+            val array = extractTrackArray(body) ?: run {
+                Timber.tag(TAG).w("Monochrome search response did not contain a tracks array: %s", body.take(500))
+                return null
+            }
 
             return buildList {
                 for (i in 0 until array.length()) {
@@ -593,6 +610,8 @@ class PixelAddonClient @Inject constructor(
         val streamUrl = buildEndpointUrl(source.rootUrl, listOf("track", trackId))
         val headers = mapOf(
             "User-Agent" to MONOCHROME_USER_AGENT,
+            "Origin" to "https://monochrome.st",
+            "Referer" to "https://monochrome.st/",
             "Accept" to "audio/flac, application/octet-stream;q=0.9, */*;q=0.8"
         )
         val streamInfo = probeMonochromeFlac(streamUrl, headers) ?: return null
@@ -619,7 +638,10 @@ class PixelAddonClient @Inject constructor(
                 .get()
             headers.forEach { (key, value) -> requestBuilder.header(key, value) }
             playbackHttpClient.newCall(requestBuilder.build()).execute().use { response ->
-                if (!response.isSuccessful) return@use null
+                if (!response.isSuccessful) {
+                    Timber.tag(TAG).w("Monochrome stream probe failed: HTTP %d url=%s", response.code, response.request.url)
+                    return@use null
+                }
                 val input = response.body?.byteStream() ?: return@use null
                 val bytes = ByteArray(42)
                 var offset = 0
@@ -631,7 +653,10 @@ class PixelAddonClient @Inject constructor(
                 if (offset < bytes.size) return@use null
                 if (bytes[0] != 'f'.code.toByte() || bytes[1] != 'L'.code.toByte() ||
                     bytes[2] != 'a'.code.toByte() || bytes[3] != 'C'.code.toByte()
-                ) return@use null
+                ) {
+                    Timber.tag(TAG).w("Monochrome stream endpoint did not return FLAC: contentType=%s finalUrl=%s", response.header("Content-Type"), response.request.url)
+                    return@use null
+                }
 
                 val blockType = bytes[4].toInt() and 0x7F
                 val blockLength = ((bytes[5].toInt() and 0xFF) shl 16) or
