@@ -2,6 +2,7 @@ package com.saurav.pixelmusic.data.addon
 
 import android.content.Context
 import android.net.Uri
+import android.util.Base64
 import android.util.LruCache
 import androidx.media3.common.MimeTypes
 import com.saurav.pixelmusic.edition.AddonStreamQualityInfo
@@ -35,9 +36,20 @@ class PixelAddonClient @Inject constructor(
 ) {
     companion object {
         private const val TAG = "PixelAddonClient"
+        private const val USER_AGENT = "PixelMusic/4.5 (Android)"
         private const val STREAM_CACHE_TTL_MS = 30 * 60 * 1000L
         private const val FAILED_COOLDOWN_MS = 10 * 60 * 1000L
         private const val PLAYBACK_RESOLUTION_BUDGET_MS = 12_000L
+        private val ENCRYPTION_FIELD_NAMES = listOf(
+            "encryption", "encryptionType", "encryptionKey", "contentKey",
+            "decryptionKey", "cencKey", "key", "keyId", "cipher", "iv",
+            "drm", "licenseUrl", "licenseServer", "widevine", "fairplay",
+            "playready", "hybrid", "cenc"
+        )
+        private val PREFERRED_QUALITY_VALUES = listOf(
+            "hi_res_lossless", "hires_lossless", "hi_res", "hires",
+            "lossless", "flac", "max", "high"
+        )
 
         private val TITLE_NOISE_REGEX = Regex(
             """(\s*[\(\[](?:official\s*(?:music\s*)?(?:video|audio|lyric\s*video|visualizer)|lyrics?|audio|hd|4k|hq|mv|explicit|clean\s*version)[\)\]])+""",
@@ -122,6 +134,7 @@ class PixelAddonClient @Inject constructor(
             val request = Request.Builder()
                 .url(manifestUrl)
                 .header("Accept", "application/json")
+                .header("User-Agent", USER_AGENT)
                 .get()
                 .build()
 
@@ -132,19 +145,24 @@ class PixelAddonClient @Inject constructor(
                 val body = response.body?.string()?.trim().orEmpty()
                 if (body.isBlank()) error("Empty manifest response")
                 val json = JSONObject(body)
+                if (json.optBoolean("bitchordAuth", false)) {
+                    error("This add-on requires app-specific authentication and cannot be used in PixelMusic")
+                }
                 val id = json.optString("id").trim()
                 val name = json.optString("name").trim().ifBlank { id }
                 val version = json.optString("version").trim().ifBlank { "1.0.0" }
                 if (id.isBlank()) error("Manifest missing required 'id' field")
 
                 val resources = parseResources(json.optJSONArray("resources"))
-                if (resources.isEmpty()) error("Manifest missing 'resources'")
+                    .ifEmpty { listOf("search", "stream") }
+                val defaultSettings = parseManifestSettings(json.optJSONArray("settings"))
 
                 AddonManifest(
                     id = id,
                     name = name,
                     version = version,
-                    resources = resources
+                    resources = resources,
+                    defaultSettings = defaultSettings
                 ) to rootUrl
             }
         }
@@ -274,7 +292,10 @@ class PixelAddonClient @Inject constructor(
         cleanTitle: String,
         cleanArtist: String
     ): AddonStreamResult? {
-        val candidates = searchTracks(source.rootUrl, searchQuery) ?: return null
+        var candidates = searchTracks(source, searchQuery) ?: return null
+        if (candidates.isEmpty() && cleanTitle.isNotBlank() && !cleanTitle.equals(searchQuery, ignoreCase = true)) {
+            candidates = searchTracks(source, cleanTitle) ?: return null
+        }
         if (candidates.isEmpty()) {
             matchStore.saveNoMatch(source.storageKey, youtubeId)
             return null
@@ -287,7 +308,8 @@ class PixelAddonClient @Inject constructor(
         }
 
         val streamResult = fetchStream(source, youtubeId, bestMatch.id)
-            ?: bestMatch.streamUrl?.takeIf { it.startsWith("http") }?.let { directUrl ->
+            ?: bestMatch.streamUrl?.takeIf { it.startsWith("http", ignoreCase = true) }?.let { directUrl ->
+                if (!probePlayableAudioUrl(directUrl, emptyMap())) return@let null
                 AddonStreamResult(
                     playableUri = directUrl,
                     mimeType = inferMimeType(bestMatch.format, null, directUrl),
@@ -319,15 +341,19 @@ class PixelAddonClient @Inject constructor(
         return streamResult
     }
 
-    private fun searchTracks(rootUrl: String, query: String): List<AddonSearchTrack>? {
+    private fun searchTracks(source: AddonSource, query: String): List<AddonSearchTrack>? {
+        val params = LinkedHashMap<String, String>(source.defaultSettings).apply {
+            put("q", query)
+        }
         val searchUrl = buildEndpointUrl(
-            rootUrl = rootUrl,
+            rootUrl = source.rootUrl,
             extraPathSegments = listOf("search"),
-            queryParams = mapOf("q" to query)
+            queryParams = params
         )
         val request = Request.Builder()
             .url(searchUrl)
             .header("Accept", "application/json")
+            .header("User-Agent", USER_AGENT)
             .get()
             .build()
 
@@ -336,43 +362,57 @@ class PixelAddonClient @Inject constructor(
             val body = response.body?.string()?.trim().orEmpty()
             if (body.isBlank()) return emptyList()
 
-            val array: JSONArray = when {
-                body.startsWith("[") -> JSONArray(body)
-                else -> {
-                    val obj = JSONObject(body)
-                    obj.optJSONArray("tracks")
-                        ?: obj.optJSONArray("results")
-                        ?: return emptyList()
-                }
-            }
+            val array: JSONArray = extractTrackArray(body) ?: return emptyList()
 
             return buildList {
                 for (i in 0 until array.length()) {
                     val item = array.optJSONObject(i) ?: continue
-                    val id = item.optString("id").trim()
-                    val title = item.optString("title").trim()
+                    val id = item.optString("id").trim().ifBlank { item.optString("trackId").trim() }
+                    val title = item.optString("title").trim().ifBlank { item.optString("name").trim() }
                     if (id.isBlank() || title.isBlank()) continue
 
-                    val artistStr = item.optString("artist").trim().takeIf { it.isNotBlank() }
+                    val artistRaw = item.opt("artist")
+                    val artistStr = when (artistRaw) {
+                        is JSONObject -> artistRaw.optString("name").trim().ifBlank { artistRaw.optString("title").trim() }
+                        is String -> artistRaw.trim()
+                        else -> null
+                    }?.takeIf { it.isNotBlank() }
+
                     val artistsArr = item.optJSONArray("artists")
                     val artistsList = buildList {
                         if (artistsArr != null) {
                             for (a in 0 until artistsArr.length()) {
                                 val entry = artistsArr.opt(a)
                                 val name = when (entry) {
-                                    is JSONObject -> entry.optString("name").trim()
+                                    is JSONObject -> entry.optString("name").trim().ifBlank { entry.optString("title").trim() }
                                     else -> entry?.toString()?.trim().orEmpty()
                                 }
                                 if (name.isNotBlank()) add(name)
                             }
                         }
                     }
-                    val durationSec = item.optInt("duration", -1).takeIf { it > 0 }
+
+                    val albumRaw = item.opt("album")
+                    val albumStr = when (albumRaw) {
+                        is JSONObject -> albumRaw.optString("title").trim().ifBlank { albumRaw.optString("name").trim() }
+                        is String -> albumRaw.trim()
+                        else -> null
+                    }?.takeIf { it.isNotBlank() }
+
+                    val rawDuration = item.optInt("duration", -1)
+                        .takeIf { it > 0 }
+                        ?: item.optInt("length", -1).takeIf { it > 0 }
+                        ?: item.optInt("durationMs", -1).takeIf { it > 0 }?.div(1000)
+                        ?: item.optInt("duration_ms", -1).takeIf { it > 0 }?.div(1000)
+                    val durationSec = rawDuration?.let { if (it > 36_000) it / 1000 else it }
+
                     val format = item.optString("format").trim().takeIf { it.isNotBlank() }
                         ?: item.optString("codec").trim().takeIf { it.isNotBlank() }
                     val isrc = item.optString("isrc").trim().takeIf { it.isNotBlank() }
-                    val inlineUrl = item.optString("streamURL").trim().takeIf { it.isNotBlank() }
+                    val rawInlineUrl = item.optString("streamURL").trim().takeIf { it.isNotBlank() }
+                        ?: item.optString("streamUrl").trim().takeIf { it.isNotBlank() }
                         ?: item.optString("url").trim().takeIf { it.isNotBlank() }
+                    val inlineUrl = rawInlineUrl?.let { resolveAbsoluteUrl(source.rootUrl, it) }
 
                     add(
                         AddonSearchTrack(
@@ -380,7 +420,7 @@ class PixelAddonClient @Inject constructor(
                             title = title,
                             artist = artistStr,
                             artists = artistsList,
-                            album = item.optString("album").trim().takeIf { it.isNotBlank() },
+                            album = albumStr,
                             durationSec = durationSec,
                             format = format,
                             isrc = isrc,
@@ -392,18 +432,42 @@ class PixelAddonClient @Inject constructor(
         }
     }
 
+    private fun extractTrackArray(body: String): JSONArray? {
+        if (body.startsWith("[")) return JSONArray(body)
+        val obj = JSONObject(body)
+        obj.optJSONArray("tracks")?.let { return it }
+        obj.optJSONArray("results")?.let { return it }
+        obj.optJSONArray("items")?.let { return it }
+        obj.optJSONArray("songs")?.let { return it }
+        obj.optJSONArray("data")?.let { return it }
+        val dataObj = obj.optJSONObject("data")
+        if (dataObj != null) {
+            dataObj.optJSONArray("tracks")?.let { return it }
+            dataObj.optJSONArray("results")?.let { return it }
+            dataObj.optJSONArray("items")?.let { return it }
+            dataObj.optJSONArray("songs")?.let { return it }
+        }
+        return null
+    }
+
     private fun fetchStream(
         source: AddonSource,
         youtubeId: String,
         trackId: String
     ): AddonStreamResult? {
+        val params = LinkedHashMap<String, String>(source.defaultSettings)
+        if (!params.containsKey("quality")) {
+            params["quality"] = "lossless"
+        }
         val streamUrl = buildEndpointUrl(
             rootUrl = source.rootUrl,
-            extraPathSegments = listOf("stream", trackId)
+            extraPathSegments = listOf("stream", trackId),
+            queryParams = params
         )
         val request = Request.Builder()
             .url(streamUrl)
             .header("Accept", "application/json")
+            .header("User-Agent", USER_AGENT)
             .get()
             .build()
 
@@ -412,80 +476,342 @@ class PixelAddonClient @Inject constructor(
             val body = response.body?.string()?.trim().orEmpty()
             if (body.isBlank()) return null
 
-            val json = JSONObject(body)
-            val encryptedRaw = json.opt("encrypted")
-            val isEncrypted = when (encryptedRaw) {
-                is Boolean -> encryptedRaw
-                is String -> encryptedRaw.isNotBlank() &&
-                    !encryptedRaw.equals("false", ignoreCase = true) &&
-                    !encryptedRaw.equals("none", ignoreCase = true) &&
-                    !encryptedRaw.equals("null", ignoreCase = true)
-                else -> false
+            val rootJson = JSONObject(body)
+            if (rootJson.optString("error").trim().isNotBlank() &&
+                !rootJson.has("url") && !rootJson.has("streamURL") &&
+                !rootJson.has("streamUrl") && !rootJson.has("stream") &&
+                !rootJson.has("streams") && !rootJson.has("data")
+            ) {
+                return null
             }
-            if (isEncrypted) return null
 
-            val rawManifestXml = json.optString("manifestXml").trim().takeIf { it.isNotBlank() }
-                ?: json.optString("manifest").trim().takeIf {
-                    it.startsWith("<") && (it.contains("<MPD", ignoreCase = true) || it.startsWith("<?xml", ignoreCase = true))
+            val candidates = extractStreamPayloads(rootJson)
+            for (payload in candidates) {
+                val parsed = parseStreamPayload(source, youtubeId, trackId, payload, rootJson)
+                if (parsed != null) return parsed
+            }
+            return null
+        }
+    }
+
+    private fun extractStreamPayloads(root: JSONObject): List<JSONObject> {
+        val list = mutableListOf<JSONObject>()
+        root.optJSONObject("stream")?.let { list.add(it) }
+        root.optJSONObject("data")?.let { dataObj ->
+            dataObj.optJSONObject("stream")?.let { list.add(it) }
+            val nestedStreams = dataObj.optJSONArray("streams")
+            if (nestedStreams != null) {
+                for (i in 0 until nestedStreams.length()) {
+                    nestedStreams.optJSONObject(i)?.let { list.add(it) }
                 }
-            val directUrl = json.optString("url").trim().takeIf { it.isNotBlank() }
-                ?: json.optString("streamURL").trim().takeIf { it.isNotBlank() }
+            }
+            list.add(dataObj)
+        }
+        val topStreams = root.optJSONArray("streams")
+        if (topStreams != null) {
+            for (i in 0 until topStreams.length()) {
+                topStreams.optJSONObject(i)?.let { list.add(it) }
+            }
+        }
+        list.add(root)
+        return list
+    }
 
-            val rawFormat = json.optString("format").trim().takeIf { it.isNotBlank() }
-                ?: json.optString("codec").trim().takeIf { it.isNotBlank() }
-            val rawMime = json.optString("mimeType").trim().takeIf { it.isNotBlank() }
-            val sampleRate = json.optInt("sampleRate", -1).takeIf { it > 0 }
-            val bitDepth = json.optInt("bitDepth", -1).takeIf { it > 0 }
-            val bitrate = json.optInt("bitrate", -1).takeIf { it > 0 }
-            val headersObj = json.optJSONObject("headers")
-            val headers = buildMap {
-                if (headersObj != null) {
-                    val keys = headersObj.keys()
-                    while (keys.hasNext()) {
-                        val k = keys.next()
-                        val v = headersObj.optString(k)
-                        if (k.isNotBlank() && v.isNotBlank()) put(k, v)
+    private fun parseStreamPayload(
+        source: AddonSource,
+        youtubeId: String,
+        trackId: String,
+        json: JSONObject,
+        rootFallback: JSONObject
+    ): AddonStreamResult? {
+        if (isEncryptedOrDrmPayload(json) || isEncryptedOrDrmPayload(rootFallback)) {
+            Timber.tag(TAG).d("Refusing encrypted/DRM stream from add-on %s", source.name)
+            return null
+        }
+
+        val rawFormat = firstNonBlank(json, rootFallback, "format", "codec", "audioQuality")
+        val rawMime = firstNonBlank(json, rootFallback, "mimeType", "mediaType", "manifestMimeType")
+        val sampleRate = firstPositiveInt(json, rootFallback, "sampleRate", "sample_rate")
+        val bitDepth = firstPositiveInt(json, rootFallback, "bitDepth", "bit_depth")
+        val bitrate = firstPositiveInt(json, rootFallback, "bitrate", "bitRate")
+        val headers = parseHeaders(json.optJSONObject("headers") ?: rootFallback.optJSONObject("headers"))
+
+        val rawManifestField = firstNonBlank(json, rootFallback, "manifestXml", "manifest")
+        var decodedMpdXml: String? = null
+        var btsDirectUrl: String? = null
+        var btsMimeType: String? = null
+
+        if (rawManifestField != null) {
+            val decoded = decodeManifestField(rawManifestField)
+            if (decoded != null) {
+                val trimmed = decoded.trim()
+                if (trimmed.startsWith("<") && (trimmed.contains("<MPD", ignoreCase = true) || trimmed.startsWith("<?xml", ignoreCase = true))) {
+                    if (isProtectedDashManifest(trimmed)) {
+                        Timber.tag(TAG).d("Refusing DRM-protected DASH manifest from add-on %s", source.name)
+                        return null
+                    }
+                    decodedMpdXml = trimmed
+                } else if (trimmed.startsWith("{")) {
+                    val btsJson = runCatching { JSONObject(trimmed) }.getOrNull()
+                    if (btsJson != null) {
+                        if (isEncryptedOrDrmPayload(btsJson)) {
+                            Timber.tag(TAG).d("Refusing encrypted BTS manifest from add-on %s", source.name)
+                            return null
+                        }
+                        btsMimeType = btsJson.optString("mimeType").trim().takeIf { it.isNotBlank() }
+                        val urlsArr = btsJson.optJSONArray("urls")
+                        if (urlsArr != null && urlsArr.length() > 0) {
+                            btsDirectUrl = urlsArr.optString(0).trim().takeIf { it.isNotBlank() }
+                        }
                     }
                 }
             }
-
-            if (rawManifestXml != null) {
-                val mpdUri = writeDashManifestFile(source.id, youtubeId, trackId, rawManifestXml)
-                    ?: return null
-                val formatLabel = normalizeFormatLabel(rawFormat, rawMime) ?: "DASH"
-                return AddonStreamResult(
-                    playableUri = mpdUri,
-                    mimeType = MimeTypes.APPLICATION_MPD,
-                    format = formatLabel,
-                    bitDepth = bitDepth,
-                    sampleRate = sampleRate,
-                    bitrate = bitrate,
-                    headers = headers,
-                    sourceId = source.id,
-                    sourceName = source.name,
-                    isDashManifest = true
-                )
-            }
-
-            if (directUrl != null && (directUrl.startsWith("http://", ignoreCase = true) || directUrl.startsWith("https://", ignoreCase = true))) {
-                val inferredMime = inferMimeType(rawFormat, rawMime, directUrl)
-                val formatLabel = normalizeFormatLabel(rawFormat, inferredMime)
-                return AddonStreamResult(
-                    playableUri = directUrl,
-                    mimeType = inferredMime,
-                    format = formatLabel,
-                    bitDepth = bitDepth,
-                    sampleRate = sampleRate,
-                    bitrate = bitrate,
-                    headers = headers,
-                    sourceId = source.id,
-                    sourceName = source.name,
-                    isDashManifest = false
-                )
-            }
-
-            return null
         }
+
+        val rawDirectUrl = btsDirectUrl
+            ?: firstNonBlank(json, rootFallback, "url", "streamURL", "streamUrl", "audioUrl", "href")
+        val directUrl = rawDirectUrl?.let { resolveAbsoluteUrl(source.rootUrl, it) }
+
+        if (directUrl != null && (directUrl.startsWith("http://", ignoreCase = true) || directUrl.startsWith("https://", ignoreCase = true))) {
+            val effectiveMime = inferMimeType(rawFormat, btsMimeType ?: rawMime, directUrl)
+            if (!probePlayableAudioUrl(directUrl, headers)) {
+                Timber.tag(TAG).d("Rejected unplayable or non-audio stream URL from add-on %s", source.name)
+                return null
+            }
+            val formatLabel = normalizeFormatLabel(rawFormat, effectiveMime)
+            return AddonStreamResult(
+                playableUri = directUrl,
+                mimeType = effectiveMime,
+                format = formatLabel,
+                bitDepth = bitDepth,
+                sampleRate = sampleRate,
+                bitrate = bitrate,
+                headers = headers,
+                sourceId = source.id,
+                sourceName = source.name,
+                isDashManifest = effectiveMime == MimeTypes.APPLICATION_MPD
+            )
+        }
+
+        if (decodedMpdXml != null) {
+            val mpdUri = writeDashManifestFile(source.id, youtubeId, trackId, decodedMpdXml)
+                ?: return null
+            val formatLabel = normalizeFormatLabel(rawFormat, rawMime) ?: "DASH"
+            return AddonStreamResult(
+                playableUri = mpdUri,
+                mimeType = MimeTypes.APPLICATION_MPD,
+                format = formatLabel,
+                bitDepth = bitDepth,
+                sampleRate = sampleRate,
+                bitrate = bitrate,
+                headers = headers,
+                sourceId = source.id,
+                sourceName = source.name,
+                isDashManifest = true
+            )
+        }
+
+        return null
+    }
+
+    private fun isEncryptedOrDrmPayload(json: JSONObject): Boolean {
+        val encryptedRaw = json.opt("encrypted")
+        when (encryptedRaw) {
+            is Boolean -> if (encryptedRaw) return true
+            is String -> if (encryptedRaw.isNotBlank() &&
+                !encryptedRaw.equals("false", ignoreCase = true) &&
+                !encryptedRaw.equals("none", ignoreCase = true) &&
+                !encryptedRaw.equals("null", ignoreCase = true)
+            ) return true
+        }
+
+        for (field in ENCRYPTION_FIELD_NAMES) {
+            if (!json.has(field)) continue
+            val value = json.opt(field) ?: continue
+            when (value) {
+                is Boolean -> if (value) return true
+                is JSONObject -> if (value.length() > 0) return true
+                is JSONArray -> if (value.length() > 0) return true
+                is String -> {
+                    val trimmed = value.trim()
+                    if (trimmed.isNotBlank() &&
+                        !trimmed.equals("false", ignoreCase = true) &&
+                        !trimmed.equals("none", ignoreCase = true) &&
+                        !trimmed.equals("null", ignoreCase = true) &&
+                        !trimmed.equals("clear", ignoreCase = true) &&
+                        !trimmed.equals("unencrypted", ignoreCase = true)
+                    ) {
+                        return true
+                    }
+                }
+            }
+        }
+
+        val protocolHints = listOf("protocol", "scheme", "mode", "transport", "type")
+            .mapNotNull { json.optString(it).trim().takeIf { s -> s.isNotBlank() }?.lowercase(Locale.US) }
+        if (protocolHints.any {
+                it.contains("hybrid") || it.contains("cenc") || it.contains("drm") ||
+                    it.contains("widevine") || it.contains("encrypted") || it.contains("aes")
+            }
+        ) {
+            return true
+        }
+        return false
+    }
+
+    private fun isProtectedDashManifest(mpdXml: String): Boolean {
+        val lower = mpdXml.lowercase(Locale.US)
+        return lower.contains("<contentprotection") ||
+            lower.contains("cenc:default_kid") ||
+            lower.contains("cenc:pssh") ||
+            lower.contains("<pssh")
+    }
+
+    private fun decodeManifestField(raw: String): String? {
+        val trimmed = raw.trim()
+        if (trimmed.isBlank()) return null
+        if (trimmed.startsWith("<") || trimmed.startsWith("{")) return trimmed
+        return runCatching {
+            val decodedBytes = Base64.decode(trimmed, Base64.DEFAULT)
+            val text = String(decodedBytes, Charsets.UTF_8).trim()
+            if (text.startsWith("<") || text.startsWith("{")) text else null
+        }.getOrNull()
+    }
+
+    private fun probePlayableAudioUrl(url: String, headers: Map<String, String>): Boolean {
+        return runCatching {
+            val reqBuilder = Request.Builder()
+                .url(url)
+                .header("Range", "bytes=0-127")
+                .header("User-Agent", USER_AGENT)
+                .get()
+            headers.forEach { (k, v) -> reqBuilder.header(k, v) }
+
+            playbackHttpClient.newCall(reqBuilder.build()).execute().use { resp ->
+                if (!resp.isSuccessful) return@use false
+                val contentType = resp.header("Content-Type")?.lowercase(Locale.US).orEmpty()
+                if (contentType.contains("text/html") ||
+                    contentType.contains("application/json") ||
+                    contentType.contains("text/plain")
+                ) {
+                    return@use false
+                }
+
+                val bytes = ByteArray(128)
+                val stream = resp.body?.byteStream() ?: return@use false
+                var read = 0
+                while (read < bytes.size) {
+                    val n = stream.read(bytes, read, bytes.size - read)
+                    if (n <= 0) break
+                    read += n
+                }
+                if (read < 4) return@use false
+
+                // Reject HTML/JSON error pages masquerading with generic content types
+                val prefixText = String(bytes, 0, minOf(read, 64), Charsets.UTF_8).trimStart()
+                if (prefixText.startsWith("<!DOCTYPE", ignoreCase = true) ||
+                    prefixText.startsWith("<html", ignoreCase = true) ||
+                    prefixText.startsWith("{")
+                ) {
+                    return@use false
+                }
+                // Reject encrypted HLS playlists
+                if (prefixText.startsWith("#EXTM3U")) {
+                    val hlsText = String(bytes, 0, read, Charsets.UTF_8)
+                    if (hlsText.contains("EXT-X-KEY", ignoreCase = true) &&
+                        !hlsText.contains("METHOD=NONE", ignoreCase = true)
+                    ) {
+                        return@use false
+                    }
+                    return@use true
+                }
+                // Reject DASH MPD containing DRM ContentProtection
+                if (prefixText.startsWith("<?xml", ignoreCase = true) || prefixText.contains("<MPD", ignoreCase = true)) {
+                    return@use !isProtectedDashManifest(String(bytes, 0, read, Charsets.UTF_8))
+                }
+                // Accept known audio container signatures or explicit audio/* MIME types
+                val hasAudioMagic = isKnownAudioMagic(bytes, read)
+                hasAudioMagic || contentType.startsWith("audio/") || contentType.contains("mpegurl") || contentType.contains("dash+xml")
+            }
+        }.getOrDefault(false)
+    }
+
+    private fun isKnownAudioMagic(bytes: ByteArray, length: Int): Boolean {
+        if (length < 4) return false
+        val b0 = bytes[0].toInt() and 0xFF
+        val b1 = bytes[1].toInt() and 0xFF
+        val b2 = bytes[2].toInt() and 0xFF
+        val b3 = bytes[3].toInt() and 0xFF
+        // FLAC: "fLaC"
+        if (b0 == 0x66 && b1 == 0x4C && b2 == 0x61 && b3 == 0x43) return true
+        // Ogg: "OggS"
+        if (b0 == 0x4F && b1 == 0x67 && b2 == 0x67 && b3 == 0x53) return true
+        // WAV / RIFF: "RIFF"
+        if (b0 == 0x52 && b1 == 0x49 && b2 == 0x46 && b3 == 0x46) return true
+        // MP3 ID3 tag: "ID3"
+        if (b0 == 0x49 && b1 == 0x44 && b2 == 0x33) return true
+        // WebM / Matroska EBML header
+        if (b0 == 0x1A && b1 == 0x45 && b2 == 0xDF && b3 == 0xA3) return true
+        // MP3 / AAC ADTS frame sync (0xFF 0xE0+)
+        if (b0 == 0xFF && (b1 and 0xE0) == 0xE0) return true
+        // ISO BMFF / MP4 / M4A / fMP4 ("ftyp" or "styp" at offset 4)
+        if (length >= 8) {
+            val f4 = bytes[4].toInt() and 0xFF
+            val f5 = bytes[5].toInt() and 0xFF
+            val f6 = bytes[6].toInt() and 0xFF
+            val f7 = bytes[7].toInt() and 0xFF
+            val isFtyp = f4 == 0x66 && f5 == 0x74 && f6 == 0x79 && f7 == 0x70
+            val isStyp = f4 == 0x73 && f5 == 0x74 && f6 == 0x79 && f7 == 0x70
+            if (isFtyp || isStyp) return true
+        }
+        return false
+    }
+
+    private fun firstNonBlank(primary: JSONObject, fallback: JSONObject, vararg keys: String): String? {
+        for (key in keys) {
+            primary.optString(key).trim().takeIf { it.isNotBlank() && it != "null" }?.let { return it }
+        }
+        if (primary !== fallback) {
+            for (key in keys) {
+                fallback.optString(key).trim().takeIf { it.isNotBlank() && it != "null" }?.let { return it }
+            }
+        }
+        return null
+    }
+
+    private fun firstPositiveInt(primary: JSONObject, fallback: JSONObject, vararg keys: String): Int? {
+        for (key in keys) {
+            val v = primary.optInt(key, -1)
+            if (v > 0) return v
+        }
+        if (primary !== fallback) {
+            for (key in keys) {
+                val v = fallback.optInt(key, -1)
+                if (v > 0) return v
+            }
+        }
+        return null
+    }
+
+    private fun parseHeaders(headersObj: JSONObject?): Map<String, String> = buildMap {
+        if (headersObj != null) {
+            val keys = headersObj.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                val v = headersObj.optString(k)
+                if (k.isNotBlank() && v.isNotBlank()) put(k, v)
+            }
+        }
+    }
+
+    private fun resolveAbsoluteUrl(rootUrl: String, candidate: String): String {
+        if (candidate.startsWith("http://", ignoreCase = true) ||
+            candidate.startsWith("https://", ignoreCase = true)
+        ) {
+            return candidate
+        }
+        val base = (if (rootUrl.endsWith("/")) rootUrl else "$rootUrl/").toHttpUrlOrNull()
+        return base?.resolve(candidate)?.toString() ?: candidate
     }
 
     private fun writeDashManifestFile(
@@ -516,6 +842,11 @@ class PixelAddonClient @Inject constructor(
     fun getHeadersForUri(url: String): Map<String, String> = activeHeadersByUri[url].orEmpty()
 
     fun isAddonStreamUri(url: String): Boolean = activeAddonUris.contains(url)
+
+    fun getStreamCacheKeySuffix(url: String): String {
+        if (!activeAddonUris.contains(url)) return ""
+        return "_addon_${sha256Short(url).take(8)}"
+    }
 
     fun clearCaches() {
         streamCache.evictAll()
@@ -656,6 +987,41 @@ class PixelAddonClient @Inject constructor(
         }
     }
 
+    private fun parseManifestSettings(array: JSONArray?): Map<String, String> {
+        if (array == null) return emptyMap()
+        return buildMap {
+            for (i in 0 until array.length()) {
+                val setting = array.optJSONObject(i) ?: continue
+                val key = setting.optString("key").trim().ifBlank { setting.optString("id").trim() }
+                if (key.isBlank()) continue
+                val defaultVal = setting.opt("default")?.toString()?.trim()?.takeIf { it.isNotBlank() && it != "null" }
+                val optionsArr = setting.optJSONArray("options")
+                val optionValues = buildList {
+                    if (optionsArr != null) {
+                        for (o in 0 until optionsArr.length()) {
+                            val opt = optionsArr.opt(o)
+                            val v = when (opt) {
+                                is JSONObject -> opt.optString("value").trim()
+                                else -> opt?.toString()?.trim().orEmpty()
+                            }
+                            if (v.isNotBlank()) add(v)
+                        }
+                    }
+                }
+                val chosen = if (key.equals("quality", ignoreCase = true) && optionValues.isNotEmpty()) {
+                    PREFERRED_QUALITY_VALUES.firstNotNullOfOrNull { pref ->
+                        optionValues.firstOrNull { it.equals(pref, ignoreCase = true) }
+                    } ?: defaultVal ?: optionValues.first()
+                } else {
+                    defaultVal ?: optionValues.firstOrNull()
+                }
+                if (!chosen.isNullOrBlank()) {
+                    put(key, chosen)
+                }
+            }
+        }
+    }
+
     private fun buildEndpointUrl(
         rootUrl: String,
         extraPathSegments: List<String>,
@@ -676,6 +1042,8 @@ class PixelAddonClient @Inject constructor(
         if (!mimeType.isNullOrBlank() && mimeType.contains("/")) return mimeType
         val f = format?.lowercase(Locale.US).orEmpty()
         return when {
+            f == "hls" || url.contains(".m3u8", ignoreCase = true) -> MimeTypes.APPLICATION_M3U8
+            f == "dash" || url.contains(".mpd", ignoreCase = true) -> MimeTypes.APPLICATION_MPD
             f == "flac" || url.contains(".flac", ignoreCase = true) -> MimeTypes.AUDIO_FLAC
             f == "alac" -> MimeTypes.AUDIO_ALAC
             f == "wav" || url.contains(".wav", ignoreCase = true) -> MimeTypes.AUDIO_WAV

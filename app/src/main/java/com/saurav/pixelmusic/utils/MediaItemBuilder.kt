@@ -176,8 +176,7 @@ object MediaItemBuilder {
         if (!isLikelyLocalMedia) {
             if (contentUriString.startsWith("youtube://")) {
                 val videoId = contentUriString.removePrefix("youtube://")
-                val cachedMime = com.saurav.pixelmusic.edition.EditionHooksRegistry.instance?.getCachedStreamMimeType(videoId)
-                return cachedMime ?: "audio/opus"
+                return com.saurav.pixelmusic.edition.EditionHooksRegistry.instance?.getCachedStreamMimeType(videoId)
             }
             return mimeType
         }

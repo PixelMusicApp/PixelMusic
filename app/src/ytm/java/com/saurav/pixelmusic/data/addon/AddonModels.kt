@@ -4,7 +4,8 @@ data class AddonManifest(
     val id: String,
     val name: String,
     val version: String,
-    val resources: List<String>
+    val resources: List<String>,
+    val defaultSettings: Map<String, String> = emptyMap()
 )
 
 data class AddonSource(
@@ -14,6 +15,7 @@ data class AddonSource(
     val version: String,
     val resources: List<String>,
     val rootUrl: String,
+    val defaultSettings: Map<String, String> = emptyMap(),
     val enabled: Boolean = true,
     val addedAtMs: Long = System.currentTimeMillis()
 )
