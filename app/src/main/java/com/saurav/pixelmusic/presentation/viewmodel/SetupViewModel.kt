@@ -37,6 +37,8 @@ import javax.inject.Inject
 import java.io.File
 import com.saurav.pixelmusic.edition.EditionHooks
 import com.saurav.pixelmusic.edition.EditionUiBridge
+import com.saurav.pixelmusic.presentation.components.SourceSyncBeacon
+import com.saurav.pixelmusic.presentation.components.SyncSourceType
 
 
 
@@ -182,8 +184,9 @@ class SetupViewModel @Inject constructor(
     )
 
     fun checkPermissions(context: Context) {
-        val mediaPermissionGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_AUDIO) == PackageManager.PERMISSION_GRANTED
+        val wasMediaGranted = _uiState.value.mediaPermissionGranted
+        val mediaPermissionGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            android.os.Environment.isExternalStorageManager()
         } else {
             ContextCompat.checkSelfPermission(context, Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
         }
@@ -213,6 +216,9 @@ class SetupViewModel @Inject constructor(
                 notificationsPermissionGranted = notificationsPermissionGranted,
                 alarmsPermissionGranted = alarmsPermissionGranted
             )
+        }
+        if (mediaPermissionGranted && (!wasMediaGranted || _uiState.value.detectedAutoBackup == null)) {
+            scanForExistingBackup()
         }
     }
 
@@ -441,11 +447,23 @@ class SetupViewModel @Inject constructor(
 
                 when (result) {
                     is RestoreResult.Success -> {
+                        SourceSyncBeacon.emit(
+                            source = SyncSourceType.BACKUP,
+                            title = "Backup restored",
+                            isUpload = false,
+                            force = true
+                        )
                         _events.emit(SetupEvent.RestoreCompleted(context.getString(R.string.restore_completed_success)))
                     }
                     is RestoreResult.PartialFailure -> {
                         val canFinishSetup = result.succeeded.isNotEmpty() || !result.rolledBack
                         if (canFinishSetup) {
+                            SourceSyncBeacon.emit(
+                                source = SyncSourceType.BACKUP,
+                                title = "Backup restored",
+                                isUpload = false,
+                                force = true
+                            )
                             _events.emit(
                                 SetupEvent.RestoreCompleted(
                                     context.getString(R.string.restore_completed_partial_issues),

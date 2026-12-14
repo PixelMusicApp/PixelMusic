@@ -2101,7 +2101,7 @@ fun SettingsCategoryScreen(
                                 SettingsSubsection(title = "Automatic Backup") {
                                     SwitchSettingItem(
                                         title = "Auto-backup on settings change",
-                                        subtitle = "Automatically updates pixelmusic_auto_backup.pxpl in ${autoStatus.locationLabel}. Survives app uninstall.",
+                                        subtitle = "Automatically keeps a hidden backup updated whenever settings change. Survives app uninstall.",
                                         checked = autoStatus.enabled,
                                         onCheckedChange = { settingsViewModel.setAutoBackupEnabled(it) },
                                         leadingIcon = {

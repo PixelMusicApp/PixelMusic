@@ -217,13 +217,7 @@ fun SetupScreen(
         }
     }
 
-    val backupFolderLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocumentTree()
-    ) { treeUri ->
-        if (treeUri != null) {
-            setupViewModel.scanBackupFolder(treeUri)
-        }
-    }
+
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -411,11 +405,6 @@ fun SetupScreen(
                                 selectedBackupUri = candidate.uri
                                 setupViewModel.inspectBackupFile(candidate.uri)
                             },
-                            onScanFolderClicked = {
-                                backupFolderLauncher.launch(
-                                    com.saurav.pixelmusic.data.backup.AutoBackupManager.buildInitialDocumentsTreeUri()
-                                )
-                            },
                             onImportClicked = { backupPickerLauncher.launch("*/*") },
                             onSkip = {
                                 setupViewModel.clearRestorePlan()
@@ -584,6 +573,8 @@ fun SetupScreen(
                 isFullWidth = uiState.navBarStyle == "full_width"
             )
         }
+
+        com.saurav.pixelmusic.presentation.components.SourceSyncBeaconHost()
     }
 }
 
@@ -1078,12 +1069,11 @@ private fun allRequiredPermissionsGrantedNow(context: Context): Boolean {
 }
 
 private fun hasMediaPermissionNow(context: Context): Boolean {
-    val mediaPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        Manifest.permission.READ_MEDIA_AUDIO
+    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        android.os.Environment.isExternalStorageManager()
     } else {
-        Manifest.permission.READ_EXTERNAL_STORAGE
+        ContextCompat.checkSelfPermission(context, Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
     }
-    return ContextCompat.checkSelfPermission(context, mediaPermission) == PackageManager.PERMISSION_GRANTED
 }
 
 @Composable
@@ -1271,12 +1261,14 @@ fun MediaPermissionPage(
     uiState: SetupUiState,
     onPermissionStateUpdated: () -> Unit
 ) {
-    val permissions = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        listOf(Manifest.permission.READ_MEDIA_AUDIO)
+    val context = LocalContext.current
+    val useAllFilesAccess = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+    val legacyPermissions = if (useAllFilesAccess) {
+        emptyList()
     } else {
-        listOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+        listOf(Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE)
     }
-    val permissionState = rememberMultiplePermissionsState(permissions = permissions)
+    val permissionState = rememberMultiplePermissionsState(permissions = legacyPermissions)
     val mediaIcons = persistentListOf(
         R.drawable.rounded_music_note_24,
         R.drawable.rounded_album_24,
@@ -1285,22 +1277,50 @@ fun MediaPermissionPage(
         R.drawable.rounded_playlist_play_24
     )
 
-    val isGranted = uiState.mediaPermissionGranted || permissionState.allPermissionsGranted
+    val isGranted = if (useAllFilesAccess) {
+        uiState.mediaPermissionGranted || android.os.Environment.isExternalStorageManager()
+    } else {
+        uiState.mediaPermissionGranted || permissionState.allPermissionsGranted
+    }
 
     LaunchedEffect(permissionState.allPermissionsGranted) {
-        onPermissionStateUpdated()
+        if (!useAllFilesAccess) {
+            onPermissionStateUpdated()
+        }
     }
 
     PermissionPageLayout(
-        title = stringResource(R.string.setup_permission_media_title),
+        title = if (useAllFilesAccess) "All Files Access" else stringResource(R.string.setup_permission_media_title),
         granted = isGranted,
-        description = stringResource(R.string.setup_permission_media_description),
-        buttonText = if (isGranted) stringResource(R.string.setup_permission_granted) else stringResource(R.string.setup_grant_media_permission),
+        description = if (useAllFilesAccess) {
+            "PixelMusic needs All Files Access to scan your music library and automatically back up & restore your settings."
+        } else {
+            stringResource(R.string.setup_permission_media_description)
+        },
+        buttonText = when {
+            isGranted -> stringResource(R.string.setup_permission_granted)
+            useAllFilesAccess -> "Grant All Files Access"
+            else -> stringResource(R.string.setup_grant_media_permission)
+        },
         buttonEnabled = !isGranted,
         icons = mediaIcons,
         onGrantClicked = {
             if (!isGranted) {
-                permissionState.launchMultiplePermissionRequest()
+                if (useAllFilesAccess) {
+                    val appIntent = Intent(
+                        Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                        "package:${context.packageName}".toUri()
+                    )
+                    runCatching {
+                        context.startActivity(appIntent)
+                    }.onFailure {
+                        runCatching {
+                            context.startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+                        }
+                    }
+                } else {
+                    permissionState.launchMultiplePermissionRequest()
+                }
             }
         }
     )
@@ -1391,7 +1411,6 @@ fun AlarmsPermissionPage(
 fun BackupRestorePage(
     uiState: SetupUiState,
     onRestoreDetectedBackup: (com.saurav.pixelmusic.data.backup.AutoBackupCandidate) -> Unit,
-    onScanFolderClicked: () -> Unit,
     onImportClicked: () -> Unit,
     onSkip: () -> Unit
 ) {
@@ -1490,14 +1509,6 @@ fun BackupRestorePage(
                         )
                     }
                 }
-            }
-        } else if (!isBusy) {
-            androidx.compose.material3.FilledTonalButton(
-                onClick = onScanFolderClicked,
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text("Scan PixelMusic Backup Folder", maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
 
