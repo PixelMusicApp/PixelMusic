@@ -170,8 +170,10 @@
 -keep class saurav.shru.pixelmusic.innertube.utils.** { *; }
 -keep class com.saurav.pixelmusic.data.model.youtube.** { *; }
 
--keep class org.schabi.newpipe.extractor.** { *; }
--keep class com.grack.nanojson.** { *; }
+# PixelMusic only uses NewPipeExtractor as a fallback for YouTube StreamInfo; let R8 strip
+# unused non-YouTube extractors (SoundCloud, Bandcamp, PeerTube, MediaCCC) and unused parsers.
+-keep class org.schabi.newpipe.extractor.services.youtube.** { *; }
+-keep class org.schabi.newpipe.extractor.stream.** { *; }
 
 # Let R8 tree-shake unused desugared library classes (minSdk 30 already has native java.time/nio)
 
