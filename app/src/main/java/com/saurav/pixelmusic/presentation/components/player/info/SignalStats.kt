@@ -105,12 +105,12 @@ internal fun routeName(c: Context, kind: AudioOutputs.Kind): String = when (kind
     AudioOutputs.Kind.BLUETOOTH -> c.t(R.string.audiopass_status_bluetooth)
     AudioOutputs.Kind.WIRED -> c.t(R.string.audiopass_value_jack)
     AudioOutputs.Kind.HDMI -> c.t(R.string.stage_output_hdmi)
-    AudioOutputs.Kind.SPEAKER -> c.t(R.string.audiopass_status_none)
+    AudioOutputs.Kind.PHONE -> c.t(R.string.audiopass_status_none)
 }
 
 internal fun pcmName(c: Context, encoding: Int): String = when (encoding) {
     C.ENCODING_PCM_16BIT -> c.t(R.string.signal_pcm_16)
-    C.ENCODING_PCM_24BIT, C.ENCODING_PCM_24BIT_PACKED -> c.t(R.string.signal_pcm_24)
+    C.ENCODING_PCM_24BIT -> c.t(R.string.signal_pcm_24)
     C.ENCODING_PCM_32BIT -> c.t(R.string.signal_pcm_32)
     C.ENCODING_PCM_FLOAT -> c.t(R.string.signal_pcm_float)
     else -> c.t(R.string.signal_pcm_other)

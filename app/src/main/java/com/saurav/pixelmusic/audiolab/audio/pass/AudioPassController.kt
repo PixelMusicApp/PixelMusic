@@ -83,6 +83,19 @@ class AudioPassController @Inject constructor(
     @Volatile
     private var started = false
 
+    @Volatile
+    private var lastEnabled = false
+    @Volatile
+    private var lastMode = AudioPassMode.Default
+    @Volatile
+    private var lastBlocked = true
+    @Volatile
+    private var lastFixedVol = false
+    @Volatile
+    private var lastDriver = UsbDriver.PIXEL_MUSIC
+    @Volatile
+    private var lastEveryRate = false
+
     private val json = Json { ignoreUnknownKeys = true }
 
     private val labSoundFlow = combine(
@@ -113,7 +126,8 @@ class AudioPassController @Inject constructor(
         _playbackStats,
     ) { prefs, lab, stats ->
         val blockers = passBlockersOf(prefs, lab, stats.playerVolume)
-        audioPass.setBlocked(blockers.isNotEmpty())
+        lastBlocked = blockers.isNotEmpty()
+        pushAudioPassUpdate()
         blockers
     }.stateIn(scope, SharingStarted.Eagerly, emptySet())
 
@@ -189,15 +203,28 @@ class AudioPassController @Inject constructor(
         val everyRate = prefs[AudioPassEveryRateKey] ?: false
 
         nativeFlacEnabled = passthrough && mode == AudioPassMode.NATIVE
-        audioPass.setEnabled(passthrough)
-        audioPass.setMode(mode)
-        audioPass.setAllowFixedVolume(fixedVol)
-        audioPass.setDriver(driver)
-        audioPass.setEveryRate(everyRate)
+        lastEnabled = passthrough
+        lastMode = mode
+        lastFixedVol = fixedVol
+        lastDriver = driver
+        lastEveryRate = everyRate
+        pushAudioPassUpdate()
 
         audioOutputs.preferUsb = preferUsb
+        audioOutputs.passthrough = passthrough
         audioOutputs.floatAllowed = hiRes
-        audioOutputs.hiFiResampler = resampler
+        audioOutputs.resampler = resampler
+    }
+
+    private fun pushAudioPassUpdate() {
+        audioPass.update(
+            enabled = lastEnabled,
+            mode = lastMode,
+            blocked = lastBlocked,
+            allowFixedVolume = lastFixedVol,
+            driver = lastDriver,
+            everyRate = lastEveryRate,
+        )
     }
 
     fun clearPassBlockers() {
