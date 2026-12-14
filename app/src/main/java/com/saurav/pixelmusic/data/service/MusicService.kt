@@ -556,6 +556,18 @@ class MusicService : MediaLibraryService() {
                 playerCommand: Int
             ): Int {
                 when (playerCommand) {
+                    Player.COMMAND_PLAY_PAUSE -> {
+                        val activePlayer = session.player
+                        if (!activePlayer.isPlaying && !activePlayer.playWhenReady) {
+                            engine.ensureFreshStreamIfStaleForPlay(activePlayer)
+                            if (activePlayer.playbackState == Player.STATE_IDLE) {
+                                activePlayer.prepare()
+                            }
+                        }
+                        if (this@MusicService.controller.handlePlayPause(activePlayer)) {
+                            return SessionResult.RESULT_INFO_SKIPPED
+                        }
+                    }
                     Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM -> {
                         if (this@MusicService.controller.skipToNext()) {
                             return SessionResult.RESULT_INFO_SKIPPED

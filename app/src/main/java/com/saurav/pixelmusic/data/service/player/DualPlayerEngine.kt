@@ -742,6 +742,8 @@ class DualPlayerEngine @Inject constructor(
     val masterPlayer: Player
         get() = playerA
 
+    fun processorFor(player: Player): CrossmixTransitionAudioProcessor? = crossmixProcessors[player]
+
     fun isTransitionRunning(): Boolean = transitionRunning || crossmixDirector.isTransitioning
 
     fun getAudioSessionId(): Int = playerA.audioSessionId
