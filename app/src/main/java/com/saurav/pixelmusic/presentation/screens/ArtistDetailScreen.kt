@@ -141,11 +141,13 @@ fun ArtistDetailScreen(
     }.collectAsStateWithLifecycle(initialValue = false)
     val isSubscribed by viewModel.isSubscribed.collectAsStateWithLifecycle(initialValue = false)
     
-    // Optimization: Defer heavy secondary rows until navigation transition settles
-    var isTransitionFinished by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        delay(180)
-        isTransitionFinished = true
+    // Optimization: Defer secondary rows (Albums, Singles & EPs) until after artist content mounts
+    var isTransitionFinished by remember(uiState.artist?.id) { mutableStateOf(false) }
+    LaunchedEffect(uiState.artist?.id) {
+        if (uiState.artist != null) {
+            delay(160)
+            isTransitionFinished = true
+        }
     }
 
     val lazyListState = rememberLazyListState()
@@ -1294,16 +1296,6 @@ private fun SharedArtistTopBarProbe(
                     .background(headerOverlayBrush)
             )
         }
-
-        ProgressiveHeaderBackdrop(
-            alpha = solidAlpha.coerceAtLeast(0.35f),
-            scrimColor = surfaceColor,
-            glassState = LocalScreenGlassState.current,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(80.dp)
-                .align(Alignment.TopCenter)
-        )
 
         CollapsibleCommonTopBar(
             title = artist.name,
