@@ -520,15 +520,4 @@ internal fun UnifiedPlayerPixelJamLayer(
             }
         }
     }
-    CompositionLocalProvider(
-        LocalMaterialTheme provides albumColorScheme
-    ) {
-        MaterialTheme(
-            colorScheme = LocalMaterialTheme.current,
-            typography = MaterialTheme.typography,
-            shapes = MaterialTheme.shapes
-        ) {
-            playerViewModel.editionUiBridge.MonochromeVerificationPromptHost()
-        }
-    }
 }

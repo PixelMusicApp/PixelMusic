@@ -21,9 +21,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
@@ -33,13 +30,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -63,7 +58,6 @@ import com.saurav.pixelmusic.data.addon.MonochromeChallengeBridge
 import com.saurav.pixelmusic.data.addon.MonochromeSessionManager
 import com.saurav.pixelmusic.data.addon.MonochromeSessionState
 import com.saurav.pixelmusic.data.addon.PixelAddonClient
-import com.saurav.pixelmusic.data.addon.SourceHealthResult
 import kotlinx.coroutines.launch
 
 @Composable
@@ -80,10 +74,6 @@ fun SourcesSettingsContent(
     var isTesting by remember { mutableStateOf(false) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
     var isError by remember { mutableStateOf(false) }
-
-    val healthResults = remember { mutableStateMapOf<String, SourceHealthResult>() }
-    val testingKeys = remember { mutableStateMapOf<String, Boolean>() }
-    val cacheClearedKeys = remember { mutableStateMapOf<String, Boolean>() }
 
     fun submitUrl() {
         val trimmed = urlInput.trim()
@@ -120,13 +110,13 @@ fun SourcesSettingsContent(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(
-                    text = "Add Lossless Add-on",
+                    text = "Add Audio Source",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = "Paste an add-on root URL. PixelMusic verifies manifest.json and stores it encrypted on your device. Add-ons run in priority order only when Lossless quality is selected, falling back to JioSaavn then YouTube Music.",
+                    text = "Paste an add-on root URL. PixelMusic checks manifest.json and stores the URL encrypted on your device. Add-ons run only when Lossless quality is selected.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -209,7 +199,7 @@ fun SourcesSettingsContent(
         }
 
         Text(
-            text = if (sources.size > 1) "Saved Sources (Priority Order)" else "Saved Sources",
+            text = "Saved Sources",
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.primary,
@@ -245,13 +235,8 @@ fun SourcesSettingsContent(
                     }
                     AddonSourceRow(
                         source = source,
-                        index = index,
-                        totalCount = sources.size,
                         shape = itemShape,
                         monochromeSessionState = if (source.isBuiltIn) monochromeSessionState else null,
-                        healthResult = healthResults[source.storageKey],
-                        isTestingHealth = testingKeys[source.storageKey] == true,
-                        cacheJustCleared = cacheClearedKeys[source.storageKey] == true,
                         showVerificationChallenge = source.isBuiltIn && showMonochromeVerification,
                         onRequestVerify = { showMonochromeVerification = !showMonochromeVerification },
                         onChallengeToken = { token ->
@@ -260,31 +245,8 @@ fun SourcesSettingsContent(
                                 addonClient.completeMonochromeVerification(token)
                             }
                         },
-                        onMoveUp = {
-                            sourcesStore.moveSourceUp(source.storageKey)
-                            addonClient.clearCaches()
-                        },
-                        onMoveDown = {
-                            sourcesStore.moveSourceDown(source.storageKey)
-                            addonClient.clearCaches()
-                        },
-                        onTestHealth = {
-                            if (testingKeys[source.storageKey] == true) return@AddonSourceRow
-                            testingKeys[source.storageKey] = true
-                            cacheClearedKeys.remove(source.storageKey)
-                            coroutineScope.launch {
-                                val res = addonClient.testSource(source)
-                                healthResults[source.storageKey] = res
-                                testingKeys[source.storageKey] = false
-                            }
-                        },
-                        onClearCache = {
-                            addonClient.clearMatchCacheForSource(source.storageKey)
-                            cacheClearedKeys[source.storageKey] = true
-                        },
                         onToggle = { enabled ->
                             sourcesStore.setSourceEnabled(source.storageKey, enabled)
-                            addonClient.resetCircuitBreaker(source.storageKey)
                             addonClient.clearCaches()
                             if (source.isBuiltIn && enabled) {
                                 addonClient.prewarmMonochromeSessionIfNeeded()
@@ -294,8 +256,6 @@ fun SourcesSettingsContent(
                         },
                         onRemove = {
                             sourcesStore.removeSource(source.storageKey)
-                            healthResults.remove(source.storageKey)
-                            cacheClearedKeys.remove(source.storageKey)
                             addonClient.clearCaches()
                         }
                     )
@@ -309,20 +269,11 @@ fun SourcesSettingsContent(
 @Composable
 private fun AddonSourceRow(
     source: AddonSource,
-    index: Int,
-    totalCount: Int,
     shape: RoundedCornerShape,
     monochromeSessionState: MonochromeSessionState?,
-    healthResult: SourceHealthResult?,
-    isTestingHealth: Boolean,
-    cacheJustCleared: Boolean,
     showVerificationChallenge: Boolean,
     onRequestVerify: () -> Unit,
     onChallengeToken: (String) -> Unit,
-    onMoveUp: () -> Unit,
-    onMoveDown: () -> Unit,
-    onTestHealth: () -> Unit,
-    onClearCache: () -> Unit,
     onToggle: (Boolean) -> Unit,
     onRemove: () -> Unit
 ) {
@@ -340,40 +291,8 @@ private fun AddonSourceRow(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                if (totalCount > 1) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(0.dp)
-                    ) {
-                        IconButton(
-                            onClick = onMoveUp,
-                            enabled = index > 0,
-                            modifier = Modifier.size(28.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.KeyboardArrowUp,
-                                contentDescription = "Move up",
-                                tint = if (index > 0) MaterialTheme.colorScheme.onSurfaceVariant
-                                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.25f)
-                            )
-                        }
-                        IconButton(
-                            onClick = onMoveDown,
-                            enabled = index < totalCount - 1,
-                            modifier = Modifier.size(28.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.KeyboardArrowDown,
-                                contentDescription = "Move down",
-                                tint = if (index < totalCount - 1) MaterialTheme.colorScheme.onSurfaceVariant
-                                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.25f)
-                            )
-                        }
-                    }
-                }
-
                 Column(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -415,7 +334,6 @@ private fun AddonSourceRow(
                                 is MonochromeSessionState.Active -> "FLAC • 16-bit / 44.1 kHz • Session active"
                                 MonochromeSessionState.Verifying -> "FLAC • Verifying playback session…"
                                 MonochromeSessionState.NeedsVerification -> "Quick check required for FLAC streaming"
-                                is MonochromeSessionState.NetworkError -> "Network error • Will retry automatically"
                                 is MonochromeSessionState.Failed -> "Session check failed • Tap Verify to retry"
                                 else -> "FLAC • 16-bit / 44.1 kHz CD quality"
                             }
@@ -430,11 +348,6 @@ private fun AddonSourceRow(
                                 monochromeSessionState is MonochromeSessionState.Failed)
                         ) {
                             MaterialTheme.colorScheme.error
-                        } else if (
-                            source.isBuiltIn && source.enabled &&
-                            monochromeSessionState is MonochromeSessionState.NetworkError
-                        ) {
-                            MaterialTheme.colorScheme.onSurfaceVariant
                         } else {
                             MaterialTheme.colorScheme.primary
                         }
@@ -444,36 +357,6 @@ private fun AddonSourceRow(
                             color = subtitleColor,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
-                        )
-                    }
-
-                    healthResult?.let { health ->
-                        Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = if (health.ok) {
-                                MaterialTheme.colorScheme.primaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.errorContainer
-                            }
-                        ) {
-                            Text(
-                                text = health.message,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (health.ok) {
-                                    MaterialTheme.colorScheme.onPrimaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.onErrorContainer
-                                },
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                            )
-                        }
-                    }
-
-                    if (cacheJustCleared) {
-                        Text(
-                            text = "Match cache cleared",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
@@ -498,37 +381,15 @@ private fun AddonSourceRow(
                 }
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically
+            if (source.isBuiltIn && source.enabled &&
+                (monochromeSessionState is MonochromeSessionState.NeedsVerification ||
+                    monochromeSessionState is MonochromeSessionState.Failed ||
+                    showVerificationChallenge)
             ) {
-                TextButton(
-                    onClick = onClearCache
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
                 ) {
-                    Text("Clear Cache", style = MaterialTheme.typography.labelMedium)
-                }
-
-                TextButton(
-                    onClick = onTestHealth,
-                    enabled = !isTestingHealth
-                ) {
-                    if (isTestingHealth) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(14.dp),
-                            strokeWidth = 2.dp
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                    }
-                    Text("Test", style = MaterialTheme.typography.labelMedium)
-                }
-
-                if (source.isBuiltIn && source.enabled &&
-                    (monochromeSessionState is MonochromeSessionState.NeedsVerification ||
-                        monochromeSessionState is MonochromeSessionState.Failed ||
-                        showVerificationChallenge)
-                ) {
-                    Spacer(modifier = Modifier.width(4.dp))
                     FilledTonalButton(
                         onClick = onRequestVerify,
                         shape = RoundedCornerShape(14.dp)
@@ -566,7 +427,7 @@ private fun AddonSourceRow(
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-internal fun MonochromeChallengeWebView(
+private fun MonochromeChallengeWebView(
     onTokenReceived: (String) -> Unit
 ) {
     var webViewRef by remember { mutableStateOf<WebView?>(null) }

@@ -1,9 +1,6 @@
 package com.saurav.pixelmusic.edition
 
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import kotlinx.coroutines.launch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -77,8 +74,7 @@ import javax.inject.Singleton
 @Singleton
 class YtmEditionUiBridge @Inject constructor(
     private val pixelAddonClient: PixelAddonClient,
-    private val addonSourcesStore: AddonSourcesStore,
-    private val userPreferencesRepository: com.saurav.pixelmusic.data.preferences.UserPreferencesRepository
+    private val addonSourcesStore: AddonSourcesStore
 ) : EditionUiBridge {
     override fun registerYtmRoutes(
         builder: NavGraphBuilder,
@@ -550,63 +546,7 @@ class YtmEditionUiBridge @Inject constructor(
         )
     }
 
-    @Composable
-    override fun MonochromeVerificationPromptHost() {
-        val addonEnabled by userPreferencesRepository.addonSourcesEnabledFlow.collectAsStateWithLifecycle(initialValue = false)
-        val wifiQuality by userPreferencesRepository.streamingAudioQualityWifiFlow.collectAsStateWithLifecycle(
-            initialValue = com.saurav.pixelmusic.data.preferences.StreamingAudioQuality.AUTO
-        )
-        val mobileQuality by userPreferencesRepository.streamingAudioQualityMobileFlow.collectAsStateWithLifecycle(
-            initialValue = com.saurav.pixelmusic.data.preferences.StreamingAudioQuality.AUTO
-        )
-        val sessionState by pixelAddonClient.monochromeSessionState.collectAsStateWithLifecycle()
-        var dismissedForPrompt by remember { androidx.compose.runtime.mutableStateOf(false) }
-        val coroutineScope = androidx.compose.runtime.rememberCoroutineScope()
 
-        val losslessSelected = wifiQuality == com.saurav.pixelmusic.data.preferences.StreamingAudioQuality.LOSSLESS ||
-            mobileQuality == com.saurav.pixelmusic.data.preferences.StreamingAudioQuality.LOSSLESS
-        val needsVerify = sessionState is com.saurav.pixelmusic.data.addon.MonochromeSessionState.NeedsVerification
-
-        LaunchedEffect(needsVerify) {
-            if (!needsVerify) dismissedForPrompt = false
-        }
-
-        if (addonEnabled && losslessSelected && needsVerify && !dismissedForPrompt) {
-            com.saurav.pixelmusic.presentation.components.SmoothModalBottomSheet(
-                onDismissRequest = { dismissedForPrompt = true },
-                containerColor = androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerLow,
-                contentColor = androidx.compose.material3.MaterialTheme.colorScheme.onSurface,
-                shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
-            ) {
-                androidx.compose.foundation.layout.Column(
-                    modifier = androidx.compose.ui.Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp)
-                        .padding(bottom = 24.dp),
-                    verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)
-                ) {
-                    androidx.compose.material3.Text(
-                        text = "Verify Monochrome FLAC",
-                        style = androidx.compose.material3.MaterialTheme.typography.titleLarge,
-                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
-                    )
-                    androidx.compose.material3.Text(
-                        text = "Monochrome requires a quick check to continue lossless FLAC streaming. Playback will keep using fallback audio until verified.",
-                        style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
-                        color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    com.saurav.pixelmusic.presentation.screens.MonochromeChallengeWebView(
-                        onTokenReceived = { token ->
-                            dismissedForPrompt = true
-                            coroutineScope.launch {
-                                pixelAddonClient.completeMonochromeVerification(token)
-                            }
-                        }
-                    )
-                }
-            }
-        }
-    }
 
     override fun openYtmMixScreen(navController: NavController) {
         navController.navigateSafely(Screen.YtmMix.route)
