@@ -254,7 +254,7 @@ object AppModule {
             .decoderDispatcher(boundedDecoderDispatcher) // Cap concurrent image decodes to prevent HWUI/gralloc stalls
             .transformationDispatcher(boundedDecoderDispatcher)
             .bitmapFactoryMaxParallelism(2)
-            .allowHardware(true) // Re-enable hardware bitmaps for better performance
+            .allowHardware(false) // Software ARGB_8888 avoids ~15s HWUI/Vulkan RenderEffect stalls inside layerBackdrop on Android 16
             .components {
                 add(com.saurav.pixelmusic.data.image.ArtworkSingleFlightInterceptor(context))
                 add(localArtworkCoilFetcherFactory)

@@ -74,7 +74,7 @@ fun SmartImage(
     crossfadeDurationMillis: Int = 0,
     useDiskCache: Boolean = true,
     useMemoryCache: Boolean = true,
-    allowHardware: Boolean = true,
+    allowHardware: Boolean = false,
     targetSize: Size = DefaultSmartImageSize,
     colorFilter: ColorFilter? = null,
     alpha: Float = 1f,
@@ -196,6 +196,7 @@ fun SmartImage(
                 .diskCacheKey(diskKey)
                 .placeholderMemoryCacheKey(placeholderKey)
                 .precision(coil.size.Precision.INEXACT)
+                .allowHardware(allowHardware)
                 .apply {
                     if (requestTargetSize != null) {
                         val memKey = ThumbnailUrlUtils.getCanonicalMemoryCacheKey(diskKey, requestTargetSize, effectiveQuality)

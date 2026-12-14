@@ -115,7 +115,7 @@ class ThumbnailPrefetcher @Inject constructor(
                         .memoryCachePolicy(CachePolicy.ENABLED)
                         .size(targetSize)
                         .precision(Precision.INEXACT)
-                        .allowHardware(true)
+                        .allowHardware(false)
                         .build()
 
                     loader.enqueue(request)
