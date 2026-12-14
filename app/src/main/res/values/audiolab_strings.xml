@@ -537,7 +537,6 @@
     <string name="audiopass_blocker_transitions">Transitions</string>
     <string name="audiopass_blocker_mix_it">Playlist Mix It</string>
     <string name="audiopass_blocker_silence">Skip silence</string>
-    <string name="audiopass_blocker_haptics">Music haptics</string>
     <string name="audiopass_blocker_lossy">Lossy streams are decoded before output.</string>
     <string name="audiopass_blocker_lossy_direct">Direct USB &amp; Native FLAC pass lossless streams untouched.</string>
     <string name="audiopass_stat_label">Audio Pass</string>
