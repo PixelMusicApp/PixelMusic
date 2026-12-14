@@ -255,7 +255,11 @@ class YtmEditionHooks @Inject constructor(
             userPreferencesRepository.explicitContentCountryFlow.collect { explicitCountry ->
                 val resolvedGl = explicitCountry?.uppercase()?.takeIf { it.isNotBlank() && it != "AUTO" }
                     ?: com.saurav.pixelmusic.data.remote.youtube.ContentCountryDetector.detectDeviceCountryCode(app)
+                val previousGl = YouTube.locale.gl
                 YouTube.locale = YouTube.locale.copy(gl = resolvedGl)
+                if (previousGl != resolvedGl) {
+                    com.saurav.pixelmusic.data.cache.BrowseScreenCache.clearRegionMemory()
+                }
             }
         }
         startupScope.launch(Dispatchers.IO) {

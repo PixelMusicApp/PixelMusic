@@ -1285,7 +1285,14 @@ suspend fun artist(browseId: String): Result<ArtistPage> = runCatching {
     }
 
     suspend fun newReleaseAlbums(): Result<List<AlbumItem>> = runCatching {
-        val response = innerTube.browse(WEB_REMIX, browseId = "FEmusic_new_releases_albums").body<BrowseResponse>()
+        restoreAccountAuthSnapshotIfNeeded()
+        val effectiveLogin = hasLoginCookie()
+        val response = innerTube.browse(
+            client = WEB_REMIX,
+            browseId = "FEmusic_new_releases_albums",
+            setLogin = effectiveLogin,
+            forceAnonymous = !effectiveLogin
+        ).body<BrowseResponse>()
         val contents =
             response.contents
                 ?.singleColumnBrowseResultsRenderer
@@ -1812,10 +1819,13 @@ suspend fun artist(browseId: String): Result<ArtistPage> = runCatching {
     )
 
     suspend fun moodsAndGenres(): Result<List<MoodsAndGenresSection>> = runCatching {
+        restoreAccountAuthSnapshotIfNeeded()
+        val effectiveLogin = hasLoginCookie()
         val response = innerTube.browse(
             client = WEB_REMIX,
             browseId = "FEmusic_moods_and_genres",
-            forceAnonymous = true
+            setLogin = effectiveLogin,
+            forceAnonymous = !effectiveLogin
         ).body<BrowseResponse>()
 
         val sections = mutableListOf<MoodsAndGenresSection>()
@@ -1833,6 +1843,23 @@ suspend fun artist(browseId: String): Result<ArtistPage> = runCatching {
             content.gridRenderer?.let { grid ->
                 val title = grid.header?.gridHeaderRenderer?.title?.runs?.firstOrNull()?.text ?: return@let
                 val items = grid.items.mapNotNull { it.musicNavigationButtonRenderer }.mapNotNull { navBtn ->
+                    val itemTitle = navBtn.buttonText.runs?.firstOrNull()?.text?.trim() ?: return@mapNotNull null
+                    val endpoint = navBtn.clickCommand.browseEndpoint ?: return@mapNotNull null
+                    MoodCategoryItem(
+                        title = itemTitle,
+                        stripeColor = navBtn.solid?.leftStripeColor,
+                        browseId = endpoint.browseId,
+                        params = endpoint.params
+                    )
+                }
+                if (items.isNotEmpty()) {
+                    sections.add(MoodsAndGenresSection(title, items))
+                }
+            }
+            content.musicCarouselShelfRenderer?.let { shelf ->
+                val title = shelf.header?.musicCarouselShelfBasicHeaderRenderer?.title?.runs?.firstOrNull()?.text
+                    ?: return@let
+                val items = shelf.contents.mapNotNull { it.musicNavigationButtonRenderer }.mapNotNull { navBtn ->
                     val itemTitle = navBtn.buttonText.runs?.firstOrNull()?.text?.trim() ?: return@mapNotNull null
                     val endpoint = navBtn.clickCommand.browseEndpoint ?: return@mapNotNull null
                     MoodCategoryItem(
