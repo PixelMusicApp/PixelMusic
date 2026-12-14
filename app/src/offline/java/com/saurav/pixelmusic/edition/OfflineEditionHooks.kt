@@ -69,7 +69,9 @@ class OfflineEditionHooks @Inject constructor() : EditionHooks {
         youtubeId: String,
         title: String,
         artist: String,
-        allowLocal: Boolean
+        allowLocal: Boolean,
+        durationMs: Long,
+        album: String
     ): String? = null
 
     override suspend fun resolveJioSaavnFallbackUrl(

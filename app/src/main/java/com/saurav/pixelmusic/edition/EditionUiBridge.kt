@@ -68,6 +68,9 @@ interface EditionUiBridge {
     fun SourcesSettingsHost() {}
 
     @Composable
+    fun MonochromeVerificationPromptHost() {}
+
+    @Composable
     fun HomeQuickPicksHost(
         navController: NavController,
         playerViewModel: PlayerViewModel,

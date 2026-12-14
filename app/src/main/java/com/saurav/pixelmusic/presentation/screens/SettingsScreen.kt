@@ -295,7 +295,6 @@ fun SettingsScreen(
         )
     }
     item {
-        var showAddonSourcesSheet by rememberSaveable { mutableStateOf(false) }
         val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
                 ExpressiveSettingsGroup {
                     val mainCategories = SettingsCategory.entries.filter {
@@ -355,83 +354,10 @@ fun SettingsScreen(
                         category = SettingsCategory.ABOUT,
                         customColors = if (isBw) bwCategoryColors else getCategoryColors(SettingsCategory.ABOUT, isDark),
                         onClick = { navController.navigateSafely("about") },
-                        onLongClick = if (!com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
-                            { showAddonSourcesSheet = true }
-                        } else null,
                         shape = shapeFor(itemIndex)
                     )
                 }
                 Spacer(modifier = Modifier.height(32.dp))
-
-                if (showAddonSourcesSheet && !com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
-                    SmoothModalBottomSheet(
-                        onDismissRequest = { showAddonSourcesSheet = false },
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                        contentColor = MaterialTheme.colorScheme.onSurface,
-                        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(max = 620.dp)
-                                .verticalScroll(rememberScrollState())
-                                .navigationBarsPadding()
-                                .padding(horizontal = 20.dp)
-                                .padding(bottom = 24.dp),
-                            verticalArrangement = Arrangement.spacedBy(14.dp)
-                        ) {
-                            Text(
-                                text = "Add-on Sources",
-                                style = MaterialTheme.typography.headlineSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.padding(top = 6.dp)
-                            )
-
-                            Surface(
-                                shape = RoundedCornerShape(24.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable {
-                                            settingsViewModel.setAddonSourcesEnabled(!uiState.addonSourcesEnabled)
-                                        }
-                                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = "Enable Add-on Mode",
-                                            style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                        Spacer(modifier = Modifier.height(2.dp))
-                                        Text(
-                                            text = "Show Lossless (Add-on) in streaming quality settings and enable add-on playback.",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                    com.saurav.pixelmusic.ui.liquidglass.LiquidGlassSwitch(
-                                        checked = uiState.addonSourcesEnabled,
-                                        onCheckedChange = { settingsViewModel.setAddonSourcesEnabled(it) },
-                                        colors = SwitchDefaults.colors(
-                                            checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                                            checkedTrackColor = MaterialTheme.colorScheme.primary
-                                        )
-                                    )
-                                }
-                            }
-
-                            playerViewModel.editionUiBridge.SourcesSettingsHost()
-                        }
-                    }
-                }
             }
         }
         

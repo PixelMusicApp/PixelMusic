@@ -477,7 +477,9 @@ object YoutubeHelper {
                     entryPoint.pixelAddonClient().resolveStreamForTrack(
                         youtubeId = videoId,
                         title = enrichedSong.title,
-                        artist = enrichedSong.artist
+                        artist = enrichedSong.artist,
+                        durationSec = (durationMs / 1000L).toInt().takeIf { it > 0 },
+                        album = enrichedSong.album.takeIf { it.isNotBlank() }
                     )
                 }.getOrNull()
                     ?.takeIf { !it.isDashManifest && it.playableUri.startsWith("http", ignoreCase = true) }
@@ -512,7 +514,7 @@ object YoutubeHelper {
                 }
             }
         } else {
-            // For other qualities (Auto, Low, Medium), use YouTube first and fall back to JioSaavn
+            // Medium parses YouTube only; Auto & Low use YouTube first with JioSaavn fallback.
             val (ytUri, _, _) = try {
                 getSongUrlFromYoutube(
                     context = context,
@@ -523,6 +525,7 @@ object YoutubeHelper {
                     explicitQuality = targetQuality
                 )
             } catch (e: Exception) {
+                if (targetQuality == StreamingAudioQuality.MEDIUM) throw e
                 val preferKbps = if (targetQuality == StreamingAudioQuality.LOW) 96 else 160
                 val fallback = JioSaavnHelper.getFallbackStreamUrl(
                     youtubeId = videoId,
@@ -593,8 +596,7 @@ object YoutubeHelper {
                 )
             }
         } else {
-            // When any other quality (Auto, Low, Medium) is selected, search YouTube first,
-            // and fall back to JioSaavn only if YouTube fails.
+            // Medium parses YouTube only; Auto & Low use YouTube first and fall back to JioSaavn.
             try {
                 getSongUrlFromYoutube(
                     context = context,
@@ -604,6 +606,7 @@ object YoutubeHelper {
                     explicitQuality = activeQuality
                 )
             } catch (e: Exception) {
+                if (activeQuality == StreamingAudioQuality.MEDIUM) throw e
                 val preferKbps = if (activeQuality == StreamingAudioQuality.LOW) 96 else 160
                 val fallback = JioSaavnHelper.getFallbackStreamUrl(
                     youtubeId = videoId,

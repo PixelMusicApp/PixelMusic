@@ -56,7 +56,14 @@ class PixelAddonClient @Inject constructor(
         private const val STREAM_CACHE_TTL_MS = 30 * 60 * 1000L
         private const val FAILED_COOLDOWN_MS = 10 * 60 * 1000L
         private const val PLAYBACK_RESOLUTION_BUDGET_MS = 12_000L
+        private const val PER_SOURCE_TIMEOUT_MS = 5_500L
+        private const val CIRCUIT_BREAKER_THRESHOLD = 3
+        private const val CIRCUIT_BREAKER_COOLDOWN_MS = 5 * 60 * 1000L
         private const val MONOCHROME_PLAYBACK_SESSION_WAIT_MS = 3_500L
+        private val LOSSLESS_TIER_QUALITY_VALUES = setOf(
+            "hi_res_lossless", "hires_lossless", "hi_res", "hires",
+            "lossless", "flac", "max"
+        )
         private val ENCRYPTION_FIELD_NAMES = listOf(
             "encryption", "encryptionType", "encryptionKey", "contentKey",
             "decryptionKey", "cencKey", "key", "keyId", "cipher", "iv",
@@ -103,6 +110,11 @@ class PixelAddonClient @Inject constructor(
     private data class CachedStreamEntry(
         val result: AddonStreamResult,
         val cachedAtMs: Long
+    )
+
+    private data class SourceCircuitState(
+        val consecutiveFailures: Int = 0,
+        val openUntilMs: Long = 0L
     )
 
     private data class FlacStreamInfo(
@@ -164,6 +176,86 @@ class PixelAddonClient @Inject constructor(
     private val activeHeadersByUri = ConcurrentHashMap<String, Map<String, String>>()
     private val activeAddonUris = ConcurrentHashMap.newKeySet<String>()
     private val failedTrackCooldown = ConcurrentHashMap<String, Long>()
+    private val sourceCircuitStates = ConcurrentHashMap<String, SourceCircuitState>()
+    @Volatile
+    private var preferMonochromeTracksEndpointFirst: Boolean = false
+
+    private val providers: List<AudioSourceProvider> by lazy {
+        listOf(
+            object : AudioSourceProvider {
+                override fun supports(source: AddonSource): Boolean = source.id == MONOCHROME_SOURCE_ID
+                override suspend fun searchTracks(source: AddonSource, query: String): List<AddonSearchTrack>? =
+                    searchMonochromeTracks(source, query)
+                override suspend fun fetchStream(source: AddonSource, youtubeId: String, trackId: String): AddonStreamResult? =
+                    fetchMonochromeStream(source, trackId)
+                override suspend fun healthCheck(source: AddonSource): SourceHealthResult =
+                    checkMonochromeHealth(source)
+            },
+            object : AudioSourceProvider {
+                override fun supports(source: AddonSource): Boolean = true
+                override suspend fun searchTracks(source: AddonSource, query: String): List<AddonSearchTrack>? =
+                    searchGenericAddonTracks(source, query)
+                override suspend fun fetchStream(source: AddonSource, youtubeId: String, trackId: String): AddonStreamResult? =
+                    fetchGenericAddonStream(source, youtubeId, trackId)
+                override suspend fun healthCheck(source: AddonSource): SourceHealthResult =
+                    checkGenericAddonHealth(source)
+            }
+        )
+    }
+
+    private fun providerFor(source: AddonSource): AudioSourceProvider =
+        providers.first { it.supports(source) }
+
+    private fun isCircuitOpen(storageKey: String): Boolean {
+        val state = sourceCircuitStates[storageKey] ?: return false
+        if (state.openUntilMs <= 0L) return false
+        if (System.currentTimeMillis() >= state.openUntilMs) {
+            sourceCircuitStates.remove(storageKey)
+            return false
+        }
+        return true
+    }
+
+    private fun recordSourceSuccess(storageKey: String) {
+        sourceCircuitStates.remove(storageKey)
+    }
+
+    private fun recordSourceFailure(storageKey: String) {
+        sourceCircuitStates.compute(storageKey) { _, prev ->
+            val count = (prev?.consecutiveFailures ?: 0) + 1
+            if (count >= CIRCUIT_BREAKER_THRESHOLD) {
+                SourceCircuitState(
+                    consecutiveFailures = count,
+                    openUntilMs = System.currentTimeMillis() + CIRCUIT_BREAKER_COOLDOWN_MS
+                )
+            } else {
+                SourceCircuitState(consecutiveFailures = count, openUntilMs = 0L)
+            }
+        }
+    }
+
+    fun resetCircuitBreaker(storageKey: String) {
+        sourceCircuitStates.remove(storageKey)
+    }
+
+    fun clearMatchCacheForSource(storageKey: String) {
+        matchStore.removeMatchesForSource(storageKey)
+        clearCaches()
+    }
+
+    suspend fun testSource(source: AddonSource): SourceHealthResult = withContext(Dispatchers.IO) {
+        val result = runCatching { providerFor(source).healthCheck(source) }.getOrElse { err ->
+            SourceHealthResult(
+                ok = false,
+                latencyMs = 0L,
+                message = err.message?.takeIf { it.isNotBlank() } ?: "Health check failed"
+            )
+        }
+        if (result.ok) {
+            resetCircuitBreaker(source.storageKey)
+        }
+        result
+    }
 
     fun normalizeRootUrl(raw: String): String? {
         val trimmed = raw.trim()
@@ -245,7 +337,9 @@ class PixelAddonClient @Inject constructor(
     suspend fun resolveStreamForTrack(
         youtubeId: String,
         title: String,
-        artist: String
+        artist: String,
+        durationSec: Int? = null,
+        album: String? = null
     ): AddonStreamResult? = withContext(Dispatchers.IO) {
         val enabledSources = sourcesStore.getEnabledSources()
         // Add-on roots may contain private per-user bearer tokens. Never log full URLs.
@@ -290,18 +384,40 @@ class PixelAddonClient @Inject constructor(
 
         withTimeoutOrNull(PLAYBACK_RESOLUTION_BUDGET_MS) {
             for (source in enabledSources) {
-                val result = runCatching {
-                    resolveFromSource(source, cleanId, searchQuery, cleanTitle, cleanArtist)
-                }.onFailure { err ->
-                    // Exception messages can contain the private addon URL or signed media URL.
-                    Timber.tag(TAG).w(
-                        "Add-on %s resolution failed (%s); continuing fallback",
-                        source.name,
-                        err.javaClass.simpleName
-                    )
-                }.getOrNull()
+                if (isCircuitOpen(source.storageKey)) {
+                    Timber.tag(TAG).d("Skipping add-on %s: circuit breaker open", source.name)
+                    continue
+                }
+                val perSourceTimeout = if (enabledSources.size > 1) PER_SOURCE_TIMEOUT_MS else PLAYBACK_RESOLUTION_BUDGET_MS
+                var timedOut = false
+                var threw = false
+                val result = withTimeoutOrNull(perSourceTimeout) {
+                    runCatching {
+                        resolveFromSource(
+                            source = source,
+                            youtubeId = cleanId,
+                            searchQuery = searchQuery,
+                            cleanTitle = cleanTitle,
+                            cleanArtist = cleanArtist,
+                            targetDurationSec = durationSec,
+                            targetAlbum = album
+                        )
+                    }.onFailure { err ->
+                        threw = true
+                        // Exception messages can contain the private addon URL or signed media URL.
+                        Timber.tag(TAG).w(
+                            "Add-on %s resolution failed (%s); continuing fallback",
+                            source.name,
+                            err.javaClass.simpleName
+                        )
+                    }.getOrNull()
+                }
+                if (result == null && !threw) {
+                    timedOut = true
+                }
 
                 if (result != null) {
+                    recordSourceSuccess(source.storageKey)
                     Timber.tag(TAG).i(
                         "Lossless resolved: source=%s format=%s host=%s",
                         result.sourceName,
@@ -311,6 +427,11 @@ class PixelAddonClient @Inject constructor(
                     streamCache.put(cleanId, CachedStreamEntry(result, System.currentTimeMillis()))
                     registerActiveMetadata(cleanId, result)
                     return@withTimeoutOrNull result
+                } else if (threw) {
+                    recordSourceFailure(source.storageKey)
+                } else if (timedOut) {
+                    // Only count network/provider failures or timeouts, not valid catalog misses.
+                    Timber.tag(TAG).d("Add-on %s returned no stream within %dms", source.name, perSourceTimeout)
                 }
             }
             Timber.tag(TAG).w("Lossless resolution failed for title=%s across %d enabled source(s)", title, enabledSources.size)
@@ -323,7 +444,9 @@ class PixelAddonClient @Inject constructor(
         youtubeId: String,
         searchQuery: String,
         cleanTitle: String,
-        cleanArtist: String
+        cleanArtist: String,
+        targetDurationSec: Int? = null,
+        targetAlbum: String? = null
     ): AddonStreamResult? {
         val now = System.currentTimeMillis()
         when (val stored = matchStore.getMatch(source.storageKey, youtubeId)) {
@@ -355,7 +478,9 @@ class PixelAddonClient @Inject constructor(
                     return merged
                 }
                 if (searchQuery.isBlank()) return null
-                return searchAndFetchFromSource(source, youtubeId, searchQuery, cleanTitle, cleanArtist)
+                return searchAndFetchFromSource(
+                    source, youtubeId, searchQuery, cleanTitle, cleanArtist, targetDurationSec, targetAlbum
+                )
             }
 
             is AddonMatchRecord.NoMatch -> {
@@ -363,12 +488,16 @@ class PixelAddonClient @Inject constructor(
                     return null
                 }
                 if (searchQuery.isBlank()) return null
-                return searchAndFetchFromSource(source, youtubeId, searchQuery, cleanTitle, cleanArtist)
+                return searchAndFetchFromSource(
+                    source, youtubeId, searchQuery, cleanTitle, cleanArtist, targetDurationSec, targetAlbum
+                )
             }
 
             null -> {
                 if (searchQuery.isBlank()) return null
-                return searchAndFetchFromSource(source, youtubeId, searchQuery, cleanTitle, cleanArtist)
+                return searchAndFetchFromSource(
+                    source, youtubeId, searchQuery, cleanTitle, cleanArtist, targetDurationSec, targetAlbum
+                )
             }
         }
     }
@@ -378,7 +507,9 @@ class PixelAddonClient @Inject constructor(
         youtubeId: String,
         searchQuery: String,
         cleanTitle: String,
-        cleanArtist: String
+        cleanArtist: String,
+        targetDurationSec: Int? = null,
+        targetAlbum: String? = null
     ): AddonStreamResult? {
         var candidates = searchTracks(source, searchQuery) ?: return null
         if (candidates.isEmpty() && cleanTitle.isNotBlank() && !cleanTitle.equals(searchQuery, ignoreCase = true)) {
@@ -389,7 +520,7 @@ class PixelAddonClient @Inject constructor(
             return null
         }
 
-        val bestMatch = findBestMatch(cleanTitle, cleanArtist, candidates)
+        val bestMatch = findBestMatch(cleanTitle, cleanArtist, candidates, targetDurationSec, targetAlbum)
         if (bestMatch == null) {
             matchStore.saveNoMatch(source.storageKey, youtubeId)
             return null
@@ -434,13 +565,24 @@ class PixelAddonClient @Inject constructor(
         return streamResult
     }
 
-    private fun searchTracks(source: AddonSource, query: String): List<AddonSearchTrack>? {
-        if (source.id == MONOCHROME_SOURCE_ID) return searchMonochromeTracks(source, query)
+    private fun effectiveLosslessQualityParam(source: AddonSource): String {
+        val configured = source.defaultSettings["quality"]?.trim()
+        return if (!configured.isNullOrBlank() && configured.lowercase(Locale.US) in LOSSLESS_TIER_QUALITY_VALUES) {
+            configured
+        } else {
+            "lossless"
+        }
+    }
+
+    private suspend fun searchTracks(source: AddonSource, query: String): List<AddonSearchTrack>? =
+        providerFor(source).searchTracks(source, query)
+
+    private fun searchGenericAddonTracks(source: AddonSource, query: String): List<AddonSearchTrack>? {
         val params = LinkedHashMap<String, String>(source.defaultSettings).apply {
             put("q", query)
-            // This resolver is entered only for PixelMusic's Lossless quality.
-            // Do not let an add-on's saved tier setting silently downgrade this request.
-            put("quality", "lossless")
+            // Preserve Hi-Res / 24-bit quality if declared in manifest, while preventing
+            // non-lossless defaults from silently downgrading PixelMusic's Lossless tier.
+            put("quality", effectiveLosslessQualityParam(source))
             // Atmos is opt-in and is never requested by the stereo Lossless route.
             put("atmos", "none")
         }
@@ -645,12 +787,62 @@ class PixelAddonClient @Inject constructor(
         source: AddonSource,
         youtubeId: String,
         trackId: String
+    ): AddonStreamResult? = providerFor(source).fetchStream(source, youtubeId, trackId)
+
+    private fun checkMonochromeHealth(source: AddonSource): SourceHealthResult {
+        val start = System.currentTimeMillis()
+        val searchUrl = buildEndpointUrl(
+            rootUrl = source.rootUrl,
+            extraPathSegments = listOf("search", "tracks"),
+            queryParams = mapOf("q" to "test", "limit" to "1")
+        )
+        val request = Request.Builder()
+            .url(searchUrl)
+            .header("Accept", "application/json")
+            .header("Origin", "https://monochrome.st")
+            .header("Referer", "https://monochrome.st/")
+            .header("User-Agent", monochromeSessionManager.effectiveUserAgent)
+            .get()
+            .build()
+        return testHttpClient.newCall(request).execute().use { response ->
+            val latency = System.currentTimeMillis() - start
+            if (response.isSuccessful) {
+                val sessionNote = if (monochromeSessionManager.hasFreshSession()) "session active" else "catalog OK"
+                SourceHealthResult(ok = true, latencyMs = latency, message = "OK • ${latency}ms ($sessionNote)")
+            } else {
+                SourceHealthResult(ok = false, latencyMs = latency, message = "HTTP ${response.code}")
+            }
+        }
+    }
+
+    private fun checkGenericAddonHealth(source: AddonSource): SourceHealthResult {
+        val start = System.currentTimeMillis()
+        val manifestUrl = buildEndpointUrl(source.rootUrl, listOf("manifest.json"))
+        val request = Request.Builder()
+            .url(manifestUrl)
+            .header("Accept", "application/json")
+            .header("User-Agent", userAgentFor(source.rootUrl, source.id))
+            .get()
+            .build()
+        return testHttpClient.newCall(request).execute().use { response ->
+            val latency = System.currentTimeMillis() - start
+            if (response.isSuccessful) {
+                SourceHealthResult(ok = true, latencyMs = latency, message = "OK • ${latency}ms")
+            } else {
+                SourceHealthResult(ok = false, latencyMs = latency, message = "HTTP ${response.code}")
+            }
+        }
+    }
+
+    private suspend fun fetchGenericAddonStream(
+        source: AddonSource,
+        youtubeId: String,
+        trackId: String
     ): AddonStreamResult? {
-        if (source.id == MONOCHROME_SOURCE_ID) return fetchMonochromeStream(source, trackId)
         val params = LinkedHashMap<String, String>(source.defaultSettings).apply {
             // Playback reached this method only after Lossless was selected.
-            // Always request the actual tier selected in PixelMusic.
-            put("quality", "lossless")
+            // Preserve Hi-Res / 24-bit if declared, otherwise enforce lossless.
+            put("quality", effectiveLosslessQualityParam(source))
             put("atmos", "none")
         }
         val streamUrl = buildEndpointUrl(
@@ -705,19 +897,25 @@ class PixelAddonClient @Inject constructor(
         var renewed = false
 
         while (true) {
-            val candidateUrls = buildList {
-                val listenParams = linkedMapOf("q" to "lossless").apply {
-                    if (session.isNotBlank()) put("s", session)
-                }
-                add(buildEndpointUrl(MONOCHROME_API_ROOT, listOf("listen", trackId), listenParams))
-                val trackParams = if (session.isNotBlank()) mapOf("s" to session) else emptyMap()
-                add(buildEndpointUrl(source.rootUrl, listOf("track", trackId), trackParams))
+            val listenParams = linkedMapOf("q" to "lossless").apply {
+                if (session.isNotBlank()) put("s", session)
+            }
+            val listenUrl = buildEndpointUrl(MONOCHROME_API_ROOT, listOf("listen", trackId), listenParams)
+            val trackParams = if (session.isNotBlank()) mapOf("s" to session) else emptyMap()
+            val trackUrl = buildEndpointUrl(source.rootUrl, listOf("track", trackId), trackParams)
+
+            // Adaptive endpoint ordering: try whichever Monochrome host succeeded most recently first.
+            val candidateUrls = if (preferMonochromeTracksEndpointFirst) {
+                listOf(trackUrl to true, listenUrl to false)
+            } else {
+                listOf(listenUrl to false, trackUrl to true)
             }
 
             var gotUnauthorized = false
-            for (streamUrl in candidateUrls) {
+            for ((streamUrl, isTracksEndpoint) in candidateUrls) {
                 when (val probe = probeMonochromeFlac(streamUrl, headers)) {
                     is FlacProbeResult.Success -> {
+                        preferMonochromeTracksEndpointFirst = isTracksEndpoint
                         return AddonStreamResult(
                             playableUri = streamUrl,
                             mimeType = MimeTypes.AUDIO_FLAC,
@@ -1197,6 +1395,7 @@ class PixelAddonClient @Inject constructor(
         activeHeadersByUri.clear()
         activeAddonUris.clear()
         failedTrackCooldown.clear()
+        sourceCircuitStates.clear()
     }
 
     fun invalidateAndMarkFailed(youtubeId: String) {
@@ -1228,11 +1427,16 @@ class PixelAddonClient @Inject constructor(
     internal fun findBestMatch(
         targetTitle: String,
         targetArtist: String,
-        candidates: List<AddonSearchTrack>
+        candidates: List<AddonSearchTrack>,
+        targetDurationSec: Int? = null,
+        targetAlbum: String? = null
     ): AddonSearchTrack? {
         val normTargetTitle = normalizeText(targetTitle)
         if (normTargetTitle.isBlank()) return null
         val normTargetArtist = normalizeText(targetArtist)
+        val normTargetAlbum = targetAlbum?.takeIf { it.isNotBlank() && !it.equals("YouTube Music", ignoreCase = true) }
+            ?.let(::normalizeText)
+            ?.takeIf { it.length >= 2 }
         val targetArtistTokens = splitArtistTokens(targetArtist)
         val targetVersionMarkers = VERSION_MARKERS.filter { normTargetTitle.contains(it) }.toSet()
 
@@ -1280,7 +1484,30 @@ class PixelAddonClient @Inject constructor(
                 }
             }
 
-            val totalScore = titleScore + artistScore
+            val durationScore = if (targetDurationSec != null && targetDurationSec > 10 &&
+                candidate.durationSec != null && candidate.durationSec > 10
+            ) {
+                val diff = kotlin.math.abs(targetDurationSec - candidate.durationSec)
+                when {
+                    diff <= 3 -> 25
+                    diff <= 8 -> 10
+                    diff > 20 -> -45
+                    else -> 0
+                }
+            } else {
+                0
+            }
+
+            val albumScore = if (normTargetAlbum != null && !candidate.album.isNullOrBlank()) {
+                val normCandAlbum = normalizeText(candidate.album)
+                if (normCandAlbum.isNotBlank() && (normCandAlbum == normTargetAlbum ||
+                        normCandAlbum.contains(normTargetAlbum) || normTargetAlbum.contains(normCandAlbum))
+                ) 15 else 0
+            } else {
+                0
+            }
+
+            val totalScore = titleScore + artistScore + durationScore + albumScore
             if (totalScore >= 85 && totalScore > bestScore) {
                 bestScore = totalScore
                 bestCandidate = candidate
