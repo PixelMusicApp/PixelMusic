@@ -120,6 +120,26 @@ class AddonSourcesStore @Inject constructor(
     }
 
     @Synchronized
+    fun moveSourceUp(storageKey: String) {
+        val current = _sourcesFlow.value.toMutableList()
+        val index = current.indexOfFirst { it.storageKey == storageKey }
+        if (index <= 0) return
+        val item = current.removeAt(index)
+        current.add(index - 1, item)
+        persistSources(current)
+    }
+
+    @Synchronized
+    fun moveSourceDown(storageKey: String) {
+        val current = _sourcesFlow.value.toMutableList()
+        val index = current.indexOfFirst { it.storageKey == storageKey }
+        if (index < 0 || index >= current.lastIndex) return
+        val item = current.removeAt(index)
+        current.add(index + 1, item)
+        persistSources(current)
+    }
+
+    @Synchronized
     fun removeSource(storageKey: String) {
         if (storageKey == BUILTIN_MONOCHROME_STORAGE_KEY) return
         val updated = _sourcesFlow.value.filterNot { it.storageKey == storageKey }
@@ -206,10 +226,18 @@ class AddonSourcesStore @Inject constructor(
                 }
             }
         }.getOrDefault(emptyList())
-        val builtInEnabled = saved.firstOrNull { it.storageKey == BUILTIN_MONOCHROME_STORAGE_KEY }?.enabled ?: true
+        val hasSavedBuiltIn = saved.any { it.storageKey == BUILTIN_MONOCHROME_STORAGE_KEY }
         return buildList {
-            add(createBuiltInMonochromeSource(builtInEnabled))
-            addAll(saved.filterNot { it.storageKey == BUILTIN_MONOCHROME_STORAGE_KEY })
+            if (!hasSavedBuiltIn) {
+                add(createBuiltInMonochromeSource(enabled = true))
+            }
+            for (item in saved) {
+                if (item.storageKey == BUILTIN_MONOCHROME_STORAGE_KEY) {
+                    add(createBuiltInMonochromeSource(enabled = item.enabled))
+                } else {
+                    add(item)
+                }
+            }
         }
     }
 }

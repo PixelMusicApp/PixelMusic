@@ -485,6 +485,9 @@ class YtmEditionHooks @Inject constructor(
         mediaItem: MediaItem?,
         durationMs: Long
     ) {
+        if (isPlaying && isLosslessStreamingActive()) {
+            pixelAddonClient.prewarmMonochromeSessionIfNeeded()
+        }
         if (!pixelJamManager.isActive()) {
             scrobbleManager?.onPlayerStateChanged(isPlaying, mediaItem, durationMs)
             handleYoutubeWatchtimeStateChange(isPlaying, mediaItem, durationMs)
@@ -727,7 +730,9 @@ class YtmEditionHooks @Inject constructor(
         youtubeId: String,
         title: String,
         artist: String,
-        allowLocal: Boolean
+        allowLocal: Boolean,
+        durationMs: Long,
+        album: String
     ): String? = withContext(Dispatchers.IO) {
         runCatching {
             if (allowLocal) {
@@ -742,8 +747,15 @@ class YtmEditionHooks @Inject constructor(
                 val activeQuality = YoutubeHelper.getActiveStreamingQuality(context)
                 Timber.tag("YtmEditionHooks").i("Lossless route: addonEnabled=%s quality=%s title=%s", addonEnabledNow, activeQuality, title)
                 if (activeQuality == com.saurav.pixelmusic.data.preferences.StreamingAudioQuality.LOSSLESS) {
+                    val durationSec = (durationMs / 1000L).toInt().takeIf { it > 0 }
                     val addonStream = runCatching {
-                        pixelAddonClient.resolveStreamForTrack(youtubeId, title, artist)
+                        pixelAddonClient.resolveStreamForTrack(
+                            youtubeId = youtubeId,
+                            title = title,
+                            artist = artist,
+                            durationSec = durationSec,
+                            album = album.takeIf { it.isNotBlank() }
+                        )
                     }.onFailure {
                         // Keep the cause class for diagnostics without leaking provider URLs.
                         Timber.tag("YtmEditionHooks").w(
@@ -2623,9 +2635,20 @@ class YtmEditionHooks @Inject constructor(
         val ytId = song.youtubeId ?: mediaId.removePrefix("youtube_")
         if (ytId.isBlank()) return null
         invalidateYoutubeStreamCache(ytId)
-        val saavn = resolveJioSaavnFallbackUrl(ytId, song.title, song.artist, song.duration)
-        if (!saavn.isNullOrBlank()) return saavn
-        return resolveYoutubePlayerUrl(context, ytId, song.title, song.artist, allowLocal = false)
+        val activeQuality = YoutubeHelper.getActiveStreamingQuality(context)
+        if (activeQuality != com.saurav.pixelmusic.data.preferences.StreamingAudioQuality.MEDIUM) {
+            val saavn = resolveJioSaavnFallbackUrl(ytId, song.title, song.artist, song.duration)
+            if (!saavn.isNullOrBlank()) return saavn
+        }
+        return resolveYoutubePlayerUrl(
+            context = context,
+            youtubeId = ytId,
+            title = song.title,
+            artist = song.artist,
+            allowLocal = false,
+            durationMs = song.duration,
+            album = song.album
+        )
     }
 
     override suspend fun markYoutubeSongDownloaded(context: Context, videoId: String) {

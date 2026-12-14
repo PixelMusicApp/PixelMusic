@@ -160,7 +160,9 @@ interface EditionHooks {
         youtubeId: String,
         title: String,
         artist: String,
-        allowLocal: Boolean = true
+        allowLocal: Boolean = true,
+        durationMs: Long = 0L,
+        album: String = ""
     ): String?
 
     suspend fun resolveJioSaavnFallbackUrl(

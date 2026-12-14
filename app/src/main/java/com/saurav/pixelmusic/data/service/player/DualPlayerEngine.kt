@@ -395,7 +395,9 @@ class DualPlayerEngine @Inject constructor(
                                     0L
                                 ) ?: 0L
 
-                                val freshUri = if (retryCount >= 1 && !resolvedTitle.isNullOrBlank()) {
+                                val allowSaavnFallback = activeStreamingQuality !=
+                                    com.saurav.pixelmusic.data.preferences.StreamingAudioQuality.MEDIUM
+                                val freshUri = if (retryCount >= 1 && allowSaavnFallback && !resolvedTitle.isNullOrBlank()) {
                                     val jioUrl = runCatching {
                                         editionHooks.resolveJioSaavnFallbackUrl(
                                             youtubeId = cleanYtId,
@@ -714,6 +716,7 @@ class DualPlayerEngine @Inject constructor(
                 connectivityStateHolder.isMeteredNetwork,
                 userPreferencesRepository.addonSourcesEnabledFlow
             ) { wifi, mobile, forceHigh, isMetered, addonEnabled ->
+                activeStreamingQuality = if (isMetered) mobile else wifi
                 listOf(wifi, mobile, forceHigh, isMetered, addonEnabled)
             }
                 .collect {
@@ -1406,6 +1409,8 @@ private val inFlightResolutions = java.util.concurrent.ConcurrentHashMap<String,
             var youtubeId = uriString.substringAfter("youtube://").removePrefix("youtube_")
             var title = hintTitle.orEmpty()
             var artist = hintArtist.orEmpty()
+            var durationMs = 0L
+            var album = ""
 
             val longId = youtubeId.toLongOrNull()
             if (longId != null) {
@@ -1417,24 +1422,28 @@ private val inFlightResolutions = java.util.concurrent.ConcurrentHashMap<String,
                         }
                         if (title.isBlank()) title = dbSong.title
                         if (artist.isBlank()) artist = dbSong.artistName
+                        if (durationMs <= 0L) durationMs = dbSong.duration
+                        if (album.isBlank()) album = dbSong.albumName
                     }
                 } catch (e: Exception) {
                     Timber.tag("DualPlayerEngine").w(e, "Failed to resolve DB song for $longId")
                 }
             }
 
-            if (title.isBlank() && youtubeId.isNotBlank() && !youtubeId.startsWith("-15")) {
+            if ((title.isBlank() || durationMs <= 0L) && youtubeId.isNotBlank() && !youtubeId.startsWith("-15")) {
                 val expectedLongId = -(15_000_000_000_000L + kotlin.math.abs(youtubeId.hashCode().toLong()))
                 try {
                     val dbSong = musicDaoLazy.get().getSongByIdOnce(expectedLongId)
                     if (dbSong != null) {
                         if (title.isBlank()) title = dbSong.title
                         if (artist.isBlank()) artist = dbSong.artistName
+                        if (durationMs <= 0L) durationMs = dbSong.duration
+                        if (album.isBlank()) album = dbSong.albumName
                     }
                 } catch (_: Exception) {}
             }
 
-            if (title.isBlank() && youtubeId.isNotBlank()) {
+            if ((title.isBlank() || durationMs <= 0L || album.isBlank()) && youtubeId.isNotBlank()) {
                 val matchingItem = queueSnapshot.firstOrNull { item ->
                     item.mediaId.removePrefix("youtube_") == youtubeId ||
                         item.localConfiguration?.uri?.toString()?.endsWith(youtubeId) == true
@@ -1442,6 +1451,13 @@ private val inFlightResolutions = java.util.concurrent.ConcurrentHashMap<String,
                 if (matchingItem != null) {
                     if (title.isBlank()) title = matchingItem.mediaMetadata.title?.toString().orEmpty()
                     if (artist.isBlank()) artist = matchingItem.mediaMetadata.artist?.toString().orEmpty()
+                    if (album.isBlank()) album = matchingItem.mediaMetadata.albumTitle?.toString().orEmpty()
+                    if (durationMs <= 0L) {
+                        durationMs = matchingItem.mediaMetadata.extras?.getLong(
+                            com.saurav.pixelmusic.utils.MediaItemBuilder.EXTERNAL_EXTRA_DURATION,
+                            0L
+                        ) ?: 0L
+                    }
                 }
             }
 
@@ -1455,7 +1471,9 @@ private val inFlightResolutions = java.util.concurrent.ConcurrentHashMap<String,
                 youtubeId = youtubeId,
                 title = title,
                 artist = artist,
-                allowLocal = true
+                allowLocal = true,
+                durationMs = durationMs,
+                album = album
             ) ?: return@withContext null
 
             if (path.startsWith("file://", ignoreCase = true)) {

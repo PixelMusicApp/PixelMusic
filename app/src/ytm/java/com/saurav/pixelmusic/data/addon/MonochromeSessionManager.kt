@@ -48,6 +48,7 @@ sealed interface MonochromeSessionState {
     data object Verifying : MonochromeSessionState
     data class Active(val expiresEpochSec: Long) : MonochromeSessionState
     data object NeedsVerification : MonochromeSessionState
+    data class NetworkError(val message: String) : MonochromeSessionState
     data class Failed(val message: String) : MonochromeSessionState
 }
 
@@ -90,6 +91,7 @@ class MonochromeSessionManager @Inject constructor(
         private const val RENEW_MARGIN_SECS = 30L * 60L
         private const val SILENT_CHALLENGE_TIMEOUT_MS = 20_000L
         private const val SILENT_FAILURE_COOLDOWN_MS = 60_000L
+        private const val NETWORK_ERROR_COOLDOWN_MS = 15_000L
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
 
         fun createParentHostResponse(): WebResourceResponse {
@@ -166,6 +168,7 @@ class MonochromeSessionManager @Inject constructor(
     private sealed interface ChallengeOutcome {
         data class Token(val value: String) : ChallengeOutcome
         data object InteractiveRequired : ChallengeOutcome
+        data class NetworkError(val reason: String) : ChallengeOutcome
         data class Error(val reason: String) : ChallengeOutcome
     }
 
@@ -291,16 +294,28 @@ class MonochromeSessionManager @Inject constructor(
                     Log.w(TAG, "Monochrome Turnstile requires interactive verification")
                     null
                 }
+                is ChallengeOutcome.NetworkError -> {
+                    silentBlockedUntilMs = System.currentTimeMillis() + NETWORK_ERROR_COOLDOWN_MS
+                    _sessionState.value = MonochromeSessionState.NetworkError(outcome.reason)
+                    Log.w(TAG, "Monochrome silent verification network error: ${outcome.reason}")
+                    null
+                }
                 is ChallengeOutcome.Error -> {
                     silentBlockedUntilMs = System.currentTimeMillis() + SILENT_FAILURE_COOLDOWN_MS
-                    _sessionState.value = MonochromeSessionState.NeedsVerification
+                    _sessionState.value = MonochromeSessionState.Failed(outcome.reason)
                     Log.w(TAG, "Monochrome silent verification failed: ${outcome.reason}")
                     null
                 }
             }
         } catch (t: Throwable) {
-            silentBlockedUntilMs = System.currentTimeMillis() + SILENT_FAILURE_COOLDOWN_MS
-            _sessionState.value = MonochromeSessionState.Failed(t.message ?: "Verification failed")
+            val isIo = t is java.io.IOException
+            silentBlockedUntilMs = System.currentTimeMillis() +
+                if (isIo) NETWORK_ERROR_COOLDOWN_MS else SILENT_FAILURE_COOLDOWN_MS
+            _sessionState.value = if (isIo) {
+                MonochromeSessionState.NetworkError(t.message ?: "Network error")
+            } else {
+                MonochromeSessionState.Failed(t.message ?: "Verification failed")
+            }
             Log.w(TAG, "Monochrome silent session renewal threw", t)
             null
         }
@@ -461,7 +476,7 @@ class MonochromeSessionManager @Inject constructor(
                         ) {
                             Log.w(TAG, "WebView error for ${request?.url}: ${error?.description}")
                             if (request?.isForMainFrame == true) {
-                                finish(ChallengeOutcome.Error("Challenge page error: ${error?.description}"))
+                                finish(ChallengeOutcome.NetworkError("Network error: ${error?.description}"))
                             }
                         }
 
@@ -477,7 +492,7 @@ class MonochromeSessionManager @Inject constructor(
                     created.loadUrl(PARENT_HOST_URL)
                 }
             }
-        } ?: ChallengeOutcome.Error("Timed out")
+        } ?: ChallengeOutcome.NetworkError("Timed out")
     }
 
     private fun destroyWebViewSafely(webView: WebView) {
