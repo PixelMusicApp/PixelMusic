@@ -432,7 +432,8 @@ class MainActivity : ComponentActivity() {
                     ) {
                         val shouldSkipSplash = remember {
                     val action = intent?.action
-                    isBenchmarkMode ||
+                    Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE ||
+                        isBenchmarkMode ||
                         action == Intent.ACTION_VIEW ||
                         action == Intent.ACTION_SEND ||
                         action == MainActivityIntentContract.ACTION_SHUFFLE_ALL ||
@@ -447,9 +448,8 @@ class MainActivity : ComponentActivity() {
                 var showSplashScreen by remember {
                     mutableStateOf(!shouldSkipSplash).also {
                         com.saurav.pixelmusic.presentation.screens.SplashTransitionState.isSplashActive = it.value
-                        if (it.value) {
-                            com.saurav.pixelmusic.presentation.screens.SplashTransitionState.exitProgress = 0f
-                        }
+                        com.saurav.pixelmusic.presentation.screens.SplashTransitionState.exitProgress =
+                            if (it.value) 0f else 1f
                     }
                 }
 
