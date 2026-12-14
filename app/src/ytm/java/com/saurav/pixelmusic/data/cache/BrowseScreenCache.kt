@@ -47,11 +47,21 @@ object BrowseScreenCache {
     @Volatile
     private var podcastsMemory: YouTube.PodcastsPage? = null
     private val chartsMemory = ConcurrentHashMap<String, ChartsPage>()
-    @Volatile
-    private var newReleasesMemory: List<AlbumItem>? = null
-    @Volatile
-    private var moodsAndGenresMemory: List<YouTube.MoodsAndGenresSection>? = null
+    private val newReleasesMemory = ConcurrentHashMap<String, List<AlbumItem>>()
+    private val moodsAndGenresMemory = ConcurrentHashMap<String, List<YouTube.MoodsAndGenresSection>>()
     private val moodDetailMemory = ConcurrentHashMap<String, List<MoodSectionData>>()
+
+    private fun regionAuthKey(): String {
+        val gl = YouTube.locale.gl?.uppercase(Locale.US)?.takeIf { it.isNotBlank() } ?: "AUTO"
+        val auth = if (YouTube.hasLoginCookie()) "auth" else "anon"
+        return "v3_${gl}_${auth}"
+    }
+
+    fun clearRegionMemory() {
+        newReleasesMemory.clear()
+        moodsAndGenresMemory.clear()
+        moodDetailMemory.clear()
+    }
 
     private fun cacheFile(context: Context, key: String): File {
         val dir = File(context.cacheDir, CACHE_DIR_NAME)
@@ -128,17 +138,20 @@ object BrowseScreenCache {
 
     // ---- New Releases ----
 
-    fun peekNewReleases(): List<AlbumItem>? = newReleasesMemory
+    private fun newReleasesKey(): String = "new_releases_${regionAuthKey()}"
+
+    fun peekNewReleases(): List<AlbumItem>? = newReleasesMemory[newReleasesKey()]
 
     suspend fun getNewReleases(context: Context): List<AlbumItem>? {
-        newReleasesMemory?.let { return it }
+        val key = newReleasesKey()
+        newReleasesMemory[key]?.let { return it }
         return withContext(Dispatchers.IO) {
             try {
-                val file = cacheFile(context, "new_releases")
+                val file = cacheFile(context, key)
                 if (!file.exists()) return@withContext null
                 val type = object : TypeToken<List<AlbumItem>>() {}.type
                 val list: List<AlbumItem>? = gson.fromJson(file.readText(), type)
-                list?.takeIf { it.isNotEmpty() }?.also { newReleasesMemory = it }
+                list?.takeIf { it.isNotEmpty() }?.also { newReleasesMemory[key] = it }
             } catch (e: Exception) {
                 Timber.w(e, "Failed to read new releases cache")
                 null
@@ -147,10 +160,11 @@ object BrowseScreenCache {
     }
 
     suspend fun putNewReleases(context: Context, albums: List<AlbumItem>) {
-        newReleasesMemory = albums
+        val key = newReleasesKey()
+        newReleasesMemory[key] = albums
         withContext(Dispatchers.IO) {
             try {
-                cacheFile(context, "new_releases").writeText(gson.toJson(albums))
+                cacheFile(context, key).writeText(gson.toJson(albums))
             } catch (e: Exception) {
                 Timber.w(e, "Failed to write new releases cache")
             }
@@ -159,17 +173,20 @@ object BrowseScreenCache {
 
     // ---- Moods & Genres ----
 
-    fun peekMoodsAndGenres(): List<YouTube.MoodsAndGenresSection>? = moodsAndGenresMemory
+    private fun moodsAndGenresKey(): String = "moods_and_genres_${regionAuthKey()}"
+
+    fun peekMoodsAndGenres(): List<YouTube.MoodsAndGenresSection>? = moodsAndGenresMemory[moodsAndGenresKey()]
 
     suspend fun getMoodsAndGenres(context: Context): List<YouTube.MoodsAndGenresSection>? {
-        moodsAndGenresMemory?.let { return it }
+        val key = moodsAndGenresKey()
+        moodsAndGenresMemory[key]?.let { return it }
         return withContext(Dispatchers.IO) {
             try {
-                val file = cacheFile(context, "moods_and_genres")
+                val file = cacheFile(context, key)
                 if (!file.exists()) return@withContext null
                 val type = object : TypeToken<List<YouTube.MoodsAndGenresSection>>() {}.type
                 val list: List<YouTube.MoodsAndGenresSection>? = gson.fromJson(file.readText(), type)
-                list?.takeIf { it.isNotEmpty() }?.also { moodsAndGenresMemory = it }
+                list?.takeIf { it.isNotEmpty() }?.also { moodsAndGenresMemory[key] = it }
             } catch (e: Exception) {
                 Timber.w(e, "Failed to read moods & genres cache")
                 null
@@ -178,10 +195,11 @@ object BrowseScreenCache {
     }
 
     suspend fun putMoodsAndGenres(context: Context, sections: List<YouTube.MoodsAndGenresSection>) {
-        moodsAndGenresMemory = sections
+        val key = moodsAndGenresKey()
+        moodsAndGenresMemory[key] = sections
         withContext(Dispatchers.IO) {
             try {
-                cacheFile(context, "moods_and_genres").writeText(gson.toJson(sections))
+                cacheFile(context, key).writeText(gson.toJson(sections))
             } catch (e: Exception) {
                 Timber.w(e, "Failed to write moods & genres cache")
             }
@@ -190,19 +208,20 @@ object BrowseScreenCache {
 
     // ---- Mood Detail ----
 
-    private fun moodDetailKey(cacheKey: String): String = "mood_detail_${cacheKey.hashCode()}"
+    private fun moodDetailKey(cacheKey: String): String = "mood_detail_${regionAuthKey()}_${cacheKey.hashCode()}"
 
-    fun peekMoodDetail(cacheKey: String): List<MoodSectionData>? = moodDetailMemory[cacheKey]
+    fun peekMoodDetail(cacheKey: String): List<MoodSectionData>? = moodDetailMemory[moodDetailKey(cacheKey)]
 
     suspend fun getMoodDetail(context: Context, cacheKey: String): List<MoodSectionData>? {
-        moodDetailMemory[cacheKey]?.let { return it }
+        val key = moodDetailKey(cacheKey)
+        moodDetailMemory[key]?.let { return it }
         return withContext(Dispatchers.IO) {
             try {
-                val file = cacheFile(context, moodDetailKey(cacheKey))
+                val file = cacheFile(context, key)
                 if (!file.exists()) return@withContext null
                 val type = object : TypeToken<List<MoodSectionData>>() {}.type
                 val list: List<MoodSectionData>? = gson.fromJson(file.readText(), type)
-                list?.takeIf { it.isNotEmpty() }?.also { moodDetailMemory[cacheKey] = it }
+                list?.takeIf { it.isNotEmpty() }?.also { moodDetailMemory[key] = it }
             } catch (e: Exception) {
                 Timber.w(e, "Failed to read mood detail cache")
                 null
@@ -211,10 +230,11 @@ object BrowseScreenCache {
     }
 
     suspend fun putMoodDetail(context: Context, cacheKey: String, sections: List<MoodSectionData>) {
-        moodDetailMemory[cacheKey] = sections
+        val key = moodDetailKey(cacheKey)
+        moodDetailMemory[key] = sections
         withContext(Dispatchers.IO) {
             try {
-                cacheFile(context, moodDetailKey(cacheKey)).writeText(gson.toJson(sections))
+                cacheFile(context, key).writeText(gson.toJson(sections))
             } catch (e: Exception) {
                 Timber.w(e, "Failed to write mood detail cache")
             }
