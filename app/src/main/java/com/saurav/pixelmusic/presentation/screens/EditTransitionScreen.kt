@@ -1,774 +1,359 @@
 package com.saurav.pixelmusic.presentation.screens
 
-import com.saurav.pixelmusic.ui.blur.ProgressiveHeaderBackdrop
-
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import com.saurav.pixelmusic.ui.modifiers.scrollMotionBlur
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ElevatedCard
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
-import androidx.compose.material3.FilledIconButton
-import androidx.compose.material3.FilledTonalIconButton
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.LargeTopAppBar
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.saurav.pixelmusic.R
-import com.saurav.pixelmusic.data.model.Curve
+import com.saurav.pixelmusic.audiolab.CrossfadeDurationKey
+import com.saurav.pixelmusic.audiolab.CrossfadeEnabledKey
+import com.saurav.pixelmusic.audiolab.CrossfadeGaplessKey
+import com.saurav.pixelmusic.audiolab.CrossmixAlwaysMixKey
+import com.saurav.pixelmusic.audiolab.CrossmixLength
+import com.saurav.pixelmusic.audiolab.CrossmixLengthKey
+import com.saurav.pixelmusic.audiolab.CrossmixMode
+import com.saurav.pixelmusic.audiolab.CrossmixModeKey
+import com.saurav.pixelmusic.audiolab.CrossmixStuntsKey
+import com.saurav.pixelmusic.audiolab.CrossmixStyleAuto
+import com.saurav.pixelmusic.audiolab.CrossmixStyleKey
+import com.saurav.pixelmusic.audiolab.CrossmixTempoMatch
+import com.saurav.pixelmusic.audiolab.CrossmixTempoMatchKey
+import com.saurav.pixelmusic.audiolab.DefaultTransitionMode
+import com.saurav.pixelmusic.audiolab.SkipBlendAheadKey
+import com.saurav.pixelmusic.audiolab.SkipBlendAheadMax
+import com.saurav.pixelmusic.audiolab.SkipBlendKey
+import com.saurav.pixelmusic.audiolab.TransportEffect
+import com.saurav.pixelmusic.audiolab.TransportEffectKey
+import com.saurav.pixelmusic.audiolab.TransportFadeDefaultSeconds
+import com.saurav.pixelmusic.audiolab.TransportFadeEnabledKey
+import com.saurav.pixelmusic.audiolab.TransportFadeMaxSeconds
+import com.saurav.pixelmusic.audiolab.TransportFadeMinSeconds
+import com.saurav.pixelmusic.audiolab.TransportFadeSecondsKey
+import com.saurav.pixelmusic.audiolab.crossmix.CrossmixStyle
+import com.saurav.pixelmusic.audiolab.rememberEnumPreference
+import com.saurav.pixelmusic.audiolab.rememberPreference
 import com.saurav.pixelmusic.data.model.TransitionMode
-import com.saurav.pixelmusic.data.model.TransitionSettings
+import com.saurav.pixelmusic.presentation.screens.audiolab.AudioLabPage
+import com.saurav.pixelmusic.presentation.screens.audiolab.InterFontFamily
+import com.saurav.pixelmusic.presentation.screens.audiolab.LabCard
+import com.saurav.pixelmusic.presentation.screens.audiolab.LabCollapsible
+import com.saurav.pixelmusic.presentation.screens.audiolab.LabColors
+import com.saurav.pixelmusic.presentation.screens.audiolab.LabPanel
+import com.saurav.pixelmusic.presentation.screens.audiolab.LabSegmented
+import com.saurav.pixelmusic.presentation.screens.audiolab.LabSelect
+import com.saurav.pixelmusic.presentation.screens.audiolab.LabSheetTitle
+import com.saurav.pixelmusic.presentation.screens.audiolab.LabSlider
+import com.saurav.pixelmusic.presentation.screens.audiolab.LabTitle
+import com.saurav.pixelmusic.presentation.screens.audiolab.LabToggleRow
+import com.saurav.pixelmusic.presentation.screens.audiolab.ListenToAudio
 import com.saurav.pixelmusic.presentation.viewmodel.TransitionViewModel
-import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
-import java.util.concurrent.TimeUnit
-import androidx.compose.ui.res.stringResource
+import kotlin.math.roundToInt
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EditTransitionScreen(
     navController: NavController,
-    viewModel: TransitionViewModel = hiltViewModel()
+    viewModel: TransitionViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val snackbarHostState = remember { SnackbarHostState() }
-    val context = LocalContext.current
+    val (mode, setMode) = rememberEnumPreference(CrossmixModeKey, defaultValue = DefaultTransitionMode)
+    val (_, setLegacyCrossfade) = rememberPreference(CrossfadeEnabledKey, defaultValue = true)
+    val (duration, setDuration) = rememberPreference(CrossfadeDurationKey, defaultValue = 4f)
+    val (gapless, setGapless) = rememberPreference(CrossfadeGaplessKey, defaultValue = true)
+    val (styleRaw, setStyleRaw) = rememberPreference(CrossmixStyleKey, defaultValue = CrossmixStyleAuto)
+    val (length, setLength) = rememberEnumPreference(CrossmixLengthKey, defaultValue = CrossmixLength.MEDIUM)
+    val (tempoMatch, setTempoMatch) = rememberEnumPreference(CrossmixTempoMatchKey, defaultValue = CrossmixTempoMatch.GENTLE)
+    val (stunts, setStunts) = rememberPreference(CrossmixStuntsKey, defaultValue = true)
+    val (alwaysMix, setAlwaysMix) = rememberPreference(CrossmixAlwaysMixKey, defaultValue = false)
 
-    val displayedSettings = if (uiState.useGlobalDefaults) {
-        uiState.globalSettings
-    } else {
-        uiState.rule?.settings ?: uiState.globalSettings
-    }
-    val isPlaylistScope = uiState.playlistId != null
-    val hasCustomRule = uiState.rule != null && !uiState.useGlobalDefaults
-    val isCrossfadeEnabled = displayedSettings.mode != TransitionMode.NONE
+    val (transportFade, setTransportFade) = rememberPreference(TransportFadeEnabledKey, defaultValue = false)
+    val (transportSeconds, setTransportSeconds) = rememberPreference(TransportFadeSecondsKey, defaultValue = TransportFadeDefaultSeconds)
+    val (transportEffect, setTransportEffect) = rememberEnumPreference(TransportEffectKey, defaultValue = TransportEffect.OFF)
+    val (skipBlend, setSkipBlend) = rememberPreference(SkipBlendKey, defaultValue = false)
+    val (skipAhead, setSkipAhead) = rememberPreference(SkipBlendAheadKey, defaultValue = 1)
 
-    // Configuración para el comportamiento de la TopBar colapsable (Material 3)
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
-
-    val haptic = LocalHapticFeedback.current
-    LaunchedEffect(uiState.saveCount) {
-        if (uiState.saveCount > 0 && uiState.isSaved) {
-            val messageRes = if (isPlaylistScope && uiState.useGlobalDefaults) {
-                R.string.presentation_batch_d_transition_snackbar_using_global
-            } else {
-                R.string.presentation_batch_d_transition_snackbar_saved
-            }
-            snackbarHostState.showSnackbar(message = context.getString(messageRes))
-        }
+    val pickMode: (CrossmixMode) -> Unit = { picked ->
+        setMode(picked)
+        setLegacyCrossfade(picked != CrossmixMode.OFF)
+        viewModel.updateMode(if (picked == CrossmixMode.OFF) TransitionMode.NONE else TransitionMode.OVERLAP)
+        viewModel.saveSettings()
     }
 
-    Scaffold(
-        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-        topBar = {
-            Box {
-                ProgressiveHeaderBackdrop(
-                    scrimColor = MaterialTheme.colorScheme.surface,
-                    modifier = Modifier.matchParentSize()
-                )
-                LargeTopAppBar(
-                title = {
-                    Text(
-                        modifier = Modifier.padding(start = 4.dp),
-                        text = if (isPlaylistScope) {
-                            stringResource(R.string.presentation_batch_d_transition_title_playlist_rules)
-                        } else {
-                            stringResource(R.string.presentation_batch_d_transition_title_global)
-                        },
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                },
-                navigationIcon = {
-                    FilledIconButton(
-                        modifier = Modifier
-                            .padding(start = 10.dp),
-                        onClick = { navController.navigateUp() },
-                        colors = IconButtonDefaults.filledIconButtonColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
-                    ) {
-                        Icon(painterResource(R.drawable.rounded_arrow_back_24), contentDescription = stringResource(R.string.auth_cd_back), tint = MaterialTheme.colorScheme.onSurface)
-                    }
-                },
-                actions = {
-                    FilledTonalIconButton(
-                        modifier = Modifier.padding(end = 10.dp),
-                        onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            viewModel.saveSettings()
-                        },
-                        enabled = !uiState.isLoading,
-                        colors = IconButtonDefaults.filledIconButtonColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer, contentColor = MaterialTheme.colorScheme.onTertiaryContainer)
-                    ){
-                        Icon(painterResource(R.drawable.outline_save_24), contentDescription = stringResource(R.string.presentation_batch_d_transition_save_cd))
-                    }
-                },
-                scrollBehavior = scrollBehavior,
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = Color.Transparent,
-                    scrolledContainerColor = Color.Transparent
-                )
-                )
-            }
-        },
-        floatingActionButton = {
-//            if (!uiState.isLoading) {
-//                ExtendedFloatingActionButton(
-//                    modifier = Modifier.padding(),
-//                    onClick = { viewModel.saveSettings() },
-//                    icon = { Icon(Icons.Rounded.Save, contentDescription = null) },
-//                    text = { Text("Save changes") },
-//                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-//                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-//                    elevation = androidx.compose.material3.FloatingActionButtonDefaults.elevation(0.dp) // Flat style for consistency
-//                )
-//            }
-        }
-    ) { paddingValues ->
-        if (uiState.isLoading) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator()
-            }
+    ListenToAudio()
+
+    AudioLabPage(
+        title = LabTitle(stringResource(R.string.lab_transition), ""),
+        onBack = { navController.navigateUp() },
+        subtitle = if (uiState.playlistId != null) {
+            stringResource(R.string.presentation_batch_d_transition_title_playlist_rules)
         } else {
-            val listState = rememberLazyListState()
-            LazyColumn(
-                state = listState,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .scrollMotionBlur(listState)
-                    .padding(top = paddingValues.calculateTopPadding())
-                    .padding(horizontal = 16.dp),
-                contentPadding = PaddingValues(bottom = 100.dp),
-                verticalArrangement = Arrangement.spacedBy(24.dp)
-            ) {
-                item {
-                    Text(
-                        text = if (isPlaylistScope) {
-                            stringResource(R.string.presentation_batch_d_transition_intro_playlist)
-                        } else {
-                            stringResource(R.string.presentation_batch_d_transition_intro_global)
-                        },
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 4.dp)
-                    )
-                }
-
-                item {
-                    TransitionSummaryCard(
-                        isPlaylistScope = isPlaylistScope,
-                        hasCustomRule = hasCustomRule,
-                        followingGlobal = uiState.useGlobalDefaults,
-                        onResetToGlobal = { viewModel.useGlobalDefaults() },
-                        onEnableOverride = { viewModel.enablePlaylistOverride() },
-                        enabled = isPlaylistScope
-                    )
-                }
-
-                item {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                }
-
-                item {
-                    TransitionModeSection(
-                        selected = displayedSettings.mode,
-                        onModeSelected = viewModel::updateMode
-                    )
-                }
-
-                // Animación de visibilidad: Oculta controles complejos si no hay transición
-                item {
-                    AnimatedVisibility(
-                        visible = isCrossfadeEnabled,
-                        enter = expandVertically(tween(300)) + fadeIn(tween(300)),
-                        exit = shrinkVertically(tween(300)) + fadeOut(tween(300))
-                    ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
-                            TransitionDurationSection(
-                                settings = displayedSettings,
-                                onDurationChange = viewModel::updateDuration
-                            )
-
-                            TransitionCurvesSection(
-                                settings = displayedSettings,
-                                onCurveInSelected = viewModel::updateCurveIn,
-                                onCurveOutSelected = viewModel::updateCurveOut
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun TransitionSummaryCard(
-    isPlaylistScope: Boolean,
-    hasCustomRule: Boolean,
-    followingGlobal: Boolean,
-    onResetToGlobal: () -> Unit,
-    onEnableOverride: () -> Unit,
-    enabled: Boolean
-) {
-    ElevatedCard(
-        shape = RoundedCornerShape(28.dp),
-        colors = CardDefaults.elevatedCardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainer
-        ),
-        modifier = Modifier.fillMaxWidth()
+            stringResource(R.string.transition_subtitle)
+        },
     ) {
-        Column(modifier = Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .background(
-                            color = MaterialTheme.colorScheme.secondaryContainer,
-                            shape = CircleShape
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        painterResource(R.drawable.rounded_auto_awesome_motion_24),
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSecondaryContainer
-                    )
-                }
+        LabSheetTitle(stringResource(R.string.transition_subtitle))
 
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(R.string.presentation_batch_d_transition_active_status),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    Text(
-                        text = when {
-                            !isPlaylistScope -> stringResource(R.string.presentation_batch_d_transition_status_global_default)
-                            followingGlobal -> stringResource(R.string.presentation_batch_d_transition_status_following_global)
-                            hasCustomRule -> stringResource(R.string.presentation_batch_d_transition_status_custom_override)
-                            else -> stringResource(R.string.presentation_batch_d_transition_status_playlist_default)
-                        },
-                        style = MaterialTheme.typography.titleLarge
-                    )
-                }
-            }
-
-            AnimatedVisibility(visible = isPlaylistScope) {
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp)
-                    ) {
-                        Column(modifier = Modifier
-                            .weight(1f)
-                            .padding(end = 16.dp)) {
-                            Text(stringResource(R.string.presentation_batch_d_transition_custom_override_title), style = MaterialTheme.typography.titleMedium)
-                            Text(
-                                text = stringResource(R.string.presentation_batch_d_transition_custom_override_body),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        com.saurav.pixelmusic.ui.liquidglass.LiquidGlassSwitch(
-                            checked = !followingGlobal,
-                            onCheckedChange = { isEnabled -> if (isEnabled) onEnableOverride() else onResetToGlobal() },
-                            enabled = enabled,
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                                checkedTrackColor = MaterialTheme.colorScheme.primary,
-                                uncheckedBorderColor = MaterialTheme.colorScheme.outline,
-                                uncheckedThumbColor = MaterialTheme.colorScheme.outline
-                            )
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun TransitionModeSection(
-    selected: TransitionMode,
-    onModeSelected: (TransitionMode) -> Unit
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Icon(painterResource(R.drawable.rounded_graphic_eq_24), contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-            Column {
-                Text(stringResource(R.string.presentation_batch_d_transition_style_title), style = MaterialTheme.typography.titleMedium)
-                Text(
-                    text = stringResource(R.string.presentation_batch_d_transition_style_subtitle),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodyMedium
-                )
-            }
-        }
-
-        // Componente Toggle rediseñado: Plano, simétrico, sin sombras raras
-        ExpressiveMorphingToggle(
-            options = listOf(TransitionMode.NONE, TransitionMode.OVERLAP),
-            selectedOption = selected,
-            onOptionSelected = onModeSelected
-        )
-    }
-}
-
-@Composable
-private fun ExpressiveMorphingToggle(
-    options: List<TransitionMode>,
-    selectedOption: TransitionMode,
-    onOptionSelected: (TransitionMode) -> Unit
-) {
-    val selectedIndex = if (selectedOption == TransitionMode.OVERLAP) 1 else 0
-    val shape = CircleShape //RoundedCornerShape(16.dp) // Menos redondeado para más estructura, o 50 para capsula
-    val crossfadeLabel = stringResource(R.string.presentation_batch_d_transition_mode_crossfade)
-    val noneLabel = stringResource(R.string.presentation_batch_d_transition_mode_none)
-
-    // Contenedor Plano con borde sutil
-    BoxWithConstraints(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(56.dp)
-            .clip(shape)
-            //.border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
-            .padding(4.dp)
-    ) {
-        val maxWidth = maxWidth
-        val indicatorWidth = maxWidth / 2
-
-        val indicatorOffset by animateDpAsState(
-            targetValue = if (selectedIndex == 1) indicatorWidth else 0.dp,
-            animationSpec = tween(durationMillis = 300),
-            label = "offset"
-        )
-
-        // El indicador se mueve detrás del texto
-        Box(
-            modifier = Modifier
-                .width(indicatorWidth)
-                .fillMaxSize()
-                .offset(x = indicatorOffset)
-                .clip(CircleShape) // Un poco más pequeño que el contenedor
-                .background(MaterialTheme.colorScheme.secondaryContainer)
-        )
-
-        Row(modifier = Modifier.fillMaxSize()) {
-            options.forEach { mode ->
-                val isSelected = selectedOption == mode
-                val title = if (mode == TransitionMode.OVERLAP) crossfadeLabel else noneLabel
-
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxSize()
-                        .clip(CircleShape)
-                        .clickable { onOptionSelected(mode) },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                        color = if (isSelected)
-                            MaterialTheme.colorScheme.onSecondaryContainer
-                        else
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-        }
-    }
-}
-
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun TransitionDurationSection(
-    settings: TransitionSettings,
-    onDurationChange: (Int) -> Unit
-) {
-    val durationInSeconds = TimeUnit.MILLISECONDS.toSeconds(settings.durationMs.toLong()).toInt()
-
-    // Tarjeta limpia, sin bordes innecesarios, usando el fondo para agrupar
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surfaceContainerLow, RoundedCornerShape(24.dp))
-            .padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(24.dp)
-    ) {
-        Row(
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column {
-                Text(stringResource(R.string.presentation_batch_d_transition_duration_title), style = MaterialTheme.typography.titleMedium)
-                Text(
-                    text = stringResource(R.string.presentation_batch_d_transition_duration_subtitle_format, durationInSeconds),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            }
-            val haptic = LocalHapticFeedback.current
-            val defaultDuration = TransitionSettings().durationMs
-            val isModified = settings.durationMs != defaultDuration
-            FilledIconButton(
-                onClick = {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onDurationChange(defaultDuration)
+        LabCard(padding = 10.dp) {
+            LabToggleRow(
+                title = stringResource(R.string.transition_off_fun),
+                subtitle = null,
+                checked = mode == CrossmixMode.OFF,
+                onCheckedChange = { isOff ->
+                    pickMode(if (isOff) CrossmixMode.OFF else DefaultTransitionMode)
                 },
-                colors = IconButtonDefaults.filledIconButtonColors(
-                    containerColor = if (isModified) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
-                    contentColor = if (isModified) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            ) {
-                Icon(painterResource(R.drawable.outline_restart_alt_24), contentDescription = stringResource(R.string.presentation_batch_d_transition_reset_cd))
-            }
-        }
-
-        // Visualizador contextual de canciones
-        CrossfadeVisualizer(durationMs = settings.durationMs)
-
-        com.saurav.pixelmusic.ui.liquidglass.LiquidGlassSlider(
-            value = settings.durationMs.toFloat().coerceIn(1000f, 12000f),
-            onValueChange = { onDurationChange((it / 1000f).toInt().coerceIn(1, 12) * 1000) },
-            valueRange = 1000f..12000f,
-            steps = 10,
-            colors = SliderDefaults.colors(
-                thumbColor = MaterialTheme.colorScheme.primary,
-                activeTrackColor = MaterialTheme.colorScheme.primary,
-                inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest
-            ),
-            thumb = {
-                Box(
-                    modifier = Modifier
-                        .size(height = 36.dp, width = 8.dp)
-                        .background(MaterialTheme.colorScheme.primary, CircleShape)
-                        //.border(4.dp, MaterialTheme.colorScheme.surfaceContainerLow, CircleShape)
-                )
-            }
-        )
-    }
-}
-
-@Composable
-private fun CrossfadeVisualizer(durationMs: Int) {
-    val maxDuration = 12000f
-    val normalized = durationMs.coerceIn(0, 12000)
-    // Porcentaje de la superposición respecto al máximo
-    val overlapFactor by animateFloatAsState(targetValue = normalized / maxDuration, label = "width")
-
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        // Labels de canciones
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                stringResource(R.string.presentation_batch_d_transition_visualizer_current),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.tertiary
-            )
-            Text(
-                stringResource(R.string.presentation_batch_d_transition_visualizer_next),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.secondary
             )
         }
 
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(32.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Row(
-                modifier = Modifier.fillMaxSize(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                // Barra Canción 1 (Izquierda -> Derecha)
-                // Se extiende hasta la mitad + la mitad del overlap
-                Box(
-                    modifier = Modifier
-                        .weight(1f) // Base width
-                        .fillMaxWidth()
-                        .height(8.dp)
-                        .background(
-                            color = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.5f),
-                            shape = RoundedCornerShape(topStart = 4.dp, bottomStart = 4.dp)
+        Spacer(Modifier.height(12.dp))
+
+        val autoOverlap = 0.55f
+        val manualOverlap = ((duration - 1f) / 11f).coerceIn(0.25f, 0.95f)
+        val crossmixOverlap = when (length) {
+            CrossmixLength.SHORT -> 0.42f
+            CrossmixLength.MEDIUM -> 0.68f
+            CrossmixLength.LONG -> 0.92f
+        }
+
+        TransitionModeGrid(selected = mode) { cardMode, opened ->
+            when (cardMode) {
+                CrossmixMode.AUTO_CROSSFADE -> TransitionModeCard(
+                    title = stringResource(R.string.transition_mode_auto),
+                    selected = mode == CrossmixMode.AUTO_CROSSFADE,
+                    opened = opened,
+                    onSelect = { pickMode(CrossmixMode.AUTO_CROSSFADE) },
+                    picture = {
+                        TransitionPicture(
+                            style = TransitionStyle.Auto,
+                            overlap = autoOverlap,
+                            active = mode == CrossmixMode.AUTO_CROSSFADE,
                         )
+                    },
                 ) {
-                    // Extensión visual de la barra superior (Song 1 Ending)
-                    // Esta lógica es visual para representar el "overlap"
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        text = stringResource(R.string.transition_auto_desc),
+                        fontFamily = InterFontFamily,
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp,
+                        color = LabColors.Secondary,
+                        modifier = Modifier.padding(horizontal = 4.dp),
+                    )
                 }
 
-                // Barra Canción 2 (Derecha -> Izquierda)
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .height(8.dp)
-                        .background(
-                            color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.5f),
-                            shape = RoundedCornerShape(topEnd = 4.dp, bottomEnd = 4.dp)
+                CrossmixMode.MANUAL_CROSSFADE -> TransitionModeCard(
+                    title = stringResource(R.string.transition_mode_manual),
+                    selected = mode == CrossmixMode.MANUAL_CROSSFADE,
+                    opened = opened,
+                    onSelect = { pickMode(CrossmixMode.MANUAL_CROSSFADE) },
+                    picture = {
+                        TransitionPicture(
+                            style = TransitionStyle.Manual,
+                            overlap = manualOverlap,
+                            active = mode == CrossmixMode.MANUAL_CROSSFADE,
                         )
-                )
-            }
+                    },
+                ) {
+                    Spacer(Modifier.height(14.dp))
+                    LabPanel {
+                        LabSlider(
+                            label = stringResource(R.string.transition_duration_label),
+                            valueText = stringResource(R.string.transition_seconds_value, duration.roundToInt()),
+                            value = duration,
+                            onValueChange = { secs ->
+                                val rounded = secs.roundToInt().toFloat().coerceIn(1f, 12f)
+                                setDuration(rounded)
+                                viewModel.updateDuration((rounded * 1000f).toInt())
+                                viewModel.saveSettings()
+                            },
+                            valueRange = 1f..12f,
+                            steps = 10,
+                        )
+                        LabToggleRow(
+                            title = stringResource(R.string.transition_gapless),
+                            subtitle = stringResource(R.string.transition_gapless_desc),
+                            checked = gapless,
+                            onCheckedChange = setGapless,
+                        )
+                    }
+                }
 
-            // Área de superposición dinámica (El "Crossfade")
-            // Representa el tiempo compartido
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(0.1f + (overlapFactor * 0.4f)) // Mínimo visual + factor
-                    .background(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surfaceContainerLow//.copy(alpha = 0.8f) // Masking effect
+                CrossmixMode.CROSSMIX -> TransitionModeCard(
+                    title = stringResource(R.string.lab_transition_crossmix),
+                    selected = mode == CrossmixMode.CROSSMIX,
+                    opened = opened,
+                    onSelect = { pickMode(CrossmixMode.CROSSMIX) },
+                    picture = {
+                        TransitionPicture(
+                            style = TransitionStyle.CrossMix,
+                            overlap = crossmixOverlap,
+                            active = mode == CrossmixMode.CROSSMIX,
+                        )
+                    },
+                ) {
+                    Spacer(Modifier.height(14.dp))
+                    val styles = remember { CrossmixStyle.entries }
+                    val autoLabel = stringResource(R.string.transition_let_pixel_music_choose)
+                    val styleOptions = remember(autoLabel) { listOf(autoLabel) + styles.map { it.label } }
+                    val pickedStyleIndex = remember(styleRaw, styles) {
+                        if (styleRaw == CrossmixStyleAuto) 0
+                        else (styles.indexOfFirst { it.name == styleRaw }.takeIf { it >= 0 }?.plus(1)) ?: 0
+                    }
+
+                    Column(Modifier.padding(horizontal = 4.dp)) {
+                        Text(
+                            text = stringResource(R.string.lab_transition),
+                            fontFamily = InterFontFamily,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 14.sp,
+                            color = LabColors.Primary,
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = stringResource(R.string.transition_crossmix_style_desc),
+                            fontFamily = InterFontFamily,
+                            fontSize = 12.sp,
+                            lineHeight = 16.sp,
+                            color = LabColors.Secondary,
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        LabSelect(
+                            options = styleOptions,
+                            selectedIndex = pickedStyleIndex,
+                            onSelect = { idx ->
+                                setStyleRaw(if (idx == 0) CrossmixStyleAuto else styles[idx - 1].name)
+                            },
+                            contentDescription = stringResource(R.string.lab_transition),
+                        )
+
+                        Spacer(Modifier.height(16.dp))
+                        Text(
+                            text = stringResource(R.string.transition_length_label),
+                            fontFamily = InterFontFamily,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 14.sp,
+                            color = LabColors.Primary,
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = stringResource(R.string.transition_length_desc),
+                            fontFamily = InterFontFamily,
+                            fontSize = 12.sp,
+                            lineHeight = 16.sp,
+                            color = LabColors.Secondary,
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        LabSegmented(
+                            options = listOf(
+                                stringResource(R.string.transition_length_short),
+                                stringResource(R.string.transition_length_medium),
+                                stringResource(R.string.transition_length_long),
+                            ),
+                            selectedIndex = CrossmixLength.entries.indexOf(length).coerceAtLeast(1),
+                            onSelect = { setLength(CrossmixLength.entries[it]) },
+                        )
+
+                        Spacer(Modifier.height(16.dp))
+                        Text(
+                            text = stringResource(R.string.transition_tempo_label),
+                            fontFamily = InterFontFamily,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 14.sp,
+                            color = LabColors.Primary,
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = stringResource(R.string.transition_tempo_desc),
+                            fontFamily = InterFontFamily,
+                            fontSize = 12.sp,
+                            lineHeight = 16.sp,
+                            color = LabColors.Secondary,
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        LabSegmented(
+                            options = listOf(
+                                stringResource(R.string.lab_status_off),
+                                stringResource(R.string.transition_tempo_gentle),
+                                stringResource(R.string.transition_tempo_full),
+                            ),
+                            selectedIndex = CrossmixTempoMatch.entries.indexOf(tempoMatch).coerceAtLeast(1),
+                            onSelect = { setTempoMatch(CrossmixTempoMatch.entries[it]) },
+                        )
+                    }
+
+                    Spacer(Modifier.height(10.dp))
+                    LabToggleRow(
+                        title = stringResource(R.string.transition_stunts),
+                        subtitle = stringResource(R.string.transition_stunts_desc),
+                        checked = stunts,
+                        onCheckedChange = setStunts,
                     )
-                    .height(32.dp)
-//                    .border(
-//                        1.dp,
-//                        MaterialTheme.colorScheme.outlineVariant,
-//                        RoundedCornerShape(8.dp)
-//                    )
-            ) {
-                // Representación interna del cruce
-                Row(modifier = Modifier.fillMaxSize()) {
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxSize()
-                            .background(
-                                color = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.3f),
-                                shape = AbsoluteSmoothCornerShape(
-                                    cornerRadiusTR = 0.dp,
-                                    smoothnessAsPercentTL = 60,
-                                    cornerRadiusTL = 50.dp,
-                                    smoothnessAsPercentTR = 60,
-                                    cornerRadiusBR = 0.dp,
-                                    smoothnessAsPercentBL = 60,
-                                    cornerRadiusBL = 50.dp,
-                                    smoothnessAsPercentBR = 60
-                                )
-                            )
-                    )
-                    //Spacer(modifier = Modifier.width(1.dp))
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxSize()
-                            .background(
-                                color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.3f),
-                                shape = AbsoluteSmoothCornerShape(
-                                    cornerRadiusTR = 50.dp,
-                                    smoothnessAsPercentTL = 60,
-                                    cornerRadiusTL = 0.dp,
-                                    smoothnessAsPercentTR = 60,
-                                    cornerRadiusBR = 50.dp,
-                                    smoothnessAsPercentBL = 60,
-                                    cornerRadiusBL = 0.dp,
-                                    smoothnessAsPercentBR = 60
-                                )
-                            )
+                    LabToggleRow(
+                        title = stringResource(R.string.transition_always_mix),
+                        subtitle = stringResource(R.string.transition_always_mix_desc),
+                        checked = alwaysMix,
+                        onCheckedChange = setAlwaysMix,
                     )
                 }
-                // Icono central
-                Icon(
-                    painterResource(R.drawable.rounded_auto_awesome_motion_24),
-                    contentDescription = null,
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .size(16.dp),
-                    tint = MaterialTheme.colorScheme.onSurface
-                )
+
+                CrossmixMode.OFF -> Unit
             }
         }
 
-        // Explicación textual dinámica
-        Text(
-            text = stringResource(
-                R.string.presentation_batch_d_transition_overlap_explanation_format,
-                TimeUnit.MILLISECONDS.toSeconds(durationMs.toLong()).toInt()
-            ),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.fillMaxWidth(),
-            textAlign = TextAlign.Center
-        )
-    }
-}
-
-@Composable
-private fun TransitionCurvesSection(
-    settings: TransitionSettings,
-    onCurveInSelected: (Curve) -> Unit,
-    onCurveOutSelected: (Curve) -> Unit
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Icon(painterResource(R.drawable.rounded_tune_24), contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-            Column {
-                Text(stringResource(R.string.presentation_batch_d_transition_curves_title), style = MaterialTheme.typography.titleMedium)
-                Text(
-                    stringResource(R.string.presentation_batch_d_transition_curves_subtitle),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+        Spacer(Modifier.height(20.dp))
+        LabSheetTitle(stringResource(R.string.transition_transport_title))
+        LabCard(padding = 10.dp) {
+            LabToggleRow(
+                title = stringResource(R.string.transition_transport_fade),
+                subtitle = stringResource(R.string.transition_transport_fade_desc),
+                checked = transportFade,
+                onCheckedChange = setTransportFade,
+            )
+            LabCollapsible(transportFade) {
+                Spacer(Modifier.height(6.dp))
+                LabPanel {
+                    LabSlider(
+                        label = stringResource(R.string.transition_duration_label),
+                        valueText = String.format(java.util.Locale.US, "%.1fs", transportSeconds),
+                        value = transportSeconds,
+                        onValueChange = setTransportSeconds,
+                        valueRange = TransportFadeMinSeconds..TransportFadeMaxSeconds,
+                    )
+                    val effects = remember { TransportEffect.entries }
+                    LabSelect(
+                        options = effects.map { it.label },
+                        selectedIndex = effects.indexOf(transportEffect).coerceAtLeast(0),
+                        onSelect = { setTransportEffect(effects[it]) },
+                        contentDescription = stringResource(R.string.transition_transport_title),
+                    )
+                }
             }
-        }
-
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
-            // Usamos colores terciarios para la salida (Fade Out)
-            CurveSelectionColumn(
-                modifier = Modifier.weight(1f),
-                title = stringResource(R.string.presentation_batch_d_transition_fade_out),
-                selected = settings.curveOut,
-                onCurveSelected = onCurveOutSelected,
-                activeColor = MaterialTheme.colorScheme.tertiaryContainer,
-                onActiveColor = MaterialTheme.colorScheme.onTertiaryContainer
+            LabToggleRow(
+                title = stringResource(R.string.transition_skip_blend),
+                subtitle = stringResource(R.string.transition_skip_blend_desc),
+                checked = skipBlend,
+                onCheckedChange = setSkipBlend,
             )
-            // Usamos colores secundarios para la entrada (Fade In)
-            CurveSelectionColumn(
-                modifier = Modifier.weight(1f),
-                title = stringResource(R.string.presentation_batch_d_transition_fade_in),
-                selected = settings.curveIn,
-                onCurveSelected = onCurveInSelected,
-                activeColor = MaterialTheme.colorScheme.secondaryContainer,
-                onActiveColor = MaterialTheme.colorScheme.onSecondaryContainer
-            )
-        }
-    }
-}
-
-@Composable
-private fun CurveSelectionColumn(
-    modifier: Modifier,
-    title: String,
-    selected: Curve,
-    onCurveSelected: (Curve) -> Unit,
-    activeColor: Color,
-    onActiveColor: Color
-) {
-    ElevatedCard(
-        modifier = modifier,
-        shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
-    ) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.padding(start = 8.dp, bottom = 12.dp, top = 4.dp)
-            )
-
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Curve.entries.forEach { curve ->
-                    val isSelected = selected == curve
-
-                    // Diseño Expressive: La selección es una forma, no solo un check
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(if (isSelected) activeColor else Color.Transparent)
-                            .clickable { onCurveSelected(curve) }
-                            .padding(horizontal = 12.dp, vertical = 10.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                text = curve.name.lowercase().replaceFirstChar { it.titlecase() },
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                color = if (isSelected) onActiveColor else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            if (isSelected) {
-                                Icon(
-                                    Icons.Rounded.Check,
-                                    contentDescription = null,
-                                    tint = onActiveColor,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                        }
-                    }
+            LabCollapsible(skipBlend) {
+                Spacer(Modifier.height(6.dp))
+                LabPanel {
+                    LabSlider(
+                        label = stringResource(R.string.transition_skip_ahead),
+                        valueText = "$skipAhead",
+                        value = skipAhead.toFloat(),
+                        onValueChange = { setSkipAhead(it.roundToInt().coerceIn(1, SkipBlendAheadMax)) },
+                        valueRange = 1f..SkipBlendAheadMax.toFloat(),
+                        steps = (SkipBlendAheadMax - 2).coerceAtLeast(0),
+                    )
                 }
             }
         }

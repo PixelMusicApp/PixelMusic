@@ -383,7 +383,7 @@ fun AppNavigation(
                         com.saurav.pixelmusic.presentation.screens.LocalSettingsHighlightTitle provides highlightTitle
                     ) {
                         com.saurav.pixelmusic.presentation.screens.audiolab.AudioPassScreen(
-                            onBack = { navController.navigateUp() },
+                            navController = navController,
                         )
                     }
                 }
