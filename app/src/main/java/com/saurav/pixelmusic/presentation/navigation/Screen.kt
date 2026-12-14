@@ -35,6 +35,11 @@ sealed class Screen(val route: String) {
         fun createRouteWithHighlight(highlightTitle: String) =
             "audiolab_stage?highlight=${Uri.encode(highlightTitle)}"
     }
+    object AudioLabPass : Screen("audiolab_pass") {
+        const val ROUTE_PATTERN = "audiolab_pass?highlight={highlight}"
+        fun createRouteWithHighlight(highlightTitle: String) =
+            "audiolab_pass?highlight=${Uri.encode(highlightTitle)}"
+    }
 
     object SettingsCategory : Screen("settings_category/{categoryId}?highlight={highlight}") {
         fun createRoute(categoryId: String) = "settings_category/$categoryId"

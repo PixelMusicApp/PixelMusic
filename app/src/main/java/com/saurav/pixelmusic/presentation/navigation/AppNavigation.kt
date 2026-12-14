@@ -363,6 +363,31 @@ fun AppNavigation(
                     }
                 }
             }
+            composable(
+                route = Screen.AudioLabPass.ROUTE_PATTERN,
+                arguments = listOf(
+                    navArgument("highlight") {
+                        type = NavType.StringType
+                        nullable = true
+                        defaultValue = null
+                    }
+                ),
+                enterTransition = { enterTransition() },
+                exitTransition = { exitTransition() },
+                popEnterTransition = { popEnterTransition() },
+                popExitTransition = { popExitTransition() },
+            ) { backStackEntry ->
+                val highlightTitle = backStackEntry.arguments?.getString("highlight")?.let { android.net.Uri.decode(it) }
+                ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
+                    androidx.compose.runtime.CompositionLocalProvider(
+                        com.saurav.pixelmusic.presentation.screens.LocalSettingsHighlightTitle provides highlightTitle
+                    ) {
+                        com.saurav.pixelmusic.presentation.screens.audiolab.AudioPassScreen(
+                            onBack = { navController.navigateUp() },
+                        )
+                    }
+                }
+            }
 
             composable(
                 Screen.Profile.route,
