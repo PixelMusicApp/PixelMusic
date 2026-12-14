@@ -64,7 +64,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import com.saurav.pixelmusic.data.backup.AutoBackupStatus
-import com.saurav.pixelmusic.data.model.SettingsCategory
+import com.saurav.pixelmusic.presentation.model.SettingsCategory
 import com.saurav.pixelmusic.edition.ActivityCategory
 import com.saurav.pixelmusic.edition.ActivityFeedItem
 import com.saurav.pixelmusic.edition.ActivityTargetType
