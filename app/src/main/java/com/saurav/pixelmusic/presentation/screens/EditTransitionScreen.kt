@@ -258,7 +258,7 @@ fun EditTransitionScreen(
                                 stringResource(R.string.transition_length_medium),
                                 stringResource(R.string.transition_length_long),
                             ),
-                            selectedIndex = CrossmixLength.entries.indexOf(length).coerceAtLeast(1),
+                            selectedIndex = CrossmixLength.entries.indexOf(length).coerceAtLeast(0),
                             onSelect = { setLength(CrossmixLength.entries[it]) },
                         )
 
@@ -285,7 +285,7 @@ fun EditTransitionScreen(
                                 stringResource(R.string.transition_tempo_gentle),
                                 stringResource(R.string.transition_tempo_full),
                             ),
-                            selectedIndex = CrossmixTempoMatch.entries.indexOf(tempoMatch).coerceAtLeast(1),
+                            selectedIndex = CrossmixTempoMatch.entries.indexOf(tempoMatch).coerceAtLeast(0),
                             onSelect = { setTempoMatch(CrossmixTempoMatch.entries[it]) },
                         )
                     }

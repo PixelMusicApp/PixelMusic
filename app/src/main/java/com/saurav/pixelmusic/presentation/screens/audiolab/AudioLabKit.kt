@@ -240,7 +240,7 @@ fun LabToggleRow(
             }
         }
         Spacer(Modifier.width(12.dp))
-        AppSwitch(checked = checked, onCheckedChange = null, enabled = enabled)
+        AppSwitch(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled)
     }
 }
 
