@@ -384,40 +384,26 @@ class PixelAddonClient @Inject constructor(
 
         withTimeoutOrNull(PLAYBACK_RESOLUTION_BUDGET_MS) {
             for (source in enabledSources) {
-                if (isCircuitOpen(source.storageKey)) {
-                    Timber.tag(TAG).d("Skipping add-on %s: circuit breaker open", source.name)
-                    continue
-                }
-                val perSourceTimeout = if (enabledSources.size > 1) PER_SOURCE_TIMEOUT_MS else PLAYBACK_RESOLUTION_BUDGET_MS
-                var timedOut = false
-                var threw = false
-                val result = withTimeoutOrNull(perSourceTimeout) {
-                    runCatching {
-                        resolveFromSource(
-                            source = source,
-                            youtubeId = cleanId,
-                            searchQuery = searchQuery,
-                            cleanTitle = cleanTitle,
-                            cleanArtist = cleanArtist,
-                            targetDurationSec = durationSec,
-                            targetAlbum = album
-                        )
-                    }.onFailure { err ->
-                        threw = true
-                        // Exception messages can contain the private addon URL or signed media URL.
-                        Timber.tag(TAG).w(
-                            "Add-on %s resolution failed (%s); continuing fallback",
-                            source.name,
-                            err.javaClass.simpleName
-                        )
-                    }.getOrNull()
-                }
-                if (result == null && !threw) {
-                    timedOut = true
-                }
+                val result = runCatching {
+                    resolveFromSource(
+                        source = source,
+                        youtubeId = cleanId,
+                        searchQuery = searchQuery,
+                        cleanTitle = cleanTitle,
+                        cleanArtist = cleanArtist,
+                        targetDurationSec = durationSec,
+                        targetAlbum = album
+                    )
+                }.onFailure { err ->
+                    // Exception messages can contain the private addon URL or signed media URL.
+                    Timber.tag(TAG).w(
+                        "Add-on %s resolution failed (%s); continuing fallback",
+                        source.name,
+                        err.javaClass.simpleName
+                    )
+                }.getOrNull()
 
                 if (result != null) {
-                    recordSourceSuccess(source.storageKey)
                     Timber.tag(TAG).i(
                         "Lossless resolved: source=%s format=%s host=%s",
                         result.sourceName,
@@ -427,11 +413,6 @@ class PixelAddonClient @Inject constructor(
                     streamCache.put(cleanId, CachedStreamEntry(result, System.currentTimeMillis()))
                     registerActiveMetadata(cleanId, result)
                     return@withTimeoutOrNull result
-                } else if (threw) {
-                    recordSourceFailure(source.storageKey)
-                } else if (timedOut) {
-                    // Only count network/provider failures or timeouts, not valid catalog misses.
-                    Timber.tag(TAG).d("Add-on %s returned no stream within %dms", source.name, perSourceTimeout)
                 }
             }
             Timber.tag(TAG).w("Lossless resolution failed for title=%s across %d enabled source(s)", title, enabledSources.size)
