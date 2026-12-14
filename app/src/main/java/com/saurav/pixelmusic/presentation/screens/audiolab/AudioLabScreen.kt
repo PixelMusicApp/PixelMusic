@@ -211,7 +211,6 @@ private fun AudioOutputPlaybackCard(
     modifier: Modifier = Modifier,
 ) {
     val activeLabels = buildList {
-        if (uiState.replayGainEnabled) add("REPLAYGAIN")
         if (uiState.resumeOnHeadsetReconnect) add("HEADSET")
         if (!uiState.disableCastAutoplay) add("CAST")
     }
@@ -269,60 +268,6 @@ private fun AudioOutputPlaybackCard(
                 checked = !uiState.disableCastAutoplay,
                 onCheckedChange = { enabled -> settingsViewModel.setDisableCastAutoplay(!enabled) },
             )
-        }
-
-        HorizontalDivider(color = dividerColor)
-
-        val replayGainTitle = stringResource(R.string.setcat_replaygain_enable_title)
-        val replayGainMatches = if (uiState.replayGainEnabled) {
-            listOf("Enable ReplayGain", replayGainTitle)
-        } else {
-            listOf("Enable ReplayGain", replayGainTitle, "Gain Mode")
-        }
-        HighlightableLabItem(
-            matchTitles = replayGainMatches,
-            shape = RoundedCornerShape(16.dp),
-        ) {
-            AudioOutputToggleRow(
-                iconRes = R.drawable.rounded_volume_down_24,
-                title = replayGainTitle,
-                subtitle = stringResource(R.string.setcat_replaygain_enable_subtitle),
-                checked = uiState.replayGainEnabled,
-                onCheckedChange = { settingsViewModel.setReplayGainEnabled(it) },
-            )
-        }
-
-        AnimatedVisibility(
-            visible = uiState.replayGainEnabled,
-            enter = expandVertically() + fadeIn(),
-            exit = shrinkVertically() + fadeOut(),
-        ) {
-            HighlightableLabItem(
-                matchTitles = listOf("Gain Mode"),
-                shape = RoundedCornerShape(16.dp),
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 36.dp, bottom = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    val trackSelected = !uiState.replayGainUseAlbumGain
-                    ReplayGainModePill(
-                        label = stringResource(R.string.setcat_gain_mode_track),
-                        selected = trackSelected,
-                        onClick = { settingsViewModel.setReplayGainUseAlbumGain(false) },
-                        modifier = Modifier.weight(1f),
-                    )
-                    ReplayGainModePill(
-                        label = stringResource(R.string.setcat_gain_mode_album),
-                        selected = !trackSelected,
-                        onClick = { settingsViewModel.setReplayGainUseAlbumGain(true) },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            }
         }
 
     }

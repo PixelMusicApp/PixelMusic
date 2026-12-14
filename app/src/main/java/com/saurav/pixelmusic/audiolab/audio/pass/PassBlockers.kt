@@ -34,13 +34,14 @@ data class LabSound(
     val volume: VolumeSettings,
     val stage: Boolean = false,
     val mixer: Boolean = false,
+    val normalize: Boolean = false,
 )
 
 fun passBlockersOf(prefs: Preferences, lab: LabSound, playerVolume: Float): Set<PassBlocker> = buildSet {
     if (lab.eq.enabled) add(PassBlocker.EQUALIZER)
     if (lab.reverb.enabled || lab.loudness.enabled || lab.spatial.enabled || lab.spatial.mono || lab.stage || lab.mixer) add(PassBlocker.AUDIO_FX)
     if (playerVolume < 0.999f || (lab.volume.enabled && lab.volume.limit < 0.999f)) add(PassBlocker.VOLUME)
-    if (prefs[AudioNormalizationKey] ?: true) add(PassBlocker.NORMALIZATION)
+    if (lab.normalize || (prefs[AudioNormalizationKey] ?: false)) add(PassBlocker.NORMALIZATION)
     if (!lab.playback.isNormal) add(PassBlocker.SPEED)
     if (transitionModeOf(prefs) != CrossmixMode.OFF || prefs[TransportEffectKey].toEnum(TransportEffect.OFF) != TransportEffect.OFF) {
         add(PassBlocker.TRANSITIONS)
@@ -69,7 +70,7 @@ data class PassBlockersBefore(
 ) {
     companion object {
         fun of(prefs: Preferences, store: AudioLabStore, playerVolume: Float) = PassBlockersBefore(
-            normalization = prefs[AudioNormalizationKey],
+            normalization = store.normalizeEnabled.value,
             crossmixMode = prefs[CrossmixModeKey],
             crossfade = prefs[CrossfadeEnabledKey],
             transportEffect = prefs[TransportEffectKey],

@@ -521,6 +521,10 @@ class DualPlayerEngine @Inject constructor(
             }
         }
 
+        override fun onVolumeChanged(volume: Float) {
+            audioPassController.updatePlayerVolume(volume)
+        }
+
         override fun onPlaybackStateChanged(playbackState: Int) {
             when (playbackState) {
                 Player.STATE_BUFFERING -> {
@@ -1240,9 +1244,9 @@ class DualPlayerEngine @Inject constructor(
                         DefaultAudioSink.DefaultAudioProcessorChain(
                             HiResSampleRateCapAudioProcessor(),
                             com.saurav.pixelmusic.audiolab.audio.StageAudioProcessor(audioFxService),
-                            SurroundDownmixProcessor(),
-                            eqProcessor,
+                            SurroundDownmixProcessor(skipWhen = { audioFxService.spatial.surround }),
                             com.saurav.pixelmusic.audiolab.audio.SpatialAudioProcessor(audioFxService),
+                            eqProcessor,
                             com.saurav.pixelmusic.audiolab.audio.ReverbAudioProcessor(audioFxService),
                             com.saurav.pixelmusic.audiolab.audio.LoudnessAudioProcessor(audioFxService),
                             com.saurav.pixelmusic.audiolab.audio.EightDAudioProcessor(audioFxService),

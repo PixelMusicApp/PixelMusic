@@ -41,6 +41,7 @@ import com.saurav.pixelmusic.presentation.screens.audiolab.LabSegmented
 import com.saurav.pixelmusic.presentation.screens.audiolab.LabSlider
 import com.saurav.pixelmusic.presentation.screens.audiolab.LabTextAction
 import com.saurav.pixelmusic.presentation.screens.audiolab.LabTitle
+import com.saurav.pixelmusic.presentation.screens.audiolab.ListenToAudio
 import com.saurav.pixelmusic.presentation.screens.audiolab.pct
 import com.saurav.pixelmusic.presentation.viewmodel.AudioLabViewModel
 import kotlin.math.roundToInt
@@ -50,6 +51,7 @@ fun StageScreen(
     navController: NavController,
     viewModel: AudioLabViewModel = hiltViewModel(),
 ) {
+    ListenToAudio()
     val stage = viewModel.stage.collectAsStateWithLifecycle()
     var showAddSheet by remember { mutableStateOf(false) }
     var selected by rememberSaveable { mutableStateOf<Int?>(stage.value.objects.firstOrNull()?.id) }
