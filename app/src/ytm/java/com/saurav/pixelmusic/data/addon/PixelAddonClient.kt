@@ -6,10 +6,16 @@ import android.util.Base64
 import android.util.LruCache
 import androidx.media3.common.MimeTypes
 import com.saurav.pixelmusic.edition.AddonStreamQualityInfo
+import com.saurav.pixelmusic.edition.MuzoQuotaStatus
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import java.time.LocalDate
+import java.time.ZoneOffset
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -181,6 +187,141 @@ class PixelAddonClient @Inject constructor(
     private val sourceCircuitStates = ConcurrentHashMap<String, SourceCircuitState>()
     @Volatile
     private var preferMonochromeTracksEndpointFirst: Boolean = false
+
+    private val quotaPrefs by lazy {
+        context.getSharedPreferences("pixelmusic_muzo_quota_prefs", Context.MODE_PRIVATE)
+    }
+    private val _muzoQuotaExhausted = MutableStateFlow(false)
+    val muzoQuotaExhaustedFlow: StateFlow<Boolean> = _muzoQuotaExhausted.asStateFlow()
+
+    private fun currentUtcDateKey(): String = LocalDate.now(ZoneOffset.UTC).toString()
+
+    private fun isMuzoBackedSource(source: AddonSource): Boolean {
+        if (source.id == MUZO_DATA_API_SOURCE_ID) return true
+        val host = source.rootUrl.toHttpUrlOrNull()?.host?.lowercase(Locale.US).orEmpty()
+        return host == "kouzu.in" || host.endsWith(".kouzu.in") ||
+            host.contains("muzo") || source.name.contains("muzo", ignoreCase = true)
+    }
+
+    private fun ensureQuotaDateCurrent() {
+        val today = currentUtcDateKey()
+        if (quotaPrefs.getString("quota_utc_date", null) != today) {
+            quotaPrefs.edit()
+                .putString("quota_utc_date", today)
+                .putInt("quota_used_today", 0)
+                .putBoolean("quota_rate_limited", false)
+                .apply()
+            _muzoQuotaExhausted.value = false
+        }
+    }
+
+    private fun recordMuzoRequest(source: AddonSource, rateLimited: Boolean) {
+        if (!isMuzoBackedSource(source)) return
+        ensureQuotaDateCurrent()
+        val dailyLimit = quotaPrefs.getInt("quota_daily_limit", 100).coerceAtLeast(1)
+        val currentUsed = quotaPrefs.getInt("quota_used_today", 0)
+        val newUsed = if (rateLimited) maxOf(currentUsed, dailyLimit) else (currentUsed + 1)
+        val exhausted = rateLimited || newUsed >= dailyLimit
+        quotaPrefs.edit()
+            .putString("quota_utc_date", currentUtcDateKey())
+            .putInt("quota_used_today", newUsed)
+            .putBoolean("quota_rate_limited", rateLimited || quotaPrefs.getBoolean("quota_rate_limited", false))
+            .apply()
+        _muzoQuotaExhausted.value = exhausted
+    }
+
+    suspend fun fetchMuzoQuotaStatus(): MuzoQuotaStatus? = withContext(Dispatchers.IO) {
+        ensureQuotaDateCurrent()
+        val enabledSources = sourcesStore.getEnabledSources()
+        val apiSource = enabledSources.firstOrNull { it.id == MUZO_DATA_API_SOURCE_ID }
+        if (apiSource != null) {
+            val apiKey = apiSource.defaultSettings["apiKey"]?.trim().orEmpty()
+            if (apiKey.isNotBlank()) {
+                val remoteStatus = runCatching {
+                    val usageUrl = buildEndpointUrl(MUZO_DATA_API_ROOT, listOf("api", "v1", "user", "usage"))
+                    val request = Request.Builder()
+                        .url(usageUrl)
+                        .header("Accept", "application/json")
+                        .header("X-API-Key", apiKey)
+                        .header("User-Agent", PIXELMUSIC_USER_AGENT)
+                        .get()
+                        .build()
+                    testHttpClient.newCall(request).execute().use { response ->
+                        if (response.code == 429) {
+                            recordMuzoRequest(apiSource, rateLimited = true)
+                            val limit = quotaPrefs.getInt("quota_daily_limit", 100).coerceAtLeast(1)
+                            return@use MuzoQuotaStatus(
+                                sourceName = apiSource.name,
+                                usageToday = limit,
+                                dailyLimit = limit,
+                                remainingToday = 0,
+                                isExhausted = true,
+                                isEstimated = false,
+                                isApiKeyBacked = true
+                            )
+                        }
+                        if (!response.isSuccessful) return@use null
+                        val body = response.body?.string()?.trim().orEmpty()
+                        if (body.isBlank()) return@use null
+                        val json = JSONObject(body)
+                        val dailyLimit = json.optInt("dailyLimit", 100).coerceAtLeast(1)
+                        val usageToday = json.optInt("usageToday", -1)
+                        val remainingRaw = json.optInt("remainingToday", -1)
+                        val resolvedUsed = when {
+                            usageToday >= 0 -> usageToday
+                            remainingRaw >= 0 -> (dailyLimit - remainingRaw).coerceAtLeast(0)
+                            else -> quotaPrefs.getInt("quota_used_today", 0)
+                        }
+                        val resolvedRemaining = if (remainingRaw >= 0) {
+                            remainingRaw.coerceAtLeast(0)
+                        } else {
+                            (dailyLimit - resolvedUsed).coerceAtLeast(0)
+                        }
+                        val exhausted = resolvedRemaining <= 0
+                        quotaPrefs.edit()
+                            .putString("quota_utc_date", currentUtcDateKey())
+                            .putInt("quota_daily_limit", dailyLimit)
+                            .putInt("quota_used_today", resolvedUsed)
+                            .putBoolean("quota_rate_limited", exhausted)
+                            .apply()
+                        _muzoQuotaExhausted.value = exhausted
+                        MuzoQuotaStatus(
+                            sourceName = apiSource.name,
+                            usageToday = resolvedUsed,
+                            dailyLimit = dailyLimit,
+                            remainingToday = resolvedRemaining,
+                            isExhausted = exhausted,
+                            isEstimated = false,
+                            isApiKeyBacked = true
+                        )
+                    }
+                }.getOrNull()
+                if (remoteStatus != null) return@withContext remoteStatus
+            }
+        }
+
+        val muzoSource = apiSource ?: enabledSources.firstOrNull { isMuzoBackedSource(it) }
+        if (muzoSource == null) {
+            _muzoQuotaExhausted.value = false
+            return@withContext null
+        }
+
+        val dailyLimit = quotaPrefs.getInt("quota_daily_limit", 100).coerceAtLeast(1)
+        val used = quotaPrefs.getInt("quota_used_today", 0).coerceAtLeast(0)
+        val rateLimited = quotaPrefs.getBoolean("quota_rate_limited", false)
+        val remaining = if (rateLimited) 0 else (dailyLimit - used).coerceAtLeast(0)
+        val exhausted = rateLimited || remaining <= 0
+        _muzoQuotaExhausted.value = exhausted
+        MuzoQuotaStatus(
+            sourceName = muzoSource.name,
+            usageToday = if (rateLimited) maxOf(used, dailyLimit) else used,
+            dailyLimit = dailyLimit,
+            remainingToday = remaining,
+            isExhausted = exhausted,
+            isEstimated = true,
+            isApiKeyBacked = muzoSource.id == MUZO_DATA_API_SOURCE_ID
+        )
+    }
 
     private val providers: List<AudioSourceProvider> by lazy {
         listOf(
@@ -647,6 +788,10 @@ class PixelAddonClient @Inject constructor(
             .build()
 
         playbackHttpClient.newCall(request).execute().use { response ->
+            if (response.code == 429 && isMuzoBackedSource(source)) {
+                recordMuzoRequest(source, rateLimited = true)
+                return null
+            }
             if (!response.isSuccessful) return null
             val body = response.body?.string()?.trim().orEmpty()
             if (body.isBlank()) return emptyList()
@@ -911,10 +1056,16 @@ class PixelAddonClient @Inject constructor(
 
         val candidateUrls = LinkedHashSet<String>()
         playbackHttpClient.newCall(request).execute().use { response ->
+            if (response.code == 429) {
+                recordMuzoRequest(source, rateLimited = true)
+                Timber.tag(TAG).w("Muzo Data API daily quota exhausted (HTTP 429)")
+                return null
+            }
             if (!response.isSuccessful) {
                 Timber.tag(TAG).w("Muzo Data API lossless lookup failed: HTTP %d", response.code)
                 return null
             }
+            recordMuzoRequest(source, rateLimited = false)
             val body = response.body?.string()?.trim().orEmpty()
             if (body.isBlank()) return null
             val json = runCatching { JSONObject(body) }.getOrNull() ?: return null
@@ -1009,7 +1160,14 @@ class PixelAddonClient @Inject constructor(
             .build()
 
         playbackHttpClient.newCall(request).execute().use { response ->
+            if (response.code == 429 && isMuzoBackedSource(source)) {
+                recordMuzoRequest(source, rateLimited = true)
+                return null
+            }
             if (!response.isSuccessful) return null
+            if (isMuzoBackedSource(source)) {
+                recordMuzoRequest(source, rateLimited = false)
+            }
             val body = response.body?.string()?.trim().orEmpty()
             if (body.isBlank()) return null
 

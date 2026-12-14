@@ -3121,4 +3121,199 @@ class YtmEditionHooks @Inject constructor(
             }
         }
     }
+
+    override fun observeMuzoQuotaExhausted(): Flow<Boolean> = pixelAddonClient.muzoQuotaExhaustedFlow
+
+    override suspend fun fetchMuzoQuotaStatus(): MuzoQuotaStatus? = pixelAddonClient.fetchMuzoQuotaStatus()
+
+    override suspend fun fetchActivityFeed(): ActivityFeedResult = withContext(Dispatchers.IO) {
+        coroutineScope {
+            val releasesDeferred = async {
+                runCatching { YouTube.newReleaseAlbums().getOrNull().orEmpty() }.getOrDefault(emptyList())
+            }
+            val chartsDeferred = async {
+                runCatching { YouTube.browse("FEmusic_charts", null).getOrNull() }.getOrNull()
+            }
+            val homeDeferred = async {
+                runCatching { YouTube.home().getOrNull() }.getOrNull()
+            }
+
+            val releases = releasesDeferred.await()
+            val charts = chartsDeferred.await()
+            val homePage = homeDeferred.await()
+
+            val newItems = mutableListOf<ActivityFeedItem>()
+            val earlierItems = mutableListOf<ActivityFeedItem>()
+            val suggestedArtists = mutableListOf<SuggestedArtistItem>()
+            val seenArtistIds = HashSet<String>()
+            val seenItemKeys = HashSet<String>()
+
+            // 1. New Releases from YouTube Music
+            releases.take(10).forEachIndexed { idx, album ->
+                val key = "rel_${album.browseId}"
+                if (!seenItemKeys.add(key)) return@forEachIndexed
+                val artistName = album.artists?.joinToString(", ") { it.name }.orEmpty().ifBlank { "New release" }
+                val thumb = upgradeThumbnailUrlToHighQuality(album.thumbnail)
+                val item = ActivityFeedItem(
+                    id = key,
+                    category = ActivityCategory.RELEASES,
+                    title = "released a new album",
+                    highlight = artistName,
+                    subtitle = album.title,
+                    timestampLabel = if (idx < 4) "New release" else (album.year?.toString() ?: "Recent"),
+                    isNew = idx < 4,
+                    leadingAvatarUrl = thumb,
+                    trailingThumbUrl = thumb,
+                    targetType = ActivityTargetType.ALBUM,
+                    targetId = album.browseId,
+                    badgeText = "Release"
+                )
+                if (idx < 4) newItems.add(item) else earlierItems.add(item)
+            }
+
+            // 2. Trending Now from YouTube Music Charts
+            val chartSongs = charts?.items
+                ?.flatMap { it.items }
+                ?.filterIsInstance<SongItem>()
+                .orEmpty()
+                .distinctBy { it.id }
+            chartSongs.take(8).forEachIndexed { idx, song ->
+                val key = "trend_${song.id}"
+                if (!seenItemKeys.add(key)) return@forEachIndexed
+                val artistName = song.artists.joinToString(", ") { it.name }.ifBlank { "Trending" }
+                val thumb = upgradeThumbnailUrlToHighQuality(song.thumbnail)
+                val item = ActivityFeedItem(
+                    id = key,
+                    category = ActivityCategory.TRENDING,
+                    title = "is trending #${idx + 1}",
+                    highlight = song.title,
+                    subtitle = artistName,
+                    timestampLabel = "Trending now",
+                    isNew = idx < 3,
+                    leadingAvatarUrl = thumb,
+                    trailingThumbUrl = thumb,
+                    targetType = ActivityTargetType.SONG,
+                    targetId = song.id,
+                    badgeText = "Trending"
+                )
+                if (idx < 3) newItems.add(item) else earlierItems.add(item)
+            }
+
+            // 3. Recommended for you & Suggested Artists from YouTube Music Home
+            homePage?.sections.orEmpty().forEach { section ->
+                val sectionTitle = section.title.trim()
+                section.items.forEach { ytItem ->
+                    when (ytItem) {
+                        is ArtistItem -> {
+                            if (suggestedArtists.size < 8 && ytItem.id.isNotBlank() && seenArtistIds.add(ytItem.id)) {
+                                suggestedArtists.add(
+                                    SuggestedArtistItem(
+                                        id = ytItem.id,
+                                        name = ytItem.title,
+                                        subtitle = sectionTitle.ifBlank { "Suggested artist" },
+                                        thumbnailUrl = upgradeThumbnailUrlToHighQuality(ytItem.thumbnail),
+                                        isSubscribed = false
+                                    )
+                                )
+                            }
+                        }
+                        is AlbumItem -> {
+                            val key = "rec_alb_${ytItem.browseId}"
+                            if (earlierItems.size + newItems.size < 24 && seenItemKeys.add(key)) {
+                                val artistName = ytItem.artists?.joinToString(", ") { it.name }.orEmpty()
+                                val thumb = upgradeThumbnailUrlToHighQuality(ytItem.thumbnail)
+                                earlierItems.add(
+                                    ActivityFeedItem(
+                                        id = key,
+                                        category = ActivityCategory.RECOMMENDED,
+                                        title = if (artistName.isNotBlank()) "recommended by $artistName" else "recommended for you",
+                                        highlight = ytItem.title,
+                                        subtitle = sectionTitle.ifBlank { "Recommended" },
+                                        timestampLabel = "For you",
+                                        isNew = false,
+                                        leadingAvatarUrl = thumb,
+                                        trailingThumbUrl = thumb,
+                                        targetType = ActivityTargetType.ALBUM,
+                                        targetId = ytItem.browseId,
+                                        badgeText = "For you"
+                                    )
+                                )
+                            }
+                        }
+                        is PlaylistItem -> {
+                            val key = "rec_pl_${ytItem.id}"
+                            if (earlierItems.size + newItems.size < 24 && seenItemKeys.add(key)) {
+                                val thumb = upgradeThumbnailUrlToHighQuality(ytItem.thumbnail)
+                                earlierItems.add(
+                                    ActivityFeedItem(
+                                        id = key,
+                                        category = ActivityCategory.RECOMMENDED,
+                                        title = "playlist picked for you",
+                                        highlight = ytItem.title,
+                                        subtitle = sectionTitle.ifBlank { "Recommended playlist" },
+                                        timestampLabel = "For you",
+                                        isNew = false,
+                                        leadingAvatarUrl = thumb,
+                                        trailingThumbUrl = thumb,
+                                        targetType = ActivityTargetType.PLAYLIST,
+                                        targetId = ytItem.id,
+                                        badgeText = "Playlist"
+                                    )
+                                )
+                            }
+                        }
+                        is SongItem -> {
+                            val key = "rec_song_${ytItem.id}"
+                            if (earlierItems.size + newItems.size < 24 && seenItemKeys.add(key)) {
+                                val artistName = ytItem.artists.joinToString(", ") { it.name }.ifBlank { "Recommended" }
+                                val thumb = upgradeThumbnailUrlToHighQuality(ytItem.thumbnail)
+                                earlierItems.add(
+                                    ActivityFeedItem(
+                                        id = key,
+                                        category = ActivityCategory.RECOMMENDED,
+                                        title = "recommended track",
+                                        highlight = ytItem.title,
+                                        subtitle = artistName,
+                                        timestampLabel = sectionTitle.ifBlank { "For you" },
+                                        isNew = false,
+                                        leadingAvatarUrl = thumb,
+                                        trailingThumbUrl = thumb,
+                                        targetType = ActivityTargetType.SONG,
+                                        targetId = ytItem.id,
+                                        badgeText = "For you"
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Fallback: populate suggested artists from chart/release artist IDs if Home didn't include ArtistItems
+            if (suggestedArtists.size < 5) {
+                releases.forEach { album ->
+                    album.artists.orEmpty().forEach { artist ->
+                        val artistId = artist.id
+                        if (suggestedArtists.size < 6 && !artistId.isNullOrBlank() && seenArtistIds.add(artistId)) {
+                            suggestedArtists.add(
+                                SuggestedArtistItem(
+                                    id = artistId,
+                                    name = artist.name,
+                                    subtitle = "New release artist",
+                                    thumbnailUrl = upgradeThumbnailUrlToHighQuality(album.thumbnail),
+                                    isSubscribed = false
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+
+            ActivityFeedResult(
+                newItems = newItems,
+                earlierItems = earlierItems,
+                suggestedArtists = suggestedArtists
+            )
+        }
+    }
 }

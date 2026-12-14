@@ -91,6 +91,7 @@ sealed class Screen(val route: String) {
             if (playlistId != null) "edit_transition?playlistId=$playlistId" else "edit_transition"
     }
 
+    object Activity : Screen("activity")
     object About : Screen("about")
     object EasterEgg : Screen("easter_egg")
 

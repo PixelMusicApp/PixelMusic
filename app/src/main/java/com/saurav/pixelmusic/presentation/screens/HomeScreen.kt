@@ -479,9 +479,15 @@ fun HomeScreen(
     var sheetDownloadUrl by remember { mutableStateOf<String?>(null) }
     var sheetApkName by remember { mutableStateOf<String?>(null) }
     var sheetApkSizeBytes by remember { mutableStateOf<Long?>(null) }
-    var hasUnseenWhatsNew by remember { mutableStateOf(false) }
-    var latestWhatsNewVersion by remember { mutableStateOf(com.saurav.pixelmusic.BuildConfig.VERSION_NAME) }
-    var latestWhatsNewChangelog by remember { mutableStateOf<String?>(null) }
+    var hasAppUpdateAlert by remember { mutableStateOf(false) }
+    val muzoQuotaExhausted by remember {
+        com.saurav.pixelmusic.edition.EditionHooksRegistry.instance?.observeMuzoQuotaExhausted()
+            ?: kotlinx.coroutines.flow.flowOf(false)
+    }.collectAsStateWithLifecycle(initialValue = false)
+
+    LaunchedEffect(Unit) {
+        com.saurav.pixelmusic.edition.EditionHooksRegistry.instance?.fetchMuzoQuotaStatus()
+    }
 
     val openUpdateSheetEvent by com.saurav.pixelmusic.utils.InAppUpdater.openUpdateSheetEvent.collectAsStateWithLifecycle()
 
@@ -535,6 +541,7 @@ fun HomeScreen(
                 val isNewer = com.saurav.pixelmusic.utils.InAppUpdater.isNewerVersion(updateState.versionName, currentAppVersion)
 
                 if (isNewer) {
+                    hasAppUpdateAlert = true
                     sheetVersionName = updateState.versionName
                     sheetChangelog = updateState.changelog
                     sheetDownloadUrl = updateState.downloadUrl
@@ -551,12 +558,7 @@ fun HomeScreen(
                 sheetDownloadUrl = updateState.downloadUrl
                 sheetApkName = updateState.apkName
                 sheetApkSizeBytes = updateState.apkSizeBytes
-                latestWhatsNewVersion = currentAppVersion
-                latestWhatsNewChangelog = updateState.changelog
-                if (lastVersionSeen.isNotEmpty() && lastVersionSeen != currentAppVersion) {
-                    // Show a subtle red indicator dot on the PixelMusic header pill instead of auto-opening a bottom sheet
-                    hasUnseenWhatsNew = true
-                } else if (lastVersionSeen.isEmpty()) {
+                if (lastVersionSeen != currentAppVersion) {
                     userPrefs.setLastSeenChangelogVersion(currentAppVersion)
                 }
             }
@@ -1032,16 +1034,7 @@ fun HomeScreen(
                 Surface(
                     onClick = {
                         if (homeTitleAlpha > 0.05f) {
-                            if (hasUnseenWhatsNew) {
-                                hasUnseenWhatsNew = false
-                                scope.launch {
-                                    userPrefs.setLastSeenChangelogVersion(com.saurav.pixelmusic.BuildConfig.VERSION_NAME)
-                                }
-                            }
-                            com.saurav.pixelmusic.presentation.components.WhatsNewOverlayController.show(
-                                versionName = latestWhatsNewVersion,
-                                rawChangelog = latestWhatsNewChangelog
-                            )
+                            navController.navigateSafely(Screen.Activity.route)
                         }
                     },
                     shape = CircleShape,
@@ -1114,7 +1107,7 @@ fun HomeScreen(
             }
 
             androidx.compose.animation.AnimatedVisibility(
-                visible = hasUnseenWhatsNew,
+                visible = hasAppUpdateAlert || muzoQuotaExhausted,
                 enter = androidx.compose.animation.scaleIn() + androidx.compose.animation.fadeIn(),
                 exit = androidx.compose.animation.scaleOut() + androidx.compose.animation.fadeOut(),
                 modifier = Modifier

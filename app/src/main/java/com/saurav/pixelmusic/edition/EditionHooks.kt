@@ -544,7 +544,70 @@ interface EditionHooks {
     fun getAddonStreamHeaders(url: String): Map<String, String> = emptyMap()
 
     fun isAddonStreamUri(url: String): Boolean = false
+
+    fun observeMuzoQuotaExhausted(): Flow<Boolean> = kotlinx.coroutines.flow.flowOf(false)
+
+    suspend fun fetchMuzoQuotaStatus(): MuzoQuotaStatus? = null
+
+    suspend fun fetchActivityFeed(): ActivityFeedResult = ActivityFeedResult()
 }
+
+data class MuzoQuotaStatus(
+    val sourceName: String,
+    val usageToday: Int,
+    val dailyLimit: Int = 100,
+    val remainingToday: Int = (dailyLimit - usageToday).coerceAtLeast(0),
+    val isExhausted: Boolean = remainingToday <= 0,
+    val isEstimated: Boolean = false,
+    val isApiKeyBacked: Boolean = false
+)
+
+enum class ActivityCategory {
+    ALL,
+    SYSTEM,
+    RELEASES,
+    TRENDING,
+    RECOMMENDED
+}
+
+enum class ActivityTargetType {
+    SONG,
+    ALBUM,
+    PLAYLIST,
+    ARTIST,
+    SETTINGS_SOURCES,
+    SETTINGS_BACKUP,
+    APP_UPDATE
+}
+
+data class ActivityFeedItem(
+    val id: String,
+    val category: ActivityCategory,
+    val title: String,
+    val highlight: String,
+    val subtitle: String = "",
+    val timestampLabel: String = "",
+    val isNew: Boolean = true,
+    val leadingAvatarUrl: String? = null,
+    val trailingThumbUrl: String? = null,
+    val targetType: ActivityTargetType,
+    val targetId: String = "",
+    val badgeText: String? = null
+)
+
+data class SuggestedArtistItem(
+    val id: String,
+    val name: String,
+    val subtitle: String = "",
+    val thumbnailUrl: String? = null,
+    val isSubscribed: Boolean = false
+)
+
+data class ActivityFeedResult(
+    val newItems: List<ActivityFeedItem> = emptyList(),
+    val earlierItems: List<ActivityFeedItem> = emptyList(),
+    val suggestedArtists: List<SuggestedArtistItem> = emptyList()
+)
 
 data class AddonStreamQualityInfo(
     val format: String? = null,
