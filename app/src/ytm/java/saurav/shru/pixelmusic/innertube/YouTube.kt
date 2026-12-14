@@ -2922,6 +2922,28 @@ suspend fun artist(browseId: String): Result<ArtistPage> = runCatching {
         return innerTube.getMediaInfo(videoId)
     }
 
+    suspend fun getNotificationMenuJson(): Result<String> = runCatching {
+        restoreAccountAuthSnapshotIfNeeded()
+        if (!hasLoginCookie()) {
+            throw IllegalStateException("Not signed in to YouTube")
+        }
+        innerTube.getNotificationMenu().bodyAsText()
+    }
+
+    suspend fun recordNotificationInteraction(serializedRequest: String): Result<Boolean> = runCatching {
+        restoreAccountAuthSnapshotIfNeeded()
+        if (!hasLoginCookie()) return@runCatching false
+        val status = innerTube.recordNotificationInteraction(serializedRequest).status.value
+        status in 200..299
+    }
+
+    suspend fun sendYoutubeFeedback(feedbackToken: String): Result<Boolean> = runCatching {
+        restoreAccountAuthSnapshotIfNeeded()
+        if (!hasLoginCookie()) return@runCatching false
+        val status = innerTube.sendYoutubeFeedback(feedbackToken).status.value
+        status in 200..299
+    }
+
     @JvmInline
     value class SearchFilter(val value: String) {
         companion object {

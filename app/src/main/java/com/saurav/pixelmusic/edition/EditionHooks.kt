@@ -550,6 +550,8 @@ interface EditionHooks {
     suspend fun fetchMuzoQuotaStatus(): MuzoQuotaStatus? = null
 
     suspend fun fetchActivityFeed(): ActivityFeedResult = ActivityFeedResult()
+
+    suspend fun deleteActivityNotification(item: ActivityFeedItem): Boolean = false
 }
 
 data class MuzoQuotaStatus(
@@ -564,6 +566,7 @@ data class MuzoQuotaStatus(
 
 enum class ActivityCategory {
     ALL,
+    YOUTUBE,
     SYSTEM,
     RELEASES,
     TRENDING,
@@ -592,7 +595,9 @@ data class ActivityFeedItem(
     val trailingThumbUrl: String? = null,
     val targetType: ActivityTargetType,
     val targetId: String = "",
-    val badgeText: String? = null
+    val badgeText: String? = null,
+    val deleteToken: String? = null,
+    val deleteEndpointType: String? = null
 )
 
 data class SuggestedArtistItem(

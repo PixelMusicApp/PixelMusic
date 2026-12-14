@@ -33,6 +33,11 @@ import io.ktor.http.*
 import io.ktor.serialization.kotlinx.json.*
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
 import java.net.Proxy
 import java.io.IOException
 import okhttp3.ConnectionPool
@@ -768,6 +773,87 @@ class InnerTube {
         httpClient.post("account/account_menu") {
             ytClient(client, setLogin = true)
             setBody(AccountMenuBody(client.toContext(locale, visitorData, dataSyncId)))
+        }
+    }
+
+    private fun HttpRequestBuilder.ytWebAuthClient(authState: PlaybackAuthState = currentAuthState()) {
+        val webClient = YouTubeClient.WEB
+        val origin = YouTubeClient.ORIGIN_YOUTUBE
+        val cookieMap = authState.cookie?.let(::parseCookieString).orEmpty()
+        contentType(ContentType.Application.Json)
+        headers {
+            append("X-Goog-Api-Format-Version", "1")
+            append("X-YouTube-Client-Name", webClient.clientId)
+            append("X-YouTube-Client-Version", webClient.clientVersion)
+            append("Origin", origin)
+            append("X-Origin", origin)
+            append("Referer", "$origin/")
+            authState.visitorData?.let { append("X-Goog-Visitor-Id", it) }
+            append("X-Goog-AuthUser", "0")
+            authState.delegatedPageId?.let { pageId ->
+                append("X-Goog-PageId", pageId)
+            }
+            authState.cookie?.let { cookie ->
+                append("Cookie", cookie)
+                buildSapisidAuthorizationHeader(cookieMap, origin)?.let { authHeader ->
+                    append("Authorization", authHeader)
+                }
+            }
+        }
+        userAgent(webClient.userAgent)
+        parameter("prettyPrint", false)
+    }
+
+    private fun buildWebContextJson(authState: PlaybackAuthState = currentAuthState()) = buildJsonObject {
+        putJsonObject("client") {
+            put("clientName", YouTubeClient.WEB.clientName)
+            put("clientVersion", YouTubeClient.WEB.clientVersion)
+            put("hl", locale.hl)
+            locale.gl?.let { put("gl", it) }
+            authState.visitorData?.let { put("visitorData", it) }
+        }
+        putJsonObject("user") {
+            authState.dataSyncId?.let { put("onBehalfOfUser", it) }
+        }
+    }
+
+    suspend fun getNotificationMenu(
+        requestType: String = "NOTIFICATIONS_MENU_REQUEST_TYPE_INBOX"
+    ) = withRetry {
+        val authState = currentAuthState()
+        val payload = buildJsonObject {
+            put("context", buildWebContextJson(authState))
+            put("notificationsMenuRequestType", requestType)
+        }
+        httpClient.post("https://www.youtube.com/youtubei/v1/notification/get_notification_menu") {
+            ytWebAuthClient(authState)
+            setBody(payload.toString())
+        }
+    }
+
+    suspend fun recordNotificationInteraction(serializedRequest: String) = withRetry {
+        val authState = currentAuthState()
+        val payload = buildJsonObject {
+            put("context", buildWebContextJson(authState))
+            put("serializedRecordNotificationInteractionsRequest", serializedRequest)
+        }
+        httpClient.post("https://www.youtube.com/youtubei/v1/notification/record_interactions") {
+            ytWebAuthClient(authState)
+            setBody(payload.toString())
+        }
+    }
+
+    suspend fun sendYoutubeFeedback(feedbackToken: String) = withRetry {
+        val authState = currentAuthState()
+        val payload = buildJsonObject {
+            put("context", buildWebContextJson(authState))
+            putJsonArray("feedbackTokens") {
+                add(feedbackToken)
+            }
+        }
+        httpClient.post("https://www.youtube.com/youtubei/v1/feedback") {
+            ytWebAuthClient(authState)
+            setBody(payload.toString())
         }
     }
 

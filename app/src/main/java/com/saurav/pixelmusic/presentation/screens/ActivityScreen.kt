@@ -46,6 +46,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Notifications
@@ -58,6 +59,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -195,10 +197,8 @@ fun ActivityScreen(
     val categories = remember {
         listOf(
             ActivityCategory.ALL to "All",
-            ActivityCategory.SYSTEM to "Alerts",
-            ActivityCategory.RELEASES to "Releases",
-            ActivityCategory.TRENDING to "Trending",
-            ActivityCategory.RECOMMENDED to "For you"
+            ActivityCategory.YOUTUBE to "YouTube",
+            ActivityCategory.SYSTEM to "Alerts"
         )
     }
     val showSystemAlerts = selectedCategory == ActivityCategory.ALL ||
@@ -211,8 +211,7 @@ fun ActivityScreen(
         if (selectedCategory == ActivityCategory.ALL) uiState.earlierItems
         else uiState.earlierItems.filter { it.category == selectedCategory }
     }
-    val showSuggestedArtists = uiState.suggestedArtists.isNotEmpty() &&
-        (selectedCategory == ActivityCategory.ALL || selectedCategory == ActivityCategory.RECOMMENDED)
+    val showSuggestedArtists = false
 
     Box(
         modifier = Modifier
@@ -372,6 +371,7 @@ fun ActivityScreen(
                                 item = item,
                                 shape = expressiveGroupedCardShape(index, filteredNewItems.size),
                                 onClick = { handleItemClick(item) },
+                                onDelete = item.deleteToken?.let { { viewModel.deleteNotification(item) } },
                                 modifier = Modifier
                                     .animateItem(
                                         fadeInSpec = tween(260),
@@ -403,6 +403,7 @@ fun ActivityScreen(
                                 item = item,
                                 shape = expressiveGroupedCardShape(index, filteredEarlierItems.size),
                                 onClick = { handleItemClick(item) },
+                                onDelete = item.deleteToken?.let { { viewModel.deleteNotification(item) } },
                                 modifier = Modifier
                                     .animateItem(
                                         fadeInSpec = tween(260),
@@ -500,7 +501,11 @@ fun ActivityScreen(
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = "New releases, trending tracks, quota alerts, and app updates will appear here.",
+                                    text = if (!uiState.isSignedIn) {
+                                        "Sign in to your YouTube account to see your YouTube notifications here."
+                                    } else {
+                                        "Your YouTube notifications, quota alerts, and app updates will appear here."
+                                    },
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -889,6 +894,7 @@ private fun ActivityNotificationRow(
     item: ActivityFeedItem,
     shape: Shape,
     onClick: () -> Unit,
+    onDelete: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val hasDistinctLeadingAvatar = !item.leadingAvatarUrl.isNullOrBlank() &&
@@ -966,11 +972,13 @@ private fun ActivityNotificationRow(
             ) {
                 Text(
                     text = buildAnnotatedString {
-                        withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)) {
-                            append(item.highlight)
+                        if (item.highlight.isNotBlank()) {
+                            withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)) {
+                                append(item.highlight)
+                            }
                         }
                         if (item.title.isNotBlank()) {
-                            append(" ")
+                            if (item.highlight.isNotBlank()) append(" ")
                             withStyle(SpanStyle(fontWeight = FontWeight.Normal, color = MaterialTheme.colorScheme.onSurface)) {
                                 append(item.title)
                             }
@@ -1016,6 +1024,21 @@ private fun ActivityNotificationRow(
                         .clip(RoundedCornerShape(12.dp))
                         .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                 )
+            }
+
+            // Dismiss / hide notification button (calls YouTube API)
+            if (onDelete != null) {
+                IconButton(
+                    onClick = onDelete,
+                    modifier = Modifier.size(32.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Hide notification",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
             }
         }
     }
