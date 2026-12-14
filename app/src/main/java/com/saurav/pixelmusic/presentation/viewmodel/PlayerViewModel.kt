@@ -976,7 +976,8 @@ class PlayerViewModel @Inject constructor(
     fun showAndPlaySongFromLibrary(
         song: Song,
         queueName: String = "Library",
-        isVoluntaryPlay: Boolean = true
+        isVoluntaryPlay: Boolean = true,
+        storageFilterOverride: StorageFilter? = null
     ) {
         launchLatestFullQueuePlayback(
             song = song,
@@ -985,7 +986,7 @@ class PlayerViewModel @Inject constructor(
             failureMessage = "Failed to build full library queue for songId=%s"
         ) {
             val sortOption = playerUiState.value.currentSongSortOption
-            val storageFilter = playerUiState.value.currentStorageFilter
+            val storageFilter = storageFilterOverride ?: playerUiState.value.currentStorageFilter
             musicRepository.getSongIdsSorted(sortOption, storageFilter)
         }
     }
@@ -2753,7 +2754,10 @@ class PlayerViewModel @Inject constructor(
             return
         }    // Local playback logic
         // Local playback logic
-        if (playbackContext.size <= 1) {
+        val isDeviceLocalSong = song.youtubeId.isNullOrBlank() &&
+            !song.id.startsWith("youtube_") &&
+            !song.contentUriString.startsWith("youtube://")
+        if (playbackContext.size <= 1 && !isDeviceLocalSong) {
             if (isVoluntaryPlay) incrementSongScore(song)
             playWithArchiveTuneQueueBuilder(song, queueName, playlistId)
         } else {

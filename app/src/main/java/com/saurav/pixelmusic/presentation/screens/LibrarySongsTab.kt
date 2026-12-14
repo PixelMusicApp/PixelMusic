@@ -346,11 +346,17 @@ fun LibrarySongsTab(
                                     }
                                     
                                     // In selection mode, click toggles selection instead of playing
-                                    val rememberedOnClick: () -> Unit = remember(song, isSelectionMode) {
+                                    val rememberedOnClick: () -> Unit = remember(song, isSelectionMode, storageFilter) {
                                         if (isSelectionMode) {
                                             { onSongSelectionToggle(song) }
                                         } else {
-                                            { playerViewModel.showAndPlaySongFromLibrary(song) }
+                                            {
+                                                playerViewModel.showAndPlaySongFromLibrary(
+                                                    song = song,
+                                                    queueName = if (storageFilter == StorageFilter.OFFLINE) "On Device" else "Library",
+                                                    storageFilterOverride = storageFilter
+                                                )
+                                            }
                                         }
                                     }
                                     
