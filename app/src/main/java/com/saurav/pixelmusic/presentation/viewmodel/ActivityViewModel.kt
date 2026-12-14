@@ -25,6 +25,7 @@ import javax.inject.Inject
 data class ActivityUiState(
     val isLoading: Boolean = true,
     val isRefreshing: Boolean = false,
+    val isSignedIn: Boolean = true,
     val selectedCategory: ActivityCategory = ActivityCategory.ALL,
     val muzoQuota: MuzoQuotaStatus? = null,
     val updateState: UpdateState? = null,
@@ -33,6 +34,7 @@ data class ActivityUiState(
     val earlierItems: List<ActivityFeedItem> = emptyList(),
     val suggestedArtists: List<SuggestedArtistItem> = emptyList(),
     val subscribingArtistIds: Set<String> = emptySet(),
+    val deletingItemIds: Set<String> = emptySet(),
     val errorMessage: String? = null
 ) {
     val hasNewerAppUpdate: Boolean
@@ -99,15 +101,17 @@ class ActivityViewModel @Inject constructor(
                     val update = updateDeferred.await()
                     val feed = feedDeferred.await()
 
+                    val signedIn = editionHooks.hasYoutubeLoginCookie()
                     _uiState.update { current ->
                         current.copy(
                             isLoading = false,
                             isRefreshing = false,
+                            isSignedIn = signedIn,
                             muzoQuota = quota,
                             updateState = update ?: current.updateState,
-                            newItems = feed?.newItems ?: current.newItems,
-                            earlierItems = feed?.earlierItems ?: current.earlierItems,
-                            suggestedArtists = feed?.suggestedArtists ?: current.suggestedArtists,
+                            newItems = feed?.newItems ?: emptyList(),
+                            earlierItems = feed?.earlierItems ?: emptyList(),
+                            suggestedArtists = emptyList(),
                             errorMessage = null
                         )
                     }
@@ -118,6 +122,39 @@ class ActivityViewModel @Inject constructor(
                         isLoading = false,
                         isRefreshing = false,
                         errorMessage = err.message ?: "Could not load activity"
+                    )
+                }
+            }
+        }
+    }
+
+    fun deleteNotification(item: ActivityFeedItem) {
+        if (item.id in _uiState.value.deletingItemIds) return
+        val wasInNew = _uiState.value.newItems.any { it.id == item.id }
+        val prevNew = _uiState.value.newItems
+        val prevEarlier = _uiState.value.earlierItems
+
+        _uiState.update { state ->
+            state.copy(
+                deletingItemIds = state.deletingItemIds + item.id,
+                newItems = state.newItems.filterNot { it.id == item.id },
+                earlierItems = state.earlierItems.filterNot { it.id == item.id }
+            )
+        }
+
+        viewModelScope.launch {
+            val success = runCatching {
+                editionHooks.deleteActivityNotification(item)
+            }.getOrDefault(false)
+
+            _uiState.update { state ->
+                if (success) {
+                    state.copy(deletingItemIds = state.deletingItemIds - item.id)
+                } else {
+                    state.copy(
+                        deletingItemIds = state.deletingItemIds - item.id,
+                        newItems = if (wasInNew) prevNew else state.newItems,
+                        earlierItems = if (!wasInNew) prevEarlier else state.earlierItems
                     )
                 }
             }
