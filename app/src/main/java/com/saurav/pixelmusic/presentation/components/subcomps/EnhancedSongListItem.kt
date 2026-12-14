@@ -9,9 +9,10 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -90,7 +91,7 @@ private fun lerpFloat(start: Float, stop: Float, fraction: Float): Float {
  * @param onMoreOptionsClick Callback for more options button
  * @param onClick Callback for tap gesture
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun EnhancedSongListItem(
     modifier: Modifier = Modifier,
@@ -289,29 +290,19 @@ fun EnhancedSongListItem(
                         Modifier
                     }
                 )
-                .pointerInput(Unit) {
-                    detectTapGestures(
-                        onTap = {
-                            if (latestIsSelectionMode) {
-                                latestOnLongPress()
-                            } else {
-                                latestOnClick()
-                            }
-                        },
-                        onLongPress = {
+                .combinedClickable(
+                    onClick = {
+                        applyTextMarquee = false
+                        if (latestIsSelectionMode) {
                             latestOnLongPress()
-                        },
-                        onPress = {
-                            if (!latestIsSelectionMode) {
-                                try {
-                                    awaitRelease()
-                                } finally {
-                                    applyTextMarquee = false
-                                }
-                            }
+                        } else {
+                            latestOnClick()
                         }
-                    )
-                },
+                    },
+                    onLongClick = {
+                        latestOnLongPress()
+                    }
+                ),
             shape = surfaceShape,
             color = containerColor,
         ) {

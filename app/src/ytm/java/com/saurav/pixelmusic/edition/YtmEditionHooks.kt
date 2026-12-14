@@ -547,6 +547,29 @@ class YtmEditionHooks @Inject constructor(
         return null
     }
 
+    private val localHistoryYoutubeIdCache = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    private suspend fun matchYoutubeVideoIdForHistory(mediaItem: MediaItem): String? {
+        resolveYoutubeVideoId(mediaItem)?.let { return it }
+
+        val rawTitle = mediaItem.mediaMetadata.title?.toString()?.trim().orEmpty()
+        if (rawTitle.isBlank()) return null
+        val rawArtist = mediaItem.mediaMetadata.artist?.toString()?.trim()
+            ?.takeIf { it.isNotBlank() && !it.equals("<unknown>", ignoreCase = true) && !it.equals("Unknown Artist", ignoreCase = true) }
+            .orEmpty()
+        val query = listOf(rawTitle, rawArtist).filter { it.isNotBlank() }.joinToString(" ").trim()
+        if (query.isBlank()) return null
+
+        return runCatching {
+            YouTube.search(query, YouTube.SearchFilter.FILTER_SONG).getOrNull()
+                ?.items
+                ?.filterIsInstance<SongItem>()
+                ?.firstOrNull()
+                ?.id
+                ?.takeIf { it.isNotBlank() }
+        }.getOrNull()
+    }
+
     private fun handleYoutubeWatchtimeStateChange(
         isPlaying: Boolean,
         mediaItem: MediaItem?,
@@ -581,31 +604,39 @@ class YtmEditionHooks @Inject constructor(
             )
             return
         }
-        val numericId = mediaItem.mediaId.toLongOrNull()
-        if (numericId != null && numericId < 0L) {
+
+        val cacheKey = currentMediaId ?: mediaItem.mediaMetadata.title?.toString().orEmpty()
+        val cached = cacheKey.takeIf { it.isNotBlank() }?.let { localHistoryYoutubeIdCache[it] }
+        if (cached != null) {
             negativeIdLookupJob?.cancel()
-            negativeIdLookupJob = hooksScope.launch(Dispatchers.IO) {
-                val resolvedId = resolveYoutubeVideoId(mediaItem)
-                withContext(Dispatchers.Main) {
-                    if (servicePlayer?.currentMediaItem?.mediaId != currentMediaId) return@withContext
-                    playReporter.onPlayingChanged(
-                        isPlaying = isPlaying,
-                        videoId = resolvedId,
-                        durationMs = durationMs,
-                        isLocal = resolvedId == null,
-                        outgoingPositionMs = outgoingPos,
-                    )
-                }
-            }
-        } else {
-            negativeIdLookupJob?.cancel()
+            val resolvedCached = cached.takeIf { it.isNotBlank() }
             playReporter.onPlayingChanged(
                 isPlaying = isPlaying,
-                videoId = null,
+                videoId = resolvedCached,
                 durationMs = durationMs,
-                isLocal = true,
+                isLocal = resolvedCached == null,
                 outgoingPositionMs = outgoingPos,
             )
+            return
+        }
+
+        negativeIdLookupJob?.cancel()
+        negativeIdLookupJob = hooksScope.launch(Dispatchers.IO) {
+            val resolvedId = matchYoutubeVideoIdForHistory(mediaItem)
+            if (cacheKey.isNotBlank()) {
+                localHistoryYoutubeIdCache[cacheKey] = resolvedId.orEmpty()
+            }
+            withContext(Dispatchers.Main) {
+                if (servicePlayer?.currentMediaItem?.mediaId != currentMediaId) return@withContext
+                val currentlyPlaying = servicePlayer?.isPlaying ?: isPlaying
+                playReporter.onPlayingChanged(
+                    isPlaying = currentlyPlaying,
+                    videoId = resolvedId,
+                    durationMs = durationMs,
+                    isLocal = resolvedId == null,
+                    outgoingPositionMs = outgoingPos,
+                )
+            }
         }
     }
 
