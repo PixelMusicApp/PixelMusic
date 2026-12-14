@@ -1,0 +1,76 @@
+name: 🐞 Debug Signed APK Build
+
+on:
+  workflow_dispatch:
+    inputs:
+      edition:
+        description: 'App edition to build'
+        required: false
+        default: 'ytm'
+        type: choice
+        options:
+          - ytm
+          - offline
+
+jobs:
+  build-debug:
+    name: Build Debug Signed APK
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v5
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+
+      - name: Setup Gradle Build Cache
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Use local JDK for Gradle daemon
+        run: |
+          rm -f gradle/gradle-daemon-jvm.properties
+          echo "org.gradle.java.installations.auto-download=false" >> gradle.properties
+
+      - name: Build Debug Signed APK
+        env:
+          EDITION: ${{ github.event.inputs.edition || 'ytm' }}
+        run: |
+          if [ "$EDITION" = "offline" ]; then
+            TASK=":app:assembleOfflineDebug"
+          else
+            TASK=":app:assembleYtmDebug"
+          fi
+          echo "Running Gradle task: $TASK"
+          ./gradlew "$TASK" --no-daemon
+
+      - name: Collect Debug APKs
+        env:
+          EDITION: ${{ github.event.inputs.edition || 'ytm' }}
+        run: |
+          mkdir -p dist-debug-apk
+          APK_DIR="app/build/outputs/apk/${EDITION}/debug"
+          ls -la "$APK_DIR"
+          for apk in "$APK_DIR"/*.apk; do
+            [ -f "$apk" ] || continue
+            base=$(basename "$apk")
+            cp "$apk" "dist-debug-apk/PixelMusic-${base#app-}"
+          done
+          ls -lh dist-debug-apk/
+
+      - name: Upload Debug Signed APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: PixelMusic-${{ github.event.inputs.edition || 'ytm' }}-debug-apk-${{ github.run_number }}
+          path: dist-debug-apk/*.apk
+          retention-days: 14
+          if-no-files-found: error
