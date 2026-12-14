@@ -521,9 +521,16 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
         // once per transition the sink's clock should put this buffer within a few seconds of the player, if it doesn't trust the player instead plus the few hundred ms the renderer runs ahead of what's heard
         private fun calibrate(s: Script, sr: Double) {
             calibrated = true
+            val clockMs = mediaFrame * 1_000.0 / sr
+            if (s.transport != null) {
+                // Transport fades (pause/play/skip) must always start at beat = 0 on the first
+                // buffer received after arming; otherwise ExoPlayer's ahead-of-speaker audio buffer
+                // causes pause effects to snap in mid-curve and cut off early.
+                clockCorrectionMs = s.anchorMs - clockMs
+                return
+            }
             val elapsed = if (s.calibrationNanos > 0L) (System.nanoTime() - s.calibrationNanos) / 1_000_000.0 else 0.0
             val expected = s.calibrationMs + elapsed
-            val clockMs = mediaFrame * 1_000.0 / sr
             clockCorrectionMs = if (abs(clockMs - expected) < 5_000.0) 0.0 else expected + 250.0 - clockMs
         }
 
