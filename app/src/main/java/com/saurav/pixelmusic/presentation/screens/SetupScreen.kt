@@ -217,6 +217,14 @@ fun SetupScreen(
         }
     }
 
+    val backupFolderLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { treeUri ->
+        if (treeUri != null) {
+            setupViewModel.scanBackupFolder(treeUri)
+        }
+    }
+
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
@@ -399,6 +407,15 @@ fun SetupScreen(
                         )
                         SetupPage.BackupRestore -> BackupRestorePage(
                             uiState = uiState,
+                            onRestoreDetectedBackup = { candidate ->
+                                selectedBackupUri = candidate.uri
+                                setupViewModel.inspectBackupFile(candidate.uri)
+                            },
+                            onScanFolderClicked = {
+                                backupFolderLauncher.launch(
+                                    com.saurav.pixelmusic.data.backup.AutoBackupManager.buildInitialDocumentsTreeUri()
+                                )
+                            },
                             onImportClicked = { backupPickerLauncher.launch("*/*") },
                             onSkip = {
                                 setupViewModel.clearRestorePlan()
@@ -530,7 +547,8 @@ fun SetupScreen(
         )
 
         val restorePlan = uiState.restorePlan
-        if (restorePlan != null && selectedBackupUri != null) {
+        val activeBackupUri = uiState.pendingRestoreUri ?: selectedBackupUri
+        if (restorePlan != null && activeBackupUri != null) {
             BackupModuleSelectionDialog(
                 plan = restorePlan,
                 inProgress = uiState.isRestoringBackup,
@@ -544,9 +562,8 @@ fun SetupScreen(
                 },
                 onSelectionChanged = setupViewModel::updateRestorePlanSelection,
                 onConfirm = {
-                    val uri = selectedBackupUri ?: return@BackupModuleSelectionDialog
                     selectedBackupUri = null
-                    setupViewModel.restoreFromPlan(uri)
+                    setupViewModel.restoreFromPlan(activeBackupUri)
                 }
             )
         }
@@ -1373,18 +1390,28 @@ fun AlarmsPermissionPage(
 @Composable
 fun BackupRestorePage(
     uiState: SetupUiState,
+    onRestoreDetectedBackup: (com.saurav.pixelmusic.data.backup.AutoBackupCandidate) -> Unit,
+    onScanFolderClicked: () -> Unit,
     onImportClicked: () -> Unit,
     onSkip: () -> Unit
 ) {
-    val isBusy = uiState.isInspectingBackup || uiState.isRestoringBackup
+    val context = LocalContext.current
+    val isBusy = uiState.isInspectingBackup || uiState.isRestoringBackup || uiState.isScanningAutoBackup
     val progress = uiState.backupTransferProgress
+    val detected = uiState.detectedAutoBackup
 
     PermissionPageLayout(
-        title = stringResource(R.string.setup_backup_have_title),
-        description = stringResource(R.string.setup_backup_have_description),
+        title = if (detected != null) "Backup Found" else stringResource(R.string.setup_backup_have_title),
+        description = if (detected != null) {
+            "PixelMusic found your automatic backup in ${detected.locationLabel}. Restore your settings, playlists, and library preferences now?"
+        } else {
+            stringResource(R.string.setup_backup_have_description)
+        },
         buttonText = when {
             uiState.isInspectingBackup -> stringResource(R.string.setup_inspecting_backup)
             uiState.isRestoringBackup -> stringResource(R.string.setup_restoring_backup)
+            uiState.isScanningAutoBackup -> "Scanning for backups…"
+            detected != null -> "Restore Backup"
             else -> stringResource(R.string.setup_import_backup)
         },
         buttonEnabled = !isBusy,
@@ -1395,8 +1422,85 @@ fun BackupRestorePage(
             R.drawable.rounded_lyrics_24,
             R.drawable.rounded_monitoring_24
         ),
-        onGrantClicked = onImportClicked
+        onGrantClicked = {
+            if (detected != null) {
+                onRestoreDetectedBackup(detected)
+            } else {
+                onImportClicked()
+            }
+        }
     ) {
+        if (detected != null) {
+            val formattedDate = remember(detected.lastModifiedMs) {
+                if (detected.lastModifiedMs > 0L) {
+                    SimpleDateFormat("MMM d, yyyy • h:mm a", Locale.getDefault())
+                        .format(Date(detected.lastModifiedMs))
+                } else {
+                    "Recent backup"
+                }
+            }
+            val formattedSize = remember(detected.sizeBytes) {
+                if (detected.sizeBytes > 0L) {
+                    android.text.format.Formatter.formatShortFileSize(context, detected.sizeBytes)
+                } else {
+                    null
+                }
+            }
+            Surface(
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                shape = RoundedCornerShape(22.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.CheckCircle,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.size(24.dp)
+                    )
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = detected.displayName,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        val metaParts = buildList {
+                            add(formattedDate)
+                            if (detected.sectionCount > 0) add("${detected.sectionCount} sections")
+                            formattedSize?.let(::add)
+                        }.joinToString(" • ")
+                        Text(
+                            text = metaParts,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        } else if (!isBusy) {
+            androidx.compose.material3.FilledTonalButton(
+                onClick = onScanFolderClicked,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Scan PixelMusic Backup Folder", maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+
         AnimatedVisibility(
             visible = uiState.isInspectingBackup || progress != null
         ) {
@@ -1445,11 +1549,24 @@ fun BackupRestorePage(
             }
         }
 
-        TextButton(
-            onClick = onSkip,
-            enabled = !uiState.isRestoringBackup
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(stringResource(R.string.skip_not_now), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (detected != null) {
+                TextButton(
+                    onClick = onImportClicked,
+                    enabled = !isBusy
+                ) {
+                    Text("Choose another file", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            TextButton(
+                onClick = onSkip,
+                enabled = !uiState.isRestoringBackup
+            ) {
+                Text(stringResource(R.string.skip_not_now), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
     }
 }

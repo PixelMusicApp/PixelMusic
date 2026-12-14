@@ -77,6 +77,9 @@ class PixelMusicApplication : Application(), ImageLoaderFactory, Configuration.P
     @Inject
     lateinit var thumbnailPrefetcher: dagger.Lazy<com.saurav.pixelmusic.data.image.ThumbnailPrefetcher>
 
+    @Inject
+    lateinit var autoBackupManager: dagger.Lazy<com.saurav.pixelmusic.data.backup.AutoBackupManager>
+
     private val startupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     // AÑADE EL COMPANION OBJECT
@@ -178,6 +181,9 @@ startupScope.launch {
         val hooks = editionHooks.get()
         com.saurav.pixelmusic.edition.EditionHooksRegistry.instance = hooks
         hooks.onAppCreate(this, startupScope, userPreferencesRepository.get())
+
+        // Start automatic persistent backup observer (debounced on settings changes)
+        autoBackupManager.get().startObserving(startupScope)
 
         // Benchmark variant intentionally restarts/kills app process during tests.
         // Avoid persisting those events as user-facing crash reports.

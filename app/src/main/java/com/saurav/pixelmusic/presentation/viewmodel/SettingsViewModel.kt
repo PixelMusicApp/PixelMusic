@@ -4,6 +4,8 @@ import android.content.Context
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.saurav.pixelmusic.data.backup.AutoBackupManager
+import com.saurav.pixelmusic.data.backup.AutoBackupStatus
 import com.saurav.pixelmusic.data.backup.BackupManager
 import com.saurav.pixelmusic.data.backup.model.BackupSection
 import com.saurav.pixelmusic.data.backup.model.BackupOperationType
@@ -128,6 +130,7 @@ data class SettingsUiState(
     val animatedLyricsBlurEnabled: Boolean = false,
     val animatedLyricsBlurStrength: Float = 2.5f,
     val backupInfoDismissed: Boolean = false,
+    val autoBackupStatus: AutoBackupStatus = AutoBackupStatus(),
     val isDataTransferInProgress: Boolean = false,
     val restorePlan: RestorePlan? = null,
     val backupHistory: List<BackupHistoryEntry> = emptyList(),
@@ -278,6 +281,7 @@ class SettingsViewModel @Inject constructor(
     private val lyricsRepository: LyricsRepository,
     private val musicRepository: MusicRepository,
     private val backupManager: BackupManager,
+    private val autoBackupManager: AutoBackupManager,
     private val editionHooks: EditionHooks,
     @ApplicationContext private val context: Context
 ) : ViewModel() {
@@ -897,6 +901,12 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             userPreferencesRepository.backupInfoDismissedFlow.collect { dismissed ->
                 _uiState.update { it.copy(backupInfoDismissed = dismissed) }
+            }
+        }
+
+        viewModelScope.launch {
+            autoBackupManager.statusFlow.collect { status ->
+                _uiState.update { it.copy(autoBackupStatus = status) }
             }
         }
 
@@ -2200,6 +2210,54 @@ fun setVerboseLoggingEnabled(enabled: Boolean) {
         }
     }
 
+    fun setAutoBackupEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            userPreferencesRepository.setAutoBackupEnabled(enabled)
+            if (enabled) {
+                autoBackupManager.runAutoBackupNow()
+            }
+        }
+    }
+
+    fun setAutoBackupFolder(treeUri: Uri) {
+        viewModelScope.launch {
+            val result = autoBackupManager.setCustomBackupFolder(treeUri)
+            if (result.isSuccess) {
+                val backupRes = autoBackupManager.runAutoBackupNow()
+                if (backupRes.isSuccess) {
+                    _dataTransferEvents.emit("Backup folder updated and backed up")
+                } else {
+                    _dataTransferEvents.emit("Backup folder updated")
+                }
+            } else {
+                _dataTransferEvents.emit("Could not save selected backup folder")
+            }
+        }
+    }
+
+    fun resetAutoBackupFolder() {
+        viewModelScope.launch {
+            autoBackupManager.resetBackupFolderToDefault()
+            autoBackupManager.runAutoBackupNow()
+            _dataTransferEvents.emit("Reset backup folder to Documents/PixelMusic")
+        }
+    }
+
+    fun triggerAutoBackupNow() {
+        if (_uiState.value.autoBackupStatus.isRunning || _uiState.value.isDataTransferInProgress) return
+        viewModelScope.launch {
+            val result = autoBackupManager.runAutoBackupNow()
+            result.fold(
+                onSuccess = { _dataTransferEvents.emit("Automatic backup updated") },
+                onFailure = { err ->
+                    _dataTransferEvents.emit(
+                        err.localizedMessage?.takeIf { it.isNotBlank() } ?: "Automatic backup failed"
+                    )
+                }
+            )
+        }
+    }
+
     fun exportAppData(uri: Uri, sections: Set<BackupSection>) {
         if (sections.isEmpty() || _uiState.value.isDataTransferInProgress) return
         viewModelScope.launch {
@@ -2273,8 +2331,13 @@ fun setVerboseLoggingEnabled(enabled: Boolean) {
                 title = context.getString(R.string.backup_progress_preparing_restore),
                 detail = context.getString(R.string.backup_progress_starting_task),
             )
-            val result = backupManager.restore(uri, plan) { progress ->
-                _dataTransferProgress.value = progress
+            autoBackupManager.setRestoreInProgress(true)
+            val result = try {
+                backupManager.restore(uri, plan) { progress ->
+                    _dataTransferProgress.value = progress
+                }
+            } finally {
+                autoBackupManager.setRestoreInProgress(false)
             }
             when (result) {
                 is RestoreResult.Success -> {
