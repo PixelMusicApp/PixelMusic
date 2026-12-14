@@ -129,8 +129,8 @@ fun ArtistSongsAllScreen(
             ?: baseColorScheme
     }
 
-    LaunchedEffect(artistId, uiState.isLoading) {
-        if (!uiState.isLoading) {
+    LaunchedEffect(artistId, uiState.artist?.id, uiState.isLoading) {
+        if (!uiState.isLoading && uiState.artist != null) {
             viewModel.loadAllPopularSongs()
         }
     }

@@ -92,8 +92,8 @@ fun ArtistAlbumsAllScreen(
             ?: baseColorScheme
     }
 
-    LaunchedEffect(artistId, type, uiState.isLoading) {
-        if (!uiState.isLoading) {
+    LaunchedEffect(artistId, type, uiState.artist?.id, uiState.isLoading) {
+        if (!uiState.isLoading && uiState.artist != null) {
             viewModel.loadAllItems(type)
         }
     }
