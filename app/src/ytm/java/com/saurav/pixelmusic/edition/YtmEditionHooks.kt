@@ -3179,11 +3179,103 @@ class YtmEditionHooks @Inject constructor(
             val seenArtistIds = HashSet<String>()
             val seenItemKeys = HashSet<String>()
 
+            val chartSongs = charts?.items
+                ?.flatMap { it.items }
+                ?.filterIsInstance<SongItem>()
+                .orEmpty()
+                .distinctBy { it.id }
+
+            // Collect candidate artist IDs (from Home ArtistItems, chart songs, and new releases)
+            // and fetch their real artist profile photos + subscriber counts in parallel.
+            val candidateFallbackArtists = mutableListOf<Pair<String, String>>()
+            homePage?.sections.orEmpty().forEach { section ->
+                val sectionTitle = section.title.trim()
+                section.items.forEach { ytItem ->
+                    if (ytItem is ArtistItem && suggestedArtists.size < 8 && ytItem.id.isNotBlank() && seenArtistIds.add(ytItem.id)) {
+                        suggestedArtists.add(
+                            SuggestedArtistItem(
+                                id = ytItem.id,
+                                name = ytItem.title,
+                                subtitle = ytItem.subscriberCountText
+                                    ?: ytItem.monthlyListenerCountText
+                                    ?: sectionTitle.ifBlank { "Suggested artist" },
+                                thumbnailUrl = upgradeThumbnailUrlToHighQuality(ytItem.thumbnail),
+                                isSubscribed = false
+                            )
+                        )
+                    }
+                }
+            }
+
+            if (suggestedArtists.size < 6) {
+                chartSongs.forEach { song ->
+                    song.artists.forEach { artist ->
+                        val artistId = artist.id
+                        if (suggestedArtists.size + candidateFallbackArtists.size < 8 &&
+                            !artistId.isNullOrBlank() &&
+                            seenArtistIds.add(artistId)
+                        ) {
+                            candidateFallbackArtists.add(artistId to artist.name)
+                        }
+                    }
+                }
+            }
+            if (suggestedArtists.size + candidateFallbackArtists.size < 6) {
+                releases.forEach { album ->
+                    album.artists.orEmpty().forEach { artist ->
+                        val artistId = artist.id
+                        if (suggestedArtists.size + candidateFallbackArtists.size < 8 &&
+                            !artistId.isNullOrBlank() &&
+                            seenArtistIds.add(artistId)
+                        ) {
+                            candidateFallbackArtists.add(artistId to artist.name)
+                        }
+                    }
+                }
+            }
+
+            // Also resolve real avatars for the lead artists of top new releases
+            val releaseLeadArtistIds = releases.take(6)
+                .mapNotNull { it.artists?.firstOrNull()?.id?.takeIf { id -> id.isNotBlank() } }
+                .distinct()
+            val artistIdsToFetch = (candidateFallbackArtists.map { it.first } + releaseLeadArtistIds).distinct().take(10)
+            val resolvedArtistPages = artistIdsToFetch.map { artistId ->
+                async {
+                    artistId to kotlinx.coroutines.withTimeoutOrNull(4_000L) {
+                        runCatching { YouTube.artist(artistId).getOrNull() }.getOrNull()
+                    }
+                }
+            }.map { it.await() }.toMap()
+
+            candidateFallbackArtists.forEach { (artistId, fallbackName) ->
+                if (suggestedArtists.size >= 8) return@forEach
+                val page = resolvedArtistPages[artistId]
+                val realThumb = page?.artist?.thumbnail?.takeIf { it.isNotBlank() }
+                    ?.let { upgradeThumbnailUrlToHighQuality(it) }
+                val subText = page?.artist?.subscriberCountText
+                    ?: page?.artist?.monthlyListenerCountText
+                    ?: "Artist"
+                suggestedArtists.add(
+                    SuggestedArtistItem(
+                        id = artistId,
+                        name = page?.artist?.title?.takeIf { it.isNotBlank() } ?: fallbackName,
+                        subtitle = subText,
+                        thumbnailUrl = realThumb,
+                        isSubscribed = false
+                    )
+                )
+            }
+
             // 1. New Releases from YouTube Music
             releases.take(10).forEachIndexed { idx, album ->
                 val key = "rel_${album.browseId}"
                 if (!seenItemKeys.add(key)) return@forEachIndexed
                 val artistName = album.artists?.joinToString(", ") { it.name }.orEmpty().ifBlank { "New release" }
+                val leadArtistId = album.artists?.firstOrNull()?.id
+                val artistAvatar = leadArtistId
+                    ?.let { resolvedArtistPages[it]?.artist?.thumbnail }
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { upgradeThumbnailUrlToHighQuality(it) }
                 val thumb = upgradeThumbnailUrlToHighQuality(album.thumbnail)
                 val item = ActivityFeedItem(
                     id = key,
@@ -3193,7 +3285,7 @@ class YtmEditionHooks @Inject constructor(
                     subtitle = album.title,
                     timestampLabel = if (idx < 4) "New release" else (album.year?.toString() ?: "Recent"),
                     isNew = idx < 4,
-                    leadingAvatarUrl = thumb,
+                    leadingAvatarUrl = artistAvatar,
                     trailingThumbUrl = thumb,
                     targetType = ActivityTargetType.ALBUM,
                     targetId = album.browseId,
@@ -3203,15 +3295,15 @@ class YtmEditionHooks @Inject constructor(
             }
 
             // 2. Trending Now from YouTube Music Charts
-            val chartSongs = charts?.items
-                ?.flatMap { it.items }
-                ?.filterIsInstance<SongItem>()
-                .orEmpty()
-                .distinctBy { it.id }
             chartSongs.take(8).forEachIndexed { idx, song ->
                 val key = "trend_${song.id}"
                 if (!seenItemKeys.add(key)) return@forEachIndexed
                 val artistName = song.artists.joinToString(", ") { it.name }.ifBlank { "Trending" }
+                val leadArtistId = song.artists.firstOrNull()?.id
+                val artistAvatar = leadArtistId
+                    ?.let { resolvedArtistPages[it]?.artist?.thumbnail }
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { upgradeThumbnailUrlToHighQuality(it) }
                 val thumb = upgradeThumbnailUrlToHighQuality(song.thumbnail)
                 val item = ActivityFeedItem(
                     id = key,
@@ -3221,7 +3313,7 @@ class YtmEditionHooks @Inject constructor(
                     subtitle = artistName,
                     timestampLabel = "Trending now",
                     isNew = idx < 3,
-                    leadingAvatarUrl = thumb,
+                    leadingAvatarUrl = artistAvatar,
                     trailingThumbUrl = thumb,
                     targetType = ActivityTargetType.SONG,
                     targetId = song.id,
@@ -3230,24 +3322,12 @@ class YtmEditionHooks @Inject constructor(
                 if (idx < 3) newItems.add(item) else earlierItems.add(item)
             }
 
-            // 3. Recommended for you & Suggested Artists from YouTube Music Home
+            // 3. Recommended for you from YouTube Music Home
             homePage?.sections.orEmpty().forEach { section ->
                 val sectionTitle = section.title.trim()
                 section.items.forEach { ytItem ->
                     when (ytItem) {
-                        is ArtistItem -> {
-                            if (suggestedArtists.size < 8 && ytItem.id.isNotBlank() && seenArtistIds.add(ytItem.id)) {
-                                suggestedArtists.add(
-                                    SuggestedArtistItem(
-                                        id = ytItem.id,
-                                        name = ytItem.title,
-                                        subtitle = sectionTitle.ifBlank { "Suggested artist" },
-                                        thumbnailUrl = upgradeThumbnailUrlToHighQuality(ytItem.thumbnail),
-                                        isSubscribed = false
-                                    )
-                                )
-                            }
-                        }
+                        is ArtistItem -> Unit
                         is AlbumItem -> {
                             val key = "rec_alb_${ytItem.browseId}"
                             if (earlierItems.size + newItems.size < 24 && seenItemKeys.add(key)) {
@@ -3262,7 +3342,7 @@ class YtmEditionHooks @Inject constructor(
                                         subtitle = sectionTitle.ifBlank { "Recommended" },
                                         timestampLabel = "For you",
                                         isNew = false,
-                                        leadingAvatarUrl = thumb,
+                                        leadingAvatarUrl = null,
                                         trailingThumbUrl = thumb,
                                         targetType = ActivityTargetType.ALBUM,
                                         targetId = ytItem.browseId,
@@ -3284,7 +3364,7 @@ class YtmEditionHooks @Inject constructor(
                                         subtitle = sectionTitle.ifBlank { "Recommended playlist" },
                                         timestampLabel = "For you",
                                         isNew = false,
-                                        leadingAvatarUrl = thumb,
+                                        leadingAvatarUrl = null,
                                         trailingThumbUrl = thumb,
                                         targetType = ActivityTargetType.PLAYLIST,
                                         targetId = ytItem.id,
@@ -3307,7 +3387,7 @@ class YtmEditionHooks @Inject constructor(
                                         subtitle = artistName,
                                         timestampLabel = sectionTitle.ifBlank { "For you" },
                                         isNew = false,
-                                        leadingAvatarUrl = thumb,
+                                        leadingAvatarUrl = null,
                                         trailingThumbUrl = thumb,
                                         targetType = ActivityTargetType.SONG,
                                         targetId = ytItem.id,
@@ -3315,26 +3395,6 @@ class YtmEditionHooks @Inject constructor(
                                     )
                                 )
                             }
-                        }
-                    }
-                }
-            }
-
-            // Fallback: populate suggested artists from chart/release artist IDs if Home didn't include ArtistItems
-            if (suggestedArtists.size < 5) {
-                releases.forEach { album ->
-                    album.artists.orEmpty().forEach { artist ->
-                        val artistId = artist.id
-                        if (suggestedArtists.size < 6 && !artistId.isNullOrBlank() && seenArtistIds.add(artistId)) {
-                            suggestedArtists.add(
-                                SuggestedArtistItem(
-                                    id = artistId,
-                                    name = artist.name,
-                                    subtitle = "New release artist",
-                                    thumbnailUrl = upgradeThumbnailUrlToHighQuality(album.thumbnail),
-                                    isSubscribed = false
-                                )
-                            )
                         }
                     }
                 }

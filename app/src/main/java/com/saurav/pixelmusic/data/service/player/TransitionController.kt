@@ -7,9 +7,23 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
 import com.saurav.pixelmusic.audiolab.CrossfadeDurationKey
 import com.saurav.pixelmusic.audiolab.CrossmixMode
 import com.saurav.pixelmusic.audiolab.DefaultTransitionMode
+import com.saurav.pixelmusic.audiolab.SkipBlendAheadKey
+import com.saurav.pixelmusic.audiolab.SkipBlendAheadMax
+import com.saurav.pixelmusic.audiolab.SkipBlendKey
+import com.saurav.pixelmusic.audiolab.TransportEffect
+import com.saurav.pixelmusic.audiolab.TransportEffectKey
+import com.saurav.pixelmusic.audiolab.TransportFadeDefaultSeconds
+import com.saurav.pixelmusic.audiolab.TransportFadeEnabledKey
+import com.saurav.pixelmusic.audiolab.TransportFadeMaxSeconds
+import com.saurav.pixelmusic.audiolab.TransportFadeMinSeconds
+import com.saurav.pixelmusic.audiolab.TransportFadeSecondsKey
+import com.saurav.pixelmusic.audiolab.audio.CrossmixTransitionAudioProcessor
+import com.saurav.pixelmusic.audiolab.crossmix.TransportTransitions
+import com.saurav.pixelmusic.audiolab.toEnum
 import com.saurav.pixelmusic.audiolab.transitionModeOf
 import com.saurav.pixelmusic.data.model.TransitionMode
 import com.saurav.pixelmusic.data.model.TransitionResolution
@@ -53,10 +67,49 @@ class TransitionController @Inject constructor(
     private var transitionSchedulerJob: Job? = null
     private var currentObservedPlayer: Player? = null
 
+    private data class TransportPrefs(
+        val fadeEnabled: Boolean,
+        val fadeSeconds: Float,
+        val effect: TransportEffect,
+        val skipBlend: Boolean,
+        val skipAhead: Int,
+    )
+
     private var isCrossfadeEnabled = false
     private var crossfadeDurationMs = 4000
     private var activeCrossmixMode: CrossmixMode = DefaultTransitionMode
     private var manualSkipInProgress = false
+    private var transportFadeEnabled = false
+    private var skipBlendEnabled = false
+    private var skipBlendAhead = 1
+
+    private val transportTransitions: TransportTransitions by lazy {
+        TransportTransitions(
+            scopeProvider = { scope },
+            host = object : TransportTransitions.Host {
+                override val player: ExoPlayer
+                    get() = engine.masterPlayer as ExoPlayer
+
+                override fun processorFor(player: ExoPlayer): CrossmixTransitionAudioProcessor? =
+                    engine.processorFor(player)
+
+                override fun targetVolume(): Float = engine.incomingTrackReplayGainVolume ?: 1f
+
+                override fun canFade(): Boolean = !engine.isTransitionRunning()
+
+                override fun beatMsFor(mediaId: String?): Double? = null
+
+                override fun blendsSkips(): Boolean = canCrossfadeOnManualSkip()
+
+                override fun blendSkip(previous: Boolean): Boolean =
+                    triggerManualSkipBlend(previous = previous)
+            }
+        ).apply {
+            enabled = transportFadeEnabled
+            lengthMs = TransportFadeDefaultSeconds * 1000f
+            effect = TransportEffect.OFF
+        }
+    }
 
     private val swapListener: (Player) -> Unit = { newPlayer ->
         Timber.tag("TransitionDebug").d("Controller detected player swap. Moving listener.")
@@ -159,14 +212,33 @@ class TransitionController @Inject constructor(
                 engine.masterPlayer.currentMediaItem?.let { scheduleTransitionFor(it) }
             }
         }
+        scope.launch {
+            context.dataStore.data.map { prefs ->
+                TransportPrefs(
+                    fadeEnabled = prefs[TransportFadeEnabledKey] ?: false,
+                    fadeSeconds = (prefs[TransportFadeSecondsKey] ?: TransportFadeDefaultSeconds)
+                        .coerceIn(TransportFadeMinSeconds, TransportFadeMaxSeconds),
+                    effect = prefs[TransportEffectKey].toEnum(TransportEffect.OFF),
+                    skipBlend = prefs[SkipBlendKey] ?: false,
+                    skipAhead = (prefs[SkipBlendAheadKey] ?: 1).coerceIn(1, SkipBlendAheadMax),
+                )
+            }.distinctUntilChanged().collect { tp ->
+                transportFadeEnabled = tp.fadeEnabled
+                skipBlendEnabled = tp.skipBlend
+                skipBlendAhead = tp.skipAhead
+                transportTransitions.enabled = tp.fadeEnabled
+                transportTransitions.lengthMs = tp.fadeSeconds * 1000f
+                transportTransitions.effect = tp.effect
+            }
+        }
     }
 
     fun isCrossfadeActive(): Boolean = activeCrossmixMode != CrossmixMode.OFF || isCrossfadeEnabled
 
-    fun isFadeRunning(): Boolean = playPauseFadeJob?.isActive == true
+    fun isFadeRunning(): Boolean = transportTransitions.isFading || playPauseFadeJob?.isActive == true
 
     fun canCrossfadeOnManualSkip(): Boolean {
-        return isCrossfadeEnabled &&
+        return skipBlendEnabled &&
                 engine.masterPlayer.isPlaying &&
                 engine.masterPlayer.playbackState == Player.STATE_READY
     }
@@ -174,78 +246,44 @@ class TransitionController @Inject constructor(
     private var playPauseFadeJob: Job? = null
 
     fun handlePlayPause(player: Player = engine.masterPlayer): Boolean {
-        if (!isCrossfadeEnabled) return false
-        if (player.playbackState == Player.STATE_IDLE) return false
-
-        val isCurrentlyPlaying = player.playWhenReady && player.playbackState != Player.STATE_ENDED
-
+        if (!transportFadeEnabled) return false
+        if (player !is ExoPlayer || player.playbackState == Player.STATE_IDLE) return false
         playPauseFadeJob?.cancel()
-        playPauseFadeJob = scope.launch {
-            val targetVolume = engine.incomingTrackReplayGainVolume ?: (if (player.volume > 0.05f) player.volume else 1f)
-            val fadeDuration = 200L
-            val stepMs = 16L
-
-            if (isCurrentlyPlaying) {
-                val startVol = player.volume
-                val startedAtMs = android.os.SystemClock.elapsedRealtime()
-                try {
-                    while (true) {
-                        val elapsed = (android.os.SystemClock.elapsedRealtime() - startedAtMs).coerceAtMost(fadeDuration)
-                        val progress = (elapsed.toFloat() / fadeDuration).coerceIn(0f, 1f)
-                        player.volume = (startVol * (1f - progress)).coerceIn(0f, 1f)
-                        if (elapsed >= fadeDuration) break
-                        delay(stepMs)
-                    }
-                    player.pause()
-                } finally {
-                    player.volume = targetVolume
-                }
-            } else {
-                player.volume = 0f
-                player.play()
-                val waitStart = android.os.SystemClock.elapsedRealtime()
-                while (player.playbackState == Player.STATE_BUFFERING && android.os.SystemClock.elapsedRealtime() - waitStart < 1000L) {
-                    delay(20L)
-                }
-                val startedAtMs = android.os.SystemClock.elapsedRealtime()
-                try {
-                    while (true) {
-                        val elapsed = (android.os.SystemClock.elapsedRealtime() - startedAtMs).coerceAtMost(fadeDuration)
-                        val progress = (elapsed.toFloat() / fadeDuration).coerceIn(0f, 1f)
-                        player.volume = (targetVolume * progress).coerceIn(0f, 1f)
-                        if (elapsed >= fadeDuration) break
-                        delay(stepMs)
-                    }
-                } finally {
-                    player.volume = targetVolume
-                }
-            }
-        }
+        playPauseFadeJob = null
+        transportTransitions.togglePlayPause()
         return true
     }
 
     fun skipToNext(): Boolean {
-        if (!isCrossfadeEnabled) return false
-        val player = engine.masterPlayer
-        if (!player.isPlaying || player.playbackState != Player.STATE_READY) return false
-
-        if (manualSkipInProgress || engine.isTransitionRunning()) {
-            transitionSchedulerJob?.cancel()
-            manualSkipInProgress = false
-            engine.cancelNext()
-            return false
+        if (skipBlendEnabled && triggerManualSkipBlend(previous = false)) {
+            return true
         }
-
-        val currentMediaItem = player.currentMediaItem ?: return false
-        val repeatMode = player.repeatMode
-        val target = engine.getNextTransitionTarget(currentMediaItem, repeatMode, forManualSkip = true) ?: return false
-
-        triggerManualTransition(currentMediaItem, target)
-        return true
+        if (transportFadeEnabled) {
+            val player = engine.masterPlayer
+            if (player is ExoPlayer && player.playWhenReady && !engine.isTransitionRunning()) {
+                transportTransitions.skipNext()
+                return true
+            }
+        }
+        return false
     }
 
     fun skipToPrevious(): Boolean {
-        if (!isCrossfadeEnabled) return false
+        if (skipBlendEnabled && triggerManualSkipBlend(previous = true)) {
+            return true
+        }
+        if (transportFadeEnabled) {
+            val player = engine.masterPlayer
+            if (player is ExoPlayer && player.playWhenReady && !engine.isTransitionRunning()) {
+                transportTransitions.skipPrevious()
+                return true
+            }
+        }
+        return false
+    }
+
+    private fun triggerManualSkipBlend(previous: Boolean): Boolean {
+        if (!skipBlendEnabled) return false
         val player = engine.masterPlayer
         if (!player.isPlaying || player.playbackState != Player.STATE_READY) return false
 
@@ -258,7 +296,11 @@ class TransitionController @Inject constructor(
 
         val currentMediaItem = player.currentMediaItem ?: return false
         val repeatMode = player.repeatMode
-        val target = engine.getPreviousTransitionTarget(currentMediaItem, repeatMode, forManualSkip = true) ?: return false
+        val target = if (previous) {
+            engine.getPreviousTransitionTarget(currentMediaItem, repeatMode, forManualSkip = true)
+        } else {
+            engine.getNextTransitionTarget(currentMediaItem, repeatMode, forManualSkip = true)
+        } ?: return false
 
         triggerManualTransition(currentMediaItem, target)
         return true
@@ -268,6 +310,7 @@ class TransitionController @Inject constructor(
         currentMediaItem: MediaItem,
         target: DualPlayerEngine.TransitionTarget
     ) {
+        transportTransitions.cancel()
         transitionSchedulerJob?.cancel()
         manualSkipInProgress = true
         engine.setPauseAtEndOfMediaItems(shouldPause = false)
@@ -539,6 +582,7 @@ class TransitionController @Inject constructor(
      */
     fun release() {
         Timber.tag("TransitionDebug").d("Releasing controller.")
+        transportTransitions.cancel()
         playPauseFadeJob?.cancel()
         playPauseFadeJob = null
         transitionSchedulerJob?.cancel()
