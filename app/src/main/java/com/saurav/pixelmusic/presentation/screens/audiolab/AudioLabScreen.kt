@@ -128,13 +128,23 @@ fun AudioLabScreen(
         val passStatusState by audioPassViewModel.audioPass.status.collectAsStateWithLifecycle()
         val passDevices by audioPassViewModel.audioOutputs.devices.collectAsStateWithLifecycle()
         val passBlockers by audioPassViewModel.passBlockers.collectAsStateWithLifecycle()
+        val (transitionMode, _) = com.saurav.pixelmusic.audiolab.rememberEnumPreference(
+            com.saurav.pixelmusic.audiolab.CrossmixModeKey,
+            defaultValue = com.saurav.pixelmusic.audiolab.DefaultTransitionMode,
+        )
+        val transitionStatusText = when (transitionMode) {
+            com.saurav.pixelmusic.audiolab.CrossmixMode.OFF -> stringResource(R.string.lab_status_off)
+            com.saurav.pixelmusic.audiolab.CrossmixMode.AUTO_CROSSFADE -> stringResource(R.string.transition_mode_auto)
+            com.saurav.pixelmusic.audiolab.CrossmixMode.MANUAL_CROSSFADE -> stringResource(R.string.transition_mode_manual)
+            com.saurav.pixelmusic.audiolab.CrossmixMode.CROSSMIX -> stringResource(R.string.lab_transition_crossmix)
+        }
         val transition: @Composable (Modifier) -> Unit = { modifier ->
             SmallHubCard(
                 title = stringResource(R.string.lab_transition),
-                status = stringResource(R.string.lab_transition_crossmix),
+                status = transitionStatusText,
                 onClick = { navController.navigate(Screen.EditTransition.createRoute(null)) },
                 modifier = modifier,
-            ) { TransitionSketch(active = true) }
+            ) { TransitionSketch(active = transitionMode != com.saurav.pixelmusic.audiolab.CrossmixMode.OFF) }
         }
         val audioPassTile: @Composable (Modifier) -> Unit = { modifier ->
             val usbDeviceName = passDevices.firstOrNull {
@@ -201,7 +211,6 @@ private fun AudioOutputPlaybackCard(
     modifier: Modifier = Modifier,
 ) {
     val activeLabels = buildList {
-        if (uiState.hiFiModeEnabled) add("HI-FI")
         if (uiState.replayGainEnabled) add("REPLAYGAIN")
         if (uiState.resumeOnHeadsetReconnect) add("HEADSET")
         if (!uiState.disableCastAutoplay) add("CAST")
@@ -316,26 +325,6 @@ private fun AudioOutputPlaybackCard(
             }
         }
 
-        HorizontalDivider(color = dividerColor)
-
-        val hiFiTitle = stringResource(R.string.setcat_hifi_mode_title)
-        HighlightableLabItem(
-            matchTitles = listOf("Hi-Fi Mode", hiFiTitle),
-            shape = RoundedCornerShape(16.dp),
-        ) {
-            AudioOutputToggleRow(
-                iconRes = R.drawable.outline_high_quality_24,
-                title = hiFiTitle,
-                subtitle = if (uiState.hiFiModeDeviceSupported) {
-                    stringResource(R.string.setcat_hifi_mode_subtitle_supported)
-                } else {
-                    stringResource(R.string.setcat_hifi_mode_subtitle_unsupported)
-                },
-                checked = uiState.hiFiModeEnabled,
-                enabled = uiState.hiFiModeDeviceSupported,
-                onCheckedChange = { settingsViewModel.setHiFiModeEnabled(it) },
-            )
-        }
     }
 }
 

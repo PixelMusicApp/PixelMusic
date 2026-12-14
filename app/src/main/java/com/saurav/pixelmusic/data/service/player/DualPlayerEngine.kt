@@ -48,6 +48,7 @@ import com.saurav.pixelmusic.audiolab.CrossmixStyleKey
 import com.saurav.pixelmusic.audiolab.CrossmixTempoMatch
 import com.saurav.pixelmusic.audiolab.CrossmixTempoMatchKey
 import com.saurav.pixelmusic.audiolab.DefaultTransitionMode
+import com.saurav.pixelmusic.audiolab.HiResOutputKey
 import com.saurav.pixelmusic.audiolab.audio.CrossmixClockSink
 import com.saurav.pixelmusic.audiolab.audio.CrossmixTransitionAudioProcessor
 import com.saurav.pixelmusic.audiolab.crossmix.CrossmixAnalysisRepository
@@ -929,6 +930,10 @@ class DualPlayerEngine @Inject constructor(
                     stunts = prefs[CrossmixStuntsKey] ?: true,
                     alwaysMix = prefs[CrossmixAlwaysMixKey] ?: false,
                 )
+                val hiResPref = prefs[HiResOutputKey] ?: false
+                if (hiResPref != hiFiModeEnabled && ::playerA.isInitialized) {
+                    setHiFiMode(hiResPref)
+                }
                 val changed = newMode != crossmixMode || newSettings != currentCrossmixSettings
                 crossmixMode = newMode
                 currentCrossmixSettings = newSettings
