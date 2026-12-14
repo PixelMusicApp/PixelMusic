@@ -238,6 +238,14 @@ class TransitionController @Inject constructor(
 
     fun isFadeRunning(): Boolean = transportTransitions.isFading || playPauseFadeJob?.isActive == true
 
+    /** Immediate UI play/pause intent while a transport fade is running (null follows player). */
+    val transportPlayIntent: kotlinx.coroutines.flow.StateFlow<Boolean?>
+        get() = transportTransitions.playIntent
+
+    /** Position where a running pause fade started, so the seekbar holds still until pause finishes. */
+    val transportPauseAnchorMs: Long?
+        get() = transportTransitions.pauseAnchor
+
     fun canCrossfadeOnManualSkip(): Boolean {
         return skipBlendEnabled &&
                 engine.masterPlayer.isPlaying &&

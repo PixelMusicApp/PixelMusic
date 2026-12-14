@@ -30,6 +30,8 @@ private const val RestartAfterMs = 3_000L
 private const val FrameMs = 16L
 // a little over the renderer's own 60 ms fade to silence
 private const val TailSettleMs = 80L
+// lets the AudioTrack output buffer finish playing the DSP pause effect before muting hardware volume
+private const val PauseDrainMs = 240f
 // without an analysed tempo, echoes repeat as if at 120 bpm
 private const val DefaultBeatMs = 500.0
 // how long a skip waits, silent, for the next song to start before it fades in anyway
@@ -135,7 +137,9 @@ class TransportTransitions(
             val done = runFade(player, lengthMs) { p ->
                 if (player.currentMediaItem?.mediaId != songId) return@runFade false
                 heard = from * (1f - smoothstep(p))
-                level = if (processor != null) from * tailFade(p) else heard
+                // When a DSP effect is armed, keep hardware volume steady during the effect curve
+                // so the AudioTrack doesn't mute the climax of Tape Stop / Rewind / Filter / Reverb early.
+                level = if (processor != null) from else heard
                 true
             }
             // another song picked mid-fade wins over the pause
@@ -143,7 +147,18 @@ class TransportTransitions(
                 stopFade()
                 return@launch
             }
-            settleTails(processor)
+            if (processor != null) {
+                processor.fadeOutNow()
+                val drained = runFade(player, PauseDrainMs) { p ->
+                    if (player.currentMediaItem?.mediaId != songId) return@runFade false
+                    level = from * (1f - smoothstep(p))
+                    true
+                }
+                if (!drained) {
+                    stopFade()
+                    return@launch
+                }
+            }
             finishPause(player, rewindTo = anchor)
         }
     }

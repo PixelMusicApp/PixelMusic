@@ -8,6 +8,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import com.saurav.pixelmusic.data.service.player.DualPlayerEngine
+import com.saurav.pixelmusic.data.service.player.TransitionController
 import com.saurav.pixelmusic.data.preferences.UserPreferencesRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
@@ -35,6 +36,7 @@ import kotlin.math.abs
 @Singleton
 class PlaybackStateHolder @Inject constructor(
     private val dualPlayerEngine: DualPlayerEngine,
+    private val transitionController: TransitionController,
     private val userPreferencesRepository: UserPreferencesRepository,
     private val castStateHolder: CastStateHolder,
     private val queueStateHolder: QueueStateHolder,
@@ -103,6 +105,32 @@ class PlaybackStateHolder @Inject constructor(
     val stablePlayerState: StateFlow<StablePlayerState> = _stablePlayerState.asStateFlow()
     private val _currentPosition = MutableStateFlow(0L)
     val currentPosition: StateFlow<Long> = _currentPosition.asStateFlow()
+
+    fun activeTransportPlayIntent(): Boolean? = transitionController.transportPlayIntent.value
+
+    init {
+        scope.launch {
+            transitionController.transportPlayIntent.collect { intent ->
+                if (intent != null && castStateHolder.castSession.value?.remoteMediaClient == null) {
+                    if (!intent) {
+                        transitionController.transportPauseAnchorMs?.let { anchor ->
+                            _currentPosition.value = anchor.coerceAtLeast(0L)
+                        }
+                    }
+                    _stablePlayerState.update { state ->
+                        if (state.isPlaying == intent && state.playWhenReady == intent) {
+                            state
+                        } else {
+                            state.copy(
+                                isPlaying = intent,
+                                playWhenReady = intent
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     // Internal State
     private var isSeeking = false
@@ -705,8 +733,11 @@ class PlaybackStateHolder @Inject constructor(
                         val activePlayer: Player? = mediaController?.takeIf { it.isConnected }
                             ?: runCatching { dualPlayerEngine.masterPlayer }.getOrNull()
                         if (activePlayer != null && !isSeeking) {
+                            val transportIntent = transitionController.transportPlayIntent.value
                             val playerIsPlaying = activePlayer.isPlaying
                             val playerPlayWhenReady = activePlayer.playWhenReady
+                            val effectiveIsPlaying = transportIntent ?: playerIsPlaying
+                            val effectivePlayWhenReady = transportIntent ?: playerPlayWhenReady
                             if (playerIsPlaying) {
                                 val visibleSong = _stablePlayerState.value.currentSong
                                 val currentMediaId = activePlayer.currentMediaItem?.mediaId
@@ -730,15 +761,19 @@ class PlaybackStateHolder @Inject constructor(
                                     consecutiveMismatchTicks = 0
                                 }
 
-                                val currentPosition = activePlayer.currentPosition.coerceAtLeast(0L)
+                                val rawPosition = if (transportIntent == false) {
+                                    transitionController.transportPauseAnchorMs ?: activePlayer.currentPosition
+                                } else {
+                                    activePlayer.currentPosition
+                                }.coerceAtLeast(0L)
                                 val songDurationHint = visibleSong?.duration ?: 0L
                                 val duration = resolveEffectiveDuration(
                                     reportedDurationMs = activePlayer.duration,
                                     songDurationHintMs = songDurationHint,
-                                    currentPositionMs = currentPosition
+                                    currentPositionMs = rawPosition
                                 )
 
-                                val resolvedPosition = resolveUiPosition(currentMediaId, currentPosition)
+                                val resolvedPosition = resolveUiPosition(currentMediaId, rawPosition)
                                 if (_currentPosition.value != resolvedPosition) {
                                     _currentPosition.value = resolvedPosition
                                 }
@@ -746,15 +781,15 @@ class PlaybackStateHolder @Inject constructor(
                                 _stablePlayerState.update { state ->
                                     if (
                                         state.totalDuration == duration &&
-                                        state.isPlaying == true &&
-                                        state.playWhenReady == playerPlayWhenReady
+                                        state.isPlaying == effectiveIsPlaying &&
+                                        state.playWhenReady == effectivePlayWhenReady
                                     ) {
                                         state
                                     } else {
                                         state.copy(
                                             totalDuration = duration,
-                                            isPlaying = true,
-                                            playWhenReady = playerPlayWhenReady
+                                            isPlaying = effectiveIsPlaying,
+                                            playWhenReady = effectivePlayWhenReady
                                         )
                                     }
                                 }
@@ -762,7 +797,7 @@ class PlaybackStateHolder @Inject constructor(
                                 consecutiveMismatchTicks = 0
                                 if (
                                     _stablePlayerState.value.isPlaying &&
-                                    !playerPlayWhenReady &&
+                                    !effectivePlayWhenReady &&
                                     activePlayer.playbackState != Player.STATE_BUFFERING
                                 ) {
                                     _stablePlayerState.update { state ->

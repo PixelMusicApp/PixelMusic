@@ -4075,10 +4075,11 @@ class PlayerViewModel @Inject constructor(
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (isRemoteSessionControllingPlayback()) return
+                val intent = playbackStateHolder.activeTransportPlayIntent()
                 playbackStateHolder.updateStablePlayerState {
                     it.copy(
-                        isPlaying = isPlaying,
-                        playWhenReady = playerCtrl.playWhenReady
+                        isPlaying = intent ?: isPlaying,
+                        playWhenReady = intent ?: playerCtrl.playWhenReady
                     )
                 }
                 if (isPlaying) {
@@ -4107,7 +4108,8 @@ class PlayerViewModel @Inject constructor(
 
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
                 if (isRemoteSessionControllingPlayback()) return
-                playbackStateHolder.updateStablePlayerState { it.copy(playWhenReady = playWhenReady) }
+                val intent = playbackStateHolder.activeTransportPlayIntent()
+                playbackStateHolder.updateStablePlayerState { it.copy(playWhenReady = intent ?: playWhenReady) }
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {

@@ -190,56 +190,51 @@ fun ActivityScreen(
     }
 
     val surfaceColor = MaterialTheme.colorScheme.surface
+    val selectedCategory = uiState.selectedCategory
+    val filterRowState = rememberLazyListState()
+    val categories = remember {
+        listOf(
+            ActivityCategory.ALL to "All",
+            ActivityCategory.SYSTEM to "Alerts",
+            ActivityCategory.RELEASES to "Releases",
+            ActivityCategory.TRENDING to "Trending",
+            ActivityCategory.RECOMMENDED to "For you"
+        )
+    }
+    val showSystemAlerts = selectedCategory == ActivityCategory.ALL ||
+        selectedCategory == ActivityCategory.SYSTEM
+    val filteredNewItems = remember(uiState.newItems, selectedCategory) {
+        if (selectedCategory == ActivityCategory.ALL) uiState.newItems
+        else uiState.newItems.filter { it.category == selectedCategory }
+    }
+    val filteredEarlierItems = remember(uiState.earlierItems, selectedCategory) {
+        if (selectedCategory == ActivityCategory.ALL) uiState.earlierItems
+        else uiState.earlierItems.filter { it.category == selectedCategory }
+    }
+    val showSuggestedArtists = uiState.suggestedArtists.isNotEmpty() &&
+        (selectedCategory == ActivityCategory.ALL || selectedCategory == ActivityCategory.RECOMMENDED)
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(surfaceColor)
     ) {
-        AnimatedContent(
-            targetState = uiState.selectedCategory,
-            transitionSpec = {
-                (fadeIn(animationSpec = tween(220)) + slideInVertically(
-                    animationSpec = tween(240),
-                    initialOffsetY = { it / 28 }
-                )) togetherWith fadeOut(animationSpec = tween(150))
-            },
-            label = "activity_category_content"
-        ) { selectedCategory ->
-            val showSystemAlerts = selectedCategory == ActivityCategory.ALL ||
-                selectedCategory == ActivityCategory.SYSTEM
-
-            val filteredNewItems = uiState.newItems.filter { item ->
-                selectedCategory == ActivityCategory.ALL || item.category == selectedCategory
-            }
-            val filteredEarlierItems = uiState.earlierItems.filter { item ->
-                selectedCategory == ActivityCategory.ALL || item.category == selectedCategory
-            }
-            val showSuggestedArtists = uiState.suggestedArtists.isNotEmpty() &&
-                (selectedCategory == ActivityCategory.ALL || selectedCategory == ActivityCategory.RECOMMENDED)
-
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(
-                    top = statusBarHeight + 74.dp,
-                    bottom = navBarHeight + 128.dp
-                ),
-                verticalArrangement = Arrangement.spacedBy(0.dp)
-            ) {
-                // Category filter pills
-                item(key = "filter_chips") {
-                    val categories = listOf(
-                        ActivityCategory.ALL to "All",
-                        ActivityCategory.SYSTEM to "Alerts",
-                        ActivityCategory.RELEASES to "Releases",
-                        ActivityCategory.TRENDING to "Trending",
-                        ActivityCategory.RECOMMENDED to "For you"
-                    )
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                top = statusBarHeight + 74.dp,
+                bottom = navBarHeight + 128.dp
+            ),
+            verticalArrangement = Arrangement.spacedBy(0.dp)
+        ) {
+            // Category filter pills
+            item(key = "filter_chips") {
+                LazyRow(
+                    state = filterRowState,
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                         items(categories, key = { it.first.name }) { (cat, label) ->
                             val selected = uiState.selectedCategory == cat
                             val bgColor by animateColorAsState(
@@ -513,7 +508,6 @@ fun ActivityScreen(
                         }
                     }
                 }
-            }
         }
 
         // Progressive edge-to-edge top backdrop (fades in smoothly as content scrolls under header)
