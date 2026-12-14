@@ -45,3 +45,15 @@ data class AddonStreamResult(
     val sourceName: String,
     val isDashManifest: Boolean = false
 )
+
+enum class AddSourceStatus {
+    ADDED,
+    UPDATED,
+    ALREADY_ADDED
+}
+
+data class AddSourceOutcome(
+    val source: AddonSource,
+    val status: AddSourceStatus,
+    val detail: String? = null
+)
