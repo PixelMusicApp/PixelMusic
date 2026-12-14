@@ -9,6 +9,7 @@ import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import com.saurav.pixelmusic.audiolab.CrossfadeDurationKey
+import com.saurav.pixelmusic.audiolab.CrossfadeGaplessKey
 import com.saurav.pixelmusic.audiolab.CrossmixMode
 import com.saurav.pixelmusic.audiolab.DefaultTransitionMode
 import com.saurav.pixelmusic.audiolab.SkipBlendAheadKey
@@ -426,7 +427,11 @@ class TransitionController @Inject constructor(
 
             val crossmixModeFlow = context.dataStore.data
                 .map { prefs ->
-                    transitionModeOf(prefs) to ((prefs[CrossfadeDurationKey] ?: 4f).coerceIn(1f, 12f) * 1000f).toInt()
+                    Triple(
+                        transitionModeOf(prefs),
+                        ((prefs[CrossfadeDurationKey] ?: 4f).coerceIn(1f, 12f) * 1000f).toInt(),
+                        prefs[CrossfadeGaplessKey] ?: true,
+                    )
                 }
                 .distinctUntilChanged()
 
@@ -434,7 +439,7 @@ class TransitionController @Inject constructor(
                 Triple(resolution, isEnabled, modeAndDuration)
             }.distinctUntilChanged() // Crucial: prevents restarting the job if the same settings are emitted again
             .collectLatest { (resolution, isEnabled, modeAndDuration) ->
-                val (crossmixMode, prefDurationMs) = modeAndDuration
+                val (crossmixMode, prefDurationMs, gaplessAlbums) = modeAndDuration
 
                 if (crossmixMode == CrossmixMode.CROSSMIX) {
                     Timber.tag("TransitionDebug").d("CrossMix mode active; delegating transition scheduling to CrossmixDirector.")
@@ -449,6 +454,17 @@ class TransitionController @Inject constructor(
                     engine.cancelNext()
                     engine.setPauseAtEndOfMediaItems(shouldPause = false)
                     return@collectLatest
+                }
+
+                if (crossmixMode == CrossmixMode.MANUAL_CROSSFADE && gaplessAlbums) {
+                    val curAlbum = currentMediaItem.mediaMetadata.albumTitle?.toString()?.trim()
+                    val nextAlbum = nextMediaItem.mediaMetadata.albumTitle?.toString()?.trim()
+                    if (!curAlbum.isNullOrEmpty() && curAlbum.equals(nextAlbum, ignoreCase = true)) {
+                        Timber.tag("TransitionDebug").d("Manual crossfade skipped for same-album gapless transition (%s).", curAlbum)
+                        engine.cancelNext()
+                        engine.setPauseAtEndOfMediaItems(shouldPause = false)
+                        return@collectLatest
+                    }
                 }
 
                 val baseSettings = resolution.settings

@@ -12,7 +12,9 @@ import java.nio.ByteOrder
  * to stereo (2-channel) PCM using the standard Dolby downmix matrix coefficients.
  */
 @UnstableApi
-class SurroundDownmixProcessor : BaseAudioProcessor() {
+class SurroundDownmixProcessor(
+    private val skipWhen: () -> Boolean = { false },
+) : BaseAudioProcessor() {
 
     companion object {
         private const val COEFF_SURROUND = 0.707f
@@ -40,6 +42,7 @@ class SurroundDownmixProcessor : BaseAudioProcessor() {
     private val shortScratch = ShortArray(MAX_SUPPORTED_CHANNELS)
 
     override fun onConfigure(inputAudioFormat: AudioFormat): AudioFormat {
+        if (skipWhen()) return AudioFormat.NOT_SET
         val isSupported = (inputAudioFormat.channelCount == 6 || inputAudioFormat.channelCount == 8)
                 && (inputAudioFormat.encoding == C.ENCODING_PCM_16BIT || inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT)
 

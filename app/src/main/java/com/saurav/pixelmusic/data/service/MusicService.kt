@@ -145,9 +145,12 @@ class MusicService : MediaLibraryService() {
     lateinit var externalAudioEffectSession: com.saurav.pixelmusic.data.equalizer.ExternalAudioEffectSession
     @Inject
     lateinit var audioPassController: com.saurav.pixelmusic.audiolab.audio.pass.AudioPassController
+    @Inject
+    lateinit var audioLabStore: com.saurav.pixelmusic.audiolab.AudioLabStore
 
     private var replayGainEnabled = false
     private var replayGainUseAlbumGain = false
+    private var replayGainPreampDb = 0f
     private var replayGainJob: Job? = null
     private var replayGainRequestToken = 0L
     private var userSelectedVolume = 1f
@@ -459,18 +462,17 @@ class MusicService : MediaLibraryService() {
             }
         }
 
-        // ReplayGain preference collectors
+        // ReplayGain / AudioFX normalization collectors (unified with AudioLabStore)
         serviceScope.launch {
-            userPreferencesRepository.replayGainEnabledFlow.collect { enabled ->
+            audioLabStore.normalizeEnabled.collect { enabled ->
                 replayGainEnabled = enabled
-                // Re-apply to current track when toggled
                 applyReplayGain(mediaSession?.player?.currentMediaItem)
             }
         }
         serviceScope.launch {
-            userPreferencesRepository.replayGainUseAlbumGainFlow.collect { useAlbum ->
-                replayGainUseAlbumGain = useAlbum
-                // Re-apply to current track when mode changes
+            audioLabStore.normalize.collect { norm ->
+                replayGainUseAlbumGain = norm.replayGainMode == com.saurav.pixelmusic.audiolab.audio.ReplayGainMode.Album
+                replayGainPreampDb = norm.preampDb
                 applyReplayGain(mediaSession?.player?.currentMediaItem)
             }
         }
@@ -1629,10 +1631,12 @@ class MusicService : MediaLibraryService() {
                 return@launch
             }
 
-            val volume = replayGainManager.getVolumeMultiplier(
+            val baseVolume = replayGainManager.getVolumeMultiplier(
                 rgValues,
                 useAlbumGain = useAlbumGain
             )
+            val preampLinear = Math.pow(10.0, replayGainPreampDb.toDouble() / 20.0).toFloat()
+            val volume = (baseVolume * preampLinear).coerceIn(0.05f, 1f)
 
             if (engine.isTransitionRunning()) {
                 // Store for application after transition completes.
@@ -1688,6 +1692,7 @@ class MusicService : MediaLibraryService() {
         val clampedVolume = volume.coerceIn(0f, 1f)
         expectedReplayGainVolume = clampedVolume
         player.volume = clampedVolume
+        audioPassController.updatePlayerVolume(clampedVolume)
     }
 
     private fun onTransitionFinished() {

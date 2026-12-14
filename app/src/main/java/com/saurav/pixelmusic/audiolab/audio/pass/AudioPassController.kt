@@ -106,6 +106,7 @@ class AudioPassController @Inject constructor(
         audioLabStore.playback,
         audioLabStore.volume,
         audioLabStore.stage,
+        audioLabStore.normalizeEnabled,
     ) { values ->
         @Suppress("UNCHECKED_CAST")
         LabSound(
@@ -117,6 +118,7 @@ class AudioPassController @Inject constructor(
             volume = values[5] as com.saurav.pixelmusic.audiolab.VolumeSettings,
             stage = (values[6] as com.saurav.pixelmusic.audiolab.stage.StageSettings).enabled,
             mixer = false,
+            normalize = values[7] as Boolean,
         )
     }
 
@@ -248,6 +250,7 @@ class AudioPassController @Inject constructor(
             audioLabStore.updatePlayback { PlaybackSettings() }
             audioLabStore.updateVolume { it.copy(limit = 1f) }
             audioLabStore.updateStage { it.copy(enabled = false) }
+            audioLabStore.setNormalizeEnabled(false)
         }
     }
 
@@ -267,6 +270,7 @@ class AudioPassController @Inject constructor(
             audioLabStore.updatePlayback { before.playback }
             audioLabStore.updateVolume { it.copy(limit = before.volumeLimit) }
             audioLabStore.updateStage { it.copy(enabled = before.stage) }
+            audioLabStore.setNormalizeEnabled(before.normalization ?: false)
         }
     }
 }
