@@ -447,14 +447,11 @@
     <string name="audiopass_exclusive">Pixel Music features</string>
     <string name="audiopass_resampler">Pixel Music Hi-Fi resampler</string>
     <string name="audiopass_joined">%1$s · %2$s</string>
-    <string name="audiopass_kind_usb">USB DAC</string>
     <string name="audiopass_kind_speaker">Phone speaker</string>
     <string name="audiopass_status_connected">Connected</string>
     <string name="audiopass_status_driven">USB Direct</string>
-    <string name="audiopass_status_bluetooth">Bluetooth</string>
     <string name="audiopass_status_wired">Wired headphones</string>
     <string name="audiopass_status_none_dac">Not connected</string>
-    <string name="audiopass_status_none">Speaker</string>
     <string name="audiopass_status_none_hint">Plug in a USB DAC or connect your headphones.</string>
     <string name="audiopass_value_jack">3.5mm / Headphone jack</string>
     <string name="audiopass_value_khz">%1$s kHz</string>
