@@ -224,8 +224,8 @@ object SongDownloader {
             val editionHooks = com.saurav.pixelmusic.edition.EditionHooksRegistry.instance
             val isAddonStream = downloadQuality == com.saurav.pixelmusic.data.preferences.StreamingAudioQuality.LOSSLESS &&
                 editionHooks?.isAddonStreamUri(streamUrl) == true
-            val addonHeaders = if (isAddonStream) editionHooks?.getAddonStreamHeaders(streamUrl).orEmpty() else emptyMap()
-            val streamMime = if (isAddonStream) editionHooks?.getCachedStreamMimeType(ytSong.youtubeId) else null
+            val addonHeaders = if (isAddonStream) editionHooks.getAddonStreamHeaders(streamUrl) else emptyMap()
+            val streamMime = if (isAddonStream) editionHooks.getCachedStreamMimeType(ytSong.youtubeId) else null
             val lowerMime = streamMime?.lowercase(Locale.US).orEmpty()
             val lowerUrl = streamUrl.substringBefore('?').lowercase(Locale.US)
             val (fileExtension, mediaStoreMimeType, shouldRemuxMp4) = when {

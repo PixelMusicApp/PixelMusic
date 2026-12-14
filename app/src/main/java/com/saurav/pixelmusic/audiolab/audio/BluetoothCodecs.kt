@@ -169,6 +169,7 @@ data class BluetoothCodec(
         fun fromStatus(status: Any): BluetoothCodec? = runCatching {
             val config = status.javaClass.getMethod("getCodecConfig").invoke(status) ?: return null
             val selectable = when (val raw = status.javaClass.getMethod("getCodecsSelectableCapabilities").invoke(status)) {
+                null -> emptyList()
                 is Collection<*> -> raw.toList()
                 is Array<*> -> raw.toList()
                 else -> emptyList()

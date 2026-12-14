@@ -196,7 +196,7 @@ internal fun BoxScope.UnifiedPlayerMiniAndFullLayers(
                         .height(containerHeight)
                         .zIndex(fullPlayerZIndex)
                         .then(
-                            if (capturePlayerBackdrop && playerSheetBackdrop != null) {
+                            if (capturePlayerBackdrop) {
                                 Modifier.layerBackdrop(playerSheetBackdrop)
                             } else {
                                 Modifier

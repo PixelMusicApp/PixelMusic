@@ -57,7 +57,7 @@ data class PlaybackSignalStats(
     val castingTo: String? = null,
 )
 
-@OptIn(UnstableApi::class)
+@androidx.annotation.OptIn(UnstableApi::class)
 @Singleton
 class AudioPassController @Inject constructor(
     @param:ApplicationContext private val context: Context,

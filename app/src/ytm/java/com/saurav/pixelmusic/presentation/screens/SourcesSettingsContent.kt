@@ -502,7 +502,6 @@ private fun MonochromeChallengeWebView(
                         settings.apply {
                             javaScriptEnabled = true
                             domStorageEnabled = true
-                            databaseEnabled = true
                             loadWithOverviewMode = true
                             useWideViewPort = true
                             allowContentAccess = true

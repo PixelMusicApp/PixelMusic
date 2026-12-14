@@ -172,7 +172,7 @@ internal fun rememberMusicVolume(listening: Boolean = true): Float {
     return volume
 }
 
-@OptIn(UnstableApi::class)
+@androidx.annotation.OptIn(UnstableApi::class)
 @Composable
 internal fun rememberPassFacts(controller: AudioPassController): PassFacts {
     val status by controller.audioPass.status.collectAsState()
@@ -187,7 +187,7 @@ internal fun rememberPassFacts(controller: AudioPassController): PassFacts {
     }
 }
 
-@OptIn(UnstableApi::class)
+@androidx.annotation.OptIn(UnstableApi::class)
 @Composable
 internal fun rememberStatsInput(
     controller: AudioPassController,
