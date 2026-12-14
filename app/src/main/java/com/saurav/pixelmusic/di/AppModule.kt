@@ -34,7 +34,9 @@ import com.saurav.pixelmusic.data.preferences.PlaylistPreferencesRepository
 import com.saurav.pixelmusic.data.preferences.dataStore
 import com.saurav.pixelmusic.data.media.SongMetadataEditor
 import com.saurav.pixelmusic.data.network.deezer.DeezerApiService
+import com.saurav.pixelmusic.data.network.deezer.OkHttpDeezerApiService
 import com.saurav.pixelmusic.data.network.lyrics.LrcLibApiService
+import com.saurav.pixelmusic.data.network.lyrics.OkHttpLrcLibApiService
 import com.saurav.pixelmusic.data.repository.ArtistImageRepository
 import com.saurav.pixelmusic.data.repository.LyricsRepository
 import com.saurav.pixelmusic.data.repository.LyricsRepositoryImpl
@@ -59,8 +61,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import okhttp3.OkHttpClient
 import okhttp3.logging.HttpLoggingInterceptor
-import retrofit2.Retrofit
-import retrofit2.converter.gson.GsonConverterFactory
 
 
 @Module
@@ -483,39 +483,12 @@ object AppModule {
     }
 
     /**
-     * Provee una instancia singleton de Retrofit para la API de LRCLIB.
-     */
-    @Provides
-    @Singleton
-    fun provideRetrofit(@FastOkHttpClient okHttpClient: OkHttpClient): Retrofit {
-        return Retrofit.Builder()
-            .baseUrl("https://lrclib.net/")
-            .client(okHttpClient)
-            .addConverterFactory(GsonConverterFactory.create())
-            .build()
-    }
-
-    /**
      * Provee una instancia singleton del servicio de la API de LRCLIB.
      */
     @Provides
     @Singleton
-    fun provideLrcLibApiService(retrofit: Retrofit): LrcLibApiService {
-        return retrofit.create(LrcLibApiService::class.java)
-    }
-
-    /**
-     * Provee una instancia de Retrofit para la API de Deezer.
-     */
-    @Provides
-    @Singleton
-    @DeezerRetrofit
-    fun provideDeezerRetrofit(okHttpClient: OkHttpClient): Retrofit {
-        return Retrofit.Builder()
-            .baseUrl("https://api.deezer.com/")
-            .client(okHttpClient)
-            .addConverterFactory(GsonConverterFactory.create())
-            .build()
+    fun provideLrcLibApiService(@FastOkHttpClient okHttpClient: OkHttpClient): LrcLibApiService {
+        return OkHttpLrcLibApiService(okHttpClient)
     }
 
     /**
@@ -523,8 +496,8 @@ object AppModule {
      */
     @Provides
     @Singleton
-    fun provideDeezerApiService(@DeezerRetrofit retrofit: Retrofit): DeezerApiService {
-        return retrofit.create(DeezerApiService::class.java)
+    fun provideDeezerApiService(okHttpClient: OkHttpClient): DeezerApiService {
+        return OkHttpDeezerApiService(okHttpClient)
     }
 
     /**
