@@ -85,7 +85,10 @@ android {
                 "/META-INF/io.netty.versions.properties",
                 "META-INF/CONTRIBUTORS.md",
                 "META-INF/NOTICE.txt",
-                "META-INF/NOTICE.md"
+                "META-INF/NOTICE.md",
+                "META-INF/*.version",
+                "DebugProbesKt.bin",
+                "**/*.kotlin_builtins"
             )
             pickFirsts += listOf(
                 "META-INF/LICENSE.md",
@@ -93,7 +96,7 @@ android {
             )
         }
         jniLibs {
-            useLegacyPackaging = false
+            useLegacyPackaging = true
         }
     }
 
@@ -104,7 +107,7 @@ android {
     }
 
     defaultConfig {
-        minSdk = 29
+        minSdk = 30
         targetSdk = 37
         // Frozen at 33 (matches live v4.4.8) for GitHub-only distribution so users can upgrade or downgrade in-place without uninstalling
         versionCode = 33
@@ -331,7 +334,6 @@ dependencies {
     implementation(libs.androidx.media3.exoplayer.ffmpeg)
     implementation(libs.androidx.media3.exoplayer.midi)
     implementation(libs.androidx.media3.transformer)
-    implementation(libs.androidx.media3.effect)
     implementation(libs.androidx.mediarouter)
     implementation(libs.androidx.media)
     implementation(libs.androidx.app)

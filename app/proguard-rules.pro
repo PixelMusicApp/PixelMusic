@@ -40,8 +40,10 @@
 # Rules for TagLib
 -keep class com.kyant.taglib.** { *; }
 
-# Rules for JAudioTagger (fallback metadata reader)
--keep class org.jaudiotagger.** { *; }
+# Rules for JAudioTagger (keep only reflection-instantiated frame bodies & readers/writers)
+-keep class org.jaudiotagger.tag.id3.framebody.** { *; }
+-keep class org.jaudiotagger.audio.**.*FileReader { <init>(...); }
+-keep class org.jaudiotagger.audio.**.*FileWriter { <init>(...); }
 
 
 
@@ -49,10 +51,7 @@
 -keep class androidx.media3.decoder.ffmpeg.** { *; }
 -keep class androidx.media3.exoplayer.ffmpeg.** { *; }
 
-# Media3 Transformer and required components only
--keep class androidx.media3.transformer.** { *; }
--keep class androidx.media3.effect.** { *; }
--keep class androidx.media3.muxer.** { *; }
+# Media3 Transformer (rely on AAR consumer rules; avoid force-keeping unused media3-effect/muxer)
 -keep class androidx.media3.datasource.DataSourceBitmapLoader { *; }
 -keep class androidx.media3.common.util.BitmapLoader { *; }
 
@@ -60,10 +59,8 @@
 -dontwarn androidx.media3.effect.**
 -dontwarn androidx.media3.muxer.**
 
-# ExoPlayer MIDI extension and JSyn synthesizer
--keep class androidx.media3.decoder.midi.** { *; }
--keep class com.jsyn.** { *; }
--keep class com.softsynth.** { *; }
+# ExoPlayer MIDI extension (DefaultRenderersFactory loads MidiRenderer reflectively)
+-keep class androidx.media3.decoder.midi.MidiRenderer { <init>(...); }
 -dontwarn com.jsyn.**
 -dontwarn com.softsynth.**
 
@@ -176,8 +173,7 @@
 -keep class org.schabi.newpipe.extractor.** { *; }
 -keep class com.grack.nanojson.** { *; }
 
-# Keep desugared library classes (prevent R8 from stripping backported JDK APIs)
--keep class j$.** { *; }
+# Let R8 tree-shake unused desugared library classes (minSdk 30 already has native java.time/nio)
 
 # Protect MusicService and its lifecycle overrides from R8 minification
 -keep class com.saurav.pixelmusic.data.service.MusicService { *; }
@@ -198,7 +194,9 @@
 -dontnote kotlinx.serialization.AnnotationsKt
 -keepclassmembers class kotlinx.serialization.json.** { *** Companion; }
 -keep,includedescriptorclasses class com.saurav.pixelmusic.**$$serializer { *; }
--keepclassmembers class com.saurav.pixelmusic.** { *** Companion; }
+-keepclassmembers @kotlinx.serialization.Serializable class com.saurav.pixelmusic.** {
+    static *** Companion;
+}
 -keepclasseswithmembers class com.saurav.pixelmusic.** {
     kotlinx.serialization.KSerializer serializer(...);
 }
