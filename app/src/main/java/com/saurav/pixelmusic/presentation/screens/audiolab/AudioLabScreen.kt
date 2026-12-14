@@ -125,7 +125,9 @@ fun AudioLabScreen(
             ) { StageMiniSketch(active = stage.enabled) }
         }
         val audioPassViewModel: com.saurav.pixelmusic.presentation.viewmodel.AudioPassViewModel = hiltViewModel()
-        val passState by audioPassViewModel.passState.collectAsStateWithLifecycle()
+        val passStatusState by audioPassViewModel.audioPass.status.collectAsStateWithLifecycle()
+        val passDevices by audioPassViewModel.audioOutputs.devices.collectAsStateWithLifecycle()
+        val passBlockers by audioPassViewModel.passBlockers.collectAsStateWithLifecycle()
         val transition: @Composable (Modifier) -> Unit = { modifier ->
             SmallHubCard(
                 title = stringResource(R.string.lab_transition),
@@ -135,24 +137,27 @@ fun AudioLabScreen(
             ) { TransitionSketch(active = true) }
         }
         val audioPassTile: @Composable (Modifier) -> Unit = { modifier ->
-            val passStatus = when (passState.status) {
-                com.saurav.pixelmusic.audiolab.audio.pass.PassStatus.Passing ->
-                    passState.device ?: stringResource(R.string.audiopass_usb_connected_fallback)
-                com.saurav.pixelmusic.audiolab.audio.pass.PassStatus.Waiting ->
-                    passState.device ?: stringResource(R.string.audiopass_usb_connected_fallback)
-                com.saurav.pixelmusic.audiolab.audio.pass.PassStatus.Blocked ->
-                    stringResource(R.string.audiopass_blocked_title)
-                com.saurav.pixelmusic.audiolab.audio.pass.PassStatus.NoDevice ->
-                    stringResource(R.string.audiopass_not_connected)
-                com.saurav.pixelmusic.audiolab.audio.pass.PassStatus.Off ->
-                    stringResource(R.string.lab_status_off)
+            val usbDeviceName = passDevices.firstOrNull {
+                it.kind == com.saurav.pixelmusic.audiolab.AudioOutputs.Kind.USB
+            }?.name
+            val passStatusText = when (val st = passStatusState) {
+                is com.saurav.pixelmusic.audiolab.audio.pass.AudioPass.Status.Playing -> st.device
+                is com.saurav.pixelmusic.audiolab.audio.pass.AudioPass.Status.Fell ->
+                    usbDeviceName ?: stringResource(R.string.audiopass_usb_connected_fallback)
+                com.saurav.pixelmusic.audiolab.audio.pass.AudioPass.Status.Waiting ->
+                    usbDeviceName ?: stringResource(R.string.audiopass_usb_connected_fallback)
+                com.saurav.pixelmusic.audiolab.audio.pass.AudioPass.Status.Off -> when {
+                    passBlockers.isNotEmpty() && usbDeviceName != null -> stringResource(R.string.audiopass_blocked_title)
+                    usbDeviceName != null -> usbDeviceName
+                    else -> stringResource(R.string.lab_status_off)
+                }
             }
             SmallHubCard(
                 title = stringResource(R.string.audiopass_title),
-                status = passStatus,
+                status = passStatusText,
                 onClick = { navController.navigate(Screen.AudioLabPass.route) },
                 modifier = modifier,
-            ) { StageMiniSketch(active = passState.status == com.saurav.pixelmusic.audiolab.audio.pass.PassStatus.Passing) }
+            ) { StageMiniSketch(active = passStatusState is com.saurav.pixelmusic.audiolab.audio.pass.AudioPass.Status.Playing) }
         }
 
         BoxWithConstraints(Modifier.fillMaxWidth()) {
