@@ -106,19 +106,21 @@ class AutoBackupManager @Inject constructor(
     private var appScope: CoroutineScope? = null
 
     val statusFlow: Flow<AutoBackupStatus> = combine(
-        userPreferencesRepository.autoBackupEnabledFlow,
-        _isRunning,
-        userPreferencesRepository.autoBackupTreeUriFlow,
-        userPreferencesRepository.autoBackupLastTimeMsFlow,
-        userPreferencesRepository.autoBackupLastSizeBytesFlow,
-        userPreferencesRepository.autoBackupLastErrorFlow
-    ) { values ->
-        val enabled = values[0] as Boolean
-        val running = values[1] as Boolean
-        val treeUri = values[2] as String?
-        val lastTime = values[3] as Long
-        val lastSize = values[4] as Long
-        val lastError = values[5] as String?
+        combine(
+            userPreferencesRepository.autoBackupEnabledFlow,
+            _isRunning,
+            userPreferencesRepository.autoBackupTreeUriFlow
+        ) { enabled, running, treeUri ->
+            Triple(enabled, running, treeUri)
+        },
+        combine(
+            userPreferencesRepository.autoBackupLastTimeMsFlow,
+            userPreferencesRepository.autoBackupLastSizeBytesFlow,
+            userPreferencesRepository.autoBackupLastErrorFlow
+        ) { lastTime, lastSize, lastError ->
+            Triple(lastTime, lastSize, lastError)
+        }
+    ) { (enabled, running, treeUri), (lastTime, lastSize, lastError) ->
         AutoBackupStatus(
             enabled = enabled,
             isRunning = running,

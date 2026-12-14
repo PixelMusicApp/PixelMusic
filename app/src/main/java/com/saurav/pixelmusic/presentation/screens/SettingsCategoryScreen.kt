@@ -276,13 +276,7 @@ fun SettingsCategoryScreen(
         }
     }
 
-    val autoBackupFolderPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocumentTree()
-    ) { treeUri ->
-        if (treeUri != null) {
-            settingsViewModel.setAutoBackupFolder(treeUri)
-        }
-    }
+
 
     val backgroundLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
@@ -2155,47 +2149,7 @@ fun SettingsCategoryScreen(
                                             onPrimaryAction = { settingsViewModel.triggerAutoBackupNow() },
                                             enabled = !autoStatus.isRunning && !uiState.isDataTransferInProgress
                                         )
-                                        SettingsItem(
-                                            title = "Backup folder",
-                                            subtitle = if (autoStatus.treeUri != null) {
-                                                "${autoStatus.locationLabel} (custom folder)"
-                                            } else {
-                                                "${autoStatus.locationLabel} (default public folder)"
-                                            },
-                                            leadingIcon = {
-                                                Icon(
-                                                    painter = painterResource(R.drawable.rounded_folder_24),
-                                                    contentDescription = null,
-                                                    tint = MaterialTheme.colorScheme.secondary
-                                                )
-                                            },
-                                            trailingIcon = {
-                                                Icon(
-                                                    Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                                                    stringResource(R.string.cd_open),
-                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
-                                            },
-                                            onClick = {
-                                                autoBackupFolderPicker.launch(
-                                                    com.saurav.pixelmusic.data.backup.AutoBackupManager.buildInitialDocumentsTreeUri()
-                                                )
-                                            }
-                                        )
-                                        if (autoStatus.treeUri != null) {
-                                            SettingsItem(
-                                                title = "Reset to default folder",
-                                                subtitle = "Switch back to Documents/PixelMusic",
-                                                leadingIcon = {
-                                                    Icon(
-                                                        painter = painterResource(R.drawable.rounded_restore_24),
-                                                        contentDescription = null,
-                                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                                    )
-                                                },
-                                                onClick = { settingsViewModel.resetAutoBackupFolder() }
-                                            )
-                                        }
+
                                     }
                                 }
 
