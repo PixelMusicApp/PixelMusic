@@ -62,6 +62,7 @@ import com.saurav.pixelmusic.presentation.screens.PlaylistDetailScreen
 import com.saurav.pixelmusic.presentation.screens.RecentlyPlayedScreen
 
 import com.saurav.pixelmusic.presentation.screens.AboutScreen
+import com.saurav.pixelmusic.presentation.screens.ActivityScreen
 import com.saurav.pixelmusic.presentation.screens.ArtistAlbumsAllScreen
 import com.saurav.pixelmusic.presentation.screens.ArtistSongsAllScreen
 import com.saurav.pixelmusic.presentation.screens.SearchScreen
@@ -704,6 +705,20 @@ fun AppNavigation(
             ) {
                 ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
                     EditTransitionScreen(navController = navController)
+                }
+            }
+            composable(
+                Screen.Activity.route,
+                enterTransition = { enterTransition() },
+                exitTransition = { exitTransition() },
+                popEnterTransition = { popEnterTransition() },
+                popExitTransition = { popExitTransition() },
+            ) {
+                ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
+                    ActivityScreen(
+                        navController = navController,
+                        playerViewModel = playerViewModel
+                    )
                 }
             }
             composable(
