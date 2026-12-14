@@ -124,13 +124,35 @@ fun AudioLabScreen(
                 modifier = modifier,
             ) { StageMiniSketch(active = stage.enabled) }
         }
+        val audioPassViewModel: com.saurav.pixelmusic.presentation.viewmodel.AudioPassViewModel = hiltViewModel()
+        val passState by audioPassViewModel.passState.collectAsStateWithLifecycle()
         val transition: @Composable (Modifier) -> Unit = { modifier ->
             SmallHubCard(
                 title = stringResource(R.string.lab_transition),
-                status = stringResource(R.string.lab_transition_auto),
+                status = stringResource(R.string.lab_transition_crossmix),
                 onClick = { navController.navigate(Screen.EditTransition.createRoute(null)) },
                 modifier = modifier,
             ) { TransitionSketch(active = true) }
+        }
+        val audioPassTile: @Composable (Modifier) -> Unit = { modifier ->
+            val passStatus = when (passState.status) {
+                com.saurav.pixelmusic.audiolab.audio.pass.PassStatus.Passing ->
+                    passState.device ?: stringResource(R.string.audiopass_usb_connected_fallback)
+                com.saurav.pixelmusic.audiolab.audio.pass.PassStatus.Waiting ->
+                    passState.device ?: stringResource(R.string.audiopass_usb_connected_fallback)
+                com.saurav.pixelmusic.audiolab.audio.pass.PassStatus.Blocked ->
+                    stringResource(R.string.audiopass_blocked_title)
+                com.saurav.pixelmusic.audiolab.audio.pass.PassStatus.NoDevice ->
+                    stringResource(R.string.audiopass_not_connected)
+                com.saurav.pixelmusic.audiolab.audio.pass.PassStatus.Off ->
+                    stringResource(R.string.lab_status_off)
+            }
+            SmallHubCard(
+                title = stringResource(R.string.audiopass_title),
+                status = passStatus,
+                onClick = { navController.navigate(Screen.AudioLabPass.route) },
+                modifier = modifier,
+            ) { StageMiniSketch(active = passState.status == com.saurav.pixelmusic.audiolab.audio.pass.PassStatus.Passing) }
         }
 
         BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -144,6 +166,7 @@ fun AudioLabScreen(
                         stageTile(Modifier.weight(1f).fillMaxHeight())
                         transition(Modifier.weight(1f).fillMaxHeight())
                     }
+                    audioPassTile(Modifier)
                     AudioOutputPlaybackCard(
                         uiState = settingsUiState,
                         settingsViewModel = settingsViewModel,
@@ -155,6 +178,7 @@ fun AudioLabScreen(
                     effect(Modifier)
                     stageTile(Modifier)
                     transition(Modifier)
+                    audioPassTile(Modifier)
                     AudioOutputPlaybackCard(
                         uiState = settingsUiState,
                         settingsViewModel = settingsViewModel,

@@ -818,6 +818,9 @@ fun SongInfoBottomSheet(
                                                 shape = infoSegmentItemShape,
                                             )
                                         }
+                                        com.saurav.pixelmusic.presentation.components.player.info.PassthroughStat(
+                                            songId = song.id,
+                                        )
                                         Spacer(Modifier.navigationBarsPadding().height(80.dp))
                                     }
                                 }

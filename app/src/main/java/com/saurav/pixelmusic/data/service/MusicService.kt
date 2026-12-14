@@ -143,6 +143,8 @@ class MusicService : MediaLibraryService() {
     lateinit var engagementDao: com.saurav.pixelmusic.data.database.EngagementDao
     @Inject
     lateinit var externalAudioEffectSession: com.saurav.pixelmusic.data.equalizer.ExternalAudioEffectSession
+    @Inject
+    lateinit var audioPassController: com.saurav.pixelmusic.audiolab.audio.pass.AudioPassController
 
     private var replayGainEnabled = false
     private var replayGainUseAlbumGain = false
@@ -413,6 +415,7 @@ class MusicService : MediaLibraryService() {
 
         editionHooks.onServiceCreate(engine.masterPlayer, this, serviceScope)
 
+        audioPassController.start()
         controller.initialize()
         initializeCastWearSync()
         registerHeadsetReconnectMonitor()
@@ -2087,6 +2090,7 @@ class MusicService : MediaLibraryService() {
         engine.setOnPlayerAboutToBeReleasedListener {}
         engine.release()
         controller.release()
+        audioPassController.release()
         serviceScope.cancel()
         Thread.currentThread().setUncaughtExceptionHandler(previousMainThreadExceptionHandler)
         previousMainThreadExceptionHandler = null

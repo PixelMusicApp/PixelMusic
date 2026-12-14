@@ -80,6 +80,7 @@ class DualPlayerEngine @Inject constructor(
     private val audioFxService: com.saurav.pixelmusic.audiolab.AudioFxService,
     private val audioLabStore: com.saurav.pixelmusic.audiolab.AudioLabStore,
     private val audioOutputs: com.saurav.pixelmusic.audiolab.AudioOutputs,
+    private val audioPassController: com.saurav.pixelmusic.audiolab.audio.pass.AudioPassController,
 ) {
     private companion object {
         private const val AUDIO_OFFLOAD_BUFFERING_FALLBACK_MS = 4_000L
@@ -239,7 +240,17 @@ class DualPlayerEngine @Inject constructor(
         ) {
             val isHardware = AudioDecoderPolicy.isLikelyHardwareDecoder(decoderName)
             _activeDecoderInfo.value = ActiveDecoderInfo(decoderName, isHardware)
+            audioPassController.updateDecoder(decoderName, isHardware)
             Timber.tag("DualPlayerEngine").d("Audio decoder initialized: %s (Hardware: %b)", decoderName, isHardware)
+        }
+
+        override fun onAudioUnderrun(
+            eventTime: AnalyticsListener.EventTime,
+            bufferSize: Int,
+            bufferSizeMs: Long,
+            elapsedSinceLastFeedMs: Long
+        ) {
+            audioPassController.recordUnderrun()
         }
 
         override fun onAudioSessionIdChanged(audioSessionId: Int) {
@@ -262,6 +273,7 @@ class DualPlayerEngine @Inject constructor(
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            audioPassController.updateCurrentMedia(mediaItem?.mediaId, 0L)
             val incomingUriStr = mediaItem?.localConfiguration?.uri?.toString()
             activePlaybackResolvedUris.keys
                 .filter { it != incomingUriStr }
@@ -322,6 +334,10 @@ class DualPlayerEngine @Inject constructor(
                 Player.STATE_READY -> {
                     cancelAudioOffloadFallback()
                     playerA.currentMediaItem?.mediaId?.let { playerErrorRetryCounts.remove(it) }
+                    audioPassController.updateCurrentMedia(
+                        playerA.currentMediaItem?.mediaId,
+                        playerA.duration.coerceAtLeast(0L)
+                    )
                 }
                 Player.STATE_IDLE, Player.STATE_ENDED -> cancelAudioOffloadFallback()
             }
@@ -960,6 +976,8 @@ class DualPlayerEngine @Inject constructor(
 
             AudioDecoderPolicy.selectPlatformDecoders(mimeType, decoderInfos)
         }
+        var precisionSinkRef: com.saurav.pixelmusic.audiolab.audio.PrecisionSink? = null
+        var passRouterSinkRef: com.saurav.pixelmusic.audiolab.audio.pass.PassRouterSink? = null
         val renderersFactory = object : DefaultRenderersFactory(context) {
             override fun buildAudioSink(
                 context: Context,
@@ -968,7 +986,7 @@ class DualPlayerEngine @Inject constructor(
             ): AudioSink {
                 val eqProcessor = com.saurav.pixelmusic.audiolab.audio.CustomEqualizerAudioProcessor()
                 equalizerService.addAudioProcessor(eqProcessor)
-                return DefaultAudioSink.Builder(context)
+                val defaultSink = DefaultAudioSink.Builder(context)
                     .setEnableFloatOutput(hiFiModeEnabled)
                     .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
                     .setAudioProcessorChain(
@@ -982,9 +1000,58 @@ class DualPlayerEngine @Inject constructor(
                             com.saurav.pixelmusic.audiolab.audio.LoudnessAudioProcessor(audioFxService),
                             com.saurav.pixelmusic.audiolab.audio.EightDAudioProcessor(audioFxService),
                             com.saurav.pixelmusic.audiolab.audio.VolumeCurveAudioProcessor(audioFxService),
+                            com.saurav.pixelmusic.audiolab.audio.CrossmixTransitionAudioProcessor(),
                         )
                     )
                     .build()
+                val precisionSink = com.saurav.pixelmusic.audiolab.audio.PrecisionSink(
+                    delegate = defaultSink,
+                    outputs = audioOutputs,
+                    inspector = audioPassController.streamInspector,
+                ).also { precisionSinkRef = it }
+                val passSink = com.saurav.pixelmusic.audiolab.audio.pass.PassSink(audioPassController.audioPass)
+                return com.saurav.pixelmusic.audiolab.audio.pass.PassRouterSink(
+                    normal = precisionSink,
+                    exclusive = passSink,
+                    pass = audioPassController.audioPass,
+                    inspector = audioPassController.streamInspector,
+                ).also { passRouterSinkRef = it }
+            }
+
+            override fun buildAudioRenderers(
+                context: Context,
+                extensionRendererMode: Int,
+                mediaCodecSelector: MediaCodecSelector,
+                enableDecoderFallback: Boolean,
+                audioSink: AudioSink,
+                eventHandler: android.os.Handler,
+                eventListener: AudioRendererEventListener,
+                out: ArrayList<Renderer>
+            ) {
+                out.add(
+                    object : com.saurav.pixelmusic.audiolab.audio.flac.NativeFlacRenderer(
+                        eventHandler = eventHandler,
+                        eventListener = eventListener,
+                        audioSink = audioSink,
+                        enabled = { audioPassController.isNativeFlacEnabled() },
+                    ) {
+                        override fun onSourceFormat(format: androidx.media3.common.Format) {
+                            audioPassController.streamInspector.onSourceFormat(format)
+                            precisionSinkRef?.sourceFormat = format
+                            passRouterSinkRef?.sourceFormat = format
+                        }
+                    }
+                )
+                super.buildAudioRenderers(
+                    context,
+                    extensionRendererMode,
+                    mediaCodecSelector,
+                    enableDecoderFallback,
+                    audioSink,
+                    eventHandler,
+                    eventListener,
+                    out
+                )
             }
 
             override fun buildVideoRenderers(
