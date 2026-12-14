@@ -620,6 +620,11 @@ class ArtistDetailViewModel @Inject constructor(
     private var allItemsJob: Job? = null
 
     fun loadAllItems(type: String) {
+        val fallbackItems = if (type == "singles") {
+            _uiState.value.singlesAndEPs
+        } else {
+            _uiState.value.albumSections
+        }
         val endpoint = if (type == "singles") {
             _uiState.value.singlesMoreEndpoint
         } else {
@@ -627,23 +632,25 @@ class ArtistDetailViewModel @Inject constructor(
         }
 
         if (endpoint == null) {
-            val initialItems = if (type == "singles") {
-                _uiState.value.singlesAndEPs
-            } else {
-                _uiState.value.albumSections
-            }
-            _uiState.update { it.copy(allItems = initialItems, allItemsContinuation = null, isAllItemsLoading = false) }
+            _uiState.update { it.copy(allItems = fallbackItems, allItemsContinuation = null, isAllItemsLoading = false) }
             return
         }
 
         allItemsJob?.cancel()
         allItemsJob = viewModelScope.launch {
-            _uiState.update { it.copy(isAllItemsLoading = true, allItems = emptyList(), allItemsContinuation = null, allItemsError = null) }
+            _uiState.update {
+                it.copy(
+                    isAllItemsLoading = true,
+                    allItems = fallbackItems,
+                    allItemsContinuation = null,
+                    allItemsError = null
+                )
+            }
             try {
                 val page = withContext(Dispatchers.IO) {
                     editionHooks.fetchYoutubeArtistItems(endpoint)
                 }
-                if (page != null) {
+                if (page != null && page.albums.isNotEmpty()) {
                     val mappedItems = page.albums.map { item ->
                         ArtistAlbumSection(
                             albumId = item.albumId,
@@ -665,7 +672,9 @@ class ArtistDetailViewModel @Inject constructor(
                 } else {
                     _uiState.update {
                         it.copy(
-                            allItemsError = "Failed to load items",
+                            allItems = fallbackItems,
+                            allItemsContinuation = null,
+                            allItemsError = if (fallbackItems.isEmpty()) "Failed to load items" else null,
                             isAllItemsLoading = false
                         )
                     }
@@ -673,7 +682,8 @@ class ArtistDetailViewModel @Inject constructor(
             } catch (e: Exception) {
                 _uiState.update {
                     it.copy(
-                        allItemsError = e.localizedMessage,
+                        allItems = fallbackItems,
+                        allItemsError = if (fallbackItems.isEmpty()) e.localizedMessage else null,
                         isAllItemsLoading = false
                     )
                 }
@@ -732,20 +742,34 @@ class ArtistDetailViewModel @Inject constructor(
     private var popularSongsAllJob: Job? = null
 
     fun loadAllPopularSongs() {
+        val fallbackSongs = _uiState.value.popularSongs.ifEmpty { _uiState.value.songs }
         val endpoint = _uiState.value.songsMoreEndpoint
         if (endpoint == null) {
-            _uiState.update { it.copy(popularSongsAll = it.popularSongs, popularSongsAllContinuation = null, isPopularSongsAllLoading = false) }
+            _uiState.update {
+                it.copy(
+                    popularSongsAll = fallbackSongs,
+                    popularSongsAllContinuation = null,
+                    isPopularSongsAllLoading = false
+                )
+            }
             return
         }
 
         popularSongsAllJob?.cancel()
         popularSongsAllJob = viewModelScope.launch {
-            _uiState.update { it.copy(isPopularSongsAllLoading = true, popularSongsAll = emptyList(), popularSongsAllContinuation = null, popularSongsAllError = null) }
+            _uiState.update {
+                it.copy(
+                    isPopularSongsAllLoading = true,
+                    popularSongsAll = fallbackSongs,
+                    popularSongsAllContinuation = null,
+                    popularSongsAllError = null
+                )
+            }
             try {
                 val page = withContext(Dispatchers.IO) {
                     editionHooks.fetchYoutubeArtistItems(endpoint)
                 }
-                if (page != null) {
+                if (page != null && page.songs.isNotEmpty()) {
                     _uiState.update {
                         it.copy(
                             popularSongsAll = page.songs,
@@ -756,7 +780,9 @@ class ArtistDetailViewModel @Inject constructor(
                 } else {
                     _uiState.update {
                         it.copy(
-                            popularSongsAllError = "Failed to load songs",
+                            popularSongsAll = fallbackSongs,
+                            popularSongsAllContinuation = null,
+                            popularSongsAllError = if (fallbackSongs.isEmpty()) "Failed to load songs" else null,
                             isPopularSongsAllLoading = false
                         )
                     }
@@ -764,7 +790,8 @@ class ArtistDetailViewModel @Inject constructor(
             } catch (e: Exception) {
                 _uiState.update {
                     it.copy(
-                        popularSongsAllError = e.localizedMessage,
+                        popularSongsAll = fallbackSongs,
+                        popularSongsAllError = if (fallbackSongs.isEmpty()) e.localizedMessage else null,
                         isPopularSongsAllLoading = false
                     )
                 }
