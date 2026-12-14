@@ -361,7 +361,7 @@ class MainActivity : ComponentActivity() {
                         android.os.Environment.isExternalStorageManager()
                 )
             }
-            DisposableEffect(activityLifecycleOwner) {
+            androidx.compose.runtime.DisposableEffect(activityLifecycleOwner) {
                 val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
                     if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME &&
                         Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
