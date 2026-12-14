@@ -34,8 +34,47 @@ import com.saurav.pixelmusic.edition.EditionHooks
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.Dispatchers
 import javax.inject.Inject
+
+private object ArtistPageCache {
+    private const val MAX_ENTRIES = 24
+    private data class Entry(
+        val uiState: ArtistDetailUiState,
+        val colorScheme: ColorSchemePair?
+    )
+
+    private val lock = Any()
+    private val cache = object : LinkedHashMap<String, Entry>(MAX_ENTRIES + 1, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Entry>?): Boolean =
+            size > MAX_ENTRIES
+    }
+
+    fun get(key: String): Pair<ArtistDetailUiState, ColorSchemePair?>? = synchronized(lock) {
+        cache[key]?.let { it.uiState to it.colorScheme }
+    }
+
+    fun put(keys: List<String>, uiState: ArtistDetailUiState, colorScheme: ColorSchemePair?) {
+        synchronized(lock) {
+            val entry = Entry(uiState = uiState, colorScheme = colorScheme)
+            keys.forEach { key ->
+                if (key.isNotBlank()) cache[key] = entry
+            }
+        }
+    }
+
+    fun updateColorScheme(keys: List<String>, colorScheme: ColorSchemePair?) {
+        synchronized(lock) {
+            keys.forEach { key ->
+                val existing = cache[key]
+                if (existing != null) {
+                    cache[key] = existing.copy(colorScheme = colorScheme)
+                }
+            }
+        }
+    }
+}
 
 /**
  * Holds the full UI state for ArtistDetailScreen.
@@ -172,6 +211,18 @@ class ArtistDetailViewModel @Inject constructor(
 
     private fun loadArtistData(artistIdStr: String) {
         currentLoadJob?.cancel()
+        val cached = ArtistPageCache.get(artistIdStr)
+        if (cached != null) {
+            _artistColorScheme.value = cached.second
+            _uiState.value = cached.first
+            if (cached.second == null) {
+                val url = cached.first.effectiveImageUrl
+                if (!url.isNullOrBlank()) {
+                    loadColorSchemeAsync(url, listOfNotNull(artistIdStr, cached.first.browseId))
+                }
+            }
+            return
+        }
         currentLoadJob = viewModelScope.launch {
             Log.d("ArtistDebug", "loadArtistData: idStr=$artistIdStr")
             _uiState.update { it.copy(isLoading = true, error = null) }
@@ -182,7 +233,9 @@ class ArtistDetailViewModel @Inject constructor(
                     browseId = artistIdStr
                 } else {
                     val mappedChannelId = SearchStateHolder.artistIdMap[numericId]?.takeIf { it.isNotBlank() }
-                    val localArtist = musicRepository.getArtistById(numericId).first()
+                    val localArtist = withContext(Dispatchers.IO) {
+                        runCatching { musicRepository.getArtistById(numericId).first() }.getOrNull()
+                    }
                     val directChannelId = mappedChannelId ?: localArtist?.channelId?.takeIf { it.isNotBlank() }
                     if (directChannelId != null) {
                         browseId = directChannelId
@@ -194,8 +247,10 @@ class ArtistDetailViewModel @Inject constructor(
                                 ", ", " & ", " feat.", " feat ", " Feat.", " Feat ", " FT.", " FT ", " ft.", " ft "
                             ).firstOrNull()?.trim() ?: candidateName
 
-                            browseId = withContext(Dispatchers.IO) {
-                                editionHooks.searchYoutubeArtistBrowseId(primaryArtistName)
+                            browseId = withTimeoutOrNull(12_000L) {
+                                withContext(Dispatchers.IO) {
+                                    editionHooks.searchYoutubeArtistBrowseId(primaryArtistName)
+                                }
                             }
                             if (browseId != null) {
                                 SearchStateHolder.artistIdMap[numericId] = browseId
@@ -205,23 +260,30 @@ class ArtistDetailViewModel @Inject constructor(
                 }
 
                 if (browseId != null && (browseId.startsWith("UC") || browseId.startsWith("LA") || browseId.startsWith("MPLA") || numericId == null)) {
-                    val artistPageResult = withContext(Dispatchers.IO) {
-                        editionHooks.fetchFullYoutubeArtistPage(browseId)
+                    val cachedByBrowse = ArtistPageCache.get(browseId)
+                    if (cachedByBrowse != null) {
+                        _artistColorScheme.value = cachedByBrowse.second
+                        _uiState.value = cachedByBrowse.first
+                        ArtistPageCache.put(listOf(artistIdStr, browseId), cachedByBrowse.first, cachedByBrowse.second)
+                        return@launch
+                    }
+
+                    val artistPageResult = withTimeoutOrNull(12_000L) {
+                        withContext(Dispatchers.IO) {
+                            editionHooks.fetchFullYoutubeArtistPage(browseId)
+                        }
                     }
 
                     if (artistPageResult != null) {
                         val ytPopularSongs = artistPageResult.popularSongs
-                        if (ytPopularSongs.isNotEmpty()) {
-                            withContext(Dispatchers.IO) {
-                                runCatching { musicRepository.insertYoutubeSongs(ytPopularSongs) }
-                            }
-                        }
 
                         val resolvedLocalArtistId = numericId ?: withContext(Dispatchers.IO) {
                             runCatching { musicRepository.getArtistIdByName(artistPageResult.artist.name) }.getOrNull()
                         }
                         val localSongs = if (resolvedLocalArtistId != null) {
-                            runCatching { musicRepository.getSongsForArtist(resolvedLocalArtistId).first() }.getOrDefault(emptyList())
+                            withContext(Dispatchers.IO) {
+                                runCatching { musicRepository.getSongsForArtist(resolvedLocalArtistId).first() }.getOrDefault(emptyList())
+                            }
                         } else emptyList()
                         val deviceLocalSongs = localSongs.filter { !it.contentUriString.startsWith("youtube://") }
 
@@ -266,16 +328,7 @@ class ArtistDetailViewModel @Inject constructor(
                         }
 
                         val effectiveImageUrl = artistModel.imageUrl
-                        val newScheme = if (!effectiveImageUrl.isNullOrBlank()) {
-                            try {
-                                themeStateHolder.getOrGenerateColorScheme(effectiveImageUrl)
-                            } catch (e: Exception) {
-                                null
-                            }
-                        } else null
-
-                        _artistColorScheme.value = newScheme
-                        _uiState.value = ArtistDetailUiState(
+                        val readyState = ArtistDetailUiState(
                             artist = artistModel,
                             songs = popularSongs,
                             popularSongs = popularSongs,
@@ -295,6 +348,20 @@ class ArtistDetailViewModel @Inject constructor(
                             shufflePlaylistId = artistPageResult.shufflePlaylistId,
                             shuffleVideoId = artistPageResult.shuffleVideoId
                         )
+
+                        // Emit UI immediately — never block screen rendering on Room writes or palette extraction
+                        val cacheKeys = listOf(artistIdStr, browseId)
+                        ArtistPageCache.put(cacheKeys, readyState, _artistColorScheme.value)
+                        _uiState.value = readyState
+
+                        if (ytPopularSongs.isNotEmpty()) {
+                            viewModelScope.launch(Dispatchers.IO) {
+                                runCatching { musicRepository.insertYoutubeSongs(ytPopularSongs) }
+                            }
+                        }
+                        if (!effectiveImageUrl.isNullOrBlank()) {
+                            loadColorSchemeAsync(effectiveImageUrl, cacheKeys)
+                        }
                     } else if (numericId != null) {
                         loadLocalArtistFallback(numericId, Exception("Artist page unavailable"))
                     } else {
@@ -340,39 +407,23 @@ class ArtistDetailViewModel @Inject constructor(
 
                             val albumSections = buildAlbumSections(songs)
                             val orderedSongs = albumSections.flatMap { it.songs }
+                            val initialImageUrl = resolvedArtist.effectiveImageUrl
 
-                            val effectiveUrl = try {
-                                artistImageRepository.getEffectiveArtistImageUrl(
-                                    artistId = resolvedArtist.id,
-                                    artistName = resolvedArtist.name
-                                )
-                            } catch (e: Exception) {
-                                Log.w("ArtistDebug", "Failed to resolve effective artist image: ${e.message}")
-                                resolvedArtist.effectiveImageUrl
-                            }
-
-                            val newScheme = if (!effectiveUrl.isNullOrBlank()) {
-                                try {
-                                    themeStateHolder.getOrGenerateColorScheme(effectiveUrl)
-                                } catch (e: Exception) {
-                                    Log.w("ArtistDebug", "Color scheme pre-warm failed: ${e.message}")
-                                    null
-                                }
-                            } else null
-
-                            _artistColorScheme.value = newScheme
                             _uiState.value = ArtistDetailUiState(
-                                artist = resolvedArtist.copy(
-                                    songCount = orderedSongs.size,
-                                    imageUrl = if (resolvedArtist.customImageUri.isNullOrBlank()) effectiveUrl else resolvedArtist.imageUrl
-                                ),
+                                artist = resolvedArtist.copy(songCount = orderedSongs.size),
                                 songs = orderedSongs,
                                 popularSongs = emptyList(),
                                 albumSections = albumSections,
                                 singlesAndEPs = emptyList(),
-                                effectiveImageUrl = effectiveUrl,
+                                effectiveImageUrl = initialImageUrl,
                                 isLoading = false,
                                 isOnlineArtist = false
+                            )
+
+                            resolveLocalArtistImageAndPaletteAsync(
+                                artistIdStr = artistIdStr,
+                                resolvedArtist = resolvedArtist,
+                                initialImageUrl = initialImageUrl
                             )
                         }
                 }
@@ -387,28 +438,77 @@ class ArtistDetailViewModel @Inject constructor(
         }
     }
 
+    private fun loadColorSchemeAsync(imageUrl: String, cacheKeys: List<String>) {
+        viewModelScope.launch(Dispatchers.Default) {
+            val newScheme = runCatching {
+                themeStateHolder.getOrGenerateColorScheme(imageUrl)
+            }.getOrNull()
+            if (newScheme != null) {
+                _artistColorScheme.value = newScheme
+                ArtistPageCache.updateColorScheme(cacheKeys, newScheme)
+            }
+        }
+    }
+
+    private fun resolveLocalArtistImageAndPaletteAsync(
+        artistIdStr: String,
+        resolvedArtist: Artist,
+        initialImageUrl: String?
+    ) {
+        viewModelScope.launch {
+            val effectiveUrl = withTimeoutOrNull(8_000L) {
+                withContext(Dispatchers.IO) {
+                    runCatching {
+                        artistImageRepository.getEffectiveArtistImageUrl(
+                            artistId = resolvedArtist.id,
+                            artistName = resolvedArtist.name
+                        )
+                    }.getOrNull()
+                }
+            } ?: initialImageUrl
+
+            if (!effectiveUrl.isNullOrBlank() && effectiveUrl != _uiState.value.effectiveImageUrl) {
+                _uiState.update { state ->
+                    state.copy(
+                        effectiveImageUrl = effectiveUrl,
+                        artist = state.artist?.copy(
+                            imageUrl = if (state.artist.customImageUri.isNullOrBlank()) effectiveUrl else state.artist.imageUrl
+                        )
+                    )
+                }
+            }
+
+            if (!effectiveUrl.isNullOrBlank()) {
+                loadColorSchemeAsync(effectiveUrl, listOf(artistIdStr))
+            }
+        }
+    }
+
     private suspend fun loadLocalArtistFallback(id: Long, onlineError: Throwable) {
-        val artist = runCatching { musicRepository.getArtistById(id).first() }.getOrNull()
-        val songs = runCatching { musicRepository.getSongsForArtist(id).first() }.getOrDefault(emptyList())
+        val artist = withContext(Dispatchers.IO) {
+            runCatching { musicRepository.getArtistById(id).first() }.getOrNull()
+        }
+        val songs = withContext(Dispatchers.IO) {
+            runCatching { musicRepository.getSongsForArtist(id).first() }.getOrDefault(emptyList())
+        }
         if (artist != null && songs.isNotEmpty()) {
             val albumSections = buildAlbumSections(songs)
             val orderedSongs = albumSections.flatMap { it.songs }
-            val effectiveUrl = runCatching {
-                artistImageRepository.getEffectiveArtistImageUrl(artist.id, artist.name)
-            }.getOrNull() ?: artist.effectiveImageUrl
-            val newScheme = effectiveUrl?.takeIf { it.isNotBlank() }?.let {
-                runCatching { themeStateHolder.getOrGenerateColorScheme(it) }.getOrNull()
-            }
-            _artistColorScheme.value = newScheme
+            val initialUrl = artist.effectiveImageUrl
             _uiState.value = ArtistDetailUiState(
-                artist = artist.copy(imageUrl = if (artist.customImageUri.isNullOrBlank()) effectiveUrl else artist.imageUrl),
+                artist = artist,
                 songs = orderedSongs,
                 popularSongs = emptyList(),
                 albumSections = albumSections,
                 singlesAndEPs = emptyList(),
-                effectiveImageUrl = effectiveUrl,
+                effectiveImageUrl = initialUrl,
                 isLoading = false,
                 isOnlineArtist = false
+            )
+            resolveLocalArtistImageAndPaletteAsync(
+                artistIdStr = id.toString(),
+                resolvedArtist = artist,
+                initialImageUrl = initialUrl
             )
         } else {
             _uiState.update {

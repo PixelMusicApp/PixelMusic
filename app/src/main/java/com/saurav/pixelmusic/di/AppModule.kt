@@ -248,10 +248,12 @@ object AppModule {
         @ApplicationContext context: Context,
         localArtworkCoilFetcherFactory: com.saurav.pixelmusic.data.image.LocalArtworkCoilFetcher.Factory
     ): ImageLoader {
+        val boundedDecoderDispatcher = Dispatchers.Default.limitedParallelism(2)
         return ImageLoader.Builder(context)
             .fetcherDispatcher(Dispatchers.IO) // Keep network/disk I/O off the CPU pool
-            .decoderDispatcher(Dispatchers.Default) // Use CPU-bound dispatcher for bitmap decoding
-            .transformationDispatcher(Dispatchers.Default)
+            .decoderDispatcher(boundedDecoderDispatcher) // Cap concurrent image decodes to prevent HWUI/gralloc stalls
+            .transformationDispatcher(boundedDecoderDispatcher)
+            .bitmapFactoryMaxParallelism(2)
             .allowHardware(true) // Re-enable hardware bitmaps for better performance
             .components {
                 add(com.saurav.pixelmusic.data.image.ArtworkSingleFlightInterceptor(context))
