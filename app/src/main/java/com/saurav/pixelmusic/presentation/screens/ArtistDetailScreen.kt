@@ -141,10 +141,10 @@ fun ArtistDetailScreen(
     }.collectAsStateWithLifecycle(initialValue = false)
     val isSubscribed by viewModel.isSubscribed.collectAsStateWithLifecycle(initialValue = false)
     
-    // Optimization: Defer heavy list rendering until navigation transition settles
+    // Optimization: Defer heavy secondary rows until navigation transition settles
     var isTransitionFinished by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
-        delay(300)
+        delay(180)
         isTransitionFinished = true
     }
 
@@ -200,8 +200,8 @@ fun ArtistDetailScreen(
         maxTopBarHeightPx
     ) {
         Size(
-            width = with(density) { configuration.screenWidthDp.dp.roundToPx() },
-            height = maxTopBarHeightPx.roundToInt()
+            width = with(density) { configuration.screenWidthDp.dp.roundToPx() }.coerceAtMost(720),
+            height = maxTopBarHeightPx.roundToInt().coerceAtMost(720)
         )
     }
 
@@ -415,7 +415,7 @@ fun ArtistDetailScreen(
                         }
 
                         // ─── Albums Section (Online Artists only) ───
-                        if (isOnlineArtist && albumSections.isNotEmpty()) {
+                        if (isOnlineArtist && isTransitionFinished && albumSections.isNotEmpty()) {
                             item(key = "albums_header", contentType = "section_header") {
                                 ArtistSectionHeaderWithSeeAll(
                                     title = "Albums",
@@ -459,7 +459,7 @@ fun ArtistDetailScreen(
                         }
 
                         // ─── Singles & EPs Section (Online Artists only) ───
-                        if (isOnlineArtist && singlesAndEPs.isNotEmpty()) {
+                        if (isOnlineArtist && isTransitionFinished && singlesAndEPs.isNotEmpty()) {
                             item(key = "singles_header", contentType = "section_header") {
                                 ArtistSectionHeaderWithSeeAll(
                                     title = "Singles & EPs",
@@ -1023,6 +1023,8 @@ private fun ArtistAlbumCard(
             SmartImage(
                 model = thumbnailUrl,
                 contentDescription = title,
+                targetSize = Size(256, 256),
+                isThumbnail = true,
                 modifier = Modifier
                     .size(116.dp)
                     .clip(RoundedCornerShape(10.dp))
@@ -1273,7 +1275,7 @@ private fun SharedArtistTopBarProbe(
                     contentDescription = artist.name,
                     contentScale = ContentScale.Crop,
                     targetSize = headerImageRequestSize,
-                    allowHardware = true,
+                    allowHardware = false,
                     crossfadeDurationMillis = 0,
                     alpha = expandedContentAlpha,
                     modifier = Modifier.fillMaxSize()
@@ -1500,7 +1502,7 @@ private fun CustomCollapsingTopBar(
                         model = ImageRequest.Builder(LocalContext.current)
                             .data(displayUrl)
                             .size(headerImageRequestSize)
-                            .allowHardware(true)
+                            .allowHardware(false)
                             .crossfade(false)
                             .build(),
                         contentDescription = artist.name,

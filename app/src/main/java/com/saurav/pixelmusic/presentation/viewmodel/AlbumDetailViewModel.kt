@@ -12,6 +12,23 @@ import com.saurav.pixelmusic.data.repository.MusicRepository // Importar MusicRe
 import com.saurav.pixelmusic.edition.EditionHooks
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+
+private object AlbumPageCache {
+    private const val MAX_ENTRIES = 24
+    private val lock = Any()
+    private val cache = object : LinkedHashMap<String, AlbumDetailUiState>(MAX_ENTRIES + 1, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, AlbumDetailUiState>?): Boolean =
+            size > MAX_ENTRIES
+    }
+
+    fun get(key: String): AlbumDetailUiState? = synchronized(lock) { cache[key] }
+
+    fun put(key: String, state: AlbumDetailUiState) {
+        if (key.isBlank()) return
+        synchronized(lock) { cache[key] = state }
+    }
+}
 import com.saurav.pixelmusic.R
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -169,27 +186,31 @@ class AlbumDetailViewModel @Inject constructor(
         fallbackAlbum: Album? = null,
         fallbackSongs: List<Song> = emptyList()
     ) {
+        val cached = AlbumPageCache.get(browseId)
+        if (cached != null) {
+            _uiState.value = cached
+            return
+        }
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, error = null) }
             try {
-                val result = withContext(Dispatchers.IO) {
-                    editionHooks.fetchYoutubeAlbumDetails(browseId)
+                val result = withTimeoutOrNull(12_000L) {
+                    withContext(Dispatchers.IO) {
+                        editionHooks.fetchYoutubeAlbumDetails(browseId)
+                    }
                 }
                 if (result != null) {
                     val albumModel = result.album
                     val songsModels = result.songs
                     val effectiveSongs = songsModels.ifEmpty { fallbackSongs }
                     val resolvedAlbum = albumModel ?: fallbackAlbum
-                    if (songsModels.isNotEmpty()) {
-                        musicRepository.insertYoutubeSongs(songsModels)
-                    }
                     if (resolvedAlbum != null) {
                         val playlistId = SearchStateHolder.albumPlaylistIdMap[resolvedAlbum.id]
                         val liveSaved = SearchStateHolder.albumSavedStateMap[resolvedAlbum.id]
                         val savedInDb = liveSaved ?: withContext(Dispatchers.IO) {
                             musicDao.isAlbumInLibrary(resolvedAlbum.id) == true
                         }
-                        _uiState.value = AlbumDetailUiState(
+                        val readyState = AlbumDetailUiState(
                             album = resolvedAlbum,
                             songs = effectiveSongs,
                             relatedSongs = result.relatedSongs,
@@ -200,6 +221,13 @@ class AlbumDetailViewModel @Inject constructor(
                             onlinePlaylistId = playlistId,
                             isSavedToYtmLibrary = savedInDb
                         )
+                        AlbumPageCache.put(browseId, readyState)
+                        _uiState.value = readyState
+                        if (songsModels.isNotEmpty()) {
+                            viewModelScope.launch(Dispatchers.IO) {
+                                runCatching { musicRepository.insertYoutubeSongs(songsModels) }
+                            }
+                        }
                     } else {
                         _uiState.update { it.copy(error = "Failed to load online album", isLoading = false) }
                     }
