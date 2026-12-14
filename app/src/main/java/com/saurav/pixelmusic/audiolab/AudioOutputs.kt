@@ -59,10 +59,6 @@ class AudioOutputs @Inject constructor(
     private val _activeInfo = MutableStateFlow<AudioDeviceInfo?>(null)
     val activeInfo: StateFlow<AudioDeviceInfo?> = _activeInfo.asStateFlow()
 
-    init {
-        start()
-    }
-
     @Volatile
     private var chosenId: Int? = null
 
@@ -121,6 +117,10 @@ class AudioOutputs @Inject constructor(
             }
             routeChanged()
         }
+    }
+
+    init {
+        start()
     }
 
     fun start() {
