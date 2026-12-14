@@ -2341,6 +2341,12 @@ fun setVerboseLoggingEnabled(enabled: Boolean) {
             }
             when (result) {
                 is RestoreResult.Success -> {
+                    com.saurav.pixelmusic.presentation.components.SourceSyncBeacon.emit(
+                        source = com.saurav.pixelmusic.presentation.components.SyncSourceType.BACKUP,
+                        title = "Backup restored",
+                        isUpload = false,
+                        force = true
+                    )
                     _dataTransferEvents.emit(context.getString(R.string.data_restored_successfully))
                     syncManager.sync()
                 }
@@ -2350,6 +2356,12 @@ fun setVerboseLoggingEnabled(enabled: Boolean) {
                         context.getString(R.string.restore_partial_unresolved_format, failedNames),
                     )
                     if (result.succeeded.isNotEmpty() || !result.rolledBack) {
+                        com.saurav.pixelmusic.presentation.components.SourceSyncBeacon.emit(
+                            source = com.saurav.pixelmusic.presentation.components.SyncSourceType.BACKUP,
+                            title = "Backup restored",
+                            isUpload = false,
+                            force = true
+                        )
                         syncManager.sync()
                     }
                 }

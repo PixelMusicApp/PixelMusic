@@ -346,17 +346,37 @@ class MainActivity : ComponentActivity() {
             var showCrashReportDialog by remember { mutableStateOf(false) }
             var crashLogData by remember { mutableStateOf<CrashLogData?>(null) }
             
-            // Permissions Logic
-            val permissions = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                listOf(Manifest.permission.READ_MEDIA_AUDIO, Manifest.permission.POST_NOTIFICATIONS)
+            // Permissions Logic: single All Files Access on Android 11+, legacy storage on <= 10
+            val permissions = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                emptyList()
             } else {
                 listOf(Manifest.permission.READ_EXTERNAL_STORAGE)
             }
             @OptIn(ExperimentalPermissionsApi::class)
             val permissionState = rememberMultiplePermissionsState(permissions = permissions)
+            val activityLifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+            var allFilesAccessGranted by remember {
+                mutableStateOf(
+                    Build.VERSION.SDK_INT < Build.VERSION_CODES.R ||
+                        android.os.Environment.isExternalStorageManager()
+                )
+            }
+            DisposableEffect(activityLifecycleOwner) {
+                val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+                    if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME &&
+                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+                    ) {
+                        allFilesAccessGranted = android.os.Environment.isExternalStorageManager()
+                    }
+                }
+                activityLifecycleOwner.lifecycle.addObserver(observer)
+                onDispose {
+                    activityLifecycleOwner.lifecycle.removeObserver(observer)
+                }
+            }
             // Determine if we need to show Setup based on completion OR missing permissions
-            val permissionsValid = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                permissionState.permissions.firstOrNull { it.permission == Manifest.permission.READ_MEDIA_AUDIO }?.status is PermissionStatus.Granted
+            val permissionsValid = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                allFilesAccessGranted
             } else {
                 permissionState.allPermissionsGranted
             }

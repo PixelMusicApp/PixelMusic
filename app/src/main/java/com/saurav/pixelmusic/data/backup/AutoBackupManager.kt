@@ -12,6 +12,8 @@ import android.provider.MediaStore
 import com.saurav.pixelmusic.data.backup.format.BackupReader
 import com.saurav.pixelmusic.data.backup.model.BackupSection
 import com.saurav.pixelmusic.data.preferences.UserPreferencesRepository
+import com.saurav.pixelmusic.presentation.components.SourceSyncBeacon
+import com.saurav.pixelmusic.presentation.components.SyncSourceType
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -69,11 +71,27 @@ class AutoBackupManager @Inject constructor(
 ) {
     companion object {
         private const val TAG = "AutoBackupManager"
+        const val HIDDEN_BACKUP_DIRNAME = ".PixelMusic"
+        const val HIDDEN_AUTO_BACKUP_FILENAME = ".pixelmusic_auto_backup.pxpl"
         const val AUTO_BACKUP_FILENAME = "pixelmusic_auto_backup.pxpl"
         const val BACKUP_SUBDIR = "PixelMusic"
-        const val DEFAULT_LOCATION_LABEL = "Documents/PixelMusic"
+        const val DEFAULT_LOCATION_LABEL = "Hidden storage (.PixelMusic)"
         private const val SETTINGS_DEBOUNCE_MS = 10_000L
         private const val STARTUP_INITIAL_CHECK_DELAY_MS = 4_500L
+
+        private fun hasDirectExternalStorageAccess(): Boolean {
+            return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                Environment.isExternalStorageManager()
+            } else {
+                true
+            }
+        }
+
+        private fun hiddenBackupDir(): File =
+            File(Environment.getExternalStorageDirectory(), HIDDEN_BACKUP_DIRNAME)
+
+        private fun hiddenBackupFile(): File =
+            File(hiddenBackupDir(), HIDDEN_AUTO_BACKUP_FILENAME)
 
         fun buildInitialDocumentsTreeUri(): Uri? {
             return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -226,6 +244,11 @@ class AutoBackupManager @Inject constructor(
                     sizeBytes = sizeBytes,
                     error = null
                 )
+                SourceSyncBeacon.emit(
+                    source = SyncSourceType.BACKUP,
+                    title = "Backup updated",
+                    isUpload = true
+                )
                 Timber.tag(TAG).i("Auto-backup updated successfully (%d bytes)", sizeBytes)
                 Result.success(Unit)
             } catch (e: Throwable) {
@@ -251,22 +274,22 @@ class AutoBackupManager @Inject constructor(
      * MediaStore Download/PixelMusic, and direct storage paths) for an existing PixelMusic backup.
      */
     suspend fun findExistingBackup(): AutoBackupCandidate? = withContext(Dispatchers.IO) {
-        // 1. Saved SAF tree folder (if already granted)
-        val savedTree = runCatching { userPreferencesRepository.autoBackupTreeUriFlow.first() }.getOrNull()
-        if (!savedTree.isNullOrBlank()) {
-            val fromTree = findBackupInTree(Uri.parse(savedTree))
-            if (fromTree != null) return@withContext fromTree
+        // 1. Hidden persistent auto-backup (.PixelMusic/.pixelmusic_auto_backup.pxpl)
+        val hiddenFile = hiddenBackupFile()
+        if (hiddenFile.exists() && hiddenFile.canRead() && hiddenFile.length() > 0L) {
+            val candidate = inspectCandidateUri(
+                uri = Uri.fromFile(hiddenFile),
+                displayName = "Automatic Backup",
+                locationLabel = DEFAULT_LOCATION_LABEL,
+                lastModifiedMs = hiddenFile.lastModified(),
+                sizeBytes = hiddenFile.length()
+            )
+            if (candidate != null) return@withContext candidate
         }
 
-        // 2. MediaStore public Documents/PixelMusic & Download/PixelMusic (Android 10+)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val fromMediaStore = findBackupInMediaStore()
-            if (fromMediaStore != null) return@withContext fromMediaStore
-        }
-
-        // 3. Direct public filesystem fallback (Android <= 10 or when directly readable)
+        // 2. Legacy direct filesystem locations (Documents/PixelMusic & Downloads/PixelMusic)
         val directDirs = listOf(
-            File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS), BACKUP_SUBDIR) to DEFAULT_LOCATION_LABEL,
+            File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS), BACKUP_SUBDIR) to "Documents/$BACKUP_SUBDIR",
             File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), BACKUP_SUBDIR) to "Downloads/$BACKUP_SUBDIR"
         )
         for ((dir, label) in directDirs) {
@@ -282,6 +305,12 @@ class AutoBackupManager @Inject constructor(
             if (candidate != null) return@withContext candidate
         }
 
+        // 3. MediaStore fallback (Android 10+ when direct access wasn't granted yet)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val fromMediaStore = findBackupInMediaStore()
+            if (fromMediaStore != null) return@withContext fromMediaStore
+        }
+
         null
     }
 
@@ -295,17 +324,26 @@ class AutoBackupManager @Inject constructor(
     }
 
     private fun writeTempFileToPersistentDestination(tempFile: File): Result<Unit> = runCatching {
-        val savedTree = runCatching {
-            kotlinx.coroutines.runBlocking { userPreferencesRepository.autoBackupTreeUriFlow.first() }
-        }.getOrNull()
-
-        if (!savedTree.isNullOrBlank()) {
-            val treeUri = Uri.parse(savedTree)
-            val safWrite = runCatching { writeToSafTree(treeUri, tempFile) }
-            if (safWrite.isSuccess) return@runCatching
-            Timber.tag(TAG).w(safWrite.exceptionOrNull(), "SAF tree write failed; falling back to default folder")
+        if (hasDirectExternalStorageAccess()) {
+            val hiddenDir = hiddenBackupDir()
+            if (hiddenDir.exists() || hiddenDir.mkdirs()) {
+                // Keep media scanners out of the hidden backup directory
+                val noMedia = File(hiddenDir, ".nomedia")
+                if (!noMedia.exists()) {
+                    runCatching { noMedia.createNewFile() }
+                }
+                val destFile = File(hiddenDir, HIDDEN_AUTO_BACKUP_FILENAME)
+                val stagingFile = File(hiddenDir, "$HIDDEN_AUTO_BACKUP_FILENAME.tmp")
+                tempFile.copyTo(stagingFile, overwrite = true)
+                if (!stagingFile.renameTo(destFile)) {
+                    tempFile.copyTo(destFile, overwrite = true)
+                    runCatching { stagingFile.delete() }
+                }
+                return@runCatching
+            }
         }
 
+        // Fallback when All Files Access isn't granted yet
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             writeToMediaStoreDocuments(tempFile)
         } else {
@@ -314,7 +352,7 @@ class AutoBackupManager @Inject constructor(
                 BACKUP_SUBDIR
             )
             if (!dir.exists() && !dir.mkdirs()) {
-                error("Could not create Documents/$BACKUP_SUBDIR folder")
+                error("Could not create backup folder")
             }
             val destFile = File(dir, AUTO_BACKUP_FILENAME)
             tempFile.copyTo(destFile, overwrite = true)

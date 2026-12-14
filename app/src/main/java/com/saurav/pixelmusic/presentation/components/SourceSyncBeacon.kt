@@ -62,7 +62,8 @@ enum class SyncSourceType {
     LASTFM,
     AI_MIX,
     SPOTIFY,
-    SHAZAM
+    SHAZAM,
+    BACKUP
 }
 
 data class SourceSyncEvent(
