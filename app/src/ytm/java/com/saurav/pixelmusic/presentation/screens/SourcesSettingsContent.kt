@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.saurav.pixelmusic.R
+import com.saurav.pixelmusic.data.addon.AddSourceStatus
 import com.saurav.pixelmusic.data.addon.AddonSource
 import com.saurav.pixelmusic.data.addon.AddonSourcesStore
 import com.saurav.pixelmusic.data.addon.MonochromeChallengeBridge
@@ -84,14 +85,31 @@ fun SourcesSettingsContent(
         coroutineScope.launch {
             val result = addonClient.testAndAddSource(trimmed)
             isTesting = false
-            result.onSuccess { added ->
-                urlInput = ""
-                isError = false
-                statusMessage = "Connected to ${added.name} (v${added.version})"
+            result.onSuccess { outcome ->
+                val added = outcome.source
+                val detailSuffix = outcome.detail?.let { " • $it" }.orEmpty()
+                when (outcome.status) {
+                    AddSourceStatus.ADDED -> {
+                        urlInput = ""
+                        isError = false
+                        val versionTag = if (added.version.equals("API", ignoreCase = true)) "API" else "v${added.version}"
+                        statusMessage = "Connected to ${added.name} ($versionTag)$detailSuffix"
+                    }
+                    AddSourceStatus.UPDATED -> {
+                        urlInput = ""
+                        isError = false
+                        statusMessage = "Updated ${added.name}$detailSuffix"
+                    }
+                    AddSourceStatus.ALREADY_ADDED -> {
+                        urlInput = ""
+                        isError = false
+                        statusMessage = "${added.name} is already added$detailSuffix"
+                    }
+                }
             }.onFailure { err ->
                 isError = true
                 statusMessage = err.message?.takeIf { it.isNotBlank() }
-                    ?: "Could not reach manifest.json at that URL"
+                    ?: "Could not verify add-on URL or API key"
             }
         }
     }
@@ -116,7 +134,7 @@ fun SourcesSettingsContent(
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = "Paste an add-on root URL. PixelMusic checks manifest.json and stores the URL encrypted on your device. Add-ons run only when Lossless quality is selected.",
+                    text = "Paste an add-on URL or a Muzo Data API key. PixelMusic verifies it and stores it encrypted on your device. Add-ons run only when Lossless quality is selected.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -128,7 +146,7 @@ fun SourcesSettingsContent(
                         statusMessage = null
                     },
                     placeholder = {
-                        Text("https://your-addon.example.com")
+                        Text("Add-on URL or Muzo API key (muzo_…)")
                     },
                     singleLine = true,
                     enabled = !isTesting,
@@ -314,7 +332,11 @@ private fun AddonSourceRow(
                             color = MaterialTheme.colorScheme.secondaryContainer
                         ) {
                             Text(
-                                text = if (source.isBuiltIn) "Built-in" else "v${source.version}",
+                                text = when {
+                                    source.isBuiltIn -> "Built-in"
+                                    source.version.equals("API", ignoreCase = true) -> "API"
+                                    else -> "v${source.version}"
+                                },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSecondaryContainer,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)

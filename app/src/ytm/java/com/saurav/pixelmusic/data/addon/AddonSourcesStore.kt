@@ -13,6 +13,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import timber.log.Timber
 import java.security.MessageDigest
+import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -26,6 +27,29 @@ class AddonSourcesStore @Inject constructor(
         private const val FALLBACK_PREFS_NAME = "addon_sources_fallback"
         private const val KEY_SOURCES_JSON = "sources_json"
         private const val BUILTIN_MONOCHROME_STORAGE_KEY = "builtin::monochrome"
+        const val MUZO_DATA_API_SOURCE_ID = "muzo-data-api"
+        const val MUZO_DATA_API_STORAGE_KEY = "direct::muzo-data-api"
+        const val MUZO_DATA_API_ROOT_URL = "https://data.kouzu.in"
+
+        private fun normalizedHost(rootUrl: String): String {
+            return runCatching {
+                val uri = rootUrl.toUri()
+                val host = uri.host?.lowercase(Locale.US).orEmpty()
+                val port = if (uri.port != -1) ":${uri.port}" else ""
+                "$host$port"
+            }.getOrDefault("")
+        }
+
+        private fun canonicalIdentityKey(source: AddonSource): String {
+            if (source.isBuiltIn || source.storageKey == BUILTIN_MONOCHROME_STORAGE_KEY) {
+                return BUILTIN_MONOCHROME_STORAGE_KEY
+            }
+            if (source.id.equals(MUZO_DATA_API_SOURCE_ID, ignoreCase = true)) {
+                return MUZO_DATA_API_STORAGE_KEY
+            }
+            val host = normalizedHost(source.rootUrl)
+            return "${source.id.lowercase(Locale.US)}::$host"
+        }
 
         private fun createBuiltInMonochromeSource(enabled: Boolean = true) = AddonSource(
             storageKey = BUILTIN_MONOCHROME_STORAGE_KEY,
@@ -87,10 +111,29 @@ class AddonSourcesStore @Inject constructor(
     fun getEnabledSources(): List<AddonSource> = _sourcesFlow.value.filter { it.enabled }
 
     @Synchronized
-    fun addOrUpdateSource(manifest: AddonManifest, rootUrl: String): AddonSource {
+    fun addOrUpdateSource(manifest: AddonManifest, rootUrl: String): AddSourceOutcome {
         val storageKey = computeStorageKey(manifest.id, rootUrl)
         val existing = _sourcesFlow.value.toMutableList()
-        val existingIndex = existing.indexOfFirst { it.storageKey == storageKey || it.rootUrl == rootUrl }
+
+        val exactIndex = existing.indexOfFirst {
+            !it.isBuiltIn && (it.storageKey == storageKey || it.rootUrl.equals(rootUrl, ignoreCase = true))
+        }
+        if (exactIndex >= 0) {
+            return AddSourceOutcome(
+                source = existing[exactIndex],
+                status = AddSourceStatus.ALREADY_ADDED
+            )
+        }
+
+        val incomingHost = normalizedHost(rootUrl)
+        val sameAddonIndex = existing.indexOfFirst {
+            !it.isBuiltIn &&
+                !it.id.equals(MUZO_DATA_API_SOURCE_ID, ignoreCase = true) &&
+                it.id.equals(manifest.id, ignoreCase = true) &&
+                normalizedHost(it.rootUrl) == incomingHost &&
+                incomingHost.isNotBlank()
+        }
+
         val entry = AddonSource(
             storageKey = storageKey,
             id = manifest.id,
@@ -99,16 +142,61 @@ class AddonSourcesStore @Inject constructor(
             resources = manifest.resources,
             rootUrl = rootUrl,
             defaultSettings = manifest.defaultSettings,
-            enabled = if (existingIndex >= 0) existing[existingIndex].enabled else true,
-            addedAtMs = if (existingIndex >= 0) existing[existingIndex].addedAtMs else System.currentTimeMillis()
+            enabled = if (sameAddonIndex >= 0) existing[sameAddonIndex].enabled else true,
+            addedAtMs = if (sameAddonIndex >= 0) existing[sameAddonIndex].addedAtMs else System.currentTimeMillis()
         )
-        if (existingIndex >= 0) {
-            existing[existingIndex] = entry
+        val status = if (sameAddonIndex >= 0) {
+            val oldKey = existing[sameAddonIndex].storageKey
+            existing[sameAddonIndex] = entry
+            if (oldKey != entry.storageKey) {
+                matchStore.removeMatchesForSource(oldKey)
+            }
+            AddSourceStatus.UPDATED
         } else {
             existing.add(entry)
+            AddSourceStatus.ADDED
         }
         persistSources(existing)
-        return entry
+        return AddSourceOutcome(source = entry, status = status)
+    }
+
+    @Synchronized
+    fun addOrUpdateMuzoApiKey(apiKey: String, detail: String? = null): AddSourceOutcome {
+        val trimmedKey = apiKey.trim()
+        val existing = _sourcesFlow.value.toMutableList()
+        val existingIndex = existing.indexOfFirst {
+            it.storageKey == MUZO_DATA_API_STORAGE_KEY ||
+                it.id.equals(MUZO_DATA_API_SOURCE_ID, ignoreCase = true)
+        }
+        if (existingIndex >= 0 && existing[existingIndex].defaultSettings["apiKey"] == trimmedKey) {
+            return AddSourceOutcome(
+                source = existing[existingIndex],
+                status = AddSourceStatus.ALREADY_ADDED,
+                detail = detail
+            )
+        }
+
+        val entry = AddonSource(
+            storageKey = MUZO_DATA_API_STORAGE_KEY,
+            id = MUZO_DATA_API_SOURCE_ID,
+            name = "Muzo Data",
+            version = "API",
+            resources = listOf("FLAC", "Direct API"),
+            rootUrl = MUZO_DATA_API_ROOT_URL,
+            defaultSettings = mapOf("apiKey" to trimmedKey),
+            enabled = if (existingIndex >= 0) existing[existingIndex].enabled else true,
+            addedAtMs = if (existingIndex >= 0) existing[existingIndex].addedAtMs else System.currentTimeMillis(),
+            isBuiltIn = false
+        )
+        val status = if (existingIndex >= 0) {
+            existing[existingIndex] = entry
+            AddSourceStatus.UPDATED
+        } else {
+            existing.add(entry)
+            AddSourceStatus.ADDED
+        }
+        persistSources(existing)
+        return AddSourceOutcome(source = entry, status = status, detail = detail)
     }
 
     @Synchronized
@@ -227,17 +315,52 @@ class AddonSourcesStore @Inject constructor(
             }
         }.getOrDefault(emptyList())
         val hasSavedBuiltIn = saved.any { it.storageKey == BUILTIN_MONOCHROME_STORAGE_KEY }
-        return buildList {
-            if (!hasSavedBuiltIn) {
-                add(createBuiltInMonochromeSource(enabled = true))
+        val deduped = LinkedHashMap<String, AddonSource>()
+        if (!hasSavedBuiltIn) {
+            deduped[BUILTIN_MONOCHROME_STORAGE_KEY] = createBuiltInMonochromeSource(enabled = true)
+        }
+        var removedDuplicates = false
+        for (item in saved) {
+            val normalized = if (item.storageKey == BUILTIN_MONOCHROME_STORAGE_KEY) {
+                createBuiltInMonochromeSource(enabled = item.enabled)
+            } else {
+                item
             }
-            for (item in saved) {
-                if (item.storageKey == BUILTIN_MONOCHROME_STORAGE_KEY) {
-                    add(createBuiltInMonochromeSource(enabled = item.enabled))
-                } else {
-                    add(item)
+            val identityKey = canonicalIdentityKey(normalized)
+            val prev = deduped[identityKey]
+            if (prev == null) {
+                deduped[identityKey] = normalized
+            } else {
+                removedDuplicates = true
+                // Keep the enabled entry if the earlier duplicate was disabled
+                if (!prev.enabled && normalized.enabled) {
+                    deduped[identityKey] = normalized
                 }
             }
         }
+        val result = deduped.values.toList()
+        if (removedDuplicates) {
+            runCatching {
+                val array = JSONArray()
+                result.forEach { source ->
+                    val obj = JSONObject().apply {
+                        put("storageKey", source.storageKey)
+                        put("id", source.id)
+                        put("name", source.name)
+                        put("version", source.version)
+                        put("resources", JSONArray(source.resources))
+                        put("rootUrl", source.rootUrl)
+                        if (source.defaultSettings.isNotEmpty()) {
+                            put("defaultSettings", JSONObject(source.defaultSettings))
+                        }
+                        put("enabled", source.enabled)
+                        put("addedAtMs", source.addedAtMs)
+                    }
+                    array.put(obj)
+                }
+                prefs.edit().putString(KEY_SOURCES_JSON, array.toString()).apply()
+            }
+        }
+        return result
     }
 }

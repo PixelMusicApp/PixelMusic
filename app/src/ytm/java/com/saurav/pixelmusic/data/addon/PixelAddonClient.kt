@@ -53,6 +53,8 @@ class PixelAddonClient @Inject constructor(
             url.toHttpUrlOrNull()?.host?.lowercase(Locale.US) ?: "unknown-host"
         private const val MONOCHROME_SOURCE_ID = "monochrome-tracks"
         private const val MONOCHROME_API_ROOT = "https://apiv2.monochrome.st"
+        private const val MUZO_DATA_API_SOURCE_ID = AddonSourcesStore.MUZO_DATA_API_SOURCE_ID
+        private const val MUZO_DATA_API_ROOT = AddonSourcesStore.MUZO_DATA_API_ROOT_URL
         private const val STREAM_CACHE_TTL_MS = 30 * 60 * 1000L
         private const val FAILED_COOLDOWN_MS = 10 * 60 * 1000L
         private const val PLAYBACK_RESOLUTION_BUDGET_MS = 12_000L
@@ -192,6 +194,15 @@ class PixelAddonClient @Inject constructor(
                     checkMonochromeHealth(source)
             },
             object : AudioSourceProvider {
+                override fun supports(source: AddonSource): Boolean = source.id == MUZO_DATA_API_SOURCE_ID
+                override suspend fun searchTracks(source: AddonSource, query: String): List<AddonSearchTrack>? =
+                    emptyList()
+                override suspend fun fetchStream(source: AddonSource, youtubeId: String, trackId: String): AddonStreamResult? =
+                    fetchMuzoApiStream(source, youtubeId)
+                override suspend fun healthCheck(source: AddonSource): SourceHealthResult =
+                    checkMuzoApiHealth(source)
+            },
+            object : AudioSourceProvider {
                 override fun supports(source: AddonSource): Boolean = true
                 override suspend fun searchTracks(source: AddonSource, query: String): List<AddonSearchTrack>? =
                     searchGenericAddonTracks(source, query)
@@ -327,8 +338,61 @@ class PixelAddonClient @Inject constructor(
         }
     }
 
-    suspend fun testAndAddSource(rawUrl: String): Result<AddonSource> {
-        val manifestResult = fetchManifest(rawUrl)
+    internal fun isLikelyMuzoApiKey(rawInput: String): Boolean {
+        val trimmed = rawInput.trim()
+        if (trimmed.isBlank() || trimmed.any { it.isWhitespace() }) return false
+        if (trimmed.startsWith("muzo_", ignoreCase = true)) return true
+        if (trimmed.startsWith("http://", ignoreCase = true) ||
+            trimmed.startsWith("https://", ignoreCase = true)
+        ) {
+            return false
+        }
+        return !trimmed.contains('.') && !trimmed.contains('/') && trimmed.length >= 16
+    }
+
+    private suspend fun validateMuzoApiKey(apiKey: String): Result<String?> = withContext(Dispatchers.IO) {
+        runCatching {
+            val usageUrl = buildEndpointUrl(MUZO_DATA_API_ROOT, listOf("api", "v1", "user", "usage"))
+            val request = Request.Builder()
+                .url(usageUrl)
+                .header("Accept", "application/json")
+                .header("X-API-Key", apiKey)
+                .header("User-Agent", PIXELMUSIC_USER_AGENT)
+                .get()
+                .build()
+
+            testHttpClient.newCall(request).execute().use { response ->
+                if (response.code == 401 || response.code == 403) {
+                    error("Invalid or revoked Muzo Data API key (HTTP ${response.code})")
+                }
+                if (!response.isSuccessful) {
+                    error("Muzo Data returned HTTP ${response.code}")
+                }
+                val body = response.body?.string()?.trim().orEmpty()
+                if (body.isBlank()) return@use null
+                val json = runCatching { JSONObject(body) }.getOrNull() ?: return@use null
+                val remaining = json.optInt("remainingToday", -1)
+                val dailyLimit = json.optInt("dailyLimit", -1)
+                if (remaining >= 0 && dailyLimit > 0) {
+                    "$remaining/$dailyLimit credits left today"
+                } else {
+                    null
+                }
+            }
+        }
+    }
+
+    suspend fun testAndAddSource(rawInput: String): Result<AddSourceOutcome> {
+        val trimmed = rawInput.trim()
+        if (trimmed.isBlank()) {
+            return Result.failure(IllegalArgumentException("Enter an add-on URL or Muzo Data API key"))
+        }
+        if (isLikelyMuzoApiKey(trimmed)) {
+            return validateMuzoApiKey(trimmed).map { quotaDetail ->
+                sourcesStore.addOrUpdateMuzoApiKey(trimmed, quotaDetail)
+            }
+        }
+        val manifestResult = fetchManifest(trimmed)
         return manifestResult.map { (manifest, normalizedUrl) ->
             sourcesStore.addOrUpdateSource(manifest, normalizedUrl)
         }
@@ -429,6 +493,9 @@ class PixelAddonClient @Inject constructor(
         targetDurationSec: Int? = null,
         targetAlbum: String? = null
     ): AddonStreamResult? {
+        if (source.id == MUZO_DATA_API_SOURCE_ID) {
+            return fetchMuzoApiStream(source, youtubeId)
+        }
         val now = System.currentTimeMillis()
         when (val stored = matchStore.getMatch(source.storageKey, youtubeId)) {
             is AddonMatchRecord.Matched -> {
@@ -794,6 +861,109 @@ class PixelAddonClient @Inject constructor(
                 SourceHealthResult(ok = false, latencyMs = latency, message = "HTTP ${response.code}")
             }
         }
+    }
+
+    private fun checkMuzoApiHealth(source: AddonSource): SourceHealthResult {
+        val apiKey = source.defaultSettings["apiKey"]?.trim().orEmpty()
+        if (apiKey.isBlank()) {
+            return SourceHealthResult(ok = false, latencyMs = 0L, message = "Missing API key")
+        }
+        val start = System.currentTimeMillis()
+        val usageUrl = buildEndpointUrl(MUZO_DATA_API_ROOT, listOf("api", "v1", "user", "usage"))
+        val request = Request.Builder()
+            .url(usageUrl)
+            .header("Accept", "application/json")
+            .header("X-API-Key", apiKey)
+            .header("User-Agent", PIXELMUSIC_USER_AGENT)
+            .get()
+            .build()
+        return testHttpClient.newCall(request).execute().use { response ->
+            val latency = System.currentTimeMillis() - start
+            if (response.isSuccessful) {
+                val body = response.body?.string()?.trim().orEmpty()
+                val json = runCatching { JSONObject(body) }.getOrNull()
+                val remaining = json?.optInt("remainingToday", -1) ?: -1
+                val dailyLimit = json?.optInt("dailyLimit", -1) ?: -1
+                val quotaNote = if (remaining >= 0 && dailyLimit > 0) " • $remaining/$dailyLimit left" else ""
+                SourceHealthResult(ok = true, latencyMs = latency, message = "OK • ${latency}ms$quotaNote")
+            } else {
+                SourceHealthResult(ok = false, latencyMs = latency, message = "HTTP ${response.code}")
+            }
+        }
+    }
+
+    private fun fetchMuzoApiStream(source: AddonSource, youtubeId: String): AddonStreamResult? {
+        val apiKey = source.defaultSettings["apiKey"]?.trim().orEmpty()
+        if (apiKey.isBlank() || youtubeId.isBlank()) return null
+
+        val endpointUrl = buildEndpointUrl(
+            rootUrl = MUZO_DATA_API_ROOT,
+            extraPathSegments = listOf("api", "v1", "stream", "lossless"),
+            queryParams = mapOf("id" to youtubeId)
+        )
+        val request = Request.Builder()
+            .url(endpointUrl)
+            .header("Accept", "application/json")
+            .header("X-API-Key", apiKey)
+            .header("User-Agent", PIXELMUSIC_USER_AGENT)
+            .get()
+            .build()
+
+        val candidateUrls = LinkedHashSet<String>()
+        playbackHttpClient.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) {
+                Timber.tag(TAG).w("Muzo Data API lossless lookup failed: HTTP %d", response.code)
+                return null
+            }
+            val body = response.body?.string()?.trim().orEmpty()
+            if (body.isBlank()) return null
+            val json = runCatching { JSONObject(body) }.getOrNull() ?: return null
+            json.optString("url").trim().takeIf { it.startsWith("http", ignoreCase = true) }?.let {
+                candidateUrls.add(it)
+            }
+            val urlsArr = json.optJSONArray("urls")
+            if (urlsArr != null) {
+                for (i in 0 until urlsArr.length()) {
+                    val u = urlsArr.optString(i).trim()
+                    if (u.startsWith("http", ignoreCase = true)) {
+                        candidateUrls.add(u)
+                    }
+                }
+            }
+        }
+
+        if (candidateUrls.isEmpty()) return null
+
+        val streamHeaders = linkedMapOf(
+            "Authorization" to "Bearer $apiKey",
+            "User-Agent" to PIXELMUSIC_USER_AGENT,
+            "Accept" to "audio/flac, application/octet-stream;q=0.9, */*;q=0.8"
+        )
+
+        for (candidateUrl in candidateUrls) {
+            when (val probe = probeMonochromeFlac(candidateUrl, streamHeaders)) {
+                is FlacProbeResult.Success -> {
+                    return AddonStreamResult(
+                        playableUri = candidateUrl,
+                        mimeType = MimeTypes.AUDIO_FLAC,
+                        format = "FLAC",
+                        bitDepth = probe.info.bitDepth,
+                        sampleRate = probe.info.sampleRate,
+                        bitrate = null,
+                        headers = streamHeaders,
+                        sourceId = source.id,
+                        sourceName = source.name,
+                        isDashManifest = false
+                    )
+                }
+                FlacProbeResult.Unauthorized -> {
+                    Timber.tag(TAG).w("Muzo Data CDN rejected API key (401)")
+                    return null
+                }
+                FlacProbeResult.Failed -> Unit
+            }
+        }
+        return null
     }
 
     private fun checkGenericAddonHealth(source: AddonSource): SourceHealthResult {
