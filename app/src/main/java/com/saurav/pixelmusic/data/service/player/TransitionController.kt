@@ -1,17 +1,24 @@
 package com.saurav.pixelmusic.data.service.player
 
+import android.content.Context
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
+import com.saurav.pixelmusic.audiolab.CrossfadeDurationKey
+import com.saurav.pixelmusic.audiolab.CrossmixMode
+import com.saurav.pixelmusic.audiolab.DefaultTransitionMode
+import com.saurav.pixelmusic.audiolab.transitionModeOf
 import com.saurav.pixelmusic.data.model.TransitionMode
 import com.saurav.pixelmusic.data.model.TransitionResolution
 import com.saurav.pixelmusic.data.model.TransitionSettings
 import com.saurav.pixelmusic.data.model.TransitionSource
 import com.saurav.pixelmusic.data.preferences.UserPreferencesRepository
+import com.saurav.pixelmusic.data.preferences.dataStore
 import com.saurav.pixelmusic.data.repository.TransitionRepository
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -36,6 +43,7 @@ import javax.inject.Singleton
 @OptIn(UnstableApi::class)
 @Singleton
 class TransitionController @Inject constructor(
+    @param:ApplicationContext private val context: Context,
     private val engine: DualPlayerEngine,
     private val transitionRepository: TransitionRepository,
     private val userPreferencesRepository: UserPreferencesRepository,
@@ -46,7 +54,8 @@ class TransitionController @Inject constructor(
     private var currentObservedPlayer: Player? = null
 
     private var isCrossfadeEnabled = false
-    private var crossfadeDurationMs = 2000
+    private var crossfadeDurationMs = 4000
+    private var activeCrossmixMode: CrossmixMode = DefaultTransitionMode
     private var manualSkipInProgress = false
 
     private val swapListener: (Player) -> Unit = { newPlayer ->
@@ -136,12 +145,23 @@ class TransitionController @Inject constructor(
         }
         scope.launch {
             userPreferencesRepository.crossfadeDurationFlow.collect {
-                crossfadeDurationMs = it
+                if (activeCrossmixMode != CrossmixMode.MANUAL_CROSSFADE) {
+                    crossfadeDurationMs = it
+                }
+            }
+        }
+        scope.launch {
+            context.dataStore.data.map { prefs ->
+                transitionModeOf(prefs) to ((prefs[CrossfadeDurationKey] ?: 4f).coerceIn(1f, 12f) * 1000f).toInt()
+            }.distinctUntilChanged().collect { (mode, durationMs) ->
+                activeCrossmixMode = mode
+                crossfadeDurationMs = durationMs
+                engine.masterPlayer.currentMediaItem?.let { scheduleTransitionFor(it) }
             }
         }
     }
 
-    fun isCrossfadeActive(): Boolean = isCrossfadeEnabled
+    fun isCrossfadeActive(): Boolean = activeCrossmixMode != CrossmixMode.OFF || isCrossfadeEnabled
 
     fun isFadeRunning(): Boolean = playPauseFadeJob?.isActive == true
 
@@ -361,26 +381,48 @@ class TransitionController @Inject constructor(
                 }
             }
 
-            combine(settingsFlow, isCrossfadeEnabledFlow) { resolution, isEnabled ->
-                Pair(resolution, isEnabled)
+            val crossmixModeFlow = context.dataStore.data
+                .map { prefs ->
+                    transitionModeOf(prefs) to ((prefs[CrossfadeDurationKey] ?: 4f).coerceIn(1f, 12f) * 1000f).toInt()
+                }
+                .distinctUntilChanged()
+
+            combine(settingsFlow, isCrossfadeEnabledFlow, crossmixModeFlow) { resolution, isEnabled, modeAndDuration ->
+                Triple(resolution, isEnabled, modeAndDuration)
             }.distinctUntilChanged() // Crucial: prevents restarting the job if the same settings are emitted again
-            .collectLatest { (resolution, isEnabled) ->
+            .collectLatest { (resolution, isEnabled, modeAndDuration) ->
+                val (crossmixMode, prefDurationMs) = modeAndDuration
 
-                val settings = resolution.settings
-                Timber.tag("TransitionDebug").d(
-                    "Settings resolved: Mode=%s, Duration=%dms, GlobalEnabled=%s, Source=%s",
-                    settings.mode, settings.durationMs, isEnabled, resolution.source
-                )
+                if (crossmixMode == CrossmixMode.CROSSMIX) {
+                    Timber.tag("TransitionDebug").d("CrossMix mode active; delegating transition scheduling to CrossmixDirector.")
+                    engine.cancelNext()
+                    engine.setPauseAtEndOfMediaItems(shouldPause = false)
+                    engine.crossmixDirector.schedule()
+                    return@collectLatest
+                }
 
-                val isGloballyDisabled = resolution.source == TransitionSource.GLOBAL_DEFAULT && !isEnabled
-
-                // If globally disabled and we are using the global defaults, use no transition.
-                if (isGloballyDisabled) {
-                    Timber.tag("TransitionDebug").d("Crossfade globally disabled. Using default gap.")
+                if (crossmixMode == CrossmixMode.OFF) {
+                    Timber.tag("TransitionDebug").d("Transition mode OFF. Using default gap.")
                     engine.cancelNext()
                     engine.setPauseAtEndOfMediaItems(shouldPause = false)
                     return@collectLatest
                 }
+
+                val baseSettings = resolution.settings
+                val settings = if (resolution.source == TransitionSource.GLOBAL_DEFAULT) {
+                    val effectiveMs = when (crossmixMode) {
+                        CrossmixMode.AUTO_CROSSFADE -> 4000
+                        CrossmixMode.MANUAL_CROSSFADE -> prefDurationMs
+                        else -> baseSettings.durationMs
+                    }
+                    baseSettings.copy(mode = TransitionMode.OVERLAP, durationMs = effectiveMs)
+                } else {
+                    baseSettings
+                }
+                Timber.tag("TransitionDebug").d(
+                    "Settings resolved: Mode=%s, CrossmixMode=%s, Duration=%dms, GlobalEnabled=%s, Source=%s",
+                    settings.mode, crossmixMode, settings.durationMs, isEnabled, resolution.source
+                )
 
                 // If transition is disabled or has no duration, do nothing.
                 if (settings.mode == TransitionMode.NONE || settings.durationMs <= 0) {

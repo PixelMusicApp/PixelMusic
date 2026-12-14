@@ -35,8 +35,30 @@ import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.mp4.Mp4Extractor
+import androidx.datastore.preferences.core.edit
+import com.saurav.pixelmusic.audiolab.CrossfadeDurationKey
+import com.saurav.pixelmusic.audiolab.CrossmixAlwaysMixKey
+import com.saurav.pixelmusic.audiolab.CrossmixLength
+import com.saurav.pixelmusic.audiolab.CrossmixLengthKey
+import com.saurav.pixelmusic.audiolab.CrossmixMode
+import com.saurav.pixelmusic.audiolab.CrossmixStartLatencyKey
+import com.saurav.pixelmusic.audiolab.CrossmixStuntsKey
+import com.saurav.pixelmusic.audiolab.CrossmixStyleAuto
+import com.saurav.pixelmusic.audiolab.CrossmixStyleKey
+import com.saurav.pixelmusic.audiolab.CrossmixTempoMatch
+import com.saurav.pixelmusic.audiolab.CrossmixTempoMatchKey
+import com.saurav.pixelmusic.audiolab.DefaultTransitionMode
+import com.saurav.pixelmusic.audiolab.audio.CrossmixClockSink
+import com.saurav.pixelmusic.audiolab.audio.CrossmixTransitionAudioProcessor
+import com.saurav.pixelmusic.audiolab.crossmix.CrossmixAnalysisRepository
+import com.saurav.pixelmusic.audiolab.crossmix.CrossmixDirector
+import com.saurav.pixelmusic.audiolab.crossmix.CrossmixSettings
+import com.saurav.pixelmusic.audiolab.crossmix.CrossmixStyle
+import com.saurav.pixelmusic.audiolab.toEnum
+import com.saurav.pixelmusic.audiolab.transitionModeOf
 import com.saurav.pixelmusic.data.model.TransitionSettings
 import com.saurav.pixelmusic.data.preferences.UserPreferencesRepository
+import com.saurav.pixelmusic.data.preferences.dataStore
 import com.saurav.pixelmusic.utils.envelope
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
@@ -149,6 +171,168 @@ class DualPlayerEngine @Inject constructor(
     private val _activeDecoderInfo = MutableStateFlow<ActiveDecoderInfo?>(null)
     val activeDecoderInfo: StateFlow<ActiveDecoderInfo?> = _activeDecoderInfo.asStateFlow()
 
+    private val crossmixProcessors = java.util.WeakHashMap<Player, CrossmixTransitionAudioProcessor>()
+
+    @Volatile
+    var crossmixMode: CrossmixMode = DefaultTransitionMode
+        private set
+
+    @Volatile
+    var crossfadeDurationSeconds: Float = 4f
+        private set
+
+    @Volatile
+    private var currentCrossmixSettings: CrossmixSettings = CrossmixSettings.Default
+
+    @Volatile
+    private var learnedStartLatencyMsValue: Double? = null
+
+    private val _crossmixStatus = MutableStateFlow("")
+    val crossmixStatus: StateFlow<String> = _crossmixStatus.asStateFlow()
+
+    private val _isCrossmixing = MutableStateFlow(false)
+    val isCrossmixing: StateFlow<Boolean> = _isCrossmixing.asStateFlow()
+
+    private val crossmixAnalyses: CrossmixAnalysisRepository by lazy {
+        CrossmixAnalysisRepository(context) { createMediaDataSourceFactory() }
+    }
+
+    val crossmixDirector: CrossmixDirector by lazy {
+        CrossmixDirector(
+            scope = scope,
+            host = object : CrossmixDirector.Host {
+                override val currentPlayer: ExoPlayer
+                    get() = playerA
+
+                override fun processorFor(player: Player): CrossmixTransitionAudioProcessor? =
+                    crossmixProcessors[player]
+
+                override fun createIncoming(
+                    index: Int,
+                    positionMs: Long,
+                    parameters: PlaybackParameters,
+                ): ExoPlayer {
+                    val count = playerA.mediaItemCount
+                    val items = ArrayList<MediaItem>(count)
+                    for (i in 0 until count) {
+                        items.add(playerA.getMediaItemAt(i))
+                    }
+                    val incoming = buildPlayer(enableOffload = false)
+                    incoming.repeatMode = playerA.repeatMode
+                    incoming.shuffleModeEnabled = playerA.shuffleModeEnabled
+                    incoming.playbackParameters = parameters
+                    if (items.isNotEmpty() && index in items.indices) {
+                        incoming.setMediaItems(items, index, positionMs.coerceAtLeast(0L))
+                    }
+                    incoming.playWhenReady = false
+                    return incoming
+                }
+
+                override fun promote(incoming: ExoPlayer, outgoing: ExoPlayer) {
+                    outgoing.removeListener(masterPlayerListener)
+                    outgoing.removeAnalyticsListener(masterPlayerListener)
+
+                    playerA = incoming
+                    playerA.pauseAtEndOfMediaItems = false
+                    outgoing.pauseAtEndOfMediaItems = false
+                    playerA.addListener(masterPlayerListener)
+                    playerA.addAnalyticsListener(masterPlayerListener)
+                    if (playerA.playWhenReady) requestAudioFocus()
+
+                    onPlayerSwappedListeners.forEach { it(playerA) }
+                    _activeAudioSessionId.value = playerA.audioSessionId
+                }
+
+                override fun release(outgoing: ExoPlayer) {
+                    outgoing.removeListener(masterPlayerListener)
+                    outgoing.removeAnalyticsListener(masterPlayerListener)
+                    onPlayerAboutToBeReleasedListener?.invoke(outgoing)
+                    crossmixProcessors.remove(outgoing)
+                    runCatching {
+                        outgoing.pause()
+                        outgoing.stop()
+                        outgoing.clearMediaItems()
+                        outgoing.release()
+                    }
+                }
+
+                override fun discard(incoming: ExoPlayer) {
+                    crossmixProcessors.remove(incoming)
+                    runCatching {
+                        incoming.pause()
+                        incoming.stop()
+                        incoming.clearMediaItems()
+                        incoming.release()
+                    }
+                }
+
+                override fun crossmixBlocker(hasCustomTransition: Boolean): String? {
+                    if (isReleased) return "Player is released"
+                    if (!hasCustomTransition && crossmixMode != CrossmixMode.CROSSMIX) {
+                        return "CrossMix is off"
+                    }
+                    return null
+                }
+
+                override fun nextIndex(): Int {
+                    val timeline = playerA.currentTimeline
+                    if (timeline.isEmpty) return C.INDEX_UNSET
+                    val current = playerA.currentMediaItemIndex
+                    if (current == C.INDEX_UNSET) return C.INDEX_UNSET
+                    return timeline.getNextWindowIndex(current, playerA.repeatMode, playerA.shuffleModeEnabled)
+                }
+
+                override fun nextIndexAfter(index: Int): Int {
+                    val timeline = playerA.currentTimeline
+                    if (timeline.isEmpty || index == C.INDEX_UNSET) return C.INDEX_UNSET
+                    return timeline.getNextWindowIndex(index, playerA.repeatMode, playerA.shuffleModeEnabled)
+                }
+
+                override suspend fun lyrics(item: MediaItem): String? = null
+
+                override fun baseParameters(): PlaybackParameters {
+                    val pb = audioLabStore.playback.value
+                    return PlaybackParameters(pb.speed, pb.pitch)
+                }
+
+                override fun onMixingChanged(mixing: Boolean) {
+                    transitionRunning = mixing
+                    _isCrossmixing.value = mixing
+                    if (!mixing) {
+                        onTransitionFinishedListeners.forEach { it() }
+                    }
+                }
+
+                override fun onStatus(status: String) {
+                    _crossmixStatus.value = status
+                }
+
+                override fun albumOf(index: Int): String? =
+                    if (index in 0 until playerA.mediaItemCount) {
+                        playerA.getMediaItemAt(index).mediaMetadata.albumTitle?.toString()
+                    } else {
+                        null
+                    }
+
+                override fun settings(): CrossmixSettings = currentCrossmixSettings
+
+                override fun learnedStartLatencyMs(): Double? = learnedStartLatencyMsValue
+
+                override fun onStartLatencyLearned(ms: Double) {
+                    learnedStartLatencyMsValue = ms
+                    scope.launch(Dispatchers.IO) {
+                        runCatching {
+                            context.dataStore.edit { it[CrossmixStartLatencyKey] = ms.toFloat() }
+                        }
+                    }
+                }
+            },
+            analyses = crossmixAnalyses,
+        )
+    }
+
+    fun isCrossmixModeActive(): Boolean = crossmixMode == CrossmixMode.CROSSMIX
+
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private var audioFocusRequest: AudioFocusRequest? = null
     private var volumeReceiverRegistered = false
@@ -230,6 +414,10 @@ class DualPlayerEngine @Inject constructor(
                 lastPlayingAtMs = SystemClock.elapsedRealtime()
                 cancelAudioOffloadFallback()
             }
+            crossmixDirector.nudge()
+            if (isPlaying && crossmixMode == CrossmixMode.CROSSMIX) {
+                crossmixDirector.schedule()
+            }
         }
 
         override fun onAudioDecoderInitialized(
@@ -283,6 +471,10 @@ class DualPlayerEngine @Inject constructor(
             if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
                 cancelNext()
             }
+            crossmixDirector.onItemChanged()
+            if (crossmixMode == CrossmixMode.CROSSMIX) {
+                crossmixDirector.schedule()
+            }
             if (!transitionRunning && ::playerA.isInitialized && playerA.volume < 0.01f) {
                 playerA.volume = 1f
             }
@@ -311,6 +503,21 @@ class DualPlayerEngine @Inject constructor(
             if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED || queueSnapshot.isEmpty()) {
                 refreshQueueSnapshotFromMaster(windowStartIndex = 0, usesWindowedQueue = false)
             }
+            if (crossmixMode == CrossmixMode.CROSSMIX) {
+                crossmixDirector.schedule()
+            }
+        }
+
+        override fun onRepeatModeChanged(repeatMode: Int) {
+            if (crossmixMode == CrossmixMode.CROSSMIX) {
+                crossmixDirector.schedule()
+            }
+        }
+
+        override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
+            if (crossmixMode == CrossmixMode.CROSSMIX) {
+                crossmixDirector.schedule()
+            }
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
@@ -338,6 +545,9 @@ class DualPlayerEngine @Inject constructor(
                         playerA.currentMediaItem?.mediaId,
                         playerA.duration.coerceAtLeast(0L)
                     )
+                    if (crossmixMode == CrossmixMode.CROSSMIX) {
+                        crossmixDirector.schedule()
+                    }
                 }
                 Player.STATE_IDLE, Player.STATE_ENDED -> cancelAudioOffloadFallback()
             }
@@ -491,6 +701,7 @@ class DualPlayerEngine @Inject constructor(
                 reason == Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT
             ) {
                 lastSeekAtMs = SystemClock.elapsedRealtime()
+                crossmixDirector.onUserSeek()
             }
         }
     }
@@ -530,7 +741,7 @@ class DualPlayerEngine @Inject constructor(
     val masterPlayer: Player
         get() = playerA
 
-    fun isTransitionRunning(): Boolean = transitionRunning
+    fun isTransitionRunning(): Boolean = transitionRunning || crossmixDirector.isTransitioning
 
     fun getAudioSessionId(): Int = playerA.audioSessionId
 
@@ -701,12 +912,40 @@ class DualPlayerEngine @Inject constructor(
         }
         initialize()
         scope.launch {
+            context.dataStore.data.collect { prefs ->
+                val newMode = transitionModeOf(prefs)
+                crossfadeDurationSeconds = (prefs[CrossfadeDurationKey] ?: 4f).coerceIn(1f, 12f)
+                learnedStartLatencyMsValue = prefs[CrossmixStartLatencyKey]?.toDouble()
+                val styleRaw = prefs[CrossmixStyleKey] ?: CrossmixStyleAuto
+                val parsedStyle = if (styleRaw == CrossmixStyleAuto) {
+                    null
+                } else {
+                    runCatching { CrossmixStyle.valueOf(styleRaw) }.getOrNull()
+                }
+                val newSettings = CrossmixSettings(
+                    length = prefs[CrossmixLengthKey].toEnum(CrossmixLength.MEDIUM),
+                    tempoMatch = prefs[CrossmixTempoMatchKey].toEnum(CrossmixTempoMatch.GENTLE),
+                    style = parsedStyle,
+                    stunts = prefs[CrossmixStuntsKey] ?: true,
+                    alwaysMix = prefs[CrossmixAlwaysMixKey] ?: false,
+                )
+                val changed = newMode != crossmixMode || newSettings != currentCrossmixSettings
+                crossmixMode = newMode
+                currentCrossmixSettings = newSettings
+                if (changed && ::playerA.isInitialized) {
+                    crossmixDirector.onSettingsChanged()
+                }
+            }
+        }
+        scope.launch {
             kotlinx.coroutines.flow.combine(
                 userPreferencesRepository.audioOffloadEnabledFlow,
                 userPreferencesRepository.isCrossfadeEnabledFlow,
                 audioLabStore.shapesSound,
-            ) { offloadPref, crossfadePref, shapesSound ->
-                offloadPref && !crossfadePref && !shapesSound && !sessionOffloadDisabled && !shouldDisableAudioOffloadByDefault()
+                context.dataStore.data,
+            ) { offloadPref, crossfadePref, shapesSound, prefs ->
+                val transitionActive = transitionModeOf(prefs) != CrossmixMode.OFF
+                offloadPref && !crossfadePref && !transitionActive && !shapesSound && !sessionOffloadDisabled && !shouldDisableAudioOffloadByDefault()
             }.collect { effectiveEnabled ->
                 if (audioOffloadEnabled != effectiveEnabled) {
                     audioOffloadEnabled = effectiveEnabled
@@ -978,6 +1217,7 @@ class DualPlayerEngine @Inject constructor(
         }
         var precisionSinkRef: com.saurav.pixelmusic.audiolab.audio.PrecisionSink? = null
         var passRouterSinkRef: com.saurav.pixelmusic.audiolab.audio.pass.PassRouterSink? = null
+        val crossmixProcessor = CrossmixTransitionAudioProcessor()
         val renderersFactory = object : DefaultRenderersFactory(context) {
             override fun buildAudioSink(
                 context: Context,
@@ -1000,7 +1240,7 @@ class DualPlayerEngine @Inject constructor(
                             com.saurav.pixelmusic.audiolab.audio.LoudnessAudioProcessor(audioFxService),
                             com.saurav.pixelmusic.audiolab.audio.EightDAudioProcessor(audioFxService),
                             com.saurav.pixelmusic.audiolab.audio.VolumeCurveAudioProcessor(audioFxService),
-                            com.saurav.pixelmusic.audiolab.audio.CrossmixTransitionAudioProcessor(),
+                            crossmixProcessor,
                         )
                     )
                     .build()
@@ -1009,9 +1249,13 @@ class DualPlayerEngine @Inject constructor(
                     outputs = audioOutputs,
                     inspector = audioPassController.streamInspector,
                 ).also { precisionSinkRef = it }
+                val clockSink = CrossmixClockSink(
+                    delegate = precisionSink,
+                    processor = crossmixProcessor,
+                )
                 val passSink = com.saurav.pixelmusic.audiolab.audio.pass.PassSink(audioPassController.audioPass)
                 return com.saurav.pixelmusic.audiolab.audio.pass.PassRouterSink(
-                    normal = precisionSink,
+                    normal = clockSink,
                     exclusive = passSink,
                     pass = audioPassController.audioPass,
                     inspector = audioPassController.streamInspector,
@@ -1090,7 +1334,53 @@ class DualPlayerEngine @Inject constructor(
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
             .setUsage(C.USAGE_MEDIA)
             .build()
-            
+
+        val resolvingFactory = createMediaDataSourceFactory()
+        val extractorsFactory = DefaultExtractorsFactory()
+            .setMp4ExtractorFlags(Mp4Extractor.FLAG_WORKAROUND_IGNORE_EDIT_LISTS)
+
+        val connectivityManager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
+        val isMetered = connectivityManager?.isActiveNetworkMetered == true
+
+        val minBufferMs = if (isMetered) 20_000 else 40_000
+        val maxBufferMs = if (isMetered) 35_000 else 75_000
+        val backBufferMs = if (isMetered) 15_000 else 30_000
+
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(
+                minBufferMs,
+                maxBufferMs,
+                1_500,
+                4_000
+            )
+            .setBackBuffer(backBufferMs, true)
+            .build()
+
+        return ExoPlayer.Builder(context, renderersFactory)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(resolvingFactory, extractorsFactory))
+            .setLoadControl(loadControl)
+            .build().apply {
+                setAudioAttributes(audioAttributes, false)
+                val offloadPreferences = TrackSelectionParameters.AudioOffloadPreferences.Builder()
+                    .setAudioOffloadMode(
+                        if (enableOffload) {
+                            TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_ENABLED
+                        } else {
+                            TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED
+                        }
+                    )
+                    .build()
+                trackSelectionParameters = trackSelectionParameters.buildUpon()
+                    .setAudioOffloadPreferences(offloadPreferences)
+                    .build()
+                setHandleAudioBecomingNoisy(true)
+                setWakeMode(C.WAKE_MODE_LOCAL)
+                playWhenReady = false
+                crossmixProcessors[this] = crossmixProcessor
+            }
+    }
+
+    private fun createMediaDataSourceFactory(): androidx.media3.datasource.DataSource.Factory {
         val resolver = object : ResolvingDataSource.Resolver {
             override fun resolveDataSpec(dataSpec: DataSpec): DataSpec {
                 val uri = dataSpec.uri
@@ -1306,48 +1596,7 @@ class DualPlayerEngine @Inject constructor(
             baseDataSourceFactory
         }
 
-        val resolvingFactory = ResolvingDataSource.Factory(upstreamDataSourceFactory, resolver)
-        val extractorsFactory = DefaultExtractorsFactory()
-            .setMp4ExtractorFlags(Mp4Extractor.FLAG_WORKAROUND_IGNORE_EDIT_LISTS)
-
-        val connectivityManager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
-        val isMetered = connectivityManager?.isActiveNetworkMetered == true
-
-        val minBufferMs = if (isMetered) 20_000 else 40_000
-        val maxBufferMs = if (isMetered) 35_000 else 75_000
-        val backBufferMs = if (isMetered) 15_000 else 30_000
-
-        val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(
-                minBufferMs,
-                maxBufferMs,
-                1_500,
-                4_000
-            )
-            .setBackBuffer(backBufferMs, true)
-            .build()
-
-        return ExoPlayer.Builder(context, renderersFactory)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(resolvingFactory, extractorsFactory))
-            .setLoadControl(loadControl)
-            .build().apply {
-            setAudioAttributes(audioAttributes, false)
-            val offloadPreferences = TrackSelectionParameters.AudioOffloadPreferences.Builder()
-                .setAudioOffloadMode(
-                    if (enableOffload) {
-                        TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_ENABLED
-                    } else {
-                        TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED
-                    }
-                )
-                .build()
-            trackSelectionParameters = trackSelectionParameters.buildUpon()
-                .setAudioOffloadPreferences(offloadPreferences)
-                .build()
-            setHandleAudioBecomingNoisy(true)
-            setWakeMode(C.WAKE_MODE_LOCAL)
-            playWhenReady = false
-        }
+        return ResolvingDataSource.Factory(upstreamDataSourceFactory, resolver)
     }
 
     fun setPauseAtEndOfMediaItems(shouldPause: Boolean) {
@@ -1996,6 +2245,8 @@ private val inFlightResolutions = java.util.concurrent.ConcurrentHashMap<String,
             runCatching { context.unregisterReceiver(volumeChangeReceiver) }
             volumeReceiverRegistered = false
         }
+        runCatching { crossmixDirector.release() }
+        runCatching { crossmixAnalyses.release() }
         transitionJob?.cancel()
         preResolutionJob?.cancel()
         cancelAudioOffloadFallback()
