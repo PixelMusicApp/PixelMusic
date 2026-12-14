@@ -261,7 +261,7 @@ class PixelAddonClient @Inject constructor(
                             )
                         }
                         if (!response.isSuccessful) return@use null
-                        val body = response.body?.string()?.trim().orEmpty()
+                        val body = response.body.string().trim()
                         if (body.isBlank()) return@use null
                         val json = JSONObject(body)
                         val dailyLimit = json.optInt("dailyLimit", 100).coerceAtLeast(1)
@@ -451,7 +451,7 @@ class PixelAddonClient @Inject constructor(
                 if (!response.isSuccessful) {
                     error("Server returned HTTP ${response.code}")
                 }
-                val body = response.body?.string()?.trim().orEmpty()
+                val body = response.body.string().trim()
                 if (body.isBlank()) error("Empty manifest response")
                 val json = JSONObject(body)
                 if (json.optBoolean("bitchordAuth", false)) {
@@ -509,7 +509,7 @@ class PixelAddonClient @Inject constructor(
                 if (!response.isSuccessful) {
                     error("Muzo Data returned HTTP ${response.code}")
                 }
-                val body = response.body?.string()?.trim().orEmpty()
+                val body = response.body.string().trim()
                 if (body.isBlank()) return@use null
                 val json = runCatching { JSONObject(body) }.getOrNull() ?: return@use null
                 val remaining = json.optInt("remainingToday", -1)
@@ -793,7 +793,7 @@ class PixelAddonClient @Inject constructor(
                 return null
             }
             if (!response.isSuccessful) return null
-            val body = response.body?.string()?.trim().orEmpty()
+            val body = response.body.string().trim()
             if (body.isBlank()) return emptyList()
 
             val array: JSONArray = extractTrackArray(body) ?: return emptyList()
@@ -807,6 +807,7 @@ class PixelAddonClient @Inject constructor(
 
                     val artistRaw = item.opt("artist")
                     val artistStr = when (artistRaw) {
+                        null -> null
                         is JSONObject -> artistRaw.optString("name").trim().ifBlank { artistRaw.optString("title").trim() }
                         is String -> artistRaw.trim()
                         else -> null
@@ -828,6 +829,7 @@ class PixelAddonClient @Inject constructor(
 
                     val albumRaw = item.opt("album")
                     val albumStr = when (albumRaw) {
+                        null -> null
                         is JSONObject -> albumRaw.optString("title").trim().ifBlank { albumRaw.optString("name").trim() }
                         is String -> albumRaw.trim()
                         else -> null
@@ -889,7 +891,7 @@ class PixelAddonClient @Inject constructor(
                 Timber.tag(TAG).w("Monochrome search failed: HTTP %d url=%s", response.code, searchUrl)
                 return null
             }
-            val body = response.body?.string()?.trim().orEmpty()
+            val body = response.body.string().trim()
             if (body.isBlank()) return emptyList()
             val array = extractTrackArray(body) ?: return null
 
@@ -931,6 +933,7 @@ class PixelAddonClient @Inject constructor(
                         .ifBlank { item.optString("releaseTitle").trim() }
                         .ifBlank {
                             when (val raw = item.opt("album")) {
+                                null -> ""
                                 is JSONObject -> raw.optString("title").trim().ifBlank { raw.optString("name").trim() }
                                 is String -> raw.trim()
                                 else -> ""
@@ -1025,7 +1028,7 @@ class PixelAddonClient @Inject constructor(
         return testHttpClient.newCall(request).execute().use { response ->
             val latency = System.currentTimeMillis() - start
             if (response.isSuccessful) {
-                val body = response.body?.string()?.trim().orEmpty()
+                val body = response.body.string().trim()
                 val json = runCatching { JSONObject(body) }.getOrNull()
                 val remaining = json?.optInt("remainingToday", -1) ?: -1
                 val dailyLimit = json?.optInt("dailyLimit", -1) ?: -1
@@ -1066,7 +1069,7 @@ class PixelAddonClient @Inject constructor(
                 return null
             }
             recordMuzoRequest(source, rateLimited = false)
-            val body = response.body?.string()?.trim().orEmpty()
+            val body = response.body.string().trim()
             if (body.isBlank()) return null
             val json = runCatching { JSONObject(body) }.getOrNull() ?: return null
             json.optString("url").trim().takeIf { it.startsWith("http", ignoreCase = true) }?.let {
@@ -1168,7 +1171,7 @@ class PixelAddonClient @Inject constructor(
             if (isMuzoBackedSource(source)) {
                 recordMuzoRequest(source, rateLimited = false)
             }
-            val body = response.body?.string()?.trim().orEmpty()
+            val body = response.body.string().trim()
             if (body.isBlank()) return null
 
             val rootJson = JSONObject(body)
@@ -1274,7 +1277,7 @@ class PixelAddonClient @Inject constructor(
                 if (!response.isSuccessful) {
                     return@use FlacProbeResult.Failed
                 }
-                val input = response.body?.byteStream() ?: return@use FlacProbeResult.Failed
+                val input = response.body.byteStream()
                 val bytes = ByteArray(42)
                 var offset = 0
                 while (offset < bytes.size) {
@@ -1528,7 +1531,7 @@ class PixelAddonClient @Inject constructor(
                 }
 
                 val bytes = ByteArray(128)
-                val stream = resp.body?.byteStream() ?: return@use false
+                val stream = resp.body.byteStream()
                 var read = 0
                 while (read < bytes.size) {
                     val n = stream.read(bytes, read, bytes.size - read)

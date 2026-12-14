@@ -806,7 +806,7 @@ constructor(
                 .filterKeys { it.name !in autoBackupVolatileKeyNames }
                 .entries
                 .sortedBy { it.key.name }
-                .fold(17) { acc, (k, v) -> 31 * acc + (k.name.hashCode() * 31 + (v?.hashCode() ?: 0)) }
+                .fold(17) { acc, (k, v) -> 31 * acc + (k.name.hashCode() * 31 + v.hashCode()) }
         }
         .distinctUntilChanged()
 

@@ -27,7 +27,7 @@ import com.saurav.pixelmusic.presentation.screens.audiolab.label
 import com.saurav.pixelmusic.presentation.screens.audiolab.statusLine
 import com.saurav.pixelmusic.presentation.viewmodel.AudioPassViewModel
 
-@OptIn(UnstableApi::class)
+@androidx.annotation.OptIn(UnstableApi::class)
 @Composable
 fun PassthroughStat(
     songId: String,

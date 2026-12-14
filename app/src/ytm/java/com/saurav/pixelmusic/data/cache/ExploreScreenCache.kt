@@ -141,12 +141,12 @@ object ExploreScreenCache {
                     val parsed = gson.fromJson(dailyFile.readText(), ExploreDailyCacheModel::class.java)
                     if (parsed != null && parsed.cacheVersion == ExploreDailyCacheModel.CURRENT_CACHE_VERSION) {
                         parsed.moods?.forEach { (k, v) ->
-                            if (!k.isNullOrBlank() && v != null && v.sections.isNotEmpty()) {
+                            if (!k.isNullOrBlank() && v.sections.isNotEmpty()) {
                                 moodCache[k] = v
                             }
                         }
                         parsed.trending?.forEach { (k, v) ->
-                            if (!k.isNullOrBlank() && v != null && v.tracks.isNotEmpty()) {
+                            if (!k.isNullOrBlank() && v.tracks.isNotEmpty()) {
                                 trendingCache[k] = v
                             }
                         }

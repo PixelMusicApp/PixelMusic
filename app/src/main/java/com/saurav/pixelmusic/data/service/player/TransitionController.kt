@@ -413,7 +413,6 @@ class TransitionController @Inject constructor(
                     val effectiveMs = when (crossmixMode) {
                         CrossmixMode.AUTO_CROSSFADE -> 4000
                         CrossmixMode.MANUAL_CROSSFADE -> prefDurationMs
-                        else -> baseSettings.durationMs
                     }
                     baseSettings.copy(mode = TransitionMode.OVERLAP, durationMs = effectiveMs)
                 } else {

@@ -330,7 +330,7 @@ class MonochromeSessionManager @Inject constructor(
                 .build()
 
             httpClient.newCall(request).execute().use { response ->
-                val body = response.body?.string()?.trim().orEmpty()
+                val body = response.body.string().trim()
                 if (!response.isSuccessful) {
                     error("Monochrome session rejected (HTTP ${response.code})")
                 }
@@ -400,7 +400,6 @@ class MonochromeSessionManager @Inject constructor(
                     created.settings.apply {
                         javaScriptEnabled = true
                         domStorageEnabled = true
-                        databaseEnabled = true
                         loadWithOverviewMode = true
                         useWideViewPort = true
                         allowContentAccess = true
