@@ -26,6 +26,7 @@ import com.saurav.pixelmusic.data.database.AiUsageDao
 import com.saurav.pixelmusic.data.database.LocalPlaylistDao
 import com.saurav.pixelmusic.data.database.MusicDao
 import com.saurav.pixelmusic.data.database.PixelMusicDatabase
+import com.saurav.pixelmusic.data.database.PlaylistTransitionDao
 import com.saurav.pixelmusic.data.database.SearchHistoryDao
 import com.saurav.pixelmusic.data.database.TransitionDao
 import com.saurav.pixelmusic.data.preferences.UserPreferencesRepository
@@ -168,7 +169,8 @@ object AppModule {
             PixelMusicDatabase.MIGRATION_43_44,
             PixelMusicDatabase.MIGRATION_44_45,
             PixelMusicDatabase.MIGRATION_45_46,
-            PixelMusicDatabase.MIGRATION_46_47
+            PixelMusicDatabase.MIGRATION_46_47,
+            PixelMusicDatabase.MIGRATION_47_48
         )
             .addCallback(PixelMusicDatabase.createRuntimeArtifactsCallback())
             .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
@@ -205,6 +207,12 @@ object AppModule {
     @Provides
     fun provideTransitionDao(database: PixelMusicDatabase): TransitionDao {
         return database.transitionDao()
+    }
+
+    @Singleton
+    @Provides
+    fun providePlaylistTransitionDao(database: PixelMusicDatabase): PlaylistTransitionDao {
+        return database.playlistTransitionDao()
     }
 
     @Singleton
