@@ -171,6 +171,10 @@ class DualPlayerEngine @Inject constructor(
 
     private var isDucked = false
 
+    @Volatile
+    private var activeStreamingQuality: com.saurav.pixelmusic.data.preferences.StreamingAudioQuality =
+        com.saurav.pixelmusic.data.preferences.StreamingAudioQuality.AUTO
+
     private val focusChangeListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
         when (focusChange) {
             AudioManager.AUDIOFOCUS_LOSS -> {

@@ -478,8 +478,7 @@ object YoutubeHelper {
                         youtubeId = videoId,
                         title = enrichedSong.title,
                         artist = enrichedSong.artist,
-                        durationSec = (durationMs / 1000L).toInt().takeIf { it > 0 },
-                        album = enrichedSong.album.takeIf { it.isNotBlank() }
+                        durationSec = (durationMs / 1000L).toInt().takeIf { it > 0 }
                     )
                 }.getOrNull()
                     ?.takeIf { !it.isDashManifest && it.playableUri.startsWith("http", ignoreCase = true) }
