@@ -531,6 +531,7 @@ fun RecentlyPlayedScreen(
 
         ProgressiveStatusBarHeaderBackdrop(
             extraHeight = 64.dp,
+            alpha = com.saurav.pixelmusic.presentation.components.rememberHeroTopScrimAlpha(lazyListState),
             scrimColor = MaterialTheme.colorScheme.surface,
             modifier = Modifier.align(Alignment.TopCenter)
         )

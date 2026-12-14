@@ -363,6 +363,7 @@ fun QuickPicksAllScreen(
 
         ProgressiveStatusBarHeaderBackdrop(
             extraHeight = 64.dp,
+            alpha = com.saurav.pixelmusic.presentation.components.rememberHeroTopScrimAlpha(listState),
             scrimColor = MaterialTheme.colorScheme.surface,
             glassState = quickPicksGlassState,
             modifier = Modifier.align(Alignment.TopCenter)

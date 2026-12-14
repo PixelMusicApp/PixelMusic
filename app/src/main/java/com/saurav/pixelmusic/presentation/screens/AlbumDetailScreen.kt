@@ -592,14 +592,15 @@ fun AlbumDetailScreen(
                         allSelectableSongs = { songs },
                         bottomPadding = systemNavBarInset + (if (albumCurrentSongId != null) MiniPlayerHeight else 0.dp)
                     )
+
+                    ProgressiveStatusBarHeaderBackdrop(
+                        extraHeight = 64.dp,
+                        alpha = com.saurav.pixelmusic.presentation.components.rememberHeroTopScrimAlpha(lazyListState),
+                        scrimColor = MaterialTheme.colorScheme.surface,
+                        modifier = Modifier.align(Alignment.TopCenter)
+                    )
                 }
             }
-
-            ProgressiveStatusBarHeaderBackdrop(
-                extraHeight = 64.dp,
-                scrimColor = MaterialTheme.colorScheme.surface,
-                modifier = Modifier.align(Alignment.TopCenter)
-            )
 
             FilledTonalIconButton(
                 onClick = { navController.popBackStack() },

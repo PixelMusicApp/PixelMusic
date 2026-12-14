@@ -589,6 +589,7 @@ fun DailyMixScreen(
 
         ProgressiveStatusBarHeaderBackdrop(
             extraHeight = 60.dp,
+            alpha = com.saurav.pixelmusic.presentation.components.rememberHeroTopScrimAlpha(lazyListState),
             scrimColor = MaterialTheme.colorScheme.surfaceContainerLowest,
             glassState = dailyMixGlassState,
             modifier = Modifier.align(Alignment.TopCenter)

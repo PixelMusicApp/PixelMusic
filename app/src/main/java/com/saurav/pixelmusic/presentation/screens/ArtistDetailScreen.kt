@@ -571,15 +571,16 @@ fun ArtistDetailScreen(
                         },
                         bottomPadding = systemNavBarInset + (if (artistCurrentSongId != null) MiniPlayerHeight else 0.dp)
                     )
+
+                    // Progressive status bar scrim (appears smoothly once hero scrolls off top)
+                    ProgressiveStatusBarHeaderBackdrop(
+                        extraHeight = 64.dp,
+                        alpha = com.saurav.pixelmusic.presentation.components.rememberHeroTopScrimAlpha(lazyListState),
+                        scrimColor = MaterialTheme.colorScheme.surface,
+                        modifier = Modifier.align(Alignment.TopCenter)
+                    )
                 }
             }
-
-            // Progressive status bar scrim + floating back button + edit photo menu
-            ProgressiveStatusBarHeaderBackdrop(
-                extraHeight = 64.dp,
-                scrimColor = MaterialTheme.colorScheme.surface,
-                modifier = Modifier.align(Alignment.TopCenter)
-            )
 
             FilledTonalIconButton(
                 onClick = { navController.popBackStack() },
