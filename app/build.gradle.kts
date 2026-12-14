@@ -345,8 +345,6 @@ dependencies {
     implementation(libs.vorbisjava.core)
 
     // Networking & Serialization
-    implementation(libs.retrofit)
-    implementation(libs.converter.gson)
     implementation(libs.okhttp)
     implementation(libs.logging.interceptor)
     implementation(libs.gson)
