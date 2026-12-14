@@ -22,9 +22,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         PlaylistSongEntity::class,
         AiCacheEntity::class,
         AiUsageEntity::class,
-        RelatedSongMap::class
+        RelatedSongMap::class,
+        PlaylistTransition::class
     ],
-    version = 47,
+    version = 48,
     exportSchema = true
 )
 abstract class PixelMusicDatabase : RoomDatabase() {
@@ -32,6 +33,7 @@ abstract class PixelMusicDatabase : RoomDatabase() {
     abstract fun searchHistoryDao(): SearchHistoryDao
     abstract fun musicDao(): MusicDao
     abstract fun transitionDao(): TransitionDao
+    abstract fun playlistTransitionDao(): PlaylistTransitionDao
     abstract fun engagementDao(): EngagementDao
     abstract fun favoritesDao(): FavoritesDao
     abstract fun lyricsDao(): LyricsDao
@@ -1177,6 +1179,48 @@ abstract class PixelMusicDatabase : RoomDatabase() {
                 db.execSQL("CREATE INDEX IF NOT EXISTS index_artists_in_library ON artists(in_library)")
                 // Seed existing favorited YouTube songs into in_library until the next account sync reconciles.
                 db.execSQL("UPDATE songs SET in_library = 1 WHERE source_type != 0 AND (is_favorite = 1 OR id IN (SELECT songId FROM favorites WHERE isFavorite = 1))")
+            }
+        }
+
+        val MIGRATION_47_48 = object : Migration(47, 48) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS playlist_transition (
+                        playlistId TEXT NOT NULL,
+                        fromSongId TEXT NOT NULL,
+                        toSongId TEXT NOT NULL,
+                        outStartMs INTEGER NOT NULL,
+                        inStartMs INTEGER NOT NULL,
+                        durationMs INTEGER NOT NULL,
+                        outEffect TEXT NOT NULL,
+                        inEffect TEXT NOT NULL,
+                        outFadeStart REAL NOT NULL,
+                        outFadeEnd REAL NOT NULL,
+                        inFadeStart REAL NOT NULL,
+                        inFadeEnd REAL NOT NULL,
+                        beatMatchMode TEXT NOT NULL,
+                        snapToBeat INTEGER NOT NULL,
+                        bassSwap INTEGER NOT NULL,
+                        swapFrac REAL NOT NULL,
+                        beatNudgeMs INTEGER NOT NULL,
+                        customSpeedRatio REAL NOT NULL,
+                        presetName TEXT,
+                        outVoiceLevel REAL NOT NULL,
+                        outBassLevel REAL NOT NULL,
+                        outInstrumentLevel REAL NOT NULL,
+                        inVoiceLevel REAL NOT NULL,
+                        inBassLevel REAL NOT NULL,
+                        inInstrumentLevel REAL NOT NULL,
+                        updatedAt INTEGER NOT NULL,
+                        PRIMARY KEY(playlistId, fromSongId, toSongId),
+                        FOREIGN KEY(playlistId) REFERENCES playlists(id) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_playlist_transition_playlistId ON playlist_transition (playlistId)"
+                )
             }
         }
     }
