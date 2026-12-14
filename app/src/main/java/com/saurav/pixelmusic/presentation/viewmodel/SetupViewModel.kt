@@ -9,6 +9,8 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.saurav.pixelmusic.R
+import com.saurav.pixelmusic.data.backup.AutoBackupCandidate
+import com.saurav.pixelmusic.data.backup.AutoBackupManager
 import com.saurav.pixelmusic.data.backup.BackupManager
 import com.saurav.pixelmusic.data.backup.model.BackupTransferProgressUpdate
 import com.saurav.pixelmusic.data.backup.model.BackupOperationType
@@ -52,6 +54,9 @@ data class SetupUiState(
     val isInspectingBackup: Boolean = false,
     val isRestoringBackup: Boolean = false,
     val restorePlan: RestorePlan? = null,
+    val pendingRestoreUri: Uri? = null,
+    val detectedAutoBackup: AutoBackupCandidate? = null,
+    val isScanningAutoBackup: Boolean = false,
     val backupTransferProgress: BackupTransferProgressUpdate? = null,
     val isYoutubeLoggedIn: Boolean = false,
     val ytUsername: String = "",
@@ -79,6 +84,7 @@ class SetupViewModel @Inject constructor(
     val editionUiBridge: EditionUiBridge,
     private val syncManager: SyncManager,
     private val backupManager: BackupManager,
+    private val autoBackupManager: AutoBackupManager,
     private val musicRepository: MusicRepository,
     @ApplicationContext private val context: Context
 ) : ViewModel() {
@@ -117,6 +123,8 @@ class SetupViewModel @Inject constructor(
                 themePreferencesRepository.setColorPalettePreference("DYNAMIC")
             }
         }
+
+        scanForExistingBackup()
 
         // Consolidated collectors using combine() to reduce coroutine overhead
         viewModelScope.launch {
@@ -317,6 +325,39 @@ class SetupViewModel @Inject constructor(
         }
     }
 
+    fun scanForExistingBackup() {
+        if (_uiState.value.isScanningAutoBackup) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isScanningAutoBackup = true) }
+            val candidate = runCatching { autoBackupManager.findExistingBackup() }.getOrNull()
+            _uiState.update {
+                it.copy(
+                    isScanningAutoBackup = false,
+                    detectedAutoBackup = candidate
+                )
+            }
+        }
+    }
+
+    fun scanBackupFolder(treeUri: Uri) {
+        if (_uiState.value.isScanningAutoBackup || _uiState.value.isInspectingBackup || _uiState.value.isRestoringBackup) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isScanningAutoBackup = true) }
+            val candidate = runCatching { autoBackupManager.scanTreeForBackup(treeUri) }.getOrNull()
+            _uiState.update {
+                it.copy(
+                    isScanningAutoBackup = false,
+                    detectedAutoBackup = candidate ?: it.detectedAutoBackup
+                )
+            }
+            if (candidate != null) {
+                inspectBackupFile(candidate.uri)
+            } else {
+                _events.emit(SetupEvent.Message("No PixelMusic backup file found in that folder"))
+            }
+        }
+    }
+
     fun inspectBackupFile(uri: Uri) {
         if (_uiState.value.isInspectingBackup || _uiState.value.isRestoringBackup) return
         viewModelScope.launch {
@@ -324,6 +365,7 @@ class SetupViewModel @Inject constructor(
                 it.copy(
                     isInspectingBackup = true,
                     restorePlan = null,
+                    pendingRestoreUri = uri,
                     backupTransferProgress = null
                 )
             }
@@ -333,12 +375,13 @@ class SetupViewModel @Inject constructor(
                     _uiState.update {
                         it.copy(
                             isInspectingBackup = false,
-                            restorePlan = plan
+                            restorePlan = plan,
+                            pendingRestoreUri = uri
                         )
                     }
                 },
                 onFailure = { error ->
-                    _uiState.update { it.copy(isInspectingBackup = false) }
+                    _uiState.update { it.copy(isInspectingBackup = false, pendingRestoreUri = null) }
                     _events.emit(
                         SetupEvent.Message(
                             context.getString(
@@ -364,6 +407,7 @@ class SetupViewModel @Inject constructor(
         _uiState.update {
             it.copy(
                 restorePlan = null,
+                pendingRestoreUri = null,
                 isInspectingBackup = false,
                 isRestoringBackup = false,
                 backupTransferProgress = null
@@ -376,63 +420,69 @@ class SetupViewModel @Inject constructor(
         if (plan.selectedModules.isEmpty() || _uiState.value.isRestoringBackup) return
 
         viewModelScope.launch {
-            _uiState.update {
-                it.copy(
-                    isRestoringBackup = true,
-                    backupTransferProgress = BackupTransferProgressUpdate(
-                        operation = BackupOperationType.IMPORT,
-                        step = 0,
-                        totalSteps = 1,
-                        title = context.getString(R.string.backup_progress_preparing_restore),
-                        detail = context.getString(R.string.backup_progress_starting_task),
+            autoBackupManager.setRestoreInProgress(true)
+            try {
+                _uiState.update {
+                    it.copy(
+                        isRestoringBackup = true,
+                        backupTransferProgress = BackupTransferProgressUpdate(
+                            operation = BackupOperationType.IMPORT,
+                            step = 0,
+                            totalSteps = 1,
+                            title = context.getString(R.string.backup_progress_preparing_restore),
+                            detail = context.getString(R.string.backup_progress_starting_task),
+                        )
                     )
-                )
-            }
-
-            val result = backupManager.restore(uri, plan) { progress ->
-                _uiState.update { state -> state.copy(backupTransferProgress = progress) }
-            }
-
-            when (result) {
-                is RestoreResult.Success -> {
-                    _events.emit(SetupEvent.RestoreCompleted(context.getString(R.string.restore_completed_success)))
                 }
-                is RestoreResult.PartialFailure -> {
-                    val canFinishSetup = result.succeeded.isNotEmpty() || !result.rolledBack
-                    if (canFinishSetup) {
-                        _events.emit(
-                            SetupEvent.RestoreCompleted(
-                                context.getString(R.string.restore_completed_partial_issues),
+
+                val result = backupManager.restore(uri, plan) { progress ->
+                    _uiState.update { state -> state.copy(backupTransferProgress = progress) }
+                }
+
+                when (result) {
+                    is RestoreResult.Success -> {
+                        _events.emit(SetupEvent.RestoreCompleted(context.getString(R.string.restore_completed_success)))
+                    }
+                    is RestoreResult.PartialFailure -> {
+                        val canFinishSetup = result.succeeded.isNotEmpty() || !result.rolledBack
+                        if (canFinishSetup) {
+                            _events.emit(
+                                SetupEvent.RestoreCompleted(
+                                    context.getString(R.string.restore_completed_partial_issues),
+                                )
                             )
-                        )
-                    } else {
-                        _events.emit(
-                            SetupEvent.Message(
-                                context.getString(
-                                    R.string.restore_could_not_complete,
-                                    result.failed.values.joinToString(),
-                                ),
+                        } else {
+                            _events.emit(
+                                SetupEvent.Message(
+                                    context.getString(
+                                        R.string.restore_could_not_complete,
+                                        result.failed.values.joinToString(),
+                                    ),
+                                )
                             )
-                        )
+                        }
+                    }
+                    is RestoreResult.TotalFailure -> {
+                        _events.emit(SetupEvent.Message(context.getString(R.string.restore_failed_format, result.error)))
                     }
                 }
-                is RestoreResult.TotalFailure -> {
-                    _events.emit(SetupEvent.Message(context.getString(R.string.restore_failed_format, result.error)))
+            } finally {
+                autoBackupManager.setRestoreInProgress(false)
+                _uiState.update {
+                    it.copy(
+                        isRestoringBackup = false,
+                        restorePlan = null,
+                        pendingRestoreUri = null,
+                        backupTransferProgress = null
+                    )
                 }
-            }
-
-            _uiState.update {
-                it.copy(
-                    isRestoringBackup = false,
-                    restorePlan = null,
-                    backupTransferProgress = null
-                )
             }
         }
     }
 
     private suspend fun completeSetup(syncAfter: Boolean) {
         userPreferencesRepository.setInitialSetupDone(true)
+        autoBackupManager.scheduleInitialBackupIfNeeded()
         if (syncAfter) {
             syncManager.fullSync()
         }

@@ -276,6 +276,14 @@ fun SettingsCategoryScreen(
         }
     }
 
+    val autoBackupFolderPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { treeUri ->
+        if (treeUri != null) {
+            settingsViewModel.setAutoBackupFolder(treeUri)
+        }
+    }
+
     val backgroundLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri: Uri? ->
@@ -2093,6 +2101,102 @@ fun SettingsCategoryScreen(
                                         onDismiss = { settingsViewModel.setBackupInfoDismissed(true) }
                                     )
                                     Spacer(modifier = Modifier.height(10.dp))
+                                }
+
+                                val autoStatus = uiState.autoBackupStatus
+                                SettingsSubsection(title = "Automatic Backup") {
+                                    SwitchSettingItem(
+                                        title = "Auto-backup on settings change",
+                                        subtitle = "Automatically updates pixelmusic_auto_backup.pxpl in ${autoStatus.locationLabel}. Survives app uninstall.",
+                                        checked = autoStatus.enabled,
+                                        onCheckedChange = { settingsViewModel.setAutoBackupEnabled(it) },
+                                        leadingIcon = {
+                                            Icon(
+                                                painter = painterResource(R.drawable.outline_save_24),
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.secondary
+                                            )
+                                        }
+                                    )
+                                    if (autoStatus.enabled) {
+                                        val lastBackupSummary = remember(
+                                            autoStatus.isRunning,
+                                            autoStatus.lastBackupTimeMs,
+                                            autoStatus.lastBackupSizeBytes,
+                                            autoStatus.lastError
+                                        ) {
+                                            when {
+                                                autoStatus.isRunning -> "Updating automatic backup…"
+                                                !autoStatus.lastError.isNullOrBlank() -> "Last attempt failed: ${autoStatus.lastError}"
+                                                autoStatus.lastBackupTimeMs > 0L -> {
+                                                    val timeText = java.text.SimpleDateFormat(
+                                                        "MMM d, h:mm a",
+                                                        java.util.Locale.getDefault()
+                                                    ).format(java.util.Date(autoStatus.lastBackupTimeMs))
+                                                    val sizeText = if (autoStatus.lastBackupSizeBytes > 0L) {
+                                                        " • ${android.text.format.Formatter.formatShortFileSize(context, autoStatus.lastBackupSizeBytes)}"
+                                                    } else ""
+                                                    "Last updated $timeText$sizeText"
+                                                }
+                                                else -> "Not backed up yet • Tap Back Up Now to create initial file"
+                                            }
+                                        }
+                                        ActionSettingsItem(
+                                            title = "Auto-backup status",
+                                            subtitle = lastBackupSummary,
+                                            icon = {
+                                                Icon(
+                                                    painter = painterResource(R.drawable.rounded_restore_24),
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.secondary
+                                                )
+                                            },
+                                            primaryActionLabel = if (autoStatus.isRunning) "Backing up…" else "Back Up Now",
+                                            onPrimaryAction = { settingsViewModel.triggerAutoBackupNow() },
+                                            enabled = !autoStatus.isRunning && !uiState.isDataTransferInProgress
+                                        )
+                                        SettingsItem(
+                                            title = "Backup folder",
+                                            subtitle = if (autoStatus.treeUri != null) {
+                                                "${autoStatus.locationLabel} (custom folder)"
+                                            } else {
+                                                "${autoStatus.locationLabel} (default public folder)"
+                                            },
+                                            leadingIcon = {
+                                                Icon(
+                                                    painter = painterResource(R.drawable.rounded_folder_24),
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.secondary
+                                                )
+                                            },
+                                            trailingIcon = {
+                                                Icon(
+                                                    Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                                    stringResource(R.string.cd_open),
+                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            },
+                                            onClick = {
+                                                autoBackupFolderPicker.launch(
+                                                    com.saurav.pixelmusic.data.backup.AutoBackupManager.buildInitialDocumentsTreeUri()
+                                                )
+                                            }
+                                        )
+                                        if (autoStatus.treeUri != null) {
+                                            SettingsItem(
+                                                title = "Reset to default folder",
+                                                subtitle = "Switch back to Documents/PixelMusic",
+                                                leadingIcon = {
+                                                    Icon(
+                                                        painter = painterResource(R.drawable.rounded_restore_24),
+                                                        contentDescription = null,
+                                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                },
+                                                onClick = { settingsViewModel.resetAutoBackupFolder() }
+                                            )
+                                        }
+                                    }
                                 }
 
                                 SettingsSubsection(title = stringResource(R.string.setcat_create_backup)) {

@@ -325,7 +325,23 @@ constructor(
 ) {
 
     private val backupExcludedKeyNames = setOf(
-        PreferencesKeys.INITIAL_SETUP_DONE.name
+        PreferencesKeys.INITIAL_SETUP_DONE.name,
+        PreferencesKeys.AUTO_BACKUP_TREE_URI.name,
+        PreferencesKeys.AUTO_BACKUP_LAST_TIME_MS.name,
+        PreferencesKeys.AUTO_BACKUP_LAST_SIZE_BYTES.name,
+        PreferencesKeys.AUTO_BACKUP_LAST_ERROR.name
+    )
+
+    private val autoBackupVolatileKeyNames = setOf(
+        PreferencesKeys.INITIAL_SETUP_DONE.name,
+        PreferencesKeys.AUTO_BACKUP_TREE_URI.name,
+        PreferencesKeys.AUTO_BACKUP_LAST_TIME_MS.name,
+        PreferencesKeys.AUTO_BACKUP_LAST_SIZE_BYTES.name,
+        PreferencesKeys.AUTO_BACKUP_LAST_ERROR.name,
+        PreferencesKeys.LAST_SYNC_TIMESTAMP.name,
+        PreferencesKeys.LAST_UPDATE_PROMPT_TIME.name,
+        PreferencesKeys.BACKUP_INFO_DISMISSED.name,
+        "backup_history_json"
     )
 
     private object PreferencesKeys {
@@ -460,6 +476,11 @@ constructor(
         val VIRTUALIZER_DISMISSED = booleanPreferencesKey("virtualizer_dismissed")
         val LOUDNESS_DISMISSED = booleanPreferencesKey("loudness_dismissed")
         val BACKUP_INFO_DISMISSED = booleanPreferencesKey("backup_info_dismissed")
+        val AUTO_BACKUP_ENABLED = booleanPreferencesKey("auto_backup_enabled")
+        val AUTO_BACKUP_TREE_URI = stringPreferencesKey("auto_backup_tree_uri")
+        val AUTO_BACKUP_LAST_TIME_MS = longPreferencesKey("auto_backup_last_time_ms")
+        val AUTO_BACKUP_LAST_SIZE_BYTES = longPreferencesKey("auto_backup_last_size_bytes")
+        val AUTO_BACKUP_LAST_ERROR = stringPreferencesKey("auto_backup_last_error")
         val DYNAMIC_ISLAND_ENABLED = booleanPreferencesKey("dynamic_island_enabled")
         
         // View Mode
@@ -725,6 +746,69 @@ constructor(
     suspend fun setBackupInfoDismissed(dismissed: Boolean) {
         dataStore.edit { preferences -> preferences[PreferencesKeys.BACKUP_INFO_DISMISSED] = dismissed }
     }
+
+    val autoBackupEnabledFlow: Flow<Boolean> = dataStore.data.map { preferences ->
+        preferences[PreferencesKeys.AUTO_BACKUP_ENABLED] ?: true
+    }
+
+    suspend fun setAutoBackupEnabled(enabled: Boolean) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.AUTO_BACKUP_ENABLED] = enabled
+        }
+    }
+
+    val autoBackupTreeUriFlow: Flow<String?> = dataStore.data.map { preferences ->
+        preferences[PreferencesKeys.AUTO_BACKUP_TREE_URI]?.takeIf { it.isNotBlank() }
+    }
+
+    suspend fun setAutoBackupTreeUri(uri: String?) {
+        dataStore.edit { preferences ->
+            if (uri.isNullOrBlank()) {
+                preferences.remove(PreferencesKeys.AUTO_BACKUP_TREE_URI)
+            } else {
+                preferences[PreferencesKeys.AUTO_BACKUP_TREE_URI] = uri
+            }
+        }
+    }
+
+    val autoBackupLastTimeMsFlow: Flow<Long> = dataStore.data.map { preferences ->
+        preferences[PreferencesKeys.AUTO_BACKUP_LAST_TIME_MS] ?: 0L
+    }
+
+    val autoBackupLastSizeBytesFlow: Flow<Long> = dataStore.data.map { preferences ->
+        preferences[PreferencesKeys.AUTO_BACKUP_LAST_SIZE_BYTES] ?: 0L
+    }
+
+    val autoBackupLastErrorFlow: Flow<String?> = dataStore.data.map { preferences ->
+        preferences[PreferencesKeys.AUTO_BACKUP_LAST_ERROR]?.takeIf { it.isNotBlank() }
+    }
+
+    suspend fun recordAutoBackupResult(timestampMs: Long, sizeBytes: Long, error: String?) {
+        dataStore.edit { preferences ->
+            if (error == null) {
+                preferences[PreferencesKeys.AUTO_BACKUP_LAST_TIME_MS] = timestampMs
+                preferences[PreferencesKeys.AUTO_BACKUP_LAST_SIZE_BYTES] = sizeBytes
+                preferences.remove(PreferencesKeys.AUTO_BACKUP_LAST_ERROR)
+            } else {
+                preferences[PreferencesKeys.AUTO_BACKUP_LAST_ERROR] = error
+            }
+        }
+    }
+
+    /**
+     * Emits a new fingerprint whenever any user-facing setting changes, while ignoring
+     * volatile bookkeeping keys (sync timestamps, auto-backup status, etc.) so
+     * automatic backup never triggers a self-loop.
+     */
+    val settingsChangeFingerprintFlow: Flow<Int> = dataStore.data
+        .map { prefs ->
+            prefs.asMap()
+                .filterKeys { it.name !in autoBackupVolatileKeyNames }
+                .entries
+                .sortedBy { it.key.name }
+                .fold(17) { acc, (k, v) -> 31 * acc + (k.name.hashCode() * 31 + (v?.hashCode() ?: 0)) }
+        }
+        .distinctUntilChanged()
 
     enum class EqualizerViewMode {
         SLIDERS, GRAPH, HYBRID
