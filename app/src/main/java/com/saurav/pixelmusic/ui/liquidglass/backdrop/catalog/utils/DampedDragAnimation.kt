@@ -37,6 +37,7 @@ class DampedDragAnimation(
     val initialScale: Float,
     val pressedScale: Float,
     val canDrag: (Offset) -> Boolean = { true },
+    val consumeDragEvents: Boolean = false,
     val onDragStarted: DampedDragAnimation.(position: Offset) -> Unit,
     val onDragStopped: DampedDragAnimation.() -> Unit,
     val onDrag: DampedDragAnimation.(size: IntSize, dragAmount: Offset) -> Unit,
@@ -75,10 +76,12 @@ class DampedDragAnimation(
     val modifier: Modifier = Modifier.pointerInput(Unit) {
         inspectDragGestures(
             onDragStart = { down ->
+                if (consumeDragEvents) down.consume()
                 onDragStarted(down.position)
                 press()
             },
-            onDragEnd = {
+            onDragEnd = { up ->
+                if (consumeDragEvents) up.consume()
                 onDragStopped()
                 release()
             },
@@ -87,6 +90,7 @@ class DampedDragAnimation(
                 release()
             },
         ) { change, dragAmount ->
+            if (consumeDragEvents) change.consume()
             val isInside = canDrag(change.position)
             val wasInside = canDrag(change.previousPosition)
             if (isInside && wasInside) {
