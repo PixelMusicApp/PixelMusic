@@ -776,41 +776,61 @@ class InnerTube {
         }
     }
 
-    private fun buildWebRemixContextJson(authState: PlaybackAuthState = currentAuthState()) = buildJsonObject {
+    private fun HttpRequestBuilder.ytNotificationAuthClient(
+        client: YouTubeClient,
+        origin: String,
+        authState: PlaybackAuthState = currentAuthState()
+    ) {
+        val cookieMap = authState.cookie?.let(::parseCookieString).orEmpty()
+        contentType(ContentType.Application.Json)
+        headers {
+            append("X-Goog-Api-Format-Version", "1")
+            append("X-YouTube-Client-Name", client.clientId)
+            append("X-YouTube-Client-Version", client.clientVersion)
+            append("Origin", origin)
+            append("X-Origin", origin)
+            append("Referer", "$origin/")
+            authState.visitorData?.let { append("X-Goog-Visitor-Id", it) }
+            append("X-Goog-AuthUser", "0")
+            authState.delegatedPageId?.let { pageId ->
+                append("X-Goog-PageId", pageId)
+            }
+            authState.cookie?.let { cookie ->
+                append("Cookie", cookie)
+                buildSapisidAuthorizationHeader(cookieMap, origin)?.let { authHeader ->
+                    append("Authorization", authHeader)
+                }
+            }
+        }
+        userAgent(client.userAgent)
+        parameter("prettyPrint", false)
+    }
+
+    private fun buildNotificationContextJson(
+        client: YouTubeClient,
+        authState: PlaybackAuthState = currentAuthState()
+    ) = buildJsonObject {
         putJsonObject("client") {
-            put("clientName", YouTubeClient.WEB_REMIX.clientName)
-            put("clientVersion", YouTubeClient.WEB_REMIX.clientVersion)
+            put("clientName", client.clientName)
+            put("clientVersion", client.clientVersion)
             put("hl", locale.hl)
             locale.gl?.let { put("gl", it) }
+            client.osName?.let { put("osName", it) }
+            client.osVersion?.let { put("osVersion", it) }
+            client.androidSdkVersion?.toIntOrNull()?.let { put("androidSdkVersion", it) }
             authState.visitorData?.let { put("visitorData", it) }
         }
         putJsonObject("user") {
-            authState.dataSyncId?.let { put("onBehalfOfUser", it) }
+            authState.onBehalfOfUserId?.let { put("onBehalfOfUser", it) }
         }
     }
 
     suspend fun browseActivityFeed(
-        client: YouTubeClient = YouTubeClient.ANDROID_MUSIC
+        client: YouTubeClient = YouTubeClient.WEB_REMIX
     ) = withRetry {
         val authState = currentAuthState()
         val payload = buildJsonObject {
-            putJsonObject("context") {
-                putJsonObject("client") {
-                    put("clientName", client.clientName)
-                    put("clientVersion", client.clientVersion)
-                    put("hl", locale.hl)
-                    locale.gl?.let { put("gl", it) }
-                    client.osName?.let { put("osName", it) }
-                    client.osVersion?.let { put("osVersion", it) }
-                    client.androidSdkVersion?.toIntOrNull()?.let { put("androidSdkVersion", it) }
-                    authState.visitorData?.let { put("visitorData", it) }
-                }
-                putJsonObject("user") {
-                    if (client.loginSupported) {
-                        authState.dataSyncId?.let { put("onBehalfOfUser", it) }
-                    }
-                }
-            }
+            put("context", buildNotificationContextJson(client, authState))
             put("browseId", "FEmusic_activity_feed")
         }
         httpClient.post("browse") {
@@ -820,41 +840,59 @@ class InnerTube {
     }
 
     suspend fun getNotificationMenu(
+        client: YouTubeClient = YouTubeClient.WEB_REMIX,
+        origin: String = YouTubeClient.ORIGIN_YOUTUBE,
         requestType: String = "NOTIFICATIONS_MENU_REQUEST_TYPE_INBOX"
     ) = withRetry {
         val authState = currentAuthState()
         val payload = buildJsonObject {
-            put("context", buildWebRemixContextJson(authState))
+            put("context", buildNotificationContextJson(client, authState))
             put("notificationsMenuRequestType", requestType)
         }
-        httpClient.post("notification/get_notification_menu") {
-            ytClient(YouTubeClient.WEB_REMIX, setLogin = true, authState = authState)
+        httpClient.post("$origin/youtubei/v1/notification/get_notification_menu") {
+            ytNotificationAuthClient(client, origin, authState)
+            setBody(payload.toString())
+        }
+    }
+
+    suspend fun getUnseenNotificationCount(
+        client: YouTubeClient = YouTubeClient.WEB_REMIX,
+        origin: String = YouTubeClient.ORIGIN_YOUTUBE
+    ) = withRetry {
+        val authState = currentAuthState()
+        val payload = buildJsonObject {
+            put("context", buildNotificationContextJson(client, authState))
+        }
+        httpClient.post("$origin/youtubei/v1/notification/get_unseen_count") {
+            ytNotificationAuthClient(client, origin, authState)
             setBody(payload.toString())
         }
     }
 
     suspend fun recordNotificationInteraction(serializedRequest: String) = withRetry {
         val authState = currentAuthState()
+        val origin = YouTubeClient.ORIGIN_YOUTUBE
         val payload = buildJsonObject {
-            put("context", buildWebRemixContextJson(authState))
+            put("context", buildNotificationContextJson(YouTubeClient.WEB, authState))
             put("serializedRecordNotificationInteractionsRequest", serializedRequest)
         }
-        httpClient.post("notification/record_interactions") {
-            ytClient(YouTubeClient.WEB_REMIX, setLogin = true, authState = authState)
+        httpClient.post("$origin/youtubei/v1/notification/record_interactions") {
+            ytNotificationAuthClient(YouTubeClient.WEB, origin, authState)
             setBody(payload.toString())
         }
     }
 
     suspend fun sendYoutubeFeedback(feedbackToken: String) = withRetry {
         val authState = currentAuthState()
+        val origin = YouTubeClient.ORIGIN_YOUTUBE
         val payload = buildJsonObject {
-            put("context", buildWebRemixContextJson(authState))
+            put("context", buildNotificationContextJson(YouTubeClient.WEB, authState))
             putJsonArray("feedbackTokens") {
                 add(feedbackToken)
             }
         }
-        httpClient.post("feedback") {
-            ytClient(YouTubeClient.WEB_REMIX, setLogin = true, authState = authState)
+        httpClient.post("$origin/youtubei/v1/feedback") {
+            ytNotificationAuthClient(YouTubeClient.WEB, origin, authState)
             setBody(payload.toString())
         }
     }

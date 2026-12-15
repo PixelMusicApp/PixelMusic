@@ -2928,12 +2928,16 @@ suspend fun artist(browseId: String): Result<ArtistPage> = runCatching {
         innerTube.browseActivityFeed(client).bodyAsText()
     }
 
-    suspend fun getNotificationMenuJson(): Result<String> = runCatching {
+    suspend fun getNotificationMenuJson(
+        useWebRemix: Boolean = true,
+        origin: String = YouTubeClient.ORIGIN_YOUTUBE
+    ): Result<String> = runCatching {
         restoreAccountAuthSnapshotIfNeeded()
         if (!hasLoginCookie()) {
             throw IllegalStateException("Not signed in to YouTube")
         }
-        innerTube.getNotificationMenu().bodyAsText()
+        val client = if (useWebRemix) YouTubeClient.WEB_REMIX else YouTubeClient.WEB
+        innerTube.getNotificationMenu(client = client, origin = origin).bodyAsText()
     }
 
     suspend fun recordNotificationInteraction(serializedRequest: String): Result<Boolean> = runCatching {
