@@ -58,6 +58,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
+import androidx.compose.ui.graphics.drawscope.scale
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlin.math.abs
@@ -644,13 +646,25 @@ fun ExpressiveScrollBar(
                 val currentIndicatorX = rightAnchorX - indicatorWidthPx
 
                 if (useLiquidGlass) {
+                    val glassTrackStroke = 5.dp.toPx()
+                    val glassTrackX = rightAnchorX - 9.dp.toPx()
                     drawLine(
-                        color = surfaceVariantColor.copy(alpha = 0.7f),
-                        start = Offset(trackX, 0f),
-                        end = Offset(trackX, size.height),
-                        strokeWidth = trackStrokeWidth,
+                        color = primaryColor.copy(alpha = 0.18f),
+                        start = Offset(glassTrackX, 0f),
+                        end = Offset(glassTrackX, size.height),
+                        strokeWidth = glassTrackStroke,
                         cap = androidx.compose.ui.graphics.StrokeCap.Round
                     )
+                    val activeEndY = (handleY + handleHeightPx / 2f).coerceIn(0f, size.height)
+                    if (activeEndY > 0f) {
+                        drawLine(
+                            color = primaryColor,
+                            start = Offset(glassTrackX, 0f),
+                            end = Offset(glassTrackX, activeEndY),
+                            strokeWidth = glassTrackStroke,
+                            cap = androidx.compose.ui.graphics.StrokeCap.Round
+                        )
+                    }
                 } else {
                     if (handleY > gapPx) {
                         drawLine(
@@ -693,7 +707,7 @@ fun ExpressiveScrollBar(
             }
 
             if (useLiquidGlass) {
-                val thumbWidth = (animatedWidth * 1.15f).coerceAtLeast(10.dp)
+                val liquidThumbWidth = if (isInteracting) 22.dp else 16.dp
                 Box(
                     modifier = Modifier
                         .graphicsLayer {
@@ -702,27 +716,32 @@ fun ExpressiveScrollBar(
                             val visualProgress = displayedProgress.value
                             val displayProgress = if (isDragging && dragProgress >= 0f) dragProgress else visualProgress
                             val handleY = displayProgress * scrollableHeight
-                            val thumbWidthPx = thumbWidth.toPx()
-                            translationX = rightAnchorX - thumbWidthPx
+                            val glassTrackX = rightAnchorX - 9.dp.toPx()
+                            val thumbWidthPx = liquidThumbWidth.toPx()
+                            translationX = (glassTrackX - thumbWidthPx / 2f)
+                                .coerceIn(0f, (rightAnchorX - thumbWidthPx).coerceAtLeast(0f))
                             translationY = handleY
-                            val s = if (isInteracting) 1.08f else 1f
-                            scaleX = s
-                            scaleY = s
                         }
                         .drawBackdrop(
                             backdrop = rememberCombinedBackdrop(
                                 surfaceBackdrop,
                                 rememberBackdrop(trackBackdrop) { drawBackdrop ->
-                                    drawBackdrop()
+                                    val sx = lerp(0f, 1f, scrollGlassProgress)
+                                    val sy = lerp(2f / 3f, 1f, scrollGlassProgress)
+                                    scale(sx, sy) {
+                                        drawBackdrop()
+                                    }
                                 },
                             ),
                             shape = { liquidThumbShape },
                             effects = {
-                                blur(8f.dp.toPx() * (1f - scrollGlassProgress))
+                                val minHalf = minOf(size.width, size.height) * 0.5f
+                                blur(6f.dp.toPx() * (1f - scrollGlassProgress))
                                 lens(
-                                    10f.dp.toPx() * scrollGlassProgress,
-                                    14f.dp.toPx() * scrollGlassProgress,
+                                    refractionHeight = (minHalf * 0.6f) * scrollGlassProgress,
+                                    refractionAmount = (minHalf * 0.95f) * scrollGlassProgress,
                                     chromaticAberration = true,
+                                    chromaticAberrationAmount = 0.45f,
                                 )
                             },
                             highlight = {
@@ -735,7 +754,7 @@ fun ExpressiveScrollBar(
                             shadow = {
                                 Shadow(
                                     radius = 4f.dp,
-                                    color = Color.Black.copy(alpha = 0.08f),
+                                    color = Color.Black.copy(alpha = 0.12f),
                                 )
                             },
                             innerShadow = {
@@ -744,11 +763,18 @@ fun ExpressiveScrollBar(
                                     alpha = scrollGlassProgress,
                                 )
                             },
+                            layerBlock = {
+                                val sx = if (isInteracting) 1.18f else if (isScrolling) 1.08f else 1f
+                                val sy = if (isInteracting) 1.12f else if (isScrolling) 1.04f else 1f
+                                scaleX = sx
+                                scaleY = sy
+                            },
                             onDrawSurface = {
                                 drawRect(Color.White.copy(alpha = 1f - scrollGlassProgress))
+                                drawRect(Color.White.copy(alpha = 0.12f * scrollGlassProgress))
                             },
                         )
-                        .width(thumbWidth)
+                        .width(liquidThumbWidth)
                         .height(minHeight)
                 )
             }
