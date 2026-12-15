@@ -41,7 +41,7 @@ class WidgetLyricsTicker(
         durationMs: Long,
         isPlaying: Boolean
     ) {
-        val enabled = WidgetStudioStore.load(context).showLyrics &&
+        val enabled = WidgetStudioStore.anyLyrics(context) &&
             GlanceAppWidgetManager(context).getGlanceIds(ExpressiveWidget::class.java).isNotEmpty()
         if (!enabled || mediaId.isNullOrBlank()) {
             reset()

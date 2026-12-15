@@ -79,10 +79,11 @@ class ExpressiveWidget : GlanceAppWidget() {
     override val stateDefinition = PlayerInfoStateDefinition
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
+        val widgetId = androidx.glance.appwidget.GlanceAppWidgetManager(context).getAppWidgetId(id)
         provideContent {
             val info = currentState<PlayerInfo>()
             GlanceTheme {
-                val config = WidgetStudioStore.load(context)
+                val config = WidgetStudioStore.load(context, widgetId)
                 Content(Ui(info, context, config, scheme(info, config)))
             }
         }
@@ -111,15 +112,29 @@ class ExpressiveWidget : GlanceAppWidget() {
     @Composable
     private fun Content(ui: Ui) {
         val size = LocalSize.current
-        val w = size.width
-        val h = size.height
+        val rounded = ui.config.base == "ROUNDED" || ui.config.transparent
+        val insetX = if (rounded) 0.dp else size.width * 0.07f
+        val insetY = if (rounded) 0.dp else size.height * 0.07f
+        val w = size.width - insetX * 2
+        val h = size.height - insetY * 2
         Box(
             modifier = GlanceModifier
                 .fillMaxSize()
                 .clickable(actionStartActivity<MainActivity>()),
             contentAlignment = Alignment.Center
         ) {
-            if (!ui.config.transparent) Shape(R.drawable.widget_expr_bg, ui.colors.background)
+            if (!ui.config.transparent) {
+                if (rounded) Shape(R.drawable.widget_expr_bg, ui.colors.background)
+                else {
+                    val scale = minOf(ui.context.resources.displayMetrics.density, 400f / maxOf(size.width.value, size.height.value))
+                    val bw = (size.width.value * scale).toInt().coerceAtLeast(1)
+                    val bh = (size.height.value * scale).toInt().coerceAtLeast(1)
+                    val bitmap = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
+                    Canvas(bitmap).drawPath(studioPath(ui.config.base, ui.config.base, 1f, bw.toFloat(), bh.toFloat()), Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.WHITE })
+                    Image(ImageProvider(bitmap), null, GlanceModifier.fillMaxSize(), ContentScale.FillBounds, colorFilter = ColorFilter.tint(ui.colors.background))
+                }
+            }
+            Box(GlanceModifier.fillMaxSize().padding(horizontal = insetX, vertical = insetY), contentAlignment = Alignment.Center) {
             when {
                 h < 100.dp && w >= 180.dp -> Bar(ui, w, h)
                 w < 150.dp && h < 190.dp -> Tiny(ui, w, h)
@@ -128,9 +143,12 @@ class ExpressiveWidget : GlanceAppWidget() {
                 h < 180.dp -> Compact(ui, w, h)
                 ui.config.layout == "LYRICS" -> LyricsFocus(ui, h)
                 ui.config.layout == "BIG_TYPE" -> BigType(ui, h)
+                ui.config.layout == "GIANT_PLAY" -> GiantPlay(ui)
+                ui.config.layout == "SPOTLIGHT" -> Spotlight(ui, w, h)
                 w >= 340.dp && w > h * 1.35f -> Wide(ui, w, h)
                 h >= 270.dp -> Hero(ui, w, h)
                 else -> Compact(ui, w, h)
+            }
             }
         }
     }
@@ -284,6 +302,27 @@ class ExpressiveWidget : GlanceAppWidget() {
             Label(ui.subtitle, 15, ui.colors.onBackground, FontWeight.Medium)
             Spacer(GlanceModifier.defaultWeight())
             Controls(ui, if (h >= 270.dp) 60.dp else 48.dp)
+        }
+    }
+
+    @Composable
+    private fun GiantPlay(ui: Ui) {
+        Column(modifier = GlanceModifier.fillMaxSize().padding(16.dp)) {
+            Label(ui.title, 20, ui.colors.onBackground, FontWeight.Bold)
+            Label(ui.subtitle, 13, ui.colors.onBackground, FontWeight.Medium)
+            Spacer(GlanceModifier.height(10.dp))
+            PlayButton(ui, GlanceModifier.fillMaxWidth().defaultWeight(), 72.dp)
+        }
+    }
+
+    @Composable
+    private fun Spotlight(ui: Ui, w: Dp, h: Dp) {
+        Column(modifier = GlanceModifier.fillMaxSize().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Art(ui, minOf(w - 48.dp, h - 150.dp).coerceAtLeast(48.dp))
+            Spacer(GlanceModifier.defaultWeight())
+            Label(ui.title, 18, ui.colors.onBackground, FontWeight.Bold)
+            Spacer(GlanceModifier.defaultWeight())
+            Controls(ui, 56.dp)
         }
     }
 

@@ -4,6 +4,25 @@ import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import com.saurav.pixelmusic.ui.glancewidget.studioPath
+import com.saurav.pixelmusic.ui.glancewidget.studioShapes
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -58,20 +77,31 @@ import com.saurav.pixelmusic.data.model.WidgetStudioConfig
 import com.saurav.pixelmusic.ui.glancewidget.ExpressiveWidgetReceiver
 import com.saurav.pixelmusic.ui.glancewidget.StudioPalette
 import com.saurav.pixelmusic.ui.glancewidget.WidgetStudioStore
-import com.saurav.pixelmusic.ui.glancewidget.studioArtPath
 import kotlinx.coroutines.launch
 
-private data class PreviewSize(val label: String, val width: Dp, val height: Dp)
+private class PreviewSize(val width: Dp, val height: Dp)
 
-private val previewSizes = listOf(
-    PreviewSize("1×1", 80.dp, 80.dp),
-    PreviewSize("4×1", 320.dp, 76.dp),
-    PreviewSize("2×2", 160.dp, 160.dp),
-    PreviewSize("2×4", 160.dp, 320.dp),
-    PreviewSize("4×2", 320.dp, 160.dp),
-    PreviewSize("4×4", 320.dp, 320.dp),
-    PreviewSize("5×3", 356.dp, 240.dp)
-)
+private val LocalArtTap = compositionLocalOf<() -> Unit> { {} }
+
+@Composable
+private fun morphShape(target: String): Shape {
+    var from by remember { mutableStateOf(target) }
+    var to by remember { mutableStateOf(target) }
+    val t = remember { Animatable(1f) }
+    LaunchedEffect(target) {
+        if (target != to) {
+            from = to
+            to = target
+            t.snapTo(0f)
+            t.animateTo(1f, spring(dampingRatio = 0.65f, stiffness = 90f))
+        }
+    }
+    val progress = t.value
+    if (to == "ROUNDED" && progress == 1f) return RoundedCornerShape(40.dp)
+    val a = from
+    val b = to
+    return GenericShape { s, _ -> addPath(studioPath(a, b, progress, s.width, s.height).asComposePath()) }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -79,11 +109,19 @@ fun WidgetStudioScreen(onBackClick: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var config by remember { mutableStateOf(WidgetStudioStore.load(context)) }
-    var size by remember { mutableStateOf(previewSizes[5]) }
+    var target by remember { mutableStateOf<Int?>(null) }
+    var ids by remember { mutableStateOf(emptyList<Int>()) }
+    var wide by remember { mutableFloatStateOf(320f) }
+    var high by remember { mutableFloatStateOf(320f) }
+    LifecycleResumeEffect(Unit) {
+        ids = WidgetStudioStore.widgetIds(context)
+        ids.forEach { WidgetStudioStore.load(context, it) }
+        onPauseOrDispose {}
+    }
 
     fun update(next: WidgetStudioConfig) {
         config = next
-        WidgetStudioStore.save(context, next)
+        WidgetStudioStore.save(context, next, target)
         scope.launch { WidgetStudioStore.apply(context) }
     }
 
@@ -107,32 +145,61 @@ fun WidgetStudioScreen(onBackClick: () -> Unit) {
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            Choices(
+                "Editing",
+                listOf("NEW" to "+ New widget") + ids.mapIndexed { i, id -> id.toString() to "Widget ${i + 1}" },
+                target?.toString() ?: "NEW"
+            ) {
+                target = it.toIntOrNull()
+                config = WidgetStudioStore.load(context, target)
+            }
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("Tap the album art to change its shape", "Drag the corner dot to resize the preview", "Pick a widget above to edit only that one", "On Home, long-press a widget to resize it").forEach {
+                    Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = CircleShape) {
+                        Text(it, Modifier.padding(horizontal = 14.dp, vertical = 8.dp), style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+            }
             Surface(
                 color = MaterialTheme.colorScheme.surfaceContainerHighest,
                 shape = RoundedCornerShape(28.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Box(
-                    modifier = Modifier.height(356.dp).horizontalScroll(rememberScrollState()).padding(16.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    WidgetPreview(config, size)
+                BoxWithConstraints(Modifier.height(392.dp).padding(16.dp), contentAlignment = Alignment.Center) {
+                    val limit = maxWidth.value
+                    val density = LocalDensity.current.density
+                    val w by animateDpAsState(minOf(wide, limit).dp, spring(dampingRatio = 0.7f, stiffness = 300f), label = "w")
+                    val h by animateDpAsState(high.dp, spring(dampingRatio = 0.7f, stiffness = 300f), label = "h")
+                    Box {
+                        CompositionLocalProvider(LocalArtTap provides {
+                            update(config.copy(shape = studioShapes[(studioShapes.indexOf(config.shape) + 1) % studioShapes.size]))
+                        }) { WidgetPreview(config, PreviewSize(w, h)) }
+                        Box(
+                            Modifier.align(Alignment.BottomEnd).offset(10.dp, 10.dp).size(36.dp)
+                                .background(MaterialTheme.colorScheme.tertiary, CircleShape)
+                                .pointerInput(limit) {
+                                    detectDragGestures { change, drag ->
+                                        change.consume()
+                                        // The preview is centred, so each edge moves half the change.
+                                        wide = (wide.coerceAtMost(limit) + drag.x * 2 / density).coerceIn(80f, limit)
+                                        high = (high + drag.y * 2 / density).coerceIn(76f, 340f)
+                                    }
+                                }
+                        )
+                    }
                 }
             }
 
-            Choices("Size preview", previewSizes.map { it.label to it.label }, size.label) { picked ->
-                size = previewSizes.first { it.label == picked }
-            }
             Choices(
                 "Style",
-                listOf("HERO" to "Expressive", "LYRICS" to "Lyrics focus", "BIG_TYPE" to "Big type"),
+                listOf("HERO" to "Expressive", "LYRICS" to "Lyrics focus", "BIG_TYPE" to "Big type", "GIANT_PLAY" to "Giant play", "SPOTLIGHT" to "Spotlight"),
                 config.layout
             ) { update(config.copy(layout = it)) }
             Choices(
-                "Cover shape",
-                listOf("COOKIE" to "Cookie", "CIRCLE" to "Circle", "SQUIRCLE" to "Squircle", "CLOVER" to "Clover", "ARCH" to "Arch"),
-                config.shape
-            ) { update(config.copy(shape = it)) }
+                "Base shape",
+                listOf("ROUNDED" to "Rounded", "SQUIRCLE" to "Squircle", "CIRCLE" to "Oval", "COOKIE" to "Cookie", "CLOVER" to "Clover", "FLOWER" to "Flower", "ARCH" to "Arch", "HEXAGON" to "Hexagon"),
+                config.base
+            ) { update(config.copy(base = it)) }
             Choices(
                 "Colours",
                 listOf("ALBUM" to "Album art", "VIOLET" to "Violet", "GREEN" to "Green", "CORAL" to "Coral", "BLACK" to "AMOLED"),
@@ -146,7 +213,7 @@ fun WidgetStudioScreen(onBackClick: () -> Unit) {
                 update(config.copy(transparent = it))
             }
 
-            Button(
+            if (target == null) Button(
                 onClick = {
                     val manager = AppWidgetManager.getInstance(context)
                     if (manager.isRequestPinAppWidgetSupported) {
@@ -215,9 +282,13 @@ private fun WidgetPreview(config: WidgetStudioConfig, size: PreviewSize) {
     Box(
         modifier = Modifier
             .size(w, h)
-            .clip(RoundedCornerShape(if (h < 100.dp) 36.dp else 40.dp))
+            .clip(morphShape(config.base))
             .background(if (config.transparent) Color.Transparent else background)
-            .padding(if (small) 8.dp else 16.dp),
+            .padding(
+                horizontal = (if (small) 8.dp else 16.dp) + if (config.base == "ROUNDED") 0.dp else w * 0.07f,
+                vertical = (if (small) 8.dp else 16.dp) + if (config.base == "ROUNDED") 0.dp else h * 0.07f
+            )
+            .fadeOnChange("${config.layout}${w < 150.dp}${w < 220.dp}${h < 100.dp}$tall"),
         contentAlignment = Alignment.Center
     ) {
         when {
@@ -274,19 +345,30 @@ private fun WidgetPreview(config: WidgetStudioConfig, size: PreviewSize) {
 }
 
 @Composable
+private fun Modifier.fadeOnChange(key: String): Modifier {
+    val a = remember(key) { Animatable(0f) }
+    LaunchedEffect(key) { a.animateTo(1f, tween(450)) }
+    return graphicsLayer {
+        alpha = a.value
+        scaleX = 0.92f + 0.08f * a.value
+        scaleY = scaleX
+    }
+}
+
+@Composable
 private fun PreviewText(text: String, size: Int, color: Color, weight: FontWeight = FontWeight.Medium) {
     Text(text, fontSize = size.sp, color = color, fontWeight = weight, maxLines = 1, overflow = TextOverflow.Ellipsis)
 }
 
 @Composable
 private fun PreviewArt(shape: String, size: Dp) {
-    val clip = remember(shape) {
-        GenericShape { bounds, _ -> addPath(studioArtPath(shape, minOf(bounds.width, bounds.height).toInt()).asComposePath()) }
-    }
+    val clip = morphShape(shape)
+    val onTap = LocalArtTap.current
     Box(
         Modifier
             .size(size)
             .clip(clip)
+            .clickable(onClick = onTap)
             .background(Brush.linearGradient(listOf(Color(0xFFEFB8C8), Color(0xFF7D5FC2), Color(0xFF21005D))))
     )
 }
