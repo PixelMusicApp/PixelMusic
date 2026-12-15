@@ -2848,7 +2848,7 @@ class YtmEditionHooks @Inject constructor(
         if (cleanArtist.isBlank() || cleanTitle.isBlank()) return
         val cleanAlbum = album?.trim()?.takeIf { it.isNotBlank() }
 
-        startupScope.launch(Dispatchers.IO) {
+        hooksScope.launch(Dispatchers.IO) {
             if (userPreferencesRepository.lastfmSyncLikesFlow.first() &&
                 LastFM.isInitialized() &&
                 !LastFM.sessionKey.isNullOrBlank()

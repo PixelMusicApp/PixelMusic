@@ -869,7 +869,7 @@ class SettingsViewModel @Inject constructor(
         
         // Group 3: Remaining individual collectors (loading state, tweaks, additional scrobblers)
         viewModelScope.launch {
-            combine(
+            combine<Any?, Unit>(
                 userPreferencesRepository.lastfmSyncLikesFlow,
                 userPreferencesRepository.librefmSessionFlow,
                 userPreferencesRepository.librefmUsernameFlow,

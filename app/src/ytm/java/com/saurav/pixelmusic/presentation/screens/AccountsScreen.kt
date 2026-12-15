@@ -678,9 +678,9 @@ private fun servicePalette(service: ExternalServiceAccount): ServicePalette {
 private fun accountIcon(service: ExternalServiceAccount): Int {
     return when (service) {
         ExternalServiceAccount.YOUTUBE -> R.drawable.rounded_music_note_24
-        ExternalServiceAccount.LASTFM -> R.drawable.rounded_music_note_24
-        ExternalServiceAccount.LIBREFM -> R.drawable.rounded_music_note_24
-        ExternalServiceAccount.LISTENBRAINZ -> R.drawable.rounded_music_note_24
+        ExternalServiceAccount.LASTFM -> R.drawable.ic_lastfm
+        ExternalServiceAccount.LIBREFM -> R.drawable.ic_librefm
+        ExternalServiceAccount.LISTENBRAINZ -> R.drawable.ic_listenbrainz
     }
 }
 
