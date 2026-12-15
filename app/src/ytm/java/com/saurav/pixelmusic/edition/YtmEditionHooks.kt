@@ -3158,476 +3158,336 @@ class YtmEditionHooks @Inject constructor(
     override suspend fun fetchMuzoQuotaStatus(): MuzoQuotaStatus? = pixelAddonClient.fetchMuzoQuotaStatus()
 
     override suspend fun fetchActivityFeed(): ActivityFeedResult = withContext(Dispatchers.IO) {
-        if (!hasYoutubeLoginCookie()) {
-            return@withContext ActivityFeedResult()
-        }
-
-        fun extractAnyText(el: kotlinx.serialization.json.JsonElement?): String {
-            if (el == null) return ""
-            if (el is kotlinx.serialization.json.JsonPrimitive) return el.content.trim()
-            val obj = el as? kotlinx.serialization.json.JsonObject ?: return ""
-            val content = (obj["content"] as? kotlinx.serialization.json.JsonPrimitive)?.content
-            if (!content.isNullOrBlank()) return content.trim()
-            val simple = (obj["simpleText"] as? kotlinx.serialization.json.JsonPrimitive)?.content
-            if (!simple.isNullOrBlank()) return simple.trim()
-            val runs = obj["runs"] as? kotlinx.serialization.json.JsonArray ?: return ""
-            return runs.mapNotNull { run ->
-                ((run as? kotlinx.serialization.json.JsonObject)?.get("text") as? kotlinx.serialization.json.JsonPrimitive)?.content
-            }.joinToString("").trim()
-        }
-
-        fun normalizeThumb(raw: String?): String? {
-            val url = raw?.takeIf { it.isNotBlank() } ?: return null
-            val normalized = if (url.startsWith("//")) "https:$url" else url
-            return upgradeThumbnailUrlToHighQuality(normalized)
-        }
-
-        fun extractBestThumb(obj: kotlinx.serialization.json.JsonObject?): String? {
-            if (obj == null) return null
-            val directThumbs = obj["thumbnails"] as? kotlinx.serialization.json.JsonArray
-            if (directThumbs != null) {
-                val url = directThumbs.mapNotNull { el ->
-                    ((el as? kotlinx.serialization.json.JsonObject)?.get("url") as? kotlinx.serialization.json.JsonPrimitive)?.content
-                }.lastOrNull()
-                return normalizeThumb(url)
-            }
-            val nestedMusicThumb = (obj["musicThumbnailRenderer"] as? kotlinx.serialization.json.JsonObject)
-                ?.get("thumbnail") as? kotlinx.serialization.json.JsonObject
-            if (nestedMusicThumb != null) return extractBestThumb(nestedMusicThumb)
-
-            val sources = ((obj["image"] as? kotlinx.serialization.json.JsonObject)
-                ?.get("sources") as? kotlinx.serialization.json.JsonArray)
-                ?: (obj["sources"] as? kotlinx.serialization.json.JsonArray)
-            if (sources != null) {
-                val url = sources.mapNotNull { el ->
-                    ((el as? kotlinx.serialization.json.JsonObject)?.get("url") as? kotlinx.serialization.json.JsonPrimitive)?.content
-                }.lastOrNull()
-                return normalizeThumb(url)
-            }
-            return null
-        }
-
-        fun resolveTargetFromEndpoint(endpoint: kotlinx.serialization.json.JsonObject?): Pair<ActivityTargetType, String> {
-            if (endpoint == null) return ActivityTargetType.SONG to ""
-            val cmd = (endpoint["innertubeCommand"] as? kotlinx.serialization.json.JsonObject) ?: endpoint
-            val watchVideoId = ((cmd["watchEndpoint"] as? kotlinx.serialization.json.JsonObject)
-                ?.get("videoId") as? kotlinx.serialization.json.JsonPrimitive)?.content
-            val watchPlaylistId = ((cmd["watchPlaylistEndpoint"] as? kotlinx.serialization.json.JsonObject)
-                ?.get("playlistId") as? kotlinx.serialization.json.JsonPrimitive)?.content
-            val browseObj = cmd["browseEndpoint"] as? kotlinx.serialization.json.JsonObject
-            val browseId = (browseObj?.get("browseId") as? kotlinx.serialization.json.JsonPrimitive)?.content
-            val pageType = (((browseObj?.get("browseEndpointContextSupportedConfigs") as? kotlinx.serialization.json.JsonObject)
-                ?.get("browseEndpointContextMusicConfig") as? kotlinx.serialization.json.JsonObject)
-                ?.get("pageType") as? kotlinx.serialization.json.JsonPrimitive)?.content
-
-            return when {
-                !watchVideoId.isNullOrBlank() -> ActivityTargetType.SONG to watchVideoId
-                pageType == "MUSIC_PAGE_TYPE_ARTIST" && !browseId.isNullOrBlank() ->
-                    ActivityTargetType.ARTIST to browseId
-                pageType == "MUSIC_PAGE_TYPE_ALBUM" && !browseId.isNullOrBlank() ->
-                    ActivityTargetType.ALBUM to browseId
-                pageType == "MUSIC_PAGE_TYPE_PLAYLIST" && !browseId.isNullOrBlank() ->
-                    ActivityTargetType.PLAYLIST to browseId.removePrefix("VL")
-                !browseId.isNullOrBlank() && (browseId.startsWith("MPRE") || browseId.startsWith("OLAK")) ->
-                    ActivityTargetType.ALBUM to browseId
-                !browseId.isNullOrBlank() && (browseId.startsWith("VL") || browseId.startsWith("PL") || browseId.startsWith("RDCLAK")) ->
-                    ActivityTargetType.PLAYLIST to browseId.removePrefix("VL")
-                !browseId.isNullOrBlank() && browseId.startsWith("UC") ->
-                    ActivityTargetType.ARTIST to browseId
-                !watchPlaylistId.isNullOrBlank() && watchPlaylistId.startsWith("OLAK") ->
-                    ActivityTargetType.ALBUM to watchPlaylistId
-                !watchPlaylistId.isNullOrBlank() ->
-                    ActivityTargetType.PLAYLIST to watchPlaylistId.removePrefix("VL")
-                else -> ActivityTargetType.SONG to ""
-            }
-        }
-
-        fun extractDeleteTokenDeep(el: kotlinx.serialization.json.JsonElement?): Pair<String?, String?> {
-            if (el == null) return null to null
-            var foundHide: Pair<String, String>? = null
-            var fallback: Pair<String, String>? = null
-
-            fun walk(node: kotlinx.serialization.json.JsonElement) {
-                if (foundHide != null) return
-                when (node) {
-                    is kotlinx.serialization.json.JsonObject -> {
-                        val recObj = node["recordNotificationInteractionsEndpoint"] as? kotlinx.serialization.json.JsonObject
-                        val recToken = (recObj?.get("serializedInteractionsRequest") as? kotlinx.serialization.json.JsonPrimitive)?.content
-                        if (!recToken.isNullOrBlank()) {
-                            foundHide = recToken to "record_interactions"
-                            return
+        coroutineScope {
+            // 1. Gather user's most-listened & favorited artist IDs from local listening stats
+            val localTopArtistIdsDeferred = async {
+                val counts = LinkedHashMap<String, Int>()
+                val favJson = runCatching { musicDao.getFavoriteSongsArtistsJson() }.getOrDefault(emptyList())
+                val mostPlayedJson = runCatching { musicDao.getMostPlayedYoutubeArtistsJson() }.getOrDefault(emptyList())
+                (mostPlayedJson + favJson).forEach { raw ->
+                    runCatching {
+                        val arr = org.json.JSONArray(raw)
+                        for (i in 0 until arr.length()) {
+                            val id = arr.optJSONObject(i)?.optString("id").orEmpty()
+                            if (id.startsWith("UC")) {
+                                counts[id] = (counts[id] ?: 0) + 1
+                            }
                         }
-                        val fbObj = node["feedbackEndpoint"] as? kotlinx.serialization.json.JsonObject
-                        val fbToken = (fbObj?.get("feedbackToken") as? kotlinx.serialization.json.JsonPrimitive)?.content
-                        if (!fbToken.isNullOrBlank() && fallback == null) {
-                            fallback = fbToken to "feedback"
-                        }
-                        node.values.forEach { walk(it) }
                     }
-                    is kotlinx.serialization.json.JsonArray -> node.forEach { walk(it) }
-                    else -> Unit
+                }
+                counts.entries
+                    .sortedByDescending { it.value }
+                    .map { it.key }
+            }
+
+            // 2. Fetch subscribed artists, recent YTM history, and personalized YTM Home in parallel
+            val subscribedDeferred = async {
+                if (!hasYoutubeLoginCookie()) emptyList()
+                else kotlinx.coroutines.withTimeoutOrNull(4_500L) {
+                    runCatching {
+                        YouTube.library("FEmusic_library_corpus_artists").getOrNull()
+                            ?.items?.filterIsInstance<ArtistItem>().orEmpty()
+                    }.getOrDefault(emptyList())
+                }.orEmpty()
+            }
+            val historyDeferred = async {
+                if (!hasYoutubeLoginCookie()) emptyList()
+                else kotlinx.coroutines.withTimeoutOrNull(4_500L) {
+                    runCatching {
+                        YouTube.library("FEmusic_history").getOrNull()
+                            ?.items?.filterIsInstance<SongItem>().orEmpty()
+                    }.getOrDefault(emptyList())
+                }.orEmpty()
+            }
+            val homeDeferred = async {
+                kotlinx.coroutines.withTimeoutOrNull(5_000L) {
+                    runCatching { YouTube.home().getOrNull() }.getOrNull()
                 }
             }
-            walk(el)
-            return foundHide ?: fallback ?: (null to null)
-        }
 
-        fun parseActivityJson(rawJson: String?): ActivityFeedResult {
-            if (rawJson.isNullOrBlank()) return ActivityFeedResult()
-            val root = runCatching {
-                kotlinx.serialization.json.Json.parseToJsonElement(rawJson) as? kotlinx.serialization.json.JsonObject
-            }.getOrNull() ?: return ActivityFeedResult()
+            val localTopArtistIds = localTopArtistIdsDeferred.await()
+            val subscribedArtists = subscribedDeferred.await()
+            val recentHistorySongs = historyDeferred.await()
+            val homePage = homeDeferred.await()
+
+            val recentSongIds = recentHistorySongs.map { it.id }.toHashSet()
+            val knownUserArtistIds = HashSet<String>()
+            val seedArtistIds = LinkedHashSet<String>()
+
+            localTopArtistIds.forEach {
+                knownUserArtistIds.add(it)
+                if (seedArtistIds.size < 6) seedArtistIds.add(it)
+            }
+            recentHistorySongs.forEach { song ->
+                song.artists.forEach { artist ->
+                    val id = artist.id
+                    if (!id.isNullOrBlank() && id.startsWith("UC")) {
+                        knownUserArtistIds.add(id)
+                        if (seedArtistIds.size < 6) seedArtistIds.add(id)
+                    }
+                }
+            }
+            subscribedArtists.forEach { artist ->
+                if (artist.id.startsWith("UC")) {
+                    knownUserArtistIds.add(artist.id)
+                    if (seedArtistIds.size < 6) seedArtistIds.add(artist.id)
+                }
+            }
+
+            // 3. Fetch top artists' pages in parallel to get their real latest releases, top picks & related artists
+            val artistPages = seedArtistIds.take(6).map { artistId ->
+                async {
+                    kotlinx.coroutines.withTimeoutOrNull(4_500L) {
+                        runCatching { YouTube.artist(artistId).getOrNull() }.getOrNull()
+                    }
+                }
+            }.mapNotNull { it.await() }
 
             val newItems = mutableListOf<ActivityFeedItem>()
             val earlierItems = mutableListOf<ActivityFeedItem>()
             val suggestedArtists = mutableListOf<SuggestedArtistItem>()
-            val seenIds = HashSet<String>()
-            val seenArtistIds = HashSet<String>()
+            val seenItemKeys = HashSet<String>()
+            val seenSuggestedArtistIds = HashSet<String>()
+            val currentYear = java.time.LocalDate.now().year
 
-            fun isEarlierSection(section: String?): Boolean {
-                val lower = section?.lowercase().orEmpty()
-                return lower.contains("earlier") || lower.contains("older")
-            }
+            data class CandidateRelease(
+                val artistName: String,
+                val artistAvatar: String?,
+                val album: AlbumItem,
+                val isSingle: Boolean,
+                val sortYear: Int
+            )
 
-            fun isSuggestedSection(section: String?): Boolean {
-                val lower = section?.lowercase().orEmpty()
-                return lower.contains("suggested") || lower.contains("subscribe")
-            }
+            val candidateReleases = mutableListOf<CandidateRelease>()
+            val artistRecommendedSongs = mutableListOf<ActivityFeedItem>()
 
-            fun addNotificationItem(
-                id: String,
-                title: String,
-                subtitle: String,
-                timestamp: String,
-                isNew: Boolean,
-                avatarUrl: String?,
-                trailingUrl: String?,
-                targetType: ActivityTargetType,
-                targetId: String,
-                deleteToken: String?,
-                deleteEndpointType: String?
-            ) {
-                if (title.isBlank() || !seenIds.add(id)) return
-                val item = ActivityFeedItem(
-                    id = id,
-                    category = ActivityCategory.YOUTUBE,
-                    title = title,
-                    highlight = "",
-                    subtitle = subtitle,
-                    timestampLabel = timestamp,
-                    isNew = isNew,
-                    leadingAvatarUrl = avatarUrl,
-                    trailingThumbUrl = trailingUrl,
-                    targetType = targetType,
-                    targetId = targetId,
-                    deleteToken = deleteToken,
-                    deleteEndpointType = deleteEndpointType
-                )
-                if (isNew) newItems.add(item) else earlierItems.add(item)
-            }
+            artistPages.forEach { page ->
+                val artistName = page.artist.title.trim()
+                val artistAvatar = page.artist.thumbnail?.takeIf { it.isNotBlank() }
+                    ?.let { upgradeThumbnailUrlToHighQuality(it) }
 
-            fun parseNotificationRenderer(renderer: kotlinx.serialization.json.JsonObject, sectionHint: String?, idx: Int) {
-                val notifId = (renderer["notificationId"] as? kotlinx.serialization.json.JsonPrimitive)?.content
-                    ?.takeIf { it.isNotBlank() } ?: "ytm_notif_${sectionHint.orEmpty()}_$idx"
-                val message = extractAnyText(renderer["shortMessage"])
-                if (message.isBlank()) return
-                val sentTime = extractAnyText(renderer["sentTimeText"])
-                val isRead = (renderer["read"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toBooleanStrictOrNull() ?: true
-                val isNew = when {
-                    isEarlierSection(sectionHint) -> false
-                    !sectionHint.isNullOrBlank() -> true
-                    else -> !isRead
-                }
-                val avatarUrl = extractBestThumb(renderer["thumbnail"] as? kotlinx.serialization.json.JsonObject)
-                val videoThumbUrl = extractBestThumb(renderer["videoThumbnail"] as? kotlinx.serialization.json.JsonObject)
-                val (targetType, targetId) = resolveTargetFromEndpoint(renderer["navigationEndpoint"] as? kotlinx.serialization.json.JsonObject)
-                val (delToken, delType) = extractDeleteTokenDeep(renderer["contextualMenu"])
-                addNotificationItem(
-                    id = notifId,
-                    title = message,
-                    subtitle = "",
-                    timestamp = sentTime,
-                    isNew = isNew,
-                    avatarUrl = avatarUrl,
-                    trailingUrl = videoThumbUrl,
-                    targetType = targetType,
-                    targetId = targetId,
-                    deleteToken = delToken,
-                    deleteEndpointType = delType
-                )
-            }
+                val releasesForArtist = mutableListOf<CandidateRelease>()
+                var songsAddedForArtist = 0
 
-            fun parseResponsiveListItem(renderer: kotlinx.serialization.json.JsonObject, sectionHint: String?, idx: Int) {
-                val flexColumns = renderer["flexColumns"] as? kotlinx.serialization.json.JsonArray ?: return
-                val texts = flexColumns.mapNotNull { col ->
-                    val flex = (col as? kotlinx.serialization.json.JsonObject)
-                        ?.get("musicResponsiveListItemFlexColumnRenderer") as? kotlinx.serialization.json.JsonObject
-                    extractAnyText(flex?.get("text")).takeIf { it.isNotBlank() }
-                }
-                if (texts.isEmpty()) return
-                val primary = texts.first()
-                val secondary = texts.drop(1).joinToString(" • ")
+                page.sections.forEach { section ->
+                    val secTitle = section.title.trim()
+                    val isSingleSec = secTitle.contains("single", ignoreCase = true)
+                    val isReleaseSec = secTitle.contains("album", ignoreCase = true) ||
+                        isSingleSec ||
+                        secTitle.contains("release", ignoreCase = true) ||
+                        section.items.any { it is AlbumItem }
+                    val isRelatedArtistSec = secTitle.contains("like", ignoreCase = true) ||
+                        secTitle.contains("similar", ignoreCase = true) ||
+                        secTitle.contains("related", ignoreCase = true)
 
-                val thumb = extractBestThumb(renderer["thumbnail"] as? kotlinx.serialization.json.JsonObject)
-                val navObj = (renderer["navigationEndpoint"] as? kotlinx.serialization.json.JsonObject)
-                    ?: (((flexColumns.firstOrNull() as? kotlinx.serialization.json.JsonObject)
-                        ?.get("musicResponsiveListItemFlexColumnRenderer") as? kotlinx.serialization.json.JsonObject)
-                        ?.get("text") as? kotlinx.serialization.json.JsonObject)
-                        ?.let { it["runs"] as? kotlinx.serialization.json.JsonArray }
-                        ?.firstNotNullOfOrNull { run ->
-                            (run as? kotlinx.serialization.json.JsonObject)?.get("navigationEndpoint") as? kotlinx.serialization.json.JsonObject
-                        }
-                val (targetType, targetId) = resolveTargetFromEndpoint(navObj)
-
-                if (isSuggestedSection(sectionHint) && targetType == ActivityTargetType.ARTIST && targetId.isNotBlank()) {
-                    if (seenArtistIds.add(targetId)) {
-                        suggestedArtists.add(
-                            SuggestedArtistItem(
-                                id = targetId,
-                                name = primary,
-                                subtitle = secondary.ifBlank { "Artist" },
-                                thumbnailUrl = thumb,
-                                isSubscribed = false
-                            )
-                        )
-                    }
-                    return
-                }
-
-                val (delToken, delType) = extractDeleteTokenDeep(renderer["menu"])
-                addNotificationItem(
-                    id = "ytm_row_${targetId.ifBlank { primary.hashCode().toString() }}_$idx",
-                    title = primary,
-                    subtitle = "",
-                    timestamp = secondary,
-                    isNew = !isEarlierSection(sectionHint),
-                    avatarUrl = null,
-                    trailingUrl = thumb,
-                    targetType = targetType,
-                    targetId = targetId,
-                    deleteToken = delToken,
-                    deleteEndpointType = delType
-                )
-            }
-
-            fun parseElementModel(model: kotlinx.serialization.json.JsonObject, currentSection: String?, idx: Int): String? {
-                val shelfHeader = model["musicShelfHeaderWrapperModel"] as? kotlinx.serialization.json.JsonObject
-                if (shelfHeader != null) {
-                    val headerTitle = extractAnyText((shelfHeader["header"] as? kotlinx.serialization.json.JsonObject)?.get("title"))
-                    if (headerTitle.isNotBlank()) return headerTitle
-                }
-
-                val listItemWrapper = model["musicListItemWrapperModel"] as? kotlinx.serialization.json.JsonObject
-                val itemData = listItemWrapper?.get("musicListItemData") as? kotlinx.serialization.json.JsonObject
-                if (itemData != null) {
-                    val title = extractAnyText(itemData["title"])
-                    val subtitle = extractAnyText(itemData["subtitle"])
-                    val thumb = extractBestThumb(itemData["thumbnail"] as? kotlinx.serialization.json.JsonObject)
-                    val secondaryThumb = extractBestThumb(
-                        (itemData["trailingThumbnail"] as? kotlinx.serialization.json.JsonObject)
-                            ?: (itemData["secondaryThumbnail"] as? kotlinx.serialization.json.JsonObject)
-                            ?: (itemData["accessoryThumbnail"] as? kotlinx.serialization.json.JsonObject)
-                    )
-                    val (targetType, targetId) = resolveTargetFromEndpoint(itemData["onTap"] as? kotlinx.serialization.json.JsonObject)
-                    val cropOptions = (itemData["thumbnail"] as? kotlinx.serialization.json.JsonObject)
-                        ?.get("cropOptions")?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }
-
-                    val looksLikeArtist = isSuggestedSection(currentSection) ||
-                        (targetType == ActivityTargetType.ARTIST && cropOptions == "MUSIC_THUMBNAIL_CROP_OPTIONS_CIRCLE")
-
-                    if (looksLikeArtist && targetId.isNotBlank() && title.isNotBlank()) {
-                        if (seenArtistIds.add(targetId)) {
-                            suggestedArtists.add(
-                                SuggestedArtistItem(
-                                    id = targetId,
-                                    name = title,
-                                    subtitle = subtitle.ifBlank { "Artist" },
-                                    thumbnailUrl = thumb,
-                                    isSubscribed = false
-                                )
-                            )
-                        }
-                        return currentSection
-                    }
-
-                    if (title.isNotBlank()) {
-                        val (delToken, delType) = extractDeleteTokenDeep(itemData["menuCommand"])
-                        addNotificationItem(
-                            id = "ytm_el_${targetId.ifBlank { title.hashCode().toString() }}_$idx",
-                            title = title,
-                            subtitle = "",
-                            timestamp = subtitle,
-                            isNew = !isEarlierSection(currentSection),
-                            avatarUrl = if (secondaryThumb != null) thumb else null,
-                            trailingUrl = secondaryThumb ?: thumb,
-                            targetType = targetType,
-                            targetId = targetId,
-                            deleteToken = delToken,
-                            deleteEndpointType = delType
-                        )
-                    }
-                    return currentSection
-                }
-
-                // Generic activity/notification Elements wrapper fallback
-                for ((key, value) in model.entries) {
-                    val childObj = value as? kotlinx.serialization.json.JsonObject ?: continue
-                    if (key.contains("Notification", ignoreCase = true) || key.contains("Activity", ignoreCase = true)) {
-                        val msg = extractAnyText(
-                            childObj["shortMessage"]
-                                ?: childObj["title"]
-                                ?: childObj["primaryText"]
-                                ?: childObj["text"]
-                        )
-                        if (msg.isNotBlank()) {
-                            val time = extractAnyText(
-                                childObj["sentTimeText"]
-                                    ?: childObj["subtitle"]
-                                    ?: childObj["timestamp"]
-                                    ?: childObj["secondaryText"]
-                            )
-                            val avatar = extractBestThumb(
-                                (childObj["thumbnail"] as? kotlinx.serialization.json.JsonObject)
-                                    ?: (childObj["avatar"] as? kotlinx.serialization.json.JsonObject)
-                                    ?: (childObj["leadingThumbnail"] as? kotlinx.serialization.json.JsonObject)
-                            )
-                            val trailing = extractBestThumb(
-                                (childObj["videoThumbnail"] as? kotlinx.serialization.json.JsonObject)
-                                    ?: (childObj["trailingThumbnail"] as? kotlinx.serialization.json.JsonObject)
-                                    ?: (childObj["artwork"] as? kotlinx.serialization.json.JsonObject)
-                            )
-                            val (targetType, targetId) = resolveTargetFromEndpoint(
-                                (childObj["onTap"] as? kotlinx.serialization.json.JsonObject)
-                                    ?: (childObj["navigationEndpoint"] as? kotlinx.serialization.json.JsonObject)
-                            )
-                            val (delToken, delType) = extractDeleteTokenDeep(childObj)
-                            addNotificationItem(
-                                id = "ytm_act_${targetId.ifBlank { msg.hashCode().toString() }}_$idx",
-                                title = msg,
-                                subtitle = "",
-                                timestamp = time,
-                                isNew = !isEarlierSection(currentSection),
-                                avatarUrl = avatar,
-                                trailingUrl = trailing ?: avatar,
-                                targetType = targetType,
-                                targetId = targetId,
-                                deleteToken = delToken,
-                                deleteEndpointType = delType
-                            )
-                        }
-                    }
-                }
-                return currentSection
-            }
-
-            var itemCounter = 0
-            fun walk(element: kotlinx.serialization.json.JsonElement, sectionHint: String?) {
-                when (element) {
-                    is kotlinx.serialization.json.JsonObject -> {
-                        val shelfObj = element["musicShelfRenderer"] as? kotlinx.serialization.json.JsonObject
-                        if (shelfObj != null) {
-                            val title = extractAnyText(shelfObj["title"]).takeIf { it.isNotBlank() } ?: sectionHint
-                            (shelfObj["contents"] as? kotlinx.serialization.json.JsonArray)?.forEach { walk(it, title) }
-                            return
-                        }
-                        val notifSection = element["multiPageMenuNotificationSectionRenderer"] as? kotlinx.serialization.json.JsonObject
-                        if (notifSection != null) {
-                            val title = extractAnyText(
-                                notifSection["notificationSectionTitle"] ?: notifSection["notificationSectionHeader"]
-                            ).takeIf { it.isNotBlank() } ?: sectionHint
-                            notifSection.values.forEach { walk(it, title) }
-                            return
-                        }
-                        val itemSection = element["itemSectionRenderer"] as? kotlinx.serialization.json.JsonObject
-                        if (itemSection != null) {
-                            var localSection = sectionHint
-                            val contents = itemSection["contents"] as? kotlinx.serialization.json.JsonArray
-                            contents?.forEach { entry ->
-                                val entryObj = entry as? kotlinx.serialization.json.JsonObject
-                                val elRenderer = entryObj?.get("elementRenderer") as? kotlinx.serialization.json.JsonObject
-                                val model = (((elRenderer?.get("newElement") as? kotlinx.serialization.json.JsonObject)
-                                    ?.get("type") as? kotlinx.serialization.json.JsonObject)
-                                    ?.get("componentType") as? kotlinx.serialization.json.JsonObject)
-                                    ?.get("model") as? kotlinx.serialization.json.JsonObject
-                                if (model != null) {
-                                    localSection = parseElementModel(model, localSection, itemCounter++)
-                                } else {
-                                    walk(entry, localSection)
+                    section.items.forEach { item ->
+                        when (item) {
+                            is AlbumItem -> {
+                                if (isReleaseSec && item.browseId.isNotBlank()) {
+                                    releasesForArtist.add(
+                                        CandidateRelease(
+                                            artistName = artistName,
+                                            artistAvatar = artistAvatar,
+                                            album = item,
+                                            isSingle = isSingleSec,
+                                            sortYear = item.year ?: 0
+                                        )
+                                    )
                                 }
                             }
-                            return
+                            is SongItem -> {
+                                if (songsAddedForArtist < 2 &&
+                                    item.id.isNotBlank() &&
+                                    item.id !in recentSongIds &&
+                                    seenItemKeys.add("rec_song_${item.id}")
+                                ) {
+                                    songsAddedForArtist++
+                                    artistRecommendedSongs.add(
+                                        ActivityFeedItem(
+                                            id = "rec_song_${item.id}",
+                                            category = ActivityCategory.RECOMMENDED,
+                                            title = "because you listen to $artistName",
+                                            highlight = item.title,
+                                            subtitle = item.artists.joinToString(", ") { it.name }.ifBlank { artistName },
+                                            timestampLabel = "Recommended track",
+                                            isNew = false,
+                                            leadingAvatarUrl = artistAvatar,
+                                            trailingThumbUrl = upgradeThumbnailUrlToHighQuality(item.thumbnail),
+                                            targetType = ActivityTargetType.SONG,
+                                            targetId = item.id
+                                        )
+                                    )
+                                }
+                            }
+                            is ArtistItem -> {
+                                if ((isRelatedArtistSec || suggestedArtists.size < 8) &&
+                                    item.id.startsWith("UC") &&
+                                    item.id !in knownUserArtistIds &&
+                                    seenSuggestedArtistIds.add(item.id)
+                                ) {
+                                    val sub = item.subscriberCountText
+                                        ?: item.monthlyListenerCountText
+                                        ?: "Similar to $artistName"
+                                    suggestedArtists.add(
+                                        SuggestedArtistItem(
+                                            id = item.id,
+                                            name = item.title,
+                                            subtitle = sub,
+                                            thumbnailUrl = item.thumbnail?.takeIf { it.isNotBlank() }
+                                                ?.let { upgradeThumbnailUrlToHighQuality(it) },
+                                            isSubscribed = false
+                                        )
+                                    )
+                                }
+                            }
+                            else -> Unit
                         }
-                        val notif = (element["notificationRenderer"] as? kotlinx.serialization.json.JsonObject)
-                            ?: (element["musicNotificationRenderer"] as? kotlinx.serialization.json.JsonObject)
-                        if (notif != null) {
-                            parseNotificationRenderer(notif, sectionHint, itemCounter++)
-                            return
-                        }
-                        val responsive = element["musicResponsiveListItemRenderer"] as? kotlinx.serialization.json.JsonObject
-                        if (responsive != null) {
-                            parseResponsiveListItem(responsive, sectionHint, itemCounter++)
-                            return
-                        }
-                        val elRenderer = element["elementRenderer"] as? kotlinx.serialization.json.JsonObject
-                        val model = (((elRenderer?.get("newElement") as? kotlinx.serialization.json.JsonObject)
-                            ?.get("type") as? kotlinx.serialization.json.JsonObject)
-                            ?.get("componentType") as? kotlinx.serialization.json.JsonObject)
-                            ?.get("model") as? kotlinx.serialization.json.JsonObject
-                        if (model != null) {
-                            parseElementModel(model, sectionHint, itemCounter++)
-                            return
-                        }
-                        element.values.forEach { walk(it, sectionHint) }
                     }
-                    is kotlinx.serialization.json.JsonArray -> element.forEach { walk(it, sectionHint) }
-                    else -> Unit
+                }
+
+                // Pick the 2 newest releases per top artist
+                releasesForArtist
+                    .distinctBy { it.album.browseId }
+                    .sortedByDescending { it.sortYear }
+                    .take(2)
+                    .forEach { candidateReleases.add(it) }
+            }
+
+            // Order releases by year descending so latest drops from favorite artists appear at the top
+            candidateReleases
+                .distinctBy { it.album.browseId }
+                .sortedByDescending { it.sortYear }
+                .take(12)
+                .forEachIndexed { idx, rel ->
+                    val key = "rel_${rel.album.browseId}"
+                    if (!seenItemKeys.add(key)) return@forEachIndexed
+                    val isRecent = rel.sortYear >= currentYear - 1 || idx < 4
+                    val kindLabel = if (rel.isSingle) "Single" else "Album"
+                    val timeLabel = rel.album.year?.let { "$it • $kindLabel" } ?: "New $kindLabel"
+                    val item = ActivityFeedItem(
+                        id = key,
+                        category = ActivityCategory.RELEASES,
+                        title = if (rel.isSingle) "released a new single" else "released a new album",
+                        highlight = rel.artistName,
+                        subtitle = rel.album.title,
+                        timestampLabel = timeLabel,
+                        isNew = isRecent,
+                        leadingAvatarUrl = rel.artistAvatar,
+                        trailingThumbUrl = upgradeThumbnailUrlToHighQuality(rel.album.thumbnail),
+                        targetType = ActivityTargetType.ALBUM,
+                        targetId = rel.album.browseId
+                    )
+                    if (isRecent && newItems.size < 6) newItems.add(item) else earlierItems.add(item)
+                }
+
+            // 4. Add personalized song picks from top artists
+            artistRecommendedSongs.take(8).forEachIndexed { idx, songItem ->
+                if (newItems.size < 4 && idx < 2) {
+                    newItems.add(songItem.copy(isNew = true))
+                } else {
+                    earlierItems.add(songItem)
                 }
             }
 
-            walk(root, null)
-            return ActivityFeedResult(
-                newItems = newItems,
-                earlierItems = earlierItems,
-                suggestedArtists = suggestedArtists
-            )
-        }
-
-        coroutineScope {
-            // Query YouTube Music's get_notification_menu (WEB_REMIX on www.youtube.com),
-            // FEmusic_activity_feed (WEB_REMIX), and WEB get_notification_menu fallback in parallel.
-            val notifWebRemixDeferred = async {
-                YouTube.getNotificationMenuJson(useWebRemix = true).getOrNull()
+            // 5. Enrich with personalized YouTube Music Home picks (songs, albums, playlists, artists)
+            homePage?.sections.orEmpty().forEach { section ->
+                val secTitle = section.title.trim()
+                section.items.forEach { ytItem ->
+                    when (ytItem) {
+                        is ArtistItem -> {
+                            if (suggestedArtists.size < 8 &&
+                                ytItem.id.startsWith("UC") &&
+                                ytItem.id !in knownUserArtistIds &&
+                                seenSuggestedArtistIds.add(ytItem.id)
+                            ) {
+                                suggestedArtists.add(
+                                    SuggestedArtistItem(
+                                        id = ytItem.id,
+                                        name = ytItem.title,
+                                        subtitle = ytItem.subscriberCountText
+                                            ?: ytItem.monthlyListenerCountText
+                                            ?: secTitle.ifBlank { "Suggested artist" },
+                                        thumbnailUrl = ytItem.thumbnail?.takeIf { it.isNotBlank() }
+                                            ?.let { upgradeThumbnailUrlToHighQuality(it) },
+                                        isSubscribed = false
+                                    )
+                                )
+                            }
+                        }
+                        is AlbumItem -> {
+                            val key = "home_alb_${ytItem.browseId}"
+                            if (earlierItems.size < 18 && ytItem.browseId.isNotBlank() && seenItemKeys.add(key)) {
+                                val byArtist = ytItem.artists?.joinToString(", ") { it.name }.orEmpty()
+                                earlierItems.add(
+                                    ActivityFeedItem(
+                                        id = key,
+                                        category = ActivityCategory.RECOMMENDED,
+                                        title = if (byArtist.isNotBlank()) "album by $byArtist" else "recommended album",
+                                        highlight = ytItem.title,
+                                        subtitle = secTitle.ifBlank { "Picked for you" },
+                                        timestampLabel = ytItem.year?.toString() ?: "For you",
+                                        isNew = false,
+                                        leadingAvatarUrl = null,
+                                        trailingThumbUrl = upgradeThumbnailUrlToHighQuality(ytItem.thumbnail),
+                                        targetType = ActivityTargetType.ALBUM,
+                                        targetId = ytItem.browseId
+                                    )
+                                )
+                            }
+                        }
+                        is SongItem -> {
+                            val key = "home_song_${ytItem.id}"
+                            if (earlierItems.size < 18 &&
+                                ytItem.id.isNotBlank() &&
+                                ytItem.id !in recentSongIds &&
+                                seenItemKeys.add(key)
+                            ) {
+                                val byArtist = ytItem.artists.joinToString(", ") { it.name }.ifBlank { "Recommended" }
+                                earlierItems.add(
+                                    ActivityFeedItem(
+                                        id = key,
+                                        category = ActivityCategory.RECOMMENDED,
+                                        title = "recommended track",
+                                        highlight = ytItem.title,
+                                        subtitle = byArtist,
+                                        timestampLabel = secTitle.ifBlank { "For you" },
+                                        isNew = false,
+                                        leadingAvatarUrl = null,
+                                        trailingThumbUrl = upgradeThumbnailUrlToHighQuality(ytItem.thumbnail),
+                                        targetType = ActivityTargetType.SONG,
+                                        targetId = ytItem.id
+                                    )
+                                )
+                            }
+                        }
+                        is PlaylistItem -> {
+                            val key = "home_pl_${ytItem.id}"
+                            if (earlierItems.size < 18 && ytItem.id.isNotBlank() && seenItemKeys.add(key)) {
+                                earlierItems.add(
+                                    ActivityFeedItem(
+                                        id = key,
+                                        category = ActivityCategory.RECOMMENDED,
+                                        title = "mix picked for you",
+                                        highlight = ytItem.title,
+                                        subtitle = secTitle.ifBlank { "For you" },
+                                        timestampLabel = "Playlist",
+                                        isNew = false,
+                                        leadingAvatarUrl = null,
+                                        trailingThumbUrl = upgradeThumbnailUrlToHighQuality(ytItem.thumbnail),
+                                        targetType = ActivityTargetType.PLAYLIST,
+                                        targetId = ytItem.id
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
             }
-            val browseWebRemixDeferred = async {
-                YouTube.getMusicActivityFeedJson(useAndroidMusic = false).getOrNull()
-            }
-            val notifWebDeferred = async {
-                YouTube.getNotificationMenuJson(useWebRemix = false).getOrNull()
-            }
-            val browseAndroidMusicDeferred = async {
-                YouTube.getMusicActivityFeedJson(useAndroidMusic = true).getOrNull()
-            }
-
-            val notifWebRemix = parseActivityJson(notifWebRemixDeferred.await())
-            val browseWebRemix = parseActivityJson(browseWebRemixDeferred.await())
-            val notifWeb = parseActivityJson(notifWebDeferred.await())
-            val browseAndroid = parseActivityJson(browseAndroidMusicDeferred.await())
-
-            val chosenNotifications = listOf(notifWebRemix, browseWebRemix, browseAndroid, notifWeb)
-                .firstOrNull { it.newItems.isNotEmpty() || it.earlierItems.isNotEmpty() }
-                ?: ActivityFeedResult()
-
-            val artists = (
-                notifWebRemix.suggestedArtists +
-                    browseWebRemix.suggestedArtists +
-                    browseAndroid.suggestedArtists +
-                    notifWeb.suggestedArtists
-                ).distinctBy { it.id }
 
             ActivityFeedResult(
-                newItems = chosenNotifications.newItems,
-                earlierItems = chosenNotifications.earlierItems,
-                suggestedArtists = artists
+                newItems = newItems,
+                earlierItems = earlierItems,
+                suggestedArtists = suggestedArtists.take(8)
             )
         }
     }
