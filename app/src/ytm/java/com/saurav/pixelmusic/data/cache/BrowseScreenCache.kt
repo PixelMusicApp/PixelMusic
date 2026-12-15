@@ -3,13 +3,12 @@ package com.saurav.pixelmusic.data.cache
 import android.content.Context
 import com.google.gson.Gson
 import com.google.gson.GsonBuilder
-import com.google.gson.JsonDeserializationContext
-import com.google.gson.JsonDeserializer
 import com.google.gson.JsonElement
-import com.google.gson.JsonObject
-import com.google.gson.JsonSerializationContext
-import com.google.gson.JsonSerializer
+import com.google.gson.TypeAdapter
+import com.google.gson.TypeAdapterFactory
 import com.google.gson.reflect.TypeToken
+import com.google.gson.stream.JsonReader
+import com.google.gson.stream.JsonWriter
 import com.saurav.pixelmusic.presentation.screens.MoodSectionData
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -36,11 +35,11 @@ object BrowseScreenCache {
 
     // v2: v1 files were written before YouTube$* keep rules, with obfuscated field names;
     // reading them crashes, so start a fresh directory.
-    private const val CACHE_DIR_NAME = "browse_screen_cache_v2"
+    private const val CACHE_DIR_NAME = "browse_screen_cache_v3"
 
     private val gson: Gson by lazy {
         GsonBuilder()
-            .registerTypeAdapter(YTItem::class.java, YTItemTypeAdapter())
+            .registerTypeAdapterFactory(YTItemTypeAdapterFactory())
             .create()
     }
 
@@ -276,29 +275,45 @@ object BrowseScreenCache {
         }
     }
 
-    private class YTItemTypeAdapter : JsonSerializer<YTItem>, JsonDeserializer<YTItem> {
-        override fun serialize(src: YTItem, typeOfSrc: Type, context: JsonSerializationContext): JsonElement {
-            val obj = context.serialize(src).asJsonObject
-            val typeTag = when (src) {
-                is SongItem -> "song"
-                is AlbumItem -> "album"
-                is ArtistItem -> "artist"
-                is PlaylistItem -> "playlist"
-            }
-            obj.addProperty("_yt_type", typeTag)
-            return obj
-        }
+    private class YTItemTypeAdapterFactory : TypeAdapterFactory {
+        @Suppress("UNCHECKED_CAST")
+        override fun <T> create(gson: Gson, type: TypeToken<T>): TypeAdapter<T>? {
+            if (type.rawType != YTItem::class.java) return null
+            val elementAdapter = gson.getAdapter(JsonElement::class.java)
+            val songDelegate = gson.getDelegateAdapter(this, TypeToken.get(SongItem::class.java))
+            val albumDelegate = gson.getDelegateAdapter(this, TypeToken.get(AlbumItem::class.java))
+            val artistDelegate = gson.getDelegateAdapter(this, TypeToken.get(ArtistItem::class.java))
+            val playlistDelegate = gson.getDelegateAdapter(this, TypeToken.get(PlaylistItem::class.java))
 
-        override fun deserialize(json: JsonElement, typeOfT: Type, context: JsonDeserializationContext): YTItem? {
-            if (!json.isJsonObject) return null
-            val obj: JsonObject = json.asJsonObject
-            return when (obj.get("_yt_type")?.asString) {
-                "song" -> context.deserialize(obj, SongItem::class.java)
-                "album" -> context.deserialize(obj, AlbumItem::class.java)
-                "artist" -> context.deserialize(obj, ArtistItem::class.java)
-                "playlist" -> context.deserialize(obj, PlaylistItem::class.java)
-                else -> null
-            }
+            return object : TypeAdapter<YTItem>() {
+                override fun write(out: JsonWriter, value: YTItem?) {
+                    if (value == null) {
+                        out.nullValue()
+                        return
+                    }
+                    val obj = when (value) {
+                        is SongItem -> songDelegate.toJsonTree(value).asJsonObject.apply { addProperty("_yt_type", "song") }
+                        is AlbumItem -> albumDelegate.toJsonTree(value).asJsonObject.apply { addProperty("_yt_type", "album") }
+                        is ArtistItem -> artistDelegate.toJsonTree(value).asJsonObject.apply { addProperty("_yt_type", "artist") }
+                        is PlaylistItem -> playlistDelegate.toJsonTree(value).asJsonObject.apply { addProperty("_yt_type", "playlist") }
+                    }
+                    elementAdapter.write(out, obj)
+                }
+
+                override fun read(reader: JsonReader): YTItem? {
+                    val elem = elementAdapter.read(reader)
+                    if (!elem.isJsonObject) return null
+                    val obj = elem.asJsonObject
+                    val typeTag = obj.get("_yt_type")?.takeIf { it.isJsonPrimitive }?.asString ?: return null
+                    return when (typeTag) {
+                        "song" -> songDelegate.fromJsonTree(obj)
+                        "album" -> albumDelegate.fromJsonTree(obj)
+                        "artist" -> artistDelegate.fromJsonTree(obj)
+                        "playlist" -> playlistDelegate.fromJsonTree(obj)
+                        else -> null
+                    }
+                }
+            } as TypeAdapter<T>
         }
     }
 }

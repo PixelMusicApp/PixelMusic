@@ -126,6 +126,9 @@ class DualPlayerEngine @Inject constructor(
     private var transitionJob: Job? = null
     private var bufferingFallbackJob: Job? = null
     private var transitionRunning = false
+    @Volatile
+    var activeTransitionTargetIndex: Int = C.INDEX_UNSET
+        private set
     private var preResolutionJob: Job? = null
     private var queueSnapshot: List<MediaItem> = emptyList()
     private var activeWindowStartIndex = 0
@@ -1668,6 +1671,24 @@ class DualPlayerEngine @Inject constructor(
         )
     }
 
+    fun getStepIndexFrom(fromIndex: Int, repeatMode: Int, previous: Boolean): Int {
+        val snapshot = ensureQueueSnapshot()
+        if (snapshot.isEmpty() || fromIndex == C.INDEX_UNSET) return C.INDEX_UNSET
+        return if (previous) {
+            when {
+                fromIndex - 1 >= 0 -> fromIndex - 1
+                repeatMode == Player.REPEAT_MODE_ALL -> snapshot.size - 1
+                else -> 0
+            }
+        } else {
+            when {
+                fromIndex + 1 < snapshot.size -> fromIndex + 1
+                repeatMode == Player.REPEAT_MODE_ALL -> 0
+                else -> C.INDEX_UNSET
+            }
+        }
+    }
+
     fun setHiFiMode(enabled: Boolean) {
         if (hiFiModeEnabled == enabled) return
         if (enabled && !HiFiCapabilityChecker.isSupported()) {
@@ -1990,6 +2011,7 @@ private val inFlightResolutions = java.util.concurrent.ConcurrentHashMap<String,
         val wasTransitionRunning = transitionRunning
         transitionJob?.cancel()
         transitionRunning = false
+        activeTransitionTargetIndex = C.INDEX_UNSET
         resetPreparedWindowState()
         playerB?.let { aux ->
             if (aux.mediaItemCount > 0) {
@@ -2016,6 +2038,7 @@ private val inFlightResolutions = java.util.concurrent.ConcurrentHashMap<String,
     ) {
         transitionJob?.cancel()
         transitionRunning = true
+        activeTransitionTargetIndex = fallbackTargetIndex
         transitionJob = scope.launch {
             try {
                 performOverlapTransition(settings, fallbackTargetIndex)
@@ -2035,6 +2058,7 @@ private val inFlightResolutions = java.util.concurrent.ConcurrentHashMap<String,
                 }
             } finally {
                 transitionRunning = false
+                activeTransitionTargetIndex = C.INDEX_UNSET
                 onTransitionFinishedListeners.forEach { it() }
             }
         }

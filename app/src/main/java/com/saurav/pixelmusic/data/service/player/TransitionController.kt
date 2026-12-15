@@ -80,6 +80,7 @@ class TransitionController @Inject constructor(
     private var crossfadeDurationMs = 4000
     private var activeCrossmixMode: CrossmixMode = DefaultTransitionMode
     private var manualSkipInProgress = false
+    private var pendingManualTargetIndex: Int = C.INDEX_UNSET
     private var transportFadeEnabled = false
     private var skipBlendEnabled = false
     private var skipBlendAhead = 1
@@ -263,7 +264,36 @@ class TransitionController @Inject constructor(
         return true
     }
 
+    private fun interruptAndStepActiveTransition(previous: Boolean): Boolean {
+        if (!manualSkipInProgress && !engine.isTransitionRunning()) return false
+        val inFlightIndex = if (pendingManualTargetIndex != C.INDEX_UNSET) {
+            pendingManualTargetIndex
+        } else {
+            engine.activeTransitionTargetIndex
+        }
+        transportTransitions.cancel()
+        transitionSchedulerJob?.cancel()
+        manualSkipInProgress = false
+        pendingManualTargetIndex = C.INDEX_UNSET
+        engine.cancelNext()
+
+        if (inFlightIndex != C.INDEX_UNSET) {
+            val repeatMode = engine.masterPlayer.repeatMode
+            val steppedIndex = engine.getStepIndexFrom(inFlightIndex, repeatMode, previous)
+            if (steppedIndex != C.INDEX_UNSET) {
+                engine.seekMasterToAbsoluteIndex(steppedIndex)
+            } else {
+                engine.seekMasterToAbsoluteIndex(inFlightIndex)
+            }
+            return true
+        }
+        return false
+    }
+
     fun skipToNext(): Boolean {
+        if (interruptAndStepActiveTransition(previous = false)) {
+            return true
+        }
         if (skipBlendEnabled && triggerManualSkipBlend(previous = false)) {
             return true
         }
@@ -278,6 +308,9 @@ class TransitionController @Inject constructor(
     }
 
     fun skipToPrevious(): Boolean {
+        if (interruptAndStepActiveTransition(previous = true)) {
+            return true
+        }
         if (skipBlendEnabled && triggerManualSkipBlend(previous = true)) {
             return true
         }
@@ -293,15 +326,11 @@ class TransitionController @Inject constructor(
 
     private fun triggerManualSkipBlend(previous: Boolean): Boolean {
         if (!skipBlendEnabled) return false
+        if (interruptAndStepActiveTransition(previous)) {
+            return true
+        }
         val player = engine.masterPlayer
         if (!player.isPlaying || player.playbackState != Player.STATE_READY) return false
-
-        if (manualSkipInProgress || engine.isTransitionRunning()) {
-            transitionSchedulerJob?.cancel()
-            manualSkipInProgress = false
-            engine.cancelNext()
-            return false
-        }
 
         val currentMediaItem = player.currentMediaItem ?: return false
         val repeatMode = player.repeatMode
@@ -322,6 +351,7 @@ class TransitionController @Inject constructor(
         transportTransitions.cancel()
         transitionSchedulerJob?.cancel()
         manualSkipInProgress = true
+        pendingManualTargetIndex = target.absoluteIndex
         engine.setPauseAtEndOfMediaItems(shouldPause = false)
 
         transitionSchedulerJob = scope.launch {
@@ -374,6 +404,7 @@ class TransitionController @Inject constructor(
                 )
             } finally {
                 manualSkipInProgress = false
+                pendingManualTargetIndex = C.INDEX_UNSET
             }
         }
     }
@@ -383,6 +414,7 @@ class TransitionController @Inject constructor(
         // from the previous job doesn't cause an unexpected pause.
         transitionSchedulerJob?.cancel()
         manualSkipInProgress = false
+        pendingManualTargetIndex = C.INDEX_UNSET
         engine.setPauseAtEndOfMediaItems(shouldPause = false)
 
         transitionSchedulerJob = scope.launch {
