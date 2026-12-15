@@ -456,6 +456,29 @@
     <string name="lastfm_logged_in_as">Logged in as %1$s</string>
     <string name="lastfm_login_dialog_title">Link Last.fm Account</string>
     <string name="lastfm_login_dialog_desc">Enter your Last.fm account credentials to authorize scrobbling.</string>
+    <string name="lastfm_sync_likes">Sync Likes</string>
+    <string name="lastfm_sync_likes_desc">Automatically love or unlove tracks on Last.fm when you favorite them</string>
+
+    <!-- Libre.fm Integration -->
+    <string name="librefm_integration">Libre.fm Integration</string>
+    <string name="librefm_integration_desc">Configure Libre.fm scrobbling, now playing updates, and liked tracks sync</string>
+    <string name="librefm_enable_scrobbling_desc">Scrobble played songs to your Libre.fm profile</string>
+    <string name="librefm_now_playing_desc">Update your Libre.fm status with the current track</string>
+    <string name="librefm_sync_likes_desc">Automatically love or unlove tracks on Libre.fm when you favorite them</string>
+    <string name="librefm_login_dialog_title">Link Libre.fm Account</string>
+    <string name="librefm_login_dialog_desc">Sign in with your Libre.fm username and password to authorize scrobbling.</string>
+
+    <!-- ListenBrainz Integration -->
+    <string name="listenbrainz_integration">ListenBrainz Integration</string>
+    <string name="listenbrainz_integration_desc">Configure ListenBrainz listens, playing now updates, and love feedback sync</string>
+    <string name="listenbrainz_enable_scrobbling">Enable Listens</string>
+    <string name="listenbrainz_enable_scrobbling_desc">Submit played songs to your ListenBrainz profile</string>
+    <string name="listenbrainz_now_playing">Update Playing Now</string>
+    <string name="listenbrainz_now_playing_desc">Show the currently playing track on your ListenBrainz profile</string>
+    <string name="listenbrainz_sync_likes_desc">Automatically send love/unlove feedback to ListenBrainz when you favorite tracks</string>
+    <string name="listenbrainz_login_dialog_title">Connect ListenBrainz</string>
+    <string name="listenbrainz_token_label">User Token</string>
+    <string name="listenbrainz_server_url_label">Server URL (optional)</string>
 
     <!-- Music Live Wallpaper (Developer / Experimental) -->
     <string name="music_live_wallpaper_title">Music Live Wallpaper</string>

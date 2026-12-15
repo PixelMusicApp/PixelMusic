@@ -96,6 +96,18 @@ enum class SettingsCategory(
         titleRes = R.string.lastfm_integration,
         subtitleRes = R.string.lastfm_integration_desc,
         iconRes = R.drawable.rounded_music_note_24
+    ),
+    LIBREFM(
+        id = "librefm",
+        titleRes = R.string.librefm_integration,
+        subtitleRes = R.string.librefm_integration_desc,
+        iconRes = R.drawable.rounded_music_note_24
+    ),
+    LISTENBRAINZ(
+        id = "listenbrainz",
+        titleRes = R.string.listenbrainz_integration,
+        subtitleRes = R.string.listenbrainz_integration_desc,
+        iconRes = R.drawable.rounded_music_note_24
     );
 
     companion object {

@@ -301,6 +301,8 @@ fun SettingsScreen(
                         it != SettingsCategory.ABOUT &&
                         it != SettingsCategory.DEVICE_CAPABILITIES &&
                         it != SettingsCategory.LASTFM &&
+                        it != SettingsCategory.LIBREFM &&
+                        it != SettingsCategory.LISTENBRAINZ &&
                         it != SettingsCategory.CONTENT &&
                         it != SettingsCategory.SOURCES &&
                         (!com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION || it != SettingsCategory.PIXEL_JAM)
@@ -696,6 +698,8 @@ private fun getCategoryColors(category: SettingsCategory, isDark: Boolean): Pair
             SettingsCategory.SOURCES -> Color(0xFF004F58) to Color(0xFF97F0FF)
             SettingsCategory.ABOUT -> Color(0xFF3F474D) to Color(0xFFDEE3EB) 
             SettingsCategory.LASTFM -> Color(0xFF6E1B1B) to Color(0xFFFFDAD9)
+            SettingsCategory.LIBREFM -> Color(0xFF6B3500) to Color(0xFFFFDCC2)
+            SettingsCategory.LISTENBRAINZ -> Color(0xFF353070) to Color(0xFFE3DFFF)
         }
     } else {
         when (category) {
@@ -713,6 +717,8 @@ private fun getCategoryColors(category: SettingsCategory, isDark: Boolean): Pair
             SettingsCategory.SOURCES -> Color(0xFF97F0FF) to Color(0xFF00363D)
             SettingsCategory.ABOUT -> Color(0xFFEFF1F7) to Color(0xFF44474F)
             SettingsCategory.LASTFM -> Color(0xFFFFDAD9) to Color(0xFF6E1B1B)
+            SettingsCategory.LIBREFM -> Color(0xFFFFDCC2) to Color(0xFF6B3500)
+            SettingsCategory.LISTENBRAINZ -> Color(0xFFE3DFFF) to Color(0xFF353070)
         }
     }
 }
