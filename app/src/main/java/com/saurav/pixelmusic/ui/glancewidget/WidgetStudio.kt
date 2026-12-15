@@ -47,13 +47,45 @@ object WidgetStudioStore {
             .apply()
     }
 
+    /** Saves config to both the new-widget draft and every currently placed ExpressiveWidget. */
+    fun saveAll(context: Context, config: WidgetStudioConfig) {
+        val editor = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+        val suffixes = listOf("") + widgetIds(context).map { "_$it" }
+        suffixes.forEach { s ->
+            editor
+                .putString("layout$s", config.layout)
+                .putString("shape$s", config.shape)
+                .putString("palette$s", config.palette)
+                .putString("base$s", config.base)
+                .putBoolean("lyrics$s", config.showLyrics)
+                .putBoolean("transparent$s", config.transparent)
+        }
+        editor.apply()
+    }
+
+    /** Cleans up stored per-widget overrides when a widget is removed from the home screen. */
+    fun delete(context: Context, id: Int) {
+        val s = "_$id"
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .remove("layout$s")
+            .remove("shape$s")
+            .remove("palette$s")
+            .remove("base$s")
+            .remove("lyrics$s")
+            .remove("transparent$s")
+            .apply()
+    }
+
     /** Pushes the saved choices to every placed widget. */
     suspend fun apply(context: Context) {
         val manager = GlanceAppWidgetManager(context)
         manager.getGlanceIds(ExpressiveWidget::class.java).forEach { id ->
-            val config = load(context, manager.getAppWidgetId(id))
-            updateAppWidgetState(context, PlayerInfoStateDefinition, id) { it.copy(studio = config) }
-            ExpressiveWidget().update(context, id)
+            runCatching {
+                val appWidgetId = manager.getAppWidgetId(id)
+                val config = load(context, appWidgetId)
+                updateAppWidgetState(context, PlayerInfoStateDefinition, id) { it.copy(studio = config) }
+                ExpressiveWidget().update(context, id)
+            }
         }
     }
 }
@@ -72,6 +104,8 @@ data class StudioPalette(
             "VIOLET" -> StudioPalette(0xFF4F378B, 0xFFFFFFFF, 0xFFF7F2FA, 0xFF1D1B20, 0xFFEADDFF, 0xFF21005D)
             "GREEN" -> StudioPalette(0xFF205023, 0xFFFFFFFF, 0xFFF2F8EC, 0xFF072100, 0xFFCDE8C4, 0xFF072100)
             "CORAL" -> StudioPalette(0xFF8C2F1B, 0xFFFFFFFF, 0xFFFFF4F1, 0xFF3B0900, 0xFFFFDAD2, 0xFF3B0900)
+            "OCEAN" -> StudioPalette(0xFF0E4A6F, 0xFFFFFFFF, 0xFFEAF6FF, 0xFF002033, 0xFFCDE5FF, 0xFF001D32)
+            "AMBER" -> StudioPalette(0xFF6E4700, 0xFFFFFFFF, 0xFFFFF3DC, 0xFF281800, 0xFFFFDDB0, 0xFF281800)
             "BLACK" -> StudioPalette(0xFF000000, 0xFFFFFFFF, 0xFFD0BCFF, 0xFF21005D, 0xFF211F26, 0xFFD0BCFF)
             else -> null
         }

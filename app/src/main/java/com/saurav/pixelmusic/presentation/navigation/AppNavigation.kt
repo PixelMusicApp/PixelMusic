@@ -483,6 +483,7 @@ fun AppNavigation(
             ) {
                 ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
                     com.saurav.pixelmusic.presentation.screens.WidgetStudioScreen(
+                        playerViewModel = playerViewModel,
                         onBackClick = { navController.popBackStack() }
                     )
                 }
