@@ -183,11 +183,17 @@ fun AnimatedPlaybackControls(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            fun weightFor(button: PlaybackButtonType): Float = when (lastClicked) {
-                button -> expansionWeight
-                null -> baseWeight
-                else -> compressionWeight
-            }
+            val animationsRemoved = com.saurav.pixelmusic.utils.AppAnimationManager.isAnimationsRemoved
+            fun weightFor(button: PlaybackButtonType): Float =
+                if (animationsRemoved) {
+                    baseWeight
+                } else {
+                    when (lastClicked) {
+                        button -> expansionWeight
+                        null -> baseWeight
+                        else -> compressionWeight
+                    }
+                }
 
             val prevWeight by animateFloatAsState(
                 targetValue = weightFor(PlaybackButtonType.PREVIOUS),
@@ -256,31 +262,38 @@ fun AnimatedPlaybackControls(
                             ry = (targetVisualR / sy).coerceIn(0f, size.height * 0.5f)
                         } else if (morphTracker != null && expansionFractionProvider != null) {
                             val s = morphTracker.evaluate(expansionFractionProvider())
-                            val cw = rootCoordsHolder?.widthPx?.takeIf { it > 0f }
-                                ?: containerWidthPxProvider().takeIf { it > 0f }
-                                ?: (size.width * 3f)
-                            val miniNextLeftPx = (cw - miniEndPadPx - miniBtnSizePx).coerceAtLeast(0f)
-                            val miniPlayLeftPx = (miniNextLeftPx - miniGapPx - miniBtnSizePx).coerceAtLeast(0f)
-                            val miniPrevLeftPx = (miniPlayLeftPx - miniGapPx - miniBtnSizePx).coerceAtLeast(0f)
-                            val destX = prevBounds.offset.x
-                            val destY = prevBounds.offset.y
-                            val exactW = exactSlotWidth(prevWeight, size.width)
-                            val exactX = exactSlotLeft(0, destX)
-                            val curW = androidx.compose.ui.util.lerp(miniBtnSizePx, exactW, s.sizeT)
-                            val curH = androidx.compose.ui.util.lerp(miniBtnSizePx, size.height, s.sizeT)
-                            val sx = if (size.width > 0f) (curW / size.width).coerceAtLeast(0.01f) else 1f
-                            val sy = if (size.height > 0f) (curH / size.height).coerceAtLeast(0.01f) else 1f
-                            transformOrigin = TransformOrigin(0f, 0f)
-                            scaleX = sx
-                            scaleY = sy
-                            val targetX = androidx.compose.ui.util.lerp(miniPrevLeftPx, exactX, s.posT)
-                            val targetY = androidx.compose.ui.util.lerp(miniBtnTopPx, destY, s.posT)
-                            translationX = targetX - destX
-                            translationY = targetY - destY
-                            val miniCornerPx = 18.dp.toPx().coerceAtMost(miniBtnSizePx * 0.5f)
-                            val targetVisualR = androidx.compose.ui.util.lerp(miniCornerPx, fullCornerPx, s.sizeT)
-                            rx = (targetVisualR / sx).coerceIn(0f, size.width * 0.5f)
-                            ry = (targetVisualR / sy).coerceIn(0f, size.height * 0.5f)
+                            if (s.posT < 0.999f || s.sizeT < 0.999f) {
+                                val cw = rootCoordsHolder?.widthPx?.takeIf { it > 0f }
+                                    ?: containerWidthPxProvider().takeIf { it > 0f }
+                                    ?: (size.width * 3f)
+                                val miniNextLeftPx = (cw - miniEndPadPx - miniBtnSizePx).coerceAtLeast(0f)
+                                val miniPlayLeftPx = (miniNextLeftPx - miniGapPx - miniBtnSizePx).coerceAtLeast(0f)
+                                val miniPrevLeftPx = (miniPlayLeftPx - miniGapPx - miniBtnSizePx).coerceAtLeast(0f)
+                                val destX = prevBounds.offset.x
+                                val destY = prevBounds.offset.y
+                                val exactW = exactSlotWidth(prevWeight, size.width)
+                                val exactX = exactSlotLeft(0, destX)
+                                val curW = androidx.compose.ui.util.lerp(miniBtnSizePx, exactW, s.sizeT)
+                                val curH = androidx.compose.ui.util.lerp(miniBtnSizePx, size.height, s.sizeT)
+                                val sx = if (size.width > 0f) (curW / size.width).coerceAtLeast(0.01f) else 1f
+                                val sy = if (size.height > 0f) (curH / size.height).coerceAtLeast(0.01f) else 1f
+                                transformOrigin = TransformOrigin(0f, 0f)
+                                scaleX = sx
+                                scaleY = sy
+                                val targetX = androidx.compose.ui.util.lerp(miniPrevLeftPx, exactX, s.posT)
+                                val targetY = androidx.compose.ui.util.lerp(miniBtnTopPx, destY, s.posT)
+                                translationX = targetX - destX
+                                translationY = targetY - destY
+                                val miniCornerPx = 18.dp.toPx().coerceAtMost(miniBtnSizePx * 0.5f)
+                                val targetVisualR = androidx.compose.ui.util.lerp(miniCornerPx, fullCornerPx, s.sizeT)
+                                rx = (targetVisualR / sx).coerceIn(0f, size.width * 0.5f)
+                                ry = (targetVisualR / sy).coerceIn(0f, size.height * 0.5f)
+                            } else {
+                                scaleX = 1f
+                                scaleY = 1f
+                                translationX = 0f
+                                translationY = 0f
+                            }
                         }
                         clip = true
                         shape = DynamicTransportButtonShape(rxPx = rx, ryPx = ry)
@@ -322,13 +335,18 @@ fun AnimatedPlaybackControls(
                             scaleY = if (parentScaleY > 0.001f) 1f / parentScaleY else 1f
                         } else if (morphTracker != null && expansionFractionProvider != null && bw > 0f && bh > 0f) {
                             val s = morphTracker.evaluate(expansionFractionProvider())
-                            val exactW = exactSlotWidth(prevWeight, bw)
-                            val parentScaleX = androidx.compose.ui.util.lerp(miniBtnSizePx, exactW, s.sizeT) / bw
-                            val parentScaleY = androidx.compose.ui.util.lerp(miniBtnSizePx, bh, s.sizeT) / bh
-                            val fullIconPx = iconSize.toPx().coerceAtLeast(1f)
-                            val desiredScale = androidx.compose.ui.util.lerp(miniIconSizePx / fullIconPx, 1f, s.sizeT)
-                            scaleX = if (parentScaleX > 0.001f) desiredScale / parentScaleX else 1f
-                            scaleY = if (parentScaleY > 0.001f) desiredScale / parentScaleY else 1f
+                            if (s.sizeT < 0.999f) {
+                                val exactW = exactSlotWidth(prevWeight, bw)
+                                val parentScaleX = androidx.compose.ui.util.lerp(miniBtnSizePx, exactW, s.sizeT) / bw
+                                val parentScaleY = androidx.compose.ui.util.lerp(miniBtnSizePx, bh, s.sizeT) / bh
+                                val fullIconPx = iconSize.toPx().coerceAtLeast(1f)
+                                val desiredScale = androidx.compose.ui.util.lerp(miniIconSizePx / fullIconPx, 1f, s.sizeT)
+                                scaleX = if (parentScaleX > 0.001f) desiredScale / parentScaleX else 1f
+                                scaleY = if (parentScaleY > 0.001f) desiredScale / parentScaleY else 1f
+                            } else {
+                                scaleX = 1f
+                                scaleY = 1f
+                            }
                         }
                     }
                 )
@@ -372,30 +390,37 @@ fun AnimatedPlaybackControls(
                             ry = (targetVisualR / sy).coerceIn(0f, size.height * 0.5f)
                         } else if (morphTracker != null && expansionFractionProvider != null) {
                             val s = morphTracker.evaluate(expansionFractionProvider())
-                            val cw = rootCoordsHolder?.widthPx?.takeIf { it > 0f }
-                                ?: containerWidthPxProvider().takeIf { it > 0f }
-                                ?: (size.width * 3f)
-                            val miniNextLeftPx = (cw - miniEndPadPx - miniBtnSizePx).coerceAtLeast(0f)
-                            val miniPlayLeftPx = (miniNextLeftPx - miniGapPx - miniBtnSizePx).coerceAtLeast(0f)
-                            val destX = playBounds.offset.x
-                            val destY = playBounds.offset.y
-                            val exactW = exactSlotWidth(playWeight, size.width)
-                            val exactX = exactSlotLeft(1, destX)
-                            val curW = androidx.compose.ui.util.lerp(miniBtnSizePx, exactW, s.sizeT)
-                            val curH = androidx.compose.ui.util.lerp(miniBtnSizePx, size.height, s.sizeT)
-                            val sx = if (size.width > 0f) (curW / size.width).coerceAtLeast(0.01f) else 1f
-                            val sy = if (size.height > 0f) (curH / size.height).coerceAtLeast(0.01f) else 1f
-                            transformOrigin = TransformOrigin(0f, 0f)
-                            scaleX = sx
-                            scaleY = sy
-                            val targetX = androidx.compose.ui.util.lerp(miniPlayLeftPx, exactX, s.posT)
-                            val targetY = androidx.compose.ui.util.lerp(miniBtnTopPx, destY, s.posT)
-                            translationX = targetX - destX
-                            translationY = targetY - destY
-                            val miniCornerPx = miniPlayCornerDp.toPx().coerceAtMost(miniBtnSizePx * 0.5f)
-                            val targetVisualR = androidx.compose.ui.util.lerp(miniCornerPx, fullCornerPx, s.sizeT)
-                            rx = (targetVisualR / sx).coerceIn(0f, size.width * 0.5f)
-                            ry = (targetVisualR / sy).coerceIn(0f, size.height * 0.5f)
+                            if (s.posT < 0.999f || s.sizeT < 0.999f) {
+                                val cw = rootCoordsHolder?.widthPx?.takeIf { it > 0f }
+                                    ?: containerWidthPxProvider().takeIf { it > 0f }
+                                    ?: (size.width * 3f)
+                                val miniNextLeftPx = (cw - miniEndPadPx - miniBtnSizePx).coerceAtLeast(0f)
+                                val miniPlayLeftPx = (miniNextLeftPx - miniGapPx - miniBtnSizePx).coerceAtLeast(0f)
+                                val destX = playBounds.offset.x
+                                val destY = playBounds.offset.y
+                                val exactW = exactSlotWidth(playWeight, size.width)
+                                val exactX = exactSlotLeft(1, destX)
+                                val curW = androidx.compose.ui.util.lerp(miniBtnSizePx, exactW, s.sizeT)
+                                val curH = androidx.compose.ui.util.lerp(miniBtnSizePx, size.height, s.sizeT)
+                                val sx = if (size.width > 0f) (curW / size.width).coerceAtLeast(0.01f) else 1f
+                                val sy = if (size.height > 0f) (curH / size.height).coerceAtLeast(0.01f) else 1f
+                                transformOrigin = TransformOrigin(0f, 0f)
+                                scaleX = sx
+                                scaleY = sy
+                                val targetX = androidx.compose.ui.util.lerp(miniPlayLeftPx, exactX, s.posT)
+                                val targetY = androidx.compose.ui.util.lerp(miniBtnTopPx, destY, s.posT)
+                                translationX = targetX - destX
+                                translationY = targetY - destY
+                                val miniCornerPx = miniPlayCornerDp.toPx().coerceAtMost(miniBtnSizePx * 0.5f)
+                                val targetVisualR = androidx.compose.ui.util.lerp(miniCornerPx, fullCornerPx, s.sizeT)
+                                rx = (targetVisualR / sx).coerceIn(0f, size.width * 0.5f)
+                                ry = (targetVisualR / sy).coerceIn(0f, size.height * 0.5f)
+                            } else {
+                                scaleX = 1f
+                                scaleY = 1f
+                                translationX = 0f
+                                translationY = 0f
+                            }
                         }
                         clip = true
                         shape = DynamicTransportButtonShape(rxPx = rx, ryPx = ry)
@@ -437,13 +462,18 @@ fun AnimatedPlaybackControls(
                             scaleY = if (parentScaleY > 0.001f) 1f / parentScaleY else 1f
                         } else if (morphTracker != null && expansionFractionProvider != null && bw > 0f && bh > 0f) {
                             val s = morphTracker.evaluate(expansionFractionProvider())
-                            val exactW = exactSlotWidth(playWeight, bw)
-                            val parentScaleX = androidx.compose.ui.util.lerp(miniBtnSizePx, exactW, s.sizeT) / bw
-                            val parentScaleY = androidx.compose.ui.util.lerp(miniBtnSizePx, bh, s.sizeT) / bh
-                            val fullIconPx = playPauseIconSize.toPx().coerceAtLeast(1f)
-                            val desiredScale = androidx.compose.ui.util.lerp(miniIconSizePx / fullIconPx, 1f, s.sizeT)
-                            scaleX = if (parentScaleX > 0.001f) desiredScale / parentScaleX else 1f
-                            scaleY = if (parentScaleY > 0.001f) desiredScale / parentScaleY else 1f
+                            if (s.sizeT < 0.999f) {
+                                val exactW = exactSlotWidth(playWeight, bw)
+                                val parentScaleX = androidx.compose.ui.util.lerp(miniBtnSizePx, exactW, s.sizeT) / bw
+                                val parentScaleY = androidx.compose.ui.util.lerp(miniBtnSizePx, bh, s.sizeT) / bh
+                                val fullIconPx = playPauseIconSize.toPx().coerceAtLeast(1f)
+                                val desiredScale = androidx.compose.ui.util.lerp(miniIconSizePx / fullIconPx, 1f, s.sizeT)
+                                scaleX = if (parentScaleX > 0.001f) desiredScale / parentScaleX else 1f
+                                scaleY = if (parentScaleY > 0.001f) desiredScale / parentScaleY else 1f
+                            } else {
+                                scaleX = 1f
+                                scaleY = 1f
+                            }
                         }
                     }
                 ) {
@@ -491,29 +521,36 @@ fun AnimatedPlaybackControls(
                             ry = (targetVisualR / sy).coerceIn(0f, size.height * 0.5f)
                         } else if (morphTracker != null && expansionFractionProvider != null) {
                             val s = morphTracker.evaluate(expansionFractionProvider())
-                            val cw = rootCoordsHolder?.widthPx?.takeIf { it > 0f }
-                                ?: containerWidthPxProvider().takeIf { it > 0f }
-                                ?: (size.width * 3f)
-                            val miniNextLeftPx = (cw - miniEndPadPx - miniBtnSizePx).coerceAtLeast(0f)
-                            val destX = nextBounds.offset.x
-                            val destY = nextBounds.offset.y
-                            val exactW = exactSlotWidth(nextWeight, size.width)
-                            val exactX = exactSlotLeft(2, destX)
-                            val curW = androidx.compose.ui.util.lerp(miniBtnSizePx, exactW, s.sizeT)
-                            val curH = androidx.compose.ui.util.lerp(miniBtnSizePx, size.height, s.sizeT)
-                            val sx = if (size.width > 0f) (curW / size.width).coerceAtLeast(0.01f) else 1f
-                            val sy = if (size.height > 0f) (curH / size.height).coerceAtLeast(0.01f) else 1f
-                            transformOrigin = TransformOrigin(0f, 0f)
-                            scaleX = sx
-                            scaleY = sy
-                            val targetX = androidx.compose.ui.util.lerp(miniNextLeftPx, exactX, s.posT)
-                            val targetY = androidx.compose.ui.util.lerp(miniBtnTopPx, destY, s.posT)
-                            translationX = targetX - destX
-                            translationY = targetY - destY
-                            val miniCornerPx = 18.dp.toPx().coerceAtMost(miniBtnSizePx * 0.5f)
-                            val targetVisualR = androidx.compose.ui.util.lerp(miniCornerPx, fullCornerPx, s.sizeT)
-                            rx = (targetVisualR / sx).coerceIn(0f, size.width * 0.5f)
-                            ry = (targetVisualR / sy).coerceIn(0f, size.height * 0.5f)
+                            if (s.posT < 0.999f || s.sizeT < 0.999f) {
+                                val cw = rootCoordsHolder?.widthPx?.takeIf { it > 0f }
+                                    ?: containerWidthPxProvider().takeIf { it > 0f }
+                                    ?: (size.width * 3f)
+                                val miniNextLeftPx = (cw - miniEndPadPx - miniBtnSizePx).coerceAtLeast(0f)
+                                val destX = nextBounds.offset.x
+                                val destY = nextBounds.offset.y
+                                val exactW = exactSlotWidth(nextWeight, size.width)
+                                val exactX = exactSlotLeft(2, destX)
+                                val curW = androidx.compose.ui.util.lerp(miniBtnSizePx, exactW, s.sizeT)
+                                val curH = androidx.compose.ui.util.lerp(miniBtnSizePx, size.height, s.sizeT)
+                                val sx = if (size.width > 0f) (curW / size.width).coerceAtLeast(0.01f) else 1f
+                                val sy = if (size.height > 0f) (curH / size.height).coerceAtLeast(0.01f) else 1f
+                                transformOrigin = TransformOrigin(0f, 0f)
+                                scaleX = sx
+                                scaleY = sy
+                                val targetX = androidx.compose.ui.util.lerp(miniNextLeftPx, exactX, s.posT)
+                                val targetY = androidx.compose.ui.util.lerp(miniBtnTopPx, destY, s.posT)
+                                translationX = targetX - destX
+                                translationY = targetY - destY
+                                val miniCornerPx = 18.dp.toPx().coerceAtMost(miniBtnSizePx * 0.5f)
+                                val targetVisualR = androidx.compose.ui.util.lerp(miniCornerPx, fullCornerPx, s.sizeT)
+                                rx = (targetVisualR / sx).coerceIn(0f, size.width * 0.5f)
+                                ry = (targetVisualR / sy).coerceIn(0f, size.height * 0.5f)
+                            } else {
+                                scaleX = 1f
+                                scaleY = 1f
+                                translationX = 0f
+                                translationY = 0f
+                            }
                         }
                         clip = true
                         shape = DynamicTransportButtonShape(rxPx = rx, ryPx = ry)
@@ -555,13 +592,18 @@ fun AnimatedPlaybackControls(
                             scaleY = if (parentScaleY > 0.001f) 1f / parentScaleY else 1f
                         } else if (morphTracker != null && expansionFractionProvider != null && bw > 0f && bh > 0f) {
                             val s = morphTracker.evaluate(expansionFractionProvider())
-                            val exactW = exactSlotWidth(nextWeight, bw)
-                            val parentScaleX = androidx.compose.ui.util.lerp(miniBtnSizePx, exactW, s.sizeT) / bw
-                            val parentScaleY = androidx.compose.ui.util.lerp(miniBtnSizePx, bh, s.sizeT) / bh
-                            val fullIconPx = iconSize.toPx().coerceAtLeast(1f)
-                            val desiredScale = androidx.compose.ui.util.lerp(miniIconSizePx / fullIconPx, 1f, s.sizeT)
-                            scaleX = if (parentScaleX > 0.001f) desiredScale / parentScaleX else 1f
-                            scaleY = if (parentScaleY > 0.001f) desiredScale / parentScaleY else 1f
+                            if (s.sizeT < 0.999f) {
+                                val exactW = exactSlotWidth(nextWeight, bw)
+                                val parentScaleX = androidx.compose.ui.util.lerp(miniBtnSizePx, exactW, s.sizeT) / bw
+                                val parentScaleY = androidx.compose.ui.util.lerp(miniBtnSizePx, bh, s.sizeT) / bh
+                                val fullIconPx = iconSize.toPx().coerceAtLeast(1f)
+                                val desiredScale = androidx.compose.ui.util.lerp(miniIconSizePx / fullIconPx, 1f, s.sizeT)
+                                scaleX = if (parentScaleX > 0.001f) desiredScale / parentScaleX else 1f
+                                scaleY = if (parentScaleY > 0.001f) desiredScale / parentScaleY else 1f
+                            } else {
+                                scaleX = 1f
+                                scaleY = 1f
+                            }
                         }
                     }
                 )
