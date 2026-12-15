@@ -45,6 +45,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -85,8 +86,12 @@ import coil.transform.Transformation
 import com.saurav.pixelmusic.R
 import com.saurav.pixelmusic.data.model.Song
 import com.saurav.pixelmusic.data.remote.youtube.upgradeThumbnailUrlToHighQuality
+import com.saurav.pixelmusic.ui.liquidglass.LiquidPagerIndicator
+import com.saurav.pixelmusic.ui.liquidglass.LocalGlassEffectConfig
+import com.saurav.pixelmusic.ui.liquidglass.isGlassAllowed
 import com.saurav.pixelmusic.ui.theme.GoogleSansRounded
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.roundToInt
@@ -243,6 +248,8 @@ fun ExploreHeroCarousel(
         }
 
         // Compact page indicators + All History link
+        val indicatorScope = rememberCoroutineScope()
+        val useLiquidGlass = LocalGlassEffectConfig.current.globalEnabled && isGlassAllowed()
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -251,27 +258,49 @@ fun ExploreHeroCarousel(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val activeIndex = pagerState.currentPage.mod(songs.size)
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                repeat(songs.size) { idx ->
-                    val isCurrent = activeIndex == idx
-                    val width by animateDpAsState(
-                        targetValue = if (isCurrent) 24.dp else 7.dp,
-                        animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium),
-                        label = "heroDotWidth_$idx",
-                    )
-                    Box(
-                        modifier = Modifier
-                            .height(7.dp)
-                            .width(width)
-                            .clip(RoundedCornerShape(50))
-                            .background(
-                                if (isCurrent) colorScheme.primary
-                                else colorScheme.onSurfaceVariant.copy(alpha = 0.25f)
-                            )
-                    )
+            if (useLiquidGlass && songs.size > 1) {
+                LiquidPagerIndicator(
+                    pageCount = songs.size,
+                    currentPage = activeIndex,
+                    currentPageOffsetFraction = pagerState.currentPageOffsetFraction,
+                    isMoving = pagerState.isScrollInProgress,
+                    onPageSelected = { targetIdx ->
+                        val delta = targetIdx - activeIndex
+                        if (delta != 0) {
+                            indicatorScope.launch {
+                                pagerState.animateScrollToPage(
+                                    page = pagerState.currentPage + delta,
+                                    animationSpec = tween(HeroSlideMillis, easing = HeroSlideEasing),
+                                )
+                            }
+                        }
+                    },
+                    accentColor = colorScheme.primary,
+                    trackColor = colorScheme.onSurfaceVariant.copy(alpha = 0.25f),
+                )
+            } else {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    repeat(songs.size) { idx ->
+                        val isCurrent = activeIndex == idx
+                        val width by animateDpAsState(
+                            targetValue = if (isCurrent) 24.dp else 7.dp,
+                            animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium),
+                            label = "heroDotWidth_$idx",
+                        )
+                        Box(
+                            modifier = Modifier
+                                .height(7.dp)
+                                .width(width)
+                                .clip(RoundedCornerShape(50))
+                                .background(
+                                    if (isCurrent) colorScheme.primary
+                                    else colorScheme.onSurfaceVariant.copy(alpha = 0.25f)
+                                )
+                        )
+                    }
                 }
             }
 

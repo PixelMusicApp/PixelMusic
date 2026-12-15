@@ -99,6 +99,7 @@ import saurav.shru.pixelmusic.innertube.models.PlaylistItem
 import saurav.shru.pixelmusic.innertube.models.SongItem
 import saurav.shru.pixelmusic.innertube.models.YTItem
 
+@androidx.annotation.Keep
 data class MoodSectionData(
     val title: String,
     val items: List<YTItem>

@@ -1194,7 +1194,7 @@ data class ExploreCacheModel(
     val cacheVersion: Int = 0
 ) {
     companion object {
-        const val CURRENT_CACHE_VERSION = 2
+        const val CURRENT_CACHE_VERSION = 3
     }
 }
 

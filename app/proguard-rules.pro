@@ -168,6 +168,7 @@
 -keep class saurav.shru.pixelmusic.innertube.YouTube$* { *; }
 # Keep InnerTube and YouTube API models safe from R8 minification
 -keep class saurav.shru.pixelmusic.innertube.utils.** { *; }
+-keep class com.saurav.pixelmusic.presentation.screens.MoodSectionData { *; }
 -keep class com.saurav.pixelmusic.data.model.youtube.** { *; }
 
 # PixelMusic only uses NewPipeExtractor as a fallback for YouTube StreamInfo; let R8 strip

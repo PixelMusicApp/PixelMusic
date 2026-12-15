@@ -3,12 +3,12 @@ package com.saurav.pixelmusic.data.cache
 import android.content.Context
 import com.google.gson.Gson
 import com.google.gson.GsonBuilder
-import com.google.gson.JsonDeserializationContext
-import com.google.gson.JsonDeserializer
 import com.google.gson.JsonElement
-import com.google.gson.JsonParseException
-import com.google.gson.JsonSerializationContext
-import com.google.gson.JsonSerializer
+import com.google.gson.TypeAdapter
+import com.google.gson.TypeAdapterFactory
+import com.google.gson.reflect.TypeToken
+import com.google.gson.stream.JsonReader
+import com.google.gson.stream.JsonWriter
 import com.saurav.pixelmusic.presentation.viewmodel.DailyCachedMoodEntry
 import com.saurav.pixelmusic.presentation.viewmodel.DailyCachedTrendingEntry
 import com.saurav.pixelmusic.presentation.viewmodel.ExploreCacheModel
@@ -40,7 +40,7 @@ object ExploreScreenCache {
 
     private val gson: Gson by lazy {
         GsonBuilder()
-            .registerTypeAdapter(YTItem::class.java, ExploreYTItemTypeAdapter())
+            .registerTypeAdapterFactory(ExploreYTItemTypeAdapterFactory())
             .create()
     }
 
@@ -117,13 +117,22 @@ object ExploreScreenCache {
                 if (mainFile.exists()) {
                     val parsed = gson.fromJson(mainFile.readText(), ExploreCacheModel::class.java)
                     if (parsed != null && parsed.cacheVersion == ExploreCacheModel.CURRENT_CACHE_VERSION) {
-                        val safeSections = parsed.sections?.filterNotNull().orEmpty()
+                        val safeSections = parsed.sections
+                            ?.filterNotNull()
+                            ?.map { sec -> sec.copy(items = sec.items.filterIsInstance<YTItem>()) }
+                            ?.filter { it.items.isNotEmpty() }
+                            .orEmpty()
                         val safeAlbums = parsed.albums?.filterNotNull().orEmpty()
                         if (safeSections.isNotEmpty()) homePageSections = safeSections
                         if (safeAlbums.isNotEmpty()) newReleaseAlbums = safeAlbums
                         if (parsed.charts != null) {
-                            chartsPage = parsed.charts
-                            chartsCache["IN"] = parsed.charts
+                            val safeCharts = parsed.charts.copy(
+                                sections = parsed.charts.sections.map { sec ->
+                                    sec.copy(items = sec.items.filterIsInstance<YTItem>())
+                                }
+                            )
+                            chartsPage = safeCharts
+                            chartsCache["IN"] = safeCharts
                         }
                         if (parsed.continuation != null) {
                             homePageContinuation = parsed.continuation
@@ -231,30 +240,45 @@ object ExploreScreenCache {
         defaultTrend?.tracks?.take(10)?.forEach { add(it.artworkUrl) }
     }
 
-    private class ExploreYTItemTypeAdapter : JsonSerializer<YTItem>, JsonDeserializer<YTItem> {
-        override fun serialize(src: YTItem, typeOfSrc: Type, context: JsonSerializationContext): JsonElement {
-            val obj = context.serialize(src).asJsonObject
-            val typeName = when (src) {
-                is SongItem -> "SongItem"
-                is AlbumItem -> "AlbumItem"
-                is PlaylistItem -> "PlaylistItem"
-                is ArtistItem -> "ArtistItem"
-            }
-            obj.addProperty("type", typeName)
-            return obj
-        }
+    private class ExploreYTItemTypeAdapterFactory : TypeAdapterFactory {
+        @Suppress("UNCHECKED_CAST")
+        override fun <T> create(gson: Gson, type: TypeToken<T>): TypeAdapter<T>? {
+            if (type.rawType != YTItem::class.java) return null
+            val elementAdapter = gson.getAdapter(JsonElement::class.java)
+            val songDelegate = gson.getDelegateAdapter(this, TypeToken.get(SongItem::class.java))
+            val albumDelegate = gson.getDelegateAdapter(this, TypeToken.get(AlbumItem::class.java))
+            val playlistDelegate = gson.getDelegateAdapter(this, TypeToken.get(PlaylistItem::class.java))
+            val artistDelegate = gson.getDelegateAdapter(this, TypeToken.get(ArtistItem::class.java))
 
-        override fun deserialize(json: JsonElement, typeOfT: Type, context: JsonDeserializationContext): YTItem {
-            val obj = json.asJsonObject
-            val type = obj.get("type").asString
-            val clazz = when (type) {
-                "SongItem" -> SongItem::class.java
-                "AlbumItem" -> AlbumItem::class.java
-                "PlaylistItem" -> PlaylistItem::class.java
-                "ArtistItem" -> ArtistItem::class.java
-                else -> throw JsonParseException("Unknown type: $type")
-            }
-            return context.deserialize(obj, clazz)
+            return object : TypeAdapter<YTItem>() {
+                override fun write(out: JsonWriter, value: YTItem?) {
+                    if (value == null) {
+                        out.nullValue()
+                        return
+                    }
+                    val obj = when (value) {
+                        is SongItem -> songDelegate.toJsonTree(value).asJsonObject.apply { addProperty("type", "SongItem") }
+                        is AlbumItem -> albumDelegate.toJsonTree(value).asJsonObject.apply { addProperty("type", "AlbumItem") }
+                        is PlaylistItem -> playlistDelegate.toJsonTree(value).asJsonObject.apply { addProperty("type", "PlaylistItem") }
+                        is ArtistItem -> artistDelegate.toJsonTree(value).asJsonObject.apply { addProperty("type", "ArtistItem") }
+                    }
+                    elementAdapter.write(out, obj)
+                }
+
+                override fun read(reader: JsonReader): YTItem? {
+                    val elem = elementAdapter.read(reader)
+                    if (!elem.isJsonObject) return null
+                    val obj = elem.asJsonObject
+                    val typeName = obj.get("type")?.takeIf { it.isJsonPrimitive }?.asString ?: return null
+                    return when (typeName) {
+                        "SongItem" -> songDelegate.fromJsonTree(obj)
+                        "AlbumItem" -> albumDelegate.fromJsonTree(obj)
+                        "PlaylistItem" -> playlistDelegate.fromJsonTree(obj)
+                        "ArtistItem" -> artistDelegate.fromJsonTree(obj)
+                        else -> null
+                    }
+                }
+            } as TypeAdapter<T>
         }
     }
 }

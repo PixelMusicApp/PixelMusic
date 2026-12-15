@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -22,7 +23,22 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyGridItemInfo
 import androidx.compose.foundation.lazy.grid.LazyGridLayoutInfo
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
+import com.saurav.pixelmusic.ui.liquidglass.LocalGlassEffectConfig
+import com.saurav.pixelmusic.ui.liquidglass.backdrop.backdrops.layerBackdrop
+import com.saurav.pixelmusic.ui.liquidglass.backdrop.backdrops.rememberBackdrop
+import com.saurav.pixelmusic.ui.liquidglass.backdrop.backdrops.rememberCanvasBackdrop
+import com.saurav.pixelmusic.ui.liquidglass.backdrop.backdrops.rememberCombinedBackdrop
+import com.saurav.pixelmusic.ui.liquidglass.backdrop.backdrops.rememberLayerBackdrop
+import com.saurav.pixelmusic.ui.liquidglass.backdrop.drawBackdrop
+import com.saurav.pixelmusic.ui.liquidglass.backdrop.effects.blur
+import com.saurav.pixelmusic.ui.liquidglass.backdrop.effects.lens
+import com.saurav.pixelmusic.ui.liquidglass.backdrop.highlight.Highlight
+import com.saurav.pixelmusic.ui.liquidglass.backdrop.shadow.InnerShadow
+import com.saurav.pixelmusic.ui.liquidglass.backdrop.shadow.Shadow
+import com.saurav.pixelmusic.ui.liquidglass.isGlassAllowed
 import com.saurav.pixelmusic.R
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -237,10 +253,18 @@ fun ExpressiveScrollBar(
 
     val primaryColor = MaterialTheme.colorScheme.primary
     val surfaceVariantColor = MaterialTheme.colorScheme.secondaryContainer
+    val surfaceColor = MaterialTheme.colorScheme.background
+    val useLiquidGlass = LocalGlassEffectConfig.current.globalEnabled && isGlassAllowed()
     val expandedIndicatorWidth = (indicatorExpandedWidth + indicatorExpandedWidthBoost).coerceAtLeast(thickness)
     val indicatorRightCornerRadiusPx = with(LocalDensity.current) { indicatorRightCornerRadius.toPx() }
 
     val isInteracting = isPressed || isDragging
+    val isScrolling = listState?.isScrollInProgress == true || gridState?.isScrollInProgress == true
+    val scrollGlassProgress by animateFloatAsState(
+        targetValue = if (isInteracting || isScrolling) 1f else 0f,
+        animationSpec = tween(durationMillis = if (isInteracting || isScrolling) 220 else 320, easing = FastOutSlowInEasing),
+        label = "ScrollBarLiquidGlass"
+    )
     
     val animatedWidth by animateDpAsState(
         targetValue = if (isInteracting) expandedIndicatorWidth else thickness,
@@ -525,6 +549,13 @@ fun ExpressiveScrollBar(
         )
 
         val indicatorPath = remember { Path() }
+        val trackBackdrop = rememberLayerBackdrop()
+        val surfaceBackdrop = rememberCanvasBackdrop(
+            remember(surfaceColor) {
+                { drawRect(surfaceColor) }
+            }
+        )
+        val liquidThumbShape = remember { RoundedCornerShape(percent = 50) }
 
         Box(
             modifier = Modifier
@@ -589,7 +620,11 @@ fun ExpressiveScrollBar(
             val rightAnchorX = with(density) { (constraintsMaxWidth - paddingEnd).toPx() }
             val trackX = rightAnchorX - with(density) { thickness.toPx() / 2 }
 
-            Canvas(modifier = Modifier.fillMaxSize()) {
+            Canvas(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(if (useLiquidGlass) Modifier.layerBackdrop(trackBackdrop) else Modifier)
+            ) {
                 val stats = getScrollStats()
                 val scrollableHeight = stats.scrollableHeight
 
@@ -608,42 +643,113 @@ fun ExpressiveScrollBar(
 
                 val currentIndicatorX = rightAnchorX - indicatorWidthPx
 
-                if (handleY > gapPx) {
+                if (useLiquidGlass) {
                     drawLine(
-                        color = surfaceVariantColor,
+                        color = surfaceVariantColor.copy(alpha = 0.7f),
                         start = Offset(trackX, 0f),
-                        end = Offset(trackX, handleY - gapPx),
-                        strokeWidth = trackStrokeWidth,
-                        cap = androidx.compose.ui.graphics.StrokeCap.Round
-                    )
-                }
-
-                if (handleY + handleHeightPx + gapPx < size.height) {
-                    drawLine(
-                        color = surfaceVariantColor,
-                        start = Offset(trackX, handleY + handleHeightPx + gapPx),
                         end = Offset(trackX, size.height),
                         strokeWidth = trackStrokeWidth,
                         cap = androidx.compose.ui.graphics.StrokeCap.Round
                     )
-                }
+                } else {
+                    if (handleY > gapPx) {
+                        drawLine(
+                            color = surfaceVariantColor,
+                            start = Offset(trackX, 0f),
+                            end = Offset(trackX, handleY - gapPx),
+                            strokeWidth = trackStrokeWidth,
+                            cap = androidx.compose.ui.graphics.StrokeCap.Round
+                        )
+                    }
 
-                indicatorPath.reset()
-                indicatorPath.addRoundRect(
-                    RoundRect(
-                        rect = Rect(
-                            offset = Offset(currentIndicatorX, handleY),
-                            size = Size(indicatorWidthPx, handleHeightPx)
-                        ),
-                        topLeft = CornerRadius(indicatorLeftCornerRadius, indicatorLeftCornerRadius),
-                        topRight = CornerRadius(resolvedRightCornerRadius, resolvedRightCornerRadius),
-                        bottomRight = CornerRadius(resolvedRightCornerRadius, resolvedRightCornerRadius),
-                        bottomLeft = CornerRadius(indicatorLeftCornerRadius, indicatorLeftCornerRadius)
+                    if (handleY + handleHeightPx + gapPx < size.height) {
+                        drawLine(
+                            color = surfaceVariantColor,
+                            start = Offset(trackX, handleY + handleHeightPx + gapPx),
+                            end = Offset(trackX, size.height),
+                            strokeWidth = trackStrokeWidth,
+                            cap = androidx.compose.ui.graphics.StrokeCap.Round
+                        )
+                    }
+
+                    indicatorPath.reset()
+                    indicatorPath.addRoundRect(
+                        RoundRect(
+                            rect = Rect(
+                                offset = Offset(currentIndicatorX, handleY),
+                                size = Size(indicatorWidthPx, handleHeightPx)
+                            ),
+                            topLeft = CornerRadius(indicatorLeftCornerRadius, indicatorLeftCornerRadius),
+                            topRight = CornerRadius(resolvedRightCornerRadius, resolvedRightCornerRadius),
+                            bottomRight = CornerRadius(resolvedRightCornerRadius, resolvedRightCornerRadius),
+                            bottomLeft = CornerRadius(indicatorLeftCornerRadius, indicatorLeftCornerRadius)
+                        )
                     )
-                )
-                drawPath(
-                    path = indicatorPath,
-                    color = primaryColor
+                    drawPath(
+                        path = indicatorPath,
+                        color = primaryColor
+                    )
+                }
+            }
+
+            if (useLiquidGlass) {
+                val thumbWidth = (animatedWidth * 1.15f).coerceAtLeast(10.dp)
+                Box(
+                    modifier = Modifier
+                        .graphicsLayer {
+                            val stats = getScrollStats()
+                            val scrollableHeight = stats.scrollableHeight
+                            val visualProgress = displayedProgress.value
+                            val displayProgress = if (isDragging && dragProgress >= 0f) dragProgress else visualProgress
+                            val handleY = displayProgress * scrollableHeight
+                            val thumbWidthPx = thumbWidth.toPx()
+                            translationX = rightAnchorX - thumbWidthPx
+                            translationY = handleY
+                            val s = if (isInteracting) 1.08f else 1f
+                            scaleX = s
+                            scaleY = s
+                        }
+                        .drawBackdrop(
+                            backdrop = rememberCombinedBackdrop(
+                                surfaceBackdrop,
+                                rememberBackdrop(trackBackdrop) { drawBackdrop ->
+                                    drawBackdrop()
+                                },
+                            ),
+                            shape = { liquidThumbShape },
+                            effects = {
+                                blur(8f.dp.toPx() * (1f - scrollGlassProgress))
+                                lens(
+                                    10f.dp.toPx() * scrollGlassProgress,
+                                    14f.dp.toPx() * scrollGlassProgress,
+                                    chromaticAberration = true,
+                                )
+                            },
+                            highlight = {
+                                Highlight.Ambient.copy(
+                                    width = Highlight.Ambient.width / 1.5f,
+                                    blurRadius = Highlight.Ambient.blurRadius / 1.5f,
+                                    alpha = scrollGlassProgress,
+                                )
+                            },
+                            shadow = {
+                                Shadow(
+                                    radius = 4f.dp,
+                                    color = Color.Black.copy(alpha = 0.08f),
+                                )
+                            },
+                            innerShadow = {
+                                InnerShadow(
+                                    radius = 4f.dp * scrollGlassProgress,
+                                    alpha = scrollGlassProgress,
+                                )
+                            },
+                            onDrawSurface = {
+                                drawRect(Color.White.copy(alpha = 1f - scrollGlassProgress))
+                            },
+                        )
+                        .width(thumbWidth)
+                        .height(minHeight)
                 )
             }
             
@@ -678,7 +784,7 @@ fun ExpressiveScrollBar(
                    Icon(
                        painter = painterResource(R.drawable.rounded_unfold_more_24),
                        contentDescription = null,
-                       tint = MaterialTheme.colorScheme.onPrimary,
+                       tint = if (useLiquidGlass) Color(0xFF1C1C1C).copy(alpha = 0.85f) else MaterialTheme.colorScheme.onPrimary,
                        modifier = Modifier.fillMaxSize()
                    )
                }

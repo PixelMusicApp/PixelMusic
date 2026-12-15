@@ -932,6 +932,16 @@ fun LibraryScreen(
                     CompactLibraryPagerIndicator(
                         currentIndex = currentTabIndex,
                         pageCount = tabTitles.size,
+                        currentPageOffsetFraction = pagerState.currentPageOffsetFraction,
+                        isMoving = pagerState.isScrollInProgress,
+                        onPageSelected = { targetIdx ->
+                            val delta = targetIdx - currentTabIndex
+                            if (delta != 0) {
+                                coroutineScope.launch {
+                                    pagerState.animateScrollToPage(pagerState.currentPage + delta)
+                                }
+                            }
+                        },
                         modifier = Modifier.padding(top = 8.dp, bottom = 10.dp)
                     )
                 }
@@ -2743,11 +2753,35 @@ private fun ImportOptionCard(
 private fun CompactLibraryPagerIndicator(
     currentIndex: Int,
     pageCount: Int,
+    currentPageOffsetFraction: Float = 0f,
+    isMoving: Boolean = false,
+    onPageSelected: (Int) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     if (pageCount <= 1) return
 
     val safeIndex = positiveMod(currentIndex, pageCount)
+    val useLiquidGlass = com.saurav.pixelmusic.ui.liquidglass.LocalGlassEffectConfig.current.globalEnabled &&
+        com.saurav.pixelmusic.ui.liquidglass.isGlassAllowed()
+
+    if (useLiquidGlass) {
+        Box(
+            modifier = modifier.fillMaxWidth(),
+            contentAlignment = Alignment.Center
+        ) {
+            com.saurav.pixelmusic.ui.liquidglass.LiquidPagerIndicator(
+                pageCount = pageCount,
+                currentPage = safeIndex,
+                currentPageOffsetFraction = currentPageOffsetFraction,
+                isMoving = isMoving,
+                onPageSelected = onPageSelected,
+                accentColor = MaterialTheme.colorScheme.primary,
+                trackColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.25f),
+            )
+        }
+        return
+    }
+
     Row(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.Center,
