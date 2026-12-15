@@ -197,7 +197,8 @@ fun ActivityScreen(
     val categories = remember {
         listOf(
             ActivityCategory.ALL to "All",
-            ActivityCategory.YOUTUBE to "YouTube",
+            ActivityCategory.RELEASES to "Releases",
+            ActivityCategory.RECOMMENDED to "For you",
             ActivityCategory.SYSTEM to "Alerts"
         )
     }
@@ -212,7 +213,7 @@ fun ActivityScreen(
         else uiState.earlierItems.filter { it.category == selectedCategory }
     }
     val showSuggestedArtists = uiState.suggestedArtists.isNotEmpty() &&
-        (selectedCategory == ActivityCategory.ALL || selectedCategory == ActivityCategory.YOUTUBE)
+        (selectedCategory == ActivityCategory.ALL || selectedCategory == ActivityCategory.RECOMMENDED)
 
     Box(
         modifier = Modifier
