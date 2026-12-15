@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -53,8 +52,8 @@ import com.saurav.pixelmusic.ui.liquidglass.backdrop.shadow.Shadow
 /**
  * Split-segment Liquid Glass pager indicator adapted from [LiquidSlider]:
  * - Track is split into discrete pill segments per page.
- * - Thumb is a small circular pill that turns into refractive liquid glass while
- *   auto-sliding, swiping, or dragging, and settles to solid white when stopped.
+ * - Thumb is a sleek pill that turns into translucent refractive liquid glass while
+ *   auto-sliding, swiping, or dragging, and settles cleanly to solid white when stopped.
  */
 @Composable
 fun LiquidPagerIndicator(
@@ -67,9 +66,10 @@ fun LiquidPagerIndicator(
     accentColor: Color = MaterialTheme.colorScheme.primary,
     trackColor: Color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.25f),
     segmentWidth: Dp = 18.dp,
-    segmentHeight: Dp = 6.dp,
+    segmentHeight: Dp = 5.dp,
     segmentGap: Dp = 6.dp,
-    thumbDiameter: Dp = 16.dp,
+    thumbWidth: Dp = 28.dp,
+    thumbHeight: Dp = 16.dp,
 ) {
     if (pageCount <= 1) return
 
@@ -101,7 +101,7 @@ fun LiquidPagerIndicator(
     var isDragging by remember { mutableStateOf(false) }
     val activeGlassProgress by animateFloatAsState(
         targetValue = if (isMoving || isDragging) 1f else 0f,
-        animationSpec = tween(durationMillis = if (isMoving || isDragging) 220 else 320, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = if (isMoving || isDragging) 180 else 280, easing = FastOutSlowInEasing),
         label = "liquidPagerIndicatorGlass",
     )
 
@@ -112,7 +112,7 @@ fun LiquidPagerIndicator(
             valueRange = 0f..1f,
             visibilityThreshold = 0.001f,
             initialScale = 1f,
-            pressedScale = 1.35f,
+            pressedScale = 1.32f,
             consumeDragEvents = true,
             onDragStarted = {
                 isDragging = true
@@ -143,26 +143,22 @@ fun LiquidPagerIndicator(
     val isWrapping = rawContinuousPage < 0f || rawContinuousPage > maxIndex.toFloat()
     val targetFraction = (safePage.toFloat() / maxIndex.toFloat()).coerceIn(0f, 1f)
 
+    // Keep thumb synced without calling animateToValue() (which re-triggers press()
+    // and can leave pressProgress elevated after auto-scroll settles).
     LaunchedEffect(dampedDragAnimation, safePage, currentPageOffsetFraction, isMoving, isDragging) {
         if (isDragging) return@LaunchedEffect
-        if (isWrapping) {
-            if (kotlin.math.abs(dampedDragAnimation.targetValue - targetFraction) > 0.001f) {
-                dampedDragAnimation.animateToValue(targetFraction)
-            }
-        } else {
+        if (isMoving && !isWrapping) {
             val continuousFraction = (rawContinuousPage / maxIndex.toFloat()).coerceIn(0f, 1f)
-            if (isMoving) {
-                dampedDragAnimation.snapValue(continuousFraction)
-            } else if (kotlin.math.abs(dampedDragAnimation.targetValue - targetFraction) > 0.001f) {
-                dampedDragAnimation.animateToValue(targetFraction)
-            }
+            dampedDragAnimation.snapValue(continuousFraction)
+        } else if (kotlin.math.abs(dampedDragAnimation.value - targetFraction) > 0.001f) {
+            dampedDragAnimation.settleToValue(targetFraction)
         }
     }
 
     Box(
         modifier = modifier
             .width(totalTrackWidthDp)
-            .height(thumbDiameter * 1.4f),
+            .height(thumbHeight * 1.5f),
         contentAlignment = Alignment.CenterStart,
     ) {
         // Split segment track
@@ -173,7 +169,7 @@ fun LiquidPagerIndicator(
                     detectTapGestures { offset ->
                         val localX = if (isLtr) offset.x else (totalTrackWidthPx - offset.x)
                         val tappedIndex = (localX / stepPx).toInt().coerceIn(0, pageCount - 1)
-                        dampedDragAnimation.animateToValue(tappedIndex.toFloat() / maxIndex.toFloat())
+                        dampedDragAnimation.settleToValue(tappedIndex.toFloat() / maxIndex.toFloat())
                         currentOnPageSelected(tappedIndex)
                     }
                 },
@@ -192,13 +188,13 @@ fun LiquidPagerIndicator(
             }
         }
 
-        // Small circular liquid glass / white thumb
+        // Pill liquid glass / solid white thumb
         Box(
             Modifier
                 .graphicsLayer {
                     val centerX = firstCenterPx + travelSpanPx * dampedDragAnimation.progress
                     translationX = (centerX - size.width / 2f)
-                        .fastCoerceIn(0f, (totalTrackWidthPx - size.width).coerceAtLeast(0f)) *
+                        .fastCoerceIn(-size.width / 6f, totalTrackWidthPx - size.width * 5f / 6f) *
                         if (isLtr) 1f else -1f
                 }
                 .then(dampedDragAnimation.modifier)
@@ -214,14 +210,16 @@ fun LiquidPagerIndicator(
                             }
                         },
                     ),
-                    shape = { CircleShape },
+                    shape = { capsuleShape },
                     effects = {
                         val progress = maxOf(activeGlassProgress, dampedDragAnimation.pressProgress)
-                        blur(8f.dp.toPx() * (1f - progress))
+                        val minHalf = minOf(size.width, size.height) * 0.5f
+                        blur(6f.dp.toPx() * (1f - progress))
                         lens(
-                            10f.dp.toPx() * progress,
-                            14f.dp.toPx() * progress,
+                            refractionHeight = (minHalf * 0.6f) * progress,
+                            refractionAmount = (minHalf * 0.95f) * progress,
                             chromaticAberration = true,
+                            chromaticAberrationAmount = 0.45f,
                         )
                     },
                     highlight = {
@@ -246,7 +244,7 @@ fun LiquidPagerIndicator(
                         )
                     },
                     layerBlock = {
-                        val moveScale = if (isMoving && dampedDragAnimation.pressProgress < 0.05f) 1.18f else 1f
+                        val moveScale = if (isMoving && dampedDragAnimation.pressProgress < 0.05f) 1.15f else 1f
                         scaleX = dampedDragAnimation.scaleX * moveScale
                         scaleY = dampedDragAnimation.scaleY * moveScale
                         val velocity = dampedDragAnimation.velocity / 10f
@@ -256,9 +254,10 @@ fun LiquidPagerIndicator(
                     onDrawSurface = {
                         val progress = maxOf(activeGlassProgress, dampedDragAnimation.pressProgress)
                         drawRect(Color.White.copy(alpha = 1f - progress))
+                        drawRect(Color.White.copy(alpha = 0.12f * progress))
                     },
                 )
-                .size(thumbDiameter),
+                .size(thumbWidth, thumbHeight),
         )
     }
 }

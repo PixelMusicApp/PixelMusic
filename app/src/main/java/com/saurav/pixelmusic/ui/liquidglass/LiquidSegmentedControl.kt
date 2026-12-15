@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -31,6 +32,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -63,14 +65,16 @@ import kotlin.math.abs
 private val SegmentedControlHeight = 44.dp
 private val SegmentedIndicatorPadding = 4.dp
 private val SegmentedMinSlotWidth = 96.dp
+private const val ConvxPressedScale = 78f / 56f
 
 /**
- * Liquid Glass segmented control adapted from the Convx segmented control pack
+ * Liquid Glass segmented control adapted from the Convx CupertinoSegmentedControl pack
  * and extended for arbitrary option counts:
  * - For <= 3 options (or when all options fit comfortably), divides the bar width evenly.
- * - For 4+ options, scrolls horizontally inside the capsule and supports hold-and-slide
- *   selection with automatic left/right edge scrolling so users can glide across many
- *   options and release on the desired one.
+ * - For 4+ options, renders all options in an unbounded horizontal strip inside the capsule
+ *   and supports hold-and-slide selection with automatic left/right edge scrolling.
+ * - Uses Convx's 78f/56f (~1.393x) pressed height/width morphology and velocity stretch
+ *   when holding or sliding the indicator pill.
  */
 @Composable
 fun LiquidSegmentedControl(
@@ -93,8 +97,9 @@ fun LiquidSegmentedControl(
     val indicatorColor = if (isDark) {
         colorScheme.surfaceContainerLow.copy(alpha = 0.92f)
     } else {
-        Color.White.copy(alpha = 0.94f)
+        Color.White.copy(alpha = 0.96f)
     }
+    val separatorColor = colorScheme.outlineVariant.copy(alpha = 0.25f)
     val selectedTextColor = colorScheme.primary
     val unselectedTextColor = colorScheme.onSurfaceVariant
 
@@ -152,7 +157,7 @@ fun LiquidSegmentedControl(
                 valueRange = 0f..options.lastIndex.coerceAtLeast(1).toFloat(),
                 visibilityThreshold = 0.001f,
                 initialScale = 1f,
-                pressedScale = 1.24f,
+                pressedScale = ConvxPressedScale,
                 consumeDragEvents = true,
                 onDragStarted = { position ->
                     isDragging = true
@@ -223,7 +228,7 @@ fun LiquidSegmentedControl(
             if (dragSettlingIndex == safeSelectedIndex) {
                 dragSettlingIndex = null
             } else if (!isDragging && abs(dampedDragAnimation.targetValue - safeSelectedIndex.toFloat()) > 0.001f) {
-                dampedDragAnimation.animateToValue(safeSelectedIndex.toFloat())
+                dampedDragAnimation.settleToValue(safeSelectedIndex.toFloat())
             }
             if (!isDragging) {
                 val targetScroll = if (maxScrollPx > 0f) {
@@ -294,7 +299,7 @@ fun LiquidSegmentedControl(
                 .height(SegmentedControlHeight)
                 .then(dampedDragAnimation.modifier)
         ) {
-            // Outer blurred liquid-glass capsule track
+            // Outer blurred liquid-glass capsule track (recorded into trackBackdrop for pill refraction)
             Spacer(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -318,9 +323,27 @@ fun LiquidSegmentedControl(
                             drawRect(containerColor)
                         },
                     )
+                    .drawBehind {
+                        val scroll = scrollOffset.value
+                        for (i in 1 until options.size) {
+                            val x = if (isLtr) {
+                                i * slotWidthPx - scroll
+                            } else {
+                                size.width - (i * slotWidthPx - scroll)
+                            }
+                            if (x > 8f && x < size.width - 8f) {
+                                drawLine(
+                                    color = separatorColor,
+                                    start = Offset(x, size.height * 0.25f),
+                                    end = Offset(x, size.height * 0.75f),
+                                    strokeWidth = 1.dp.toPx(),
+                                )
+                            }
+                        }
+                    }
             )
 
-            // Sliding refractive liquid-glass indicator pill
+            // Sliding refractive liquid-glass indicator pill (Convx height/scale + jelly velocity morphology)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -338,13 +361,16 @@ fun LiquidSegmentedControl(
                             val logicalLeft = rawIndex * slotWidthPx - scrollOffset.value
                             val clampedLeft = logicalLeft.fastCoerceIn(0f, (viewportWidthPx - slotWidthPx).coerceAtLeast(0f))
                             translationX = if (isLtr) clampedLeft else -clampedLeft
+                        }
+                        .padding(SegmentedIndicatorPadding)
+                        .graphicsLayer {
+                            clip = false
                             scaleX = dampedDragAnimation.scaleX
                             scaleY = dampedDragAnimation.scaleY
                             val velocity = dampedDragAnimation.velocity / 10f
                             scaleX /= 1f - (velocity * 0.75f).fastCoerceIn(-0.2f, 0.2f)
                             scaleY *= 1f - (velocity * 0.25f).fastCoerceIn(-0.2f, 0.2f)
                         }
-                        .padding(SegmentedIndicatorPadding)
                         .drawBackdrop(
                             backdrop = rememberCombinedBackdrop(
                                 surfaceBackdrop,
@@ -384,7 +410,7 @@ fun LiquidSegmentedControl(
                 )
             }
 
-            // Clipped horizontally-sliding options row
+            // Clipped unbounded horizontally-sliding options row (shows all options without clamping)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -394,6 +420,7 @@ fun LiquidSegmentedControl(
             ) {
                 Row(
                     modifier = Modifier
+                        .wrapContentWidth(Alignment.Start, unbounded = true)
                         .width(totalContentWidthDp)
                         .fillMaxHeight()
                         .graphicsLayer {
