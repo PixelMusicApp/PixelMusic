@@ -192,6 +192,50 @@ object LastFM {
         }
     }
 
+    suspend fun loveTrack(artist: String, track: String) = runCatching {
+        if (!isInitialized()) return@runCatching
+        val sk = sessionKey?.takeIf { it.isNotBlank() } ?: return@runCatching
+        val response = client.post {
+            lastfmParams(
+                method = "track.love",
+                apiKey = API_KEY,
+                secret = SECRET,
+                sessionKey = sk,
+                extra = mapOf(
+                    "artist" to artist,
+                    "track" to track
+                )
+            )
+        }
+        val responseText = response.bodyAsText()
+        if (responseText.contains("\"error\"")) {
+            val error = json.decodeFromString<LastFmError>(responseText)
+            throw LastFmException(error.error, error.message)
+        }
+    }
+
+    suspend fun unloveTrack(artist: String, track: String) = runCatching {
+        if (!isInitialized()) return@runCatching
+        val sk = sessionKey?.takeIf { it.isNotBlank() } ?: return@runCatching
+        val response = client.post {
+            lastfmParams(
+                method = "track.unlove",
+                apiKey = API_KEY,
+                secret = SECRET,
+                sessionKey = sk,
+                extra = mapOf(
+                    "artist" to artist,
+                    "track" to track
+                )
+            )
+        }
+        val responseText = response.bodyAsText()
+        if (responseText.contains("\"error\"")) {
+            val error = json.decodeFromString<LastFmError>(responseText)
+            throw LastFmException(error.error, error.message)
+        }
+    }
+
     private var API_KEY: String = ""
     private var SECRET: String = ""
 
