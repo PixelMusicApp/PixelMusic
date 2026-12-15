@@ -200,7 +200,7 @@ fun WidgetStudioScreen(onBackClick: () -> Unit) {
 
             Choices(
                 "Style",
-                listOf("HERO" to "Expressive", "LYRICS" to "Lyrics focus", "BIG_TYPE" to "Big type", "GIANT_PLAY" to "Giant play", "SPOTLIGHT" to "Spotlight", "VINYL" to "Vinyl", "CASSETTE" to "Cassette", "WAVEFORM" to "Waveform", "ARCH_WINDOW" to "Arch window", "STICKERS" to "Stickers", "DIAL" to "Round dial"),
+                listOf("HERO" to "Expressive", "LYRICS" to "Lyrics focus", "BIG_TYPE" to "Big type", "GIANT_PLAY" to "Giant play", "SPOTLIGHT" to "Spotlight", "VINYL" to "Vinyl", "CASSETTE" to "Cassette", "WAVEFORM" to "Waveform", "ARCH_WINDOW" to "Arch window", "STICKERS" to "Stickers", "DIAL" to "Round dial", "FLOATING" to "Floating shapes", "BENTO" to "Bento", "FULL_ART" to "Full art", "POLAROID" to "Polaroid", "ORBIT" to "Orbit", "SUNBURST" to "Sunburst"),
                 config.layout
             ) { update(config.copy(layout = it)) }
             Choices(
