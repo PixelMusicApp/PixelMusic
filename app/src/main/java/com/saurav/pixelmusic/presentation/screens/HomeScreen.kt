@@ -534,7 +534,7 @@ fun HomeScreen(
         val now = System.currentTimeMillis()
         val oneDayMs = 24 * 60 * 60 * 1000L
 
-        val updateState = com.saurav.pixelmusic.utils.InAppUpdater.checkForUpdate(currentAppVersion)
+        val updateState = com.saurav.pixelmusic.utils.InAppUpdater.awaitPrefetchedOrCheck(currentAppVersion)
 
         when (updateState) {
             is com.saurav.pixelmusic.utils.UpdateState.Available -> {
@@ -549,7 +549,11 @@ fun HomeScreen(
                     sheetApkSizeBytes = updateState.apkSizeBytes
                     if (now - lastPrompt > oneDayMs) {
                         isUpdateAvailableState = true
-                        delay(2500)
+                        if (com.saurav.pixelmusic.presentation.screens.SplashTransitionState.isSplashActive) {
+                            androidx.compose.runtime.snapshotFlow {
+                                com.saurav.pixelmusic.presentation.screens.SplashTransitionState.isSplashActive
+                            }.first { !it }
+                        }
                         showUpdateSheet = true
                     }
                 }

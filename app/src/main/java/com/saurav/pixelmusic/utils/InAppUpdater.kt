@@ -8,8 +8,10 @@ import androidx.core.content.FileProvider
 import com.google.gson.annotations.SerializedName
 import com.saurav.pixelmusic.BuildConfig
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -140,8 +142,49 @@ object InAppUpdater {
         return dir
     }
 
+    private val prefetchScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val prefetchLock = Any()
+    private var prefetchedVersion: String? = null
+    private var prefetchedCheck: Deferred<UpdateState>? = null
+
     val latestUpdateState = MutableStateFlow<UpdateState?>(null)
     val openUpdateSheetEvent = MutableStateFlow(false)
+
+    /**
+     * Kicks off the update check immediately on app launch (in parallel with the
+     * splash animation) so the result is ready as soon as the splash finishes.
+     */
+    fun prefetchUpdateCheck(currentVersion: String) {
+        synchronized(prefetchLock) {
+            val existing = prefetchedCheck
+            val alreadyUsable = prefetchedVersion == currentVersion && existing != null && (
+                existing.isActive ||
+                    (existing.isCompleted && !existing.isCancelled && runCatching { existing.getCompleted() }.getOrNull() !is UpdateState.Error)
+            )
+            if (alreadyUsable) return
+            prefetchedVersion = currentVersion
+            prefetchedCheck = prefetchScope.async {
+                checkForUpdate(currentVersion, forceRefresh = false)
+            }
+        }
+    }
+
+    /**
+     * Returns the in-flight or already-completed startup update check without
+     * issuing a duplicate request, or runs a fresh check if none was prefetched.
+     */
+    suspend fun awaitPrefetchedOrCheck(currentVersion: String): UpdateState {
+        val deferred = synchronized(prefetchLock) {
+            if (prefetchedVersion == currentVersion) prefetchedCheck else null
+        }
+        if (deferred != null) {
+            val result = runCatching { deferred.await() }.getOrNull()
+            if (result != null && result !is UpdateState.Error) {
+                return result
+            }
+        }
+        return checkForUpdate(currentVersion)
+    }
 
     fun requestOpenUpdateSheet() {
         openUpdateSheetEvent.value = true
