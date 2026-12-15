@@ -1255,7 +1255,16 @@ class MusicRepositoryImpl @Inject constructor(
 
         val songEntity = musicDao.getSongsByIdsListSimple(listOf(id)).firstOrNull()
         if (songEntity != null) {
-            handleDownloadOnLike(songEntity.toSong(), isFavorite)
+            val songObj = songEntity.toSong()
+            handleDownloadOnLike(songObj, isFavorite)
+            if (!com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
+                editionHooks.syncScrobbleServicesFavorite(
+                    artist = songObj.displayArtist,
+                    title = songObj.title,
+                    album = songObj.album,
+                    isFavorite = isFavorite
+                )
+            }
         }
     }
 
@@ -1326,6 +1335,14 @@ class MusicRepositoryImpl @Inject constructor(
         }
 
         handleDownloadOnLike(song, isFavorite)
+        if (!com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
+            editionHooks.syncScrobbleServicesFavorite(
+                artist = song.displayArtist,
+                title = song.title,
+                album = song.album,
+                isFavorite = isFavorite
+            )
+        }
         true
     }
 

@@ -16,6 +16,8 @@ import com.saurav.pixelmusic.data.addon.PixelAddonClient
 import com.saurav.pixelmusic.data.lastfm.LastFM
 import com.saurav.pixelmusic.data.lastfm.LastFmWebClient
 import com.saurav.pixelmusic.data.lastfm.LastFmWebSessionStore
+import com.saurav.pixelmusic.data.lastfm.LibreFM
+import com.saurav.pixelmusic.data.lastfm.ListenBrainz
 import com.saurav.pixelmusic.data.model.Album
 import com.saurav.pixelmusic.data.model.Artist
 import com.saurav.pixelmusic.data.model.ArtistRef
@@ -341,6 +343,16 @@ class YtmEditionHooks @Inject constructor(
                 val sk = userPreferencesRepository.lastfmSessionFlow.first()
                 if (sk.isNotBlank()) LastFM.sessionKey = sk
             }
+            runCatching {
+                val libreSk = userPreferencesRepository.librefmSessionFlow.first()
+                if (libreSk.isNotBlank()) LibreFM.sessionKey = libreSk
+            }
+            runCatching {
+                val lbToken = userPreferencesRepository.listenbrainzTokenFlow.first()
+                if (lbToken.isNotBlank()) ListenBrainz.token = lbToken
+                val lbUrl = userPreferencesRepository.listenbrainzServerUrlFlow.first()
+                if (lbUrl.isNotBlank()) ListenBrainz.serverUrl = lbUrl
+            }
         }
         // Defer WebView/BotGuard prewarming past initial cold-start rendering so libwebviewchromium
         // does not contend with first-frame composition.
@@ -460,6 +472,41 @@ class YtmEditionHooks @Inject constructor(
             launch {
                 userPreferencesRepository.lastfmUseNowPlayingFlow.collect { enabled ->
                     manager.useNowPlaying = enabled
+                }
+            }
+            launch {
+                userPreferencesRepository.librefmSessionFlow.collect { sk ->
+                    LibreFM.sessionKey = sk.takeIf { it.isNotBlank() }
+                }
+            }
+            launch {
+                userPreferencesRepository.librefmScrobblingEnabledFlow.collect { enabled ->
+                    manager.libreFmScrobblingEnabled = enabled
+                }
+            }
+            launch {
+                userPreferencesRepository.librefmUseNowPlayingFlow.collect { enabled ->
+                    manager.libreFmUseNowPlaying = enabled
+                }
+            }
+            launch {
+                userPreferencesRepository.listenbrainzTokenFlow.collect { tk ->
+                    ListenBrainz.token = tk.takeIf { it.isNotBlank() }
+                }
+            }
+            launch {
+                userPreferencesRepository.listenbrainzServerUrlFlow.collect { url ->
+                    ListenBrainz.serverUrl = url.ifBlank { ListenBrainz.DEFAULT_SERVER_URL }
+                }
+            }
+            launch {
+                userPreferencesRepository.listenbrainzScrobblingEnabledFlow.collect { enabled ->
+                    manager.listenBrainzScrobblingEnabled = enabled
+                }
+            }
+            launch {
+                userPreferencesRepository.listenbrainzUseNowPlayingFlow.collect { enabled ->
+                    manager.listenBrainzUseNowPlaying = enabled
                 }
             }
             launch {
@@ -2751,6 +2798,97 @@ class YtmEditionHooks @Inject constructor(
     override fun clearLastFmSession() {
         lastFmWebClient.logout()
         LastFM.sessionKey = null
+    }
+
+    override suspend fun loginLibreFm(
+        username: String,
+        password: String
+    ): Result<String> = withContext(Dispatchers.IO) {
+        LibreFM.getMobileSession(username, password).map { auth ->
+            val canonicalUsername = auth.session.name.ifBlank { username.trim() }
+            LibreFM.sessionKey = auth.session.key
+            userPreferencesRepository.setLibrefmSession(auth.session.key)
+            userPreferencesRepository.setLibrefmUsername(canonicalUsername)
+            canonicalUsername
+        }
+    }
+
+    override fun clearLibreFmSession() {
+        LibreFM.sessionKey = null
+    }
+
+    override suspend fun loginListenBrainz(
+        token: String,
+        serverUrl: String
+    ): Result<String> = withContext(Dispatchers.IO) {
+        val cleanToken = token.trim()
+        val cleanUrl = serverUrl.trim().ifBlank { ListenBrainz.DEFAULT_SERVER_URL }
+        ListenBrainz.validateToken(cleanToken, cleanUrl).map { username ->
+            ListenBrainz.token = cleanToken
+            ListenBrainz.serverUrl = cleanUrl
+            userPreferencesRepository.setListenbrainzToken(cleanToken)
+            userPreferencesRepository.setListenbrainzUsername(username)
+            userPreferencesRepository.setListenbrainzServerUrl(cleanUrl)
+            username
+        }
+    }
+
+    override fun clearListenBrainzSession() {
+        ListenBrainz.token = null
+    }
+
+    override fun syncScrobbleServicesFavorite(
+        artist: String,
+        title: String,
+        album: String?,
+        isFavorite: Boolean
+    ) {
+        val cleanArtist = artist.trim()
+        val cleanTitle = title.trim()
+        if (cleanArtist.isBlank() || cleanTitle.isBlank()) return
+        val cleanAlbum = album?.trim()?.takeIf { it.isNotBlank() }
+
+        startupScope.launch(Dispatchers.IO) {
+            if (userPreferencesRepository.lastfmSyncLikesFlow.first() &&
+                LastFM.isInitialized() &&
+                !LastFM.sessionKey.isNullOrBlank()
+            ) {
+                launch {
+                    val res = if (isFavorite) {
+                        LastFM.loveTrack(cleanArtist, cleanTitle)
+                    } else {
+                        LastFM.unloveTrack(cleanArtist, cleanTitle)
+                    }
+                    res.onFailure { Timber.w(it, "Last.fm like sync failed for $cleanTitle") }
+                }
+            }
+
+            if (userPreferencesRepository.librefmSyncLikesFlow.first() &&
+                !LibreFM.sessionKey.isNullOrBlank()
+            ) {
+                launch {
+                    val res = if (isFavorite) {
+                        LibreFM.loveTrack(cleanArtist, cleanTitle)
+                    } else {
+                        LibreFM.unloveTrack(cleanArtist, cleanTitle)
+                    }
+                    res.onFailure { Timber.w(it, "Libre.fm like sync failed for $cleanTitle") }
+                }
+            }
+
+            if (userPreferencesRepository.listenbrainzSyncLikesFlow.first() &&
+                !ListenBrainz.token.isNullOrBlank()
+            ) {
+                launch {
+                    ListenBrainz.submitFeedback(
+                        artist = cleanArtist,
+                        track = cleanTitle,
+                        album = cleanAlbum,
+                        loved = isFavorite
+                    ).onFailure { Timber.w(it, "ListenBrainz feedback sync failed for $cleanTitle") }
+                }
+            }
+        }
     }
 
     override fun refreshQuickPicks() {

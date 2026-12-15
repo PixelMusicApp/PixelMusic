@@ -505,6 +505,29 @@ interface EditionHooks {
 
     fun clearLastFmSession()
 
+    suspend fun loginLibreFm(
+        username: String,
+        password: String
+    ): Result<String> =
+        Result.failure(UnsupportedOperationException("Not available in offline edition"))
+
+    fun clearLibreFmSession() {}
+
+    suspend fun loginListenBrainz(
+        token: String,
+        serverUrl: String = "https://api.listenbrainz.org"
+    ): Result<String> =
+        Result.failure(UnsupportedOperationException("Not available in offline edition"))
+
+    fun clearListenBrainzSession() {}
+
+    fun syncScrobbleServicesFavorite(
+        artist: String,
+        title: String,
+        album: String?,
+        isFavorite: Boolean
+    ) {}
+
     fun refreshQuickPicks()
 
     fun savePixelJamDisplayName(name: String)

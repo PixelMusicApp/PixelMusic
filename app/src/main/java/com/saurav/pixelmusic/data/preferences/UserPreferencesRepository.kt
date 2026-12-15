@@ -589,6 +589,18 @@ constructor(
         val LASTFM_USERNAME = stringPreferencesKey("lastfm_username")
         val LASTFM_SCROBBLING_ENABLED = booleanPreferencesKey("lastfm_scrobbling_enabled")
         val LASTFM_USE_NOW_PLAYING = booleanPreferencesKey("lastfm_use_now_playing")
+        val LASTFM_SYNC_LIKES = booleanPreferencesKey("lastfm_sync_likes")
+        val LIBREFM_SESSION = stringPreferencesKey("librefm_session")
+        val LIBREFM_USERNAME = stringPreferencesKey("librefm_username")
+        val LIBREFM_SCROBBLING_ENABLED = booleanPreferencesKey("librefm_scrobbling_enabled")
+        val LIBREFM_USE_NOW_PLAYING = booleanPreferencesKey("librefm_use_now_playing")
+        val LIBREFM_SYNC_LIKES = booleanPreferencesKey("librefm_sync_likes")
+        val LISTENBRAINZ_TOKEN = stringPreferencesKey("listenbrainz_token")
+        val LISTENBRAINZ_USERNAME = stringPreferencesKey("listenbrainz_username")
+        val LISTENBRAINZ_SERVER_URL = stringPreferencesKey("listenbrainz_server_url")
+        val LISTENBRAINZ_SCROBBLING_ENABLED = booleanPreferencesKey("listenbrainz_scrobbling_enabled")
+        val LISTENBRAINZ_USE_NOW_PLAYING = booleanPreferencesKey("listenbrainz_use_now_playing")
+        val LISTENBRAINZ_SYNC_LIKES = booleanPreferencesKey("listenbrainz_sync_likes")
         val SCROBBLE_DELAY_PERCENT = androidx.datastore.preferences.core.floatPreferencesKey("scrobble_delay_percent")
         val SCROBBLE_MIN_SONG_DURATION = intPreferencesKey("scrobble_min_song_duration")
         val SCROBBLE_DELAY_SECONDS = intPreferencesKey("scrobble_delay_seconds")
@@ -3055,6 +3067,138 @@ constructor(
     suspend fun setLastfmUseNowPlaying(enabled: Boolean) {
         dataStore.edit { preferences ->
             preferences[PreferencesKeys.LASTFM_USE_NOW_PLAYING] = enabled
+        }
+    }
+
+    val lastfmSyncLikesFlow: Flow<Boolean> =
+        dataStore.data.map { preferences ->
+            preferences[PreferencesKeys.LASTFM_SYNC_LIKES] ?: false
+        }.distinctUntilChanged()
+
+    suspend fun setLastfmSyncLikes(enabled: Boolean) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.LASTFM_SYNC_LIKES] = enabled
+        }
+    }
+
+    val librefmSessionFlow: Flow<String> =
+        dataStore.data.map { preferences ->
+            preferences[PreferencesKeys.LIBREFM_SESSION] ?: ""
+        }.distinctUntilChanged()
+
+    suspend fun setLibrefmSession(session: String) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.LIBREFM_SESSION] = session
+        }
+    }
+
+    val librefmUsernameFlow: Flow<String> =
+        dataStore.data.map { preferences ->
+            preferences[PreferencesKeys.LIBREFM_USERNAME] ?: ""
+        }.distinctUntilChanged()
+
+    suspend fun setLibrefmUsername(username: String) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.LIBREFM_USERNAME] = username
+        }
+    }
+
+    val librefmScrobblingEnabledFlow: Flow<Boolean> =
+        dataStore.data.map { preferences ->
+            preferences[PreferencesKeys.LIBREFM_SCROBBLING_ENABLED] ?: false
+        }.distinctUntilChanged()
+
+    suspend fun setLibrefmScrobblingEnabled(enabled: Boolean) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.LIBREFM_SCROBBLING_ENABLED] = enabled
+        }
+    }
+
+    val librefmUseNowPlayingFlow: Flow<Boolean> =
+        dataStore.data.map { preferences ->
+            preferences[PreferencesKeys.LIBREFM_USE_NOW_PLAYING] ?: true
+        }.distinctUntilChanged()
+
+    suspend fun setLibrefmUseNowPlaying(enabled: Boolean) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.LIBREFM_USE_NOW_PLAYING] = enabled
+        }
+    }
+
+    val librefmSyncLikesFlow: Flow<Boolean> =
+        dataStore.data.map { preferences ->
+            preferences[PreferencesKeys.LIBREFM_SYNC_LIKES] ?: true
+        }.distinctUntilChanged()
+
+    suspend fun setLibrefmSyncLikes(enabled: Boolean) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.LIBREFM_SYNC_LIKES] = enabled
+        }
+    }
+
+    val listenbrainzTokenFlow: Flow<String> =
+        dataStore.data.map { preferences ->
+            preferences[PreferencesKeys.LISTENBRAINZ_TOKEN] ?: ""
+        }.distinctUntilChanged()
+
+    suspend fun setListenbrainzToken(token: String) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.LISTENBRAINZ_TOKEN] = token
+        }
+    }
+
+    val listenbrainzUsernameFlow: Flow<String> =
+        dataStore.data.map { preferences ->
+            preferences[PreferencesKeys.LISTENBRAINZ_USERNAME] ?: ""
+        }.distinctUntilChanged()
+
+    suspend fun setListenbrainzUsername(username: String) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.LISTENBRAINZ_USERNAME] = username
+        }
+    }
+
+    val listenbrainzServerUrlFlow: Flow<String> =
+        dataStore.data.map { preferences ->
+            preferences[PreferencesKeys.LISTENBRAINZ_SERVER_URL] ?: "https://api.listenbrainz.org"
+        }.distinctUntilChanged()
+
+    suspend fun setListenbrainzServerUrl(url: String) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.LISTENBRAINZ_SERVER_URL] = url
+        }
+    }
+
+    val listenbrainzScrobblingEnabledFlow: Flow<Boolean> =
+        dataStore.data.map { preferences ->
+            preferences[PreferencesKeys.LISTENBRAINZ_SCROBBLING_ENABLED] ?: false
+        }.distinctUntilChanged()
+
+    suspend fun setListenbrainzScrobblingEnabled(enabled: Boolean) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.LISTENBRAINZ_SCROBBLING_ENABLED] = enabled
+        }
+    }
+
+    val listenbrainzUseNowPlayingFlow: Flow<Boolean> =
+        dataStore.data.map { preferences ->
+            preferences[PreferencesKeys.LISTENBRAINZ_USE_NOW_PLAYING] ?: true
+        }.distinctUntilChanged()
+
+    suspend fun setListenbrainzUseNowPlaying(enabled: Boolean) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.LISTENBRAINZ_USE_NOW_PLAYING] = enabled
+        }
+    }
+
+    val listenbrainzSyncLikesFlow: Flow<Boolean> =
+        dataStore.data.map { preferences ->
+            preferences[PreferencesKeys.LISTENBRAINZ_SYNC_LIKES] ?: true
+        }.distinctUntilChanged()
+
+    suspend fun setListenbrainzSyncLikes(enabled: Boolean) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.LISTENBRAINZ_SYNC_LIKES] = enabled
         }
     }
 

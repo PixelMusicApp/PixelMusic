@@ -16,11 +16,29 @@ class ScrobbleManager(
     private var scrobbleTimerStartedAt: Long = 0L
     private var songStartedAt: Long = 0L
     private var songStarted = false
+
+    // Last.fm
     var useNowPlaying = true
     var scrobblingEnabled = false
 
+    // Libre.fm
+    var libreFmUseNowPlaying = true
+    var libreFmScrobblingEnabled = false
+
+    // ListenBrainz
+    var listenBrainzUseNowPlaying = true
+    var listenBrainzScrobblingEnabled = false
+
     private var currentMediaItem: MediaItem? = null
     private var currentDurationMs: Long = 0L
+
+    private fun hasAnyScrobblerEnabled(): Boolean =
+        scrobblingEnabled || libreFmScrobblingEnabled || listenBrainzScrobblingEnabled
+
+    private fun hasAnyNowPlayingEnabled(): Boolean =
+        (scrobblingEnabled && useNowPlaying) ||
+            (libreFmScrobblingEnabled && libreFmUseNowPlaying) ||
+            (listenBrainzScrobblingEnabled && listenBrainzUseNowPlaying)
 
     fun destroy() {
         scrobbleJob?.cancel()
@@ -43,7 +61,7 @@ class ScrobbleManager(
         songStartedAt = System.currentTimeMillis() / 1000
         songStarted = true
         startScrobbleTimer(mediaItem, durationMs)
-        if (scrobblingEnabled && useNowPlaying) {
+        if (hasAnyNowPlayingEnabled()) {
             updateNowPlaying(mediaItem, durationMs)
         }
     }
@@ -58,16 +76,22 @@ class ScrobbleManager(
     }
 
     fun onSongStop() {
+        val wasPlaying = songStarted
         stopScrobbleTimer()
         songStarted = false
         currentMediaItem = null
         currentDurationMs = 0L
+        if (wasPlaying && listenBrainzScrobblingEnabled && listenBrainzUseNowPlaying && !ListenBrainz.token.isNullOrBlank()) {
+            scope.launch(Dispatchers.IO) {
+                ListenBrainz.clearNowPlaying()
+            }
+        }
     }
 
     private fun startScrobbleTimer(mediaItem: MediaItem, durationMs: Long) {
         scrobbleJob?.cancel()
         scrobbleJob = null
-        
+
         val durationSec = (durationMs / 1000).toInt()
         if (durationSec <= minSongDuration) {
             Timber.tag("ScrobbleManager").d("Song too short to scrobble: ${durationSec}s <= min ${minSongDuration}s")
@@ -78,7 +102,7 @@ class ScrobbleManager(
         scrobbleRemainingMillis = min(threshold.toLong(), scrobbleDelaySeconds * 1000L)
 
         if (scrobbleRemainingMillis <= 0) {
-            if (scrobblingEnabled) {
+            if (hasAnyScrobblerEnabled()) {
                 scrobbleSong(mediaItem, durationMs)
             }
             return
@@ -86,7 +110,7 @@ class ScrobbleManager(
         scrobbleTimerStartedAt = System.currentTimeMillis()
         scrobbleJob = scope.launch {
             delay(scrobbleRemainingMillis)
-            if (scrobblingEnabled) {
+            if (hasAnyScrobblerEnabled()) {
                 scrobbleSong(mediaItem, durationMs)
             }
             scrobbleJob = null
@@ -110,7 +134,7 @@ class ScrobbleManager(
         scrobbleTimerStartedAt = System.currentTimeMillis()
         scrobbleJob = scope.launch {
             delay(scrobbleRemainingMillis)
-            if (scrobblingEnabled) {
+            if (hasAnyScrobblerEnabled()) {
                 scrobbleSong(mediaItem, currentDurationMs)
             }
             scrobbleJob = null
@@ -128,27 +152,53 @@ class ScrobbleManager(
         val title = mediaItem.mediaMetadata.title?.toString() ?: ""
         val album = mediaItem.mediaMetadata.albumTitle?.toString()
         val durationSec = (durationMs / 1000).toInt()
+        val startedAt = songStartedAt
 
-        scope.launch {
-            try {
-                if (!LastFM.isInitialized()) {
-                    Timber.tag("ScrobbleManager").e("Last.fm client not initialized")
-                    return@launch
-                }
-                if (LastFM.sessionKey.isNullOrEmpty()) {
-                    Timber.tag("ScrobbleManager").d("No Last.fm session key set; skipping scrobble")
-                    return@launch
-                }
+        if (scrobblingEnabled && LastFM.isInitialized() && !LastFM.sessionKey.isNullOrEmpty()) {
+            scope.launch(Dispatchers.IO) {
                 LastFM.scrobble(
                     artist = artist,
                     track = title,
                     duration = durationSec,
-                    timestamp = songStartedAt,
+                    timestamp = startedAt,
                     album = album
-                )
-                Timber.tag("ScrobbleManager").d("Scrobbled: $title by $artist")
-            } catch (e: Exception) {
-                Timber.tag("ScrobbleManager").e(e, "Failed to scrobble: $title")
+                ).onSuccess {
+                    Timber.tag("ScrobbleManager").d("Last.fm scrobbled: $title by $artist")
+                }.onFailure { e ->
+                    Timber.tag("ScrobbleManager").e(e, "Last.fm failed to scrobble: $title")
+                }
+            }
+        }
+
+        if (libreFmScrobblingEnabled && !LibreFM.sessionKey.isNullOrEmpty()) {
+            scope.launch(Dispatchers.IO) {
+                LibreFM.scrobble(
+                    artist = artist,
+                    track = title,
+                    duration = durationSec,
+                    timestamp = startedAt,
+                    album = album
+                ).onSuccess {
+                    Timber.tag("ScrobbleManager").d("Libre.fm scrobbled: $title by $artist")
+                }.onFailure { e ->
+                    Timber.tag("ScrobbleManager").e(e, "Libre.fm failed to scrobble: $title")
+                }
+            }
+        }
+
+        if (listenBrainzScrobblingEnabled && !ListenBrainz.token.isNullOrEmpty()) {
+            scope.launch(Dispatchers.IO) {
+                ListenBrainz.scrobble(
+                    artist = artist,
+                    track = title,
+                    timestampSec = startedAt,
+                    album = album,
+                    durationMs = durationMs
+                ).onSuccess {
+                    Timber.tag("ScrobbleManager").d("ListenBrainz submitted listen: $title by $artist")
+                }.onFailure { e ->
+                    Timber.tag("ScrobbleManager").e(e, "ListenBrainz failed to submit listen: $title")
+                }
             }
         }
     }
@@ -159,20 +209,48 @@ class ScrobbleManager(
         val album = mediaItem.mediaMetadata.albumTitle?.toString()
         val durationSec = (durationMs / 1000).toInt()
 
-        scope.launch {
-            try {
-                if (!LastFM.isInitialized()) return@launch
-                if (LastFM.sessionKey.isNullOrEmpty()) return@launch
-                
+        if (scrobblingEnabled && useNowPlaying && LastFM.isInitialized() && !LastFM.sessionKey.isNullOrEmpty()) {
+            scope.launch(Dispatchers.IO) {
                 LastFM.updateNowPlaying(
                     artist = artist,
                     track = title,
                     album = album,
                     duration = durationSec
-                )
-                Timber.tag("ScrobbleManager").d("Updated now playing: $title")
-            } catch (e: Exception) {
-                Timber.tag("ScrobbleManager").e(e, "Failed to update now playing: $title")
+                ).onSuccess {
+                    Timber.tag("ScrobbleManager").d("Last.fm updated now playing: $title")
+                }.onFailure { e ->
+                    Timber.tag("ScrobbleManager").e(e, "Last.fm failed to update now playing: $title")
+                }
+            }
+        }
+
+        if (libreFmScrobblingEnabled && libreFmUseNowPlaying && !LibreFM.sessionKey.isNullOrEmpty()) {
+            scope.launch(Dispatchers.IO) {
+                LibreFM.updateNowPlaying(
+                    artist = artist,
+                    track = title,
+                    album = album,
+                    duration = durationSec
+                ).onSuccess {
+                    Timber.tag("ScrobbleManager").d("Libre.fm updated now playing: $title")
+                }.onFailure { e ->
+                    Timber.tag("ScrobbleManager").e(e, "Libre.fm failed to update now playing: $title")
+                }
+            }
+        }
+
+        if (listenBrainzScrobblingEnabled && listenBrainzUseNowPlaying && !ListenBrainz.token.isNullOrEmpty()) {
+            scope.launch(Dispatchers.IO) {
+                ListenBrainz.updateNowPlaying(
+                    artist = artist,
+                    track = title,
+                    album = album,
+                    durationMs = durationMs
+                ).onSuccess {
+                    Timber.tag("ScrobbleManager").d("ListenBrainz updated playing_now: $title")
+                }.onFailure { e ->
+                    Timber.tag("ScrobbleManager").e(e, "ListenBrainz failed to update playing_now: $title")
+                }
             }
         }
     }
