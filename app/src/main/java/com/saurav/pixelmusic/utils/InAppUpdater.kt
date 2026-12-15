@@ -146,6 +146,8 @@ object InAppUpdater {
     private val prefetchLock = Any()
     private var prefetchedVersion: String? = null
     private var prefetchedCheck: Deferred<UpdateState>? = null
+    @Volatile
+    private var prefetchedResult: UpdateState? = null
 
     val latestUpdateState = MutableStateFlow<UpdateState?>(null)
     val openUpdateSheetEvent = MutableStateFlow(false)
@@ -159,12 +161,15 @@ object InAppUpdater {
             val existing = prefetchedCheck
             val alreadyUsable = prefetchedVersion == currentVersion && existing != null && (
                 existing.isActive ||
-                    (existing.isCompleted && !existing.isCancelled && runCatching { existing.getCompleted() }.getOrNull() !is UpdateState.Error)
+                    (existing.isCompleted && !existing.isCancelled && prefetchedResult !is UpdateState.Error)
             )
             if (alreadyUsable) return
             prefetchedVersion = currentVersion
+            prefetchedResult = null
             prefetchedCheck = prefetchScope.async {
-                checkForUpdate(currentVersion, forceRefresh = false)
+                checkForUpdate(currentVersion, forceRefresh = false).also { result ->
+                    prefetchedResult = result
+                }
             }
         }
     }
