@@ -65,7 +65,8 @@ import kotlin.math.abs
 private val SegmentedControlHeight = 44.dp
 private val SegmentedIndicatorPadding = 4.dp
 private val SegmentedMinSlotWidth = 96.dp
-private const val ConvxPressedScale = 78f / 56f
+private const val PressedScaleY = 1.30f
+private const val PressedScaleX = 1.10f
 
 /**
  * Liquid Glass segmented control adapted from the Convx CupertinoSegmentedControl pack
@@ -99,7 +100,6 @@ fun LiquidSegmentedControl(
     } else {
         Color.White.copy(alpha = 0.96f)
     }
-    val separatorColor = colorScheme.outlineVariant.copy(alpha = 0.25f)
     val selectedTextColor = colorScheme.primary
     val unselectedTextColor = colorScheme.onSurfaceVariant
 
@@ -157,7 +157,7 @@ fun LiquidSegmentedControl(
                 valueRange = 0f..options.lastIndex.coerceAtLeast(1).toFloat(),
                 visibilityThreshold = 0.001f,
                 initialScale = 1f,
-                pressedScale = ConvxPressedScale,
+                pressedScale = PressedScaleY,
                 consumeDragEvents = true,
                 onDragStarted = { position ->
                     isDragging = true
@@ -323,24 +323,6 @@ fun LiquidSegmentedControl(
                             drawRect(containerColor)
                         },
                     )
-                    .drawBehind {
-                        val scroll = scrollOffset.value
-                        for (i in 1 until options.size) {
-                            val x = if (isLtr) {
-                                i * slotWidthPx - scroll
-                            } else {
-                                size.width - (i * slotWidthPx - scroll)
-                            }
-                            if (x > 8f && x < size.width - 8f) {
-                                drawLine(
-                                    color = separatorColor,
-                                    start = Offset(x, size.height * 0.25f),
-                                    end = Offset(x, size.height * 0.75f),
-                                    strokeWidth = 1.dp.toPx(),
-                                )
-                            }
-                        }
-                    }
             )
 
             // Sliding refractive liquid-glass indicator pill (Convx height/scale + jelly velocity morphology)
@@ -359,17 +341,25 @@ fun LiquidSegmentedControl(
                             clip = false
                             val rawIndex = dampedDragAnimation.value.fastCoerceIn(0f, options.lastIndex.toFloat())
                             val logicalLeft = rawIndex * slotWidthPx - scrollOffset.value
-                            val clampedLeft = logicalLeft.fastCoerceIn(0f, (viewportWidthPx - slotWidthPx).coerceAtLeast(0f))
+                            val paddingPx = SegmentedIndicatorPadding.toPx()
+                            val pressFraction = ((dampedDragAnimation.scaleY - 1f) / (PressedScaleY - 1f)).coerceIn(0f, 1f)
+                            val activeScaleX = 1f + (PressedScaleX - 1f) * pressFraction
+                            val pillWidthPx = (slotWidthPx - paddingPx * 2f).coerceAtLeast(1f)
+                            val horizontalOverhangPx = ((pillWidthPx * (activeScaleX - 1f)) / 2f - paddingPx).coerceAtLeast(0f)
+                            val minLeft = horizontalOverhangPx
+                            val maxLeft = (viewportWidthPx - slotWidthPx - horizontalOverhangPx).coerceAtLeast(minLeft)
+                            val clampedLeft = logicalLeft.fastCoerceIn(minLeft, maxLeft)
                             translationX = if (isLtr) clampedLeft else -clampedLeft
                         }
                         .padding(SegmentedIndicatorPadding)
                         .graphicsLayer {
                             clip = false
-                            scaleX = dampedDragAnimation.scaleX
-                            scaleY = dampedDragAnimation.scaleY
+                            val pressFraction = ((dampedDragAnimation.scaleY - 1f) / (PressedScaleY - 1f)).coerceIn(0f, 1f)
+                            val baseScaleX = 1f + (PressedScaleX - 1f) * pressFraction
+                            val baseScaleY = dampedDragAnimation.scaleY
                             val velocity = dampedDragAnimation.velocity / 10f
-                            scaleX /= 1f - (velocity * 0.75f).fastCoerceIn(-0.2f, 0.2f)
-                            scaleY *= 1f - (velocity * 0.25f).fastCoerceIn(-0.2f, 0.2f)
+                            scaleX = baseScaleX / (1f - (velocity * 0.75f).fastCoerceIn(-0.2f, 0.2f))
+                            scaleY = baseScaleY * (1f - (velocity * 0.25f).fastCoerceIn(-0.2f, 0.2f))
                         }
                         .drawBackdrop(
                             backdrop = rememberCombinedBackdrop(
