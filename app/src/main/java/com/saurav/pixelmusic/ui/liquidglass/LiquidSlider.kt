@@ -210,6 +210,7 @@ fun LiquidSlider(
                 visibilityThreshold = visibilityThreshold,
                 initialScale = 1f,
                 pressedScale = if (isMediaProgress) 1.35f else 1.5f,
+                consumeDragEvents = true,
                 onDragStarted = {
                     isDragging = true
                 },
