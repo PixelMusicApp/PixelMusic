@@ -4,10 +4,12 @@ import com.saurav.pixelmusic.presentation.components.player.styles.ExpressivePla
 import com.saurav.pixelmusic.presentation.components.player.styles.LyricStagePlayerLayout
 import com.saurav.pixelmusic.presentation.components.player.styles.PillarsPlayerLayout
 import com.saurav.pixelmusic.presentation.components.player.styles.PlayerStyleParams
+import com.saurav.pixelmusic.ui.liquidglass.LiquidSlider
 import com.saurav.pixelmusic.ui.liquidglass.LocalAppBackdrop
 import com.saurav.pixelmusic.ui.liquidglass.LocalGlassEffectConfig
 import com.saurav.pixelmusic.ui.liquidglass.LocalPlayerSheetBackdrop
 import com.saurav.pixelmusic.ui.liquidglass.backdrop.backdrops.layerBackdrop
+import com.saurav.pixelmusic.ui.liquidglass.backdrop.backdrops.rememberCanvasBackdrop
 import com.saurav.pixelmusic.ui.liquidglass.backdrop.backdrops.rememberLayerBackdrop
 import com.saurav.pixelmusic.ui.liquidglass.frostedSheetGlass
 import com.saurav.pixelmusic.ui.liquidglass.isGlassAllowed
@@ -3740,21 +3742,51 @@ private fun EfficientSlider(
         }
     }
 
-    WavySliderExpressive(
-        value = valueState.value,
-        onValueChange = onValueChangeWithHaptics,
-        onValueCommit = onValueCommit,
-        interactionSource = interactionSource,
-        activeTrackColor = activeTrackColor,
-        inactiveTrackColor = inactiveTrackColor,
-        thumbColor = thumbColor,
-        isPlaying = isPlaying,
-        trackEdgePadding = trackEdgePadding,
-        semanticsLabel = "Playback position",
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 8.dp, horizontal = 0.dp)
-    )
+    val useLiquidSlider = LocalGlassEffectConfig.current.globalEnabled && isGlassAllowed()
+    if (useLiquidSlider) {
+        val fallbackSurfaceColor = LocalMaterialTheme.current.surfaceContainer
+        val fallbackBackdrop = rememberCanvasBackdrop(
+            remember(fallbackSurfaceColor) { { drawRect(fallbackSurfaceColor) } }
+        )
+        val sliderBackdrop = LocalAppBackdrop.current ?: fallbackBackdrop
+        val latestCommittedValue = remember { floatArrayOf(valueState.value) }
+        val currentOnValueCommit = rememberUpdatedState(onValueCommit)
+
+        LiquidSlider(
+            value = { valueState.value.coerceIn(0f, 1f) },
+            onValueChange = { newValue ->
+                val clamped = newValue.coerceIn(0f, 1f)
+                latestCommittedValue[0] = clamped
+                onValueChangeWithHaptics(clamped)
+            },
+            onValueChangeFinished = {
+                currentOnValueCommit.value(latestCommittedValue[0])
+            },
+            valueRange = 0f..1f,
+            backdrop = sliderBackdrop,
+            accentColor = activeTrackColor,
+            trackColor = inactiveTrackColor,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 8.dp, horizontal = trackEdgePadding)
+        )
+    } else {
+        WavySliderExpressive(
+            value = valueState.value,
+            onValueChange = onValueChangeWithHaptics,
+            onValueCommit = onValueCommit,
+            interactionSource = interactionSource,
+            activeTrackColor = activeTrackColor,
+            inactiveTrackColor = inactiveTrackColor,
+            thumbColor = thumbColor,
+            isPlaying = isPlaying,
+            trackEdgePadding = trackEdgePadding,
+            semanticsLabel = "Playback position",
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 8.dp, horizontal = 0.dp)
+        )
+    }
 }
 
 @Composable
@@ -4479,18 +4511,9 @@ private fun BottomToggleRow(
     } else {
         Color.White.copy(alpha = 0.85f)
     }
-    val useFrostedGlass = LocalGlassEffectConfig.current.globalEnabled && isGlassAllowed()
-    val containerModifier = if (useFrostedGlass) {
-        modifier.frostedSheetGlass(
-            shape = rowShape,
-            containerColor = containerBg,
-            frozen = { false },
-        )
-    } else {
-        modifier
-            .clip(rowShape)
-            .background(color = containerBg, shape = rowShape)
-    }
+    val containerModifier = modifier
+        .clip(rowShape)
+        .background(color = containerBg, shape = rowShape)
 
     Box(
         modifier = containerModifier
@@ -4526,7 +4549,6 @@ private fun BottomToggleRow(
                 activeContentColor = activeContent1,
                 inactiveColor = inactiveBg,
                 inactiveContentColor = inactiveContentColor,
-                useFrostedGlass = useFrostedGlass,
                 onClick = onShuffleToggle,
                 iconId = R.drawable.rounded_shuffle_24,
                 contentDesc = "Aleatorio"
@@ -4545,7 +4567,6 @@ private fun BottomToggleRow(
                 activeContentColor = activeContent2,
                 inactiveColor = inactiveBg,
                 inactiveContentColor = inactiveContentColor,
-                useFrostedGlass = useFrostedGlass,
                 onClick = onRepeatToggle,
                 iconId = repeatIcon,
                 contentDesc = "Repetir"
@@ -4559,7 +4580,6 @@ private fun BottomToggleRow(
                 activeContentColor = activeContent3,
                 inactiveColor = inactiveBg,
                 inactiveContentColor = inactiveContentColor,
-                useFrostedGlass = useFrostedGlass,
                 onClick = onFavoriteToggle,
                 iconId = if (isFavorite) R.drawable.round_favorite_24 else R.drawable.rounded_favorite_24,
                 contentDesc = "Favorito"

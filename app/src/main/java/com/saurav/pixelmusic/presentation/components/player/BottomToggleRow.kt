@@ -17,9 +17,7 @@ import androidx.compose.ui.unit.dp
 import androidx.media3.common.Player
 import com.saurav.pixelmusic.R
 import com.saurav.pixelmusic.presentation.components.ToggleSegmentButton
-import com.saurav.pixelmusic.ui.liquidglass.LocalGlassEffectConfig
-import com.saurav.pixelmusic.ui.liquidglass.frostedSheetGlass
-import com.saurav.pixelmusic.ui.liquidglass.isGlassAllowed
+
 import com.saurav.pixelmusic.ui.theme.LocalPixelMusicDarkTheme
 
 @Composable
@@ -56,18 +54,9 @@ fun BottomToggleRow(
         Color.White.copy(alpha = 0.9f)
     }
 
-    val useFrostedGlass = LocalGlassEffectConfig.current.globalEnabled && isGlassAllowed()
-    val containerModifier = if (useFrostedGlass) {
-        modifier.frostedSheetGlass(
-            shape = rowShape,
-            containerColor = resolvedContainerColor,
-            frozen = { false },
-        )
-    } else {
-        modifier
-            .clip(rowShape)
-            .background(color = resolvedContainerColor, shape = rowShape)
-    }
+    val containerModifier = modifier
+        .clip(rowShape)
+        .background(color = resolvedContainerColor, shape = rowShape)
 
     Box(
         modifier = containerModifier
@@ -91,7 +80,6 @@ fun BottomToggleRow(
                 activeContentColor = onActiveColorMain,
                 inactiveColor = resolvedInactiveColor,
                 inactiveContentColor = resolvedInactiveContentColor,
-                useFrostedGlass = useFrostedGlass,
                 onClick = onShuffleToggle,
                 iconId = R.drawable.rounded_shuffle_24,
                 contentDesc = "Shuffle"
@@ -110,7 +98,6 @@ fun BottomToggleRow(
                 activeContentColor = onActiveColorSecondary,
                 inactiveColor = resolvedInactiveColor,
                 inactiveContentColor = resolvedInactiveContentColor,
-                useFrostedGlass = useFrostedGlass,
                 onClick = onRepeatToggle,
                 iconId = repeatIcon,
                 contentDesc = "Repeat"
@@ -124,7 +111,6 @@ fun BottomToggleRow(
                 activeContentColor = onActiveColorTertiary,
                 inactiveColor = resolvedInactiveColor,
                 inactiveContentColor = resolvedInactiveContentColor,
-                useFrostedGlass = useFrostedGlass,
                 onClick = onFavoriteToggle,
                 iconId = if (isFavorite) R.drawable.round_favorite_24 else R.drawable.rounded_favorite_24,
                 contentDesc = "Favorite"

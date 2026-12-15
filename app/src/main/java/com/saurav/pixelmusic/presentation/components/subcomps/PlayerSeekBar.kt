@@ -34,6 +34,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.saurav.pixelmusic.presentation.components.WavySliderExpressive
+import com.saurav.pixelmusic.ui.liquidglass.LiquidSlider
+import com.saurav.pixelmusic.ui.liquidglass.LocalAppBackdrop
+import com.saurav.pixelmusic.ui.liquidglass.LocalGlassEffectConfig
+import com.saurav.pixelmusic.ui.liquidglass.backdrop.backdrops.rememberCanvasBackdrop
+import com.saurav.pixelmusic.ui.liquidglass.isGlassAllowed
 import com.saurav.pixelmusic.utils.formatDuration
 import kotlin.math.roundToLong
 
@@ -114,40 +119,78 @@ fun PlayerSeekBar(
 //            color = onBackgroundColor,
 //            fontSize = 12.sp
 //        )
+        val useLiquidSlider = LocalGlassEffectConfig.current.globalEnabled && isGlassAllowed()
         androidx.compose.runtime.key(songId) {
-            WavySliderExpressive(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 0.dp),
-                    //.weight(0.8f),
-                value = seekFraction,
-                onValueChange = { newFraction ->
-                    isUserSeeking = true
-                    seekFraction = newFraction
-                    onSeekPreview?.invoke((newFraction * totalDuration).roundToLong())
-                    val quantized = (newFraction.coerceIn(0f, 1f) * 20f).toInt()
-                    if (quantized != lastHapticStep[0]) {
-                        lastHapticStep[0] = quantized
-                        hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    }
-                },
-                onValueCommit = { finalFraction ->
-                    seekFraction = finalFraction
-                    onSeek((finalFraction * totalDuration).roundToLong())
-                    onSeekPreview?.invoke(null)
-                    targetSeekFraction = finalFraction
-                    lastSeekFinishedTime = System.currentTimeMillis()
-                    isUserSeeking = false
-                },
-                strokeWidth = 5.dp, // Was trackHeight
-                thumbRadius = 8.dp,
-                activeTrackColor = primaryColor,
-                inactiveTrackColor = primaryColor.copy(alpha = 0.2f),
-                thumbColor = primaryColor,
-                wavelength = 30.dp, // Was waveLength
-                isPlaying = isPlaying,
-                semanticsLabel = "Playback position"
-            )
+            if (useLiquidSlider) {
+                val fallbackBackdrop = rememberCanvasBackdrop(
+                    remember(backgroundColor) { { drawRect(backgroundColor) } }
+                )
+                val sliderBackdrop = LocalAppBackdrop.current ?: fallbackBackdrop
+
+                LiquidSlider(
+                    value = { seekFraction.coerceIn(0f, 1f) },
+                    onValueChange = { newFraction ->
+                        val clamped = newFraction.coerceIn(0f, 1f)
+                        isUserSeeking = true
+                        seekFraction = clamped
+                        onSeekPreview?.invoke((clamped * totalDuration).roundToLong())
+                        val quantized = (clamped * 20f).toInt()
+                        if (quantized != lastHapticStep[0]) {
+                            lastHapticStep[0] = quantized
+                            hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        }
+                    },
+                    onValueChangeFinished = {
+                        val finalFraction = seekFraction.coerceIn(0f, 1f)
+                        onSeek((finalFraction * totalDuration).roundToLong())
+                        onSeekPreview?.invoke(null)
+                        targetSeekFraction = finalFraction
+                        lastSeekFinishedTime = System.currentTimeMillis()
+                        isUserSeeking = false
+                    },
+                    valueRange = 0f..1f,
+                    backdrop = sliderBackdrop,
+                    accentColor = primaryColor,
+                    trackColor = primaryColor.copy(alpha = 0.2f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 8.dp)
+                )
+            } else {
+                WavySliderExpressive(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 0.dp),
+                        //.weight(0.8f),
+                    value = seekFraction,
+                    onValueChange = { newFraction ->
+                        isUserSeeking = true
+                        seekFraction = newFraction
+                        onSeekPreview?.invoke((newFraction * totalDuration).roundToLong())
+                        val quantized = (newFraction.coerceIn(0f, 1f) * 20f).toInt()
+                        if (quantized != lastHapticStep[0]) {
+                            lastHapticStep[0] = quantized
+                            hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        }
+                    },
+                    onValueCommit = { finalFraction ->
+                        seekFraction = finalFraction
+                        onSeek((finalFraction * totalDuration).roundToLong())
+                        onSeekPreview?.invoke(null)
+                        targetSeekFraction = finalFraction
+                        lastSeekFinishedTime = System.currentTimeMillis()
+                        isUserSeeking = false
+                    },
+                    strokeWidth = 5.dp, // Was trackHeight
+                    thumbRadius = 8.dp,
+                    activeTrackColor = primaryColor,
+                    inactiveTrackColor = primaryColor.copy(alpha = 0.2f),
+                    thumbColor = primaryColor,
+                    wavelength = 30.dp, // Was waveLength
+                    isPlaying = isPlaying,
+                    semanticsLabel = "Playback position"
+                )
+            }
         }
 //        Text(
 //            modifier = Modifier.weight(0.2f),
