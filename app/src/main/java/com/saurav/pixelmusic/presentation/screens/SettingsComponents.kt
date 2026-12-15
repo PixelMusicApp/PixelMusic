@@ -1984,7 +1984,12 @@ fun ActionSettingsItem(
     onPrimaryAction: () -> Unit,
     secondaryActionLabel: String? = null,
     onSecondaryAction: (() -> Unit)? = null,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    statusBadge: String? = null,
+    isRunning: Boolean = false,
+    progress: Float? = null,
+    useIconBadge: Boolean = false,
+    sideBySideActions: Boolean = false
 ) {
     val highlightTitle = LocalSettingsHighlightTitle.current
     val highlighted = highlightTitle != null && title == highlightTitle
@@ -1999,27 +2004,75 @@ fun ActionSettingsItem(
             color = MaterialTheme.colorScheme.surfaceContainer,
             modifier = Modifier.fillMaxWidth().clip(shape)
         ) {
-            Column(modifier = Modifier.padding(16.dp)) {
+            Column(
+                modifier = Modifier
+                    .padding(16.dp)
+                    .animateContentSize()
+            ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Box(
-                        modifier = Modifier.padding(end = 16.dp).size(24.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        icon()
+                    if (useIconBadge) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .padding(end = 14.dp)
+                                .size(40.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                icon()
+                            }
+                        }
+                    } else {
+                        Box(
+                            modifier = Modifier.padding(end = 16.dp).size(24.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            icon()
+                        }
                     }
 
                     Column(
-                        modifier = Modifier.weight(1f).padding(end = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Text(
-                            text = title,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = title,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (!statusBadge.isNullOrBlank()) {
+                                Surface(
+                                    color = if (isRunning) {
+                                        MaterialTheme.colorScheme.primaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.secondaryContainer
+                                    },
+                                    shape = CircleShape
+                                ) {
+                                    Text(
+                                        text = statusBadge,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (isRunning) {
+                                            MaterialTheme.colorScheme.onPrimaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.onSecondaryContainer
+                                        },
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+                        }
                         Text(
                             text = subtitle,
                             style = MaterialTheme.typography.bodyMedium,
@@ -2028,26 +2081,72 @@ fun ActionSettingsItem(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(12.dp))
-
-                // Primary Action
-                FilledTonalButton(
-                    onClick = onPrimaryAction,
-                    enabled = enabled,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(primaryActionLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (isRunning) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    if (progress != null) {
+                        LinearProgressIndicator(
+                            progress = { progress.coerceIn(0f, 1f) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
+                                .clip(CircleShape),
+                            color = MaterialTheme.colorScheme.primary,
+                            trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
+                        )
+                    } else {
+                        LinearProgressIndicator(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
+                                .clip(CircleShape),
+                            color = MaterialTheme.colorScheme.primary,
+                            trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
+                        )
+                    }
                 }
 
-                // Secondary Action (Optional)
-                if (secondaryActionLabel != null && onSecondaryAction != null) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    OutlinedButton(
-                        onClick = onSecondaryAction,
+                Spacer(modifier = Modifier.height(12.dp))
+
+                if (sideBySideActions && secondaryActionLabel != null && onSecondaryAction != null) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FilledTonalButton(
+                            onClick = onPrimaryAction,
+                            enabled = enabled,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(primaryActionLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        OutlinedButton(
+                            onClick = onSecondaryAction,
+                            enabled = enabled,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(secondaryActionLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                } else {
+                    // Primary Action
+                    FilledTonalButton(
+                        onClick = onPrimaryAction,
                         enabled = enabled,
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text(secondaryActionLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(primaryActionLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+
+                    // Secondary Action (Optional)
+                    if (secondaryActionLabel != null && onSecondaryAction != null) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        OutlinedButton(
+                            onClick = onSecondaryAction,
+                            enabled = enabled,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(secondaryActionLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                     }
                 }
             }

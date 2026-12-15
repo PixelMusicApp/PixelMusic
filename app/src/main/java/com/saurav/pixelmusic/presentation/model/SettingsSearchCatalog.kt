@@ -398,6 +398,9 @@ object SettingsSearchCatalog {
         SearchableSetting("Experimental", "Experimental features like Music Live Wallpaper",
             listOf("experimental", "developer", "beta", "live wallpaper", "advanced"),
             SettingsCategory.DEVELOPER, Screen.Experimental.route),
+        SearchableSetting("Rebuild All Local Caches", "Refresh Daily Mix, playback stats, and all cached album color palettes in one go",
+            listOf("rebuild", "cache", "maintenance", "daily mix", "stats", "palette", "refresh all"),
+            SettingsCategory.DEVELOPER, Screen.SettingsCategory.createRoute(SettingsCategory.DEVELOPER.id)),
         SearchableSetting("Force Daily Mix Regeneration", "Re-creates the Daily Mix playlist immediately",
             listOf("daily mix", "regenerate", "force", "maintenance", "refresh mix"),
             SettingsCategory.DEVELOPER, Screen.SettingsCategory.createRoute(SettingsCategory.DEVELOPER.id)),
@@ -444,7 +447,8 @@ object SettingsSearchCatalog {
             "Live Activity / Dynamic Island", "Island Visualizer Style" -> com.saurav.pixelmusic.utils.AndroidVersionCompat.supportsLiveNotificationOrIsland()
             "Wallpaper Blur", "Blur Strength" -> com.saurav.pixelmusic.utils.AndroidVersionCompat.supportsHardwareBlur
             "Music Live Wallpaper" -> com.saurav.pixelmusic.utils.AndroidVersionCompat.supportsMusicLiveWallpaper
-            "Artists", "Character Delimiters", "Word Delimiters", "Extract Artists from Title", "Group by Album Artist" ->
+            "Artists", "Character Delimiters", "Word Delimiters", "Extract Artists from Title", "Group by Album Artist",
+            "Rebuild All Local Caches", "Force Daily Mix Regeneration", "Force Stats Regeneration", "Force Album Palette Regeneration" ->
                 com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION
             else -> true
         }
