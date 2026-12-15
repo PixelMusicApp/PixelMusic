@@ -10,6 +10,7 @@ import android.graphics.Shader
 import androidx.annotation.DrawableRes
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -145,6 +146,7 @@ class ExpressiveWidget : GlanceAppWidget() {
                 ui.config.layout == "BIG_TYPE" -> BigType(ui, h)
                 ui.config.layout == "GIANT_PLAY" -> GiantPlay(ui)
                 ui.config.layout == "SPOTLIGHT" -> Spotlight(ui, w, h)
+                ui.config.layout in studioArtStyles -> ArtStyle(ui, w, h)
                 w >= 340.dp && w > h * 1.35f -> Wide(ui, w, h)
                 h >= 270.dp -> Hero(ui, w, h)
                 else -> Compact(ui, w, h)
@@ -302,6 +304,21 @@ class ExpressiveWidget : GlanceAppWidget() {
             Label(ui.subtitle, 15, ui.colors.onBackground, FontWeight.Medium)
             Spacer(GlanceModifier.defaultWeight())
             Controls(ui, if (h >= 270.dp) 60.dp else 48.dp)
+        }
+    }
+
+    @Composable
+    private fun ArtStyle(ui: Ui, w: Dp, h: Dp) {
+        val size = minOf(w - 32.dp, h - 150.dp).coerceAtLeast(48.dp)
+        val px = (size.value * ui.context.resources.displayMetrics.density).toInt().coerceIn(64, 400)
+        val bitmap = studioStyleArt(ui.config.layout, shapedArtwork(ui.context, ui.info, "SQUIRCLE", px), ui.colors.accent.getColor(ui.context).toArgb(), px)
+        Column(modifier = GlanceModifier.fillMaxSize().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Image(ImageProvider(bitmap), ui.context.getString(R.string.widget_album_art), GlanceModifier.size(size))
+            Spacer(GlanceModifier.defaultWeight())
+            Label(ui.title, 17, ui.colors.onBackground, FontWeight.Bold)
+            Label(ui.subtitle, 12, ui.colors.onBackground, FontWeight.Medium)
+            Spacer(GlanceModifier.defaultWeight())
+            Controls(ui, 52.dp)
         }
     }
 
