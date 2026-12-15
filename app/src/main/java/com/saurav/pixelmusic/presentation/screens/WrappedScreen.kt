@@ -171,18 +171,8 @@ private val WrappedEaseOut = CubicBezierEasing(0.23f, 1f, 0.32f, 1f)
 private val WrappedEaseInOut = CubicBezierEasing(0.77f, 0f, 0.175f, 1f)
 
 @Composable
-private fun rememberReducedMotion(): Boolean {
-    val context = LocalContext.current
-    return remember(context) {
-        runCatching {
-            Settings.Global.getFloat(
-                context.contentResolver,
-                Settings.Global.ANIMATOR_DURATION_SCALE,
-                1f
-            ) == 0f
-        }.getOrDefault(false)
-    }
-}
+private fun rememberReducedMotion(): Boolean =
+    com.saurav.pixelmusic.utils.AppAnimationManager.isAnimationsRemoved
 
 private enum class WrappedSlide(val headerTitle: String) {
     INTRO("Intro"),

@@ -175,6 +175,7 @@ data class SettingsUiState(
     val ytIsProUser: Boolean = false,
     val userProfile: com.saurav.pixelmusic.data.model.UserProfile = com.saurav.pixelmusic.data.model.UserProfile(),
     val performanceModeEnabled: Boolean = false,
+    val removeAnimationsEnabled: Boolean = false,
     val audioOffloadEnabled: Boolean = false,
     val preferTelegramAlternative: Boolean = false,
     val lastfmSession: String = "",
@@ -267,6 +268,7 @@ private sealed interface SettingsUiUpdate {
         val animatedLyricsBlurEnabled: Boolean,
         val animatedLyricsBlurStrength: Float,
         val performanceModeEnabled: Boolean,
+        val removeAnimationsEnabled: Boolean,
         val audioOffloadEnabled: Boolean,
         val preferTelegramAlternative: Boolean,
         val lastfmSession: String,
@@ -797,7 +799,8 @@ class SettingsViewModel @Inject constructor(
                 userPreferencesRepository.scrobbleMinSongDurationFlow,
                 userPreferencesRepository.scrobbleDelaySecondsFlow,
                 userPreferencesRepository.aodScreenEnabledFlow,
-                userPreferencesRepository.crossfadeOnManualSkipFlow
+                userPreferencesRepository.crossfadeOnManualSkipFlow,
+                userPreferencesRepository.removeAnimationsEnabledFlow
             ) { values ->
                 SettingsUiUpdate.Group2(
                     keepPlayingInBackground = values[0] as Boolean,
@@ -819,6 +822,7 @@ class SettingsViewModel @Inject constructor(
                     animatedLyricsBlurEnabled = values[15] as Boolean,
                     animatedLyricsBlurStrength = values[16] as Float,
                     performanceModeEnabled = values[17] as Boolean,
+                    removeAnimationsEnabled = values[29] as Boolean,
                     audioOffloadEnabled = values[18] as Boolean,
                     preferTelegramAlternative = values[19] as Boolean,
                     lastfmSession = values[20] as String,
@@ -853,6 +857,7 @@ class SettingsViewModel @Inject constructor(
                         animatedLyricsBlurEnabled = update.animatedLyricsBlurEnabled,
                         animatedLyricsBlurStrength = update.animatedLyricsBlurStrength,
                         performanceModeEnabled = update.performanceModeEnabled,
+                        removeAnimationsEnabled = update.removeAnimationsEnabled,
                         audioOffloadEnabled = update.audioOffloadEnabled,
                         preferTelegramAlternative = update.preferTelegramAlternative,
                         lastfmSession = update.lastfmSession,
@@ -1683,6 +1688,13 @@ class SettingsViewModel @Inject constructor(
     fun setPerformanceModeEnabled(enabled: Boolean) {
         viewModelScope.launch {
             userPreferencesRepository.setPerformanceModeEnabled(enabled)
+        }
+    }
+
+    fun setRemoveAnimationsEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            userPreferencesRepository.setRemoveAnimationsEnabled(enabled, isUserAction = true)
+            com.saurav.pixelmusic.utils.AppAnimationManager.setAppRemoveAnimations(enabled)
         }
     }
 

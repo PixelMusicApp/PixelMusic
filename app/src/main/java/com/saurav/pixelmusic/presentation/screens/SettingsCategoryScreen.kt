@@ -1346,6 +1346,15 @@ fun SettingsCategoryScreen(
                                         }
                                     )
                                     SwitchSettingItem(
+                                        title = "Remove animations",
+                                        subtitle = "Turns off all animations inside PixelMusic, just like Android's accessibility setting. Turns on automatically on low-end or lagging devices.",
+                                        checked = uiState.removeAnimationsEnabled,
+                                        onCheckedChange = { settingsViewModel.setRemoveAnimationsEnabled(it) },
+                                        leadingIcon = {
+                                            Icon(painterResource(R.drawable.rounded_speed_24), null, tint = MaterialTheme.colorScheme.secondary)
+                                        }
+                                    )
+                                    SwitchSettingItem(
                                         title = "Hardware Audio Offload",
                                         subtitle = "Delegates audio decoding to hardware DSP to allow the CPU to sleep during playback, saving battery.",
                                         checked = uiState.audioOffloadEnabled,

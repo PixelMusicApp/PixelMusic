@@ -211,9 +211,12 @@ fun WavySliderExpressive(
             trackStroke = stroke,
             gapSize = thumbRadius + 4.dp,
             stopSize = 3.dp,
-            amplitude = { progress -> if (performanceModeEnabled) 0f else if (progress > 0f) animatedAmplitude else 0f },
+            amplitude = { progress ->
+                if (performanceModeEnabled || com.saurav.pixelmusic.utils.AppAnimationManager.isAnimationsRemoved) 0f
+                else if (progress > 0f) animatedAmplitude else 0f
+            },
             wavelength = wavelength,
-            waveSpeed = if (performanceModeEnabled) 0.dp else waveSpeed
+            waveSpeed = if (performanceModeEnabled || com.saurav.pixelmusic.utils.AppAnimationManager.isAnimationsRemoved) 0.dp else waveSpeed
         )
 
         Canvas(modifier = Modifier.fillMaxSize()) {

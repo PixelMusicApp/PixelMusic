@@ -598,6 +598,14 @@ class MainActivity : ComponentActivity() {
                 intent.removeExtra("OPEN_UPDATE_SHEET")
             }
 
+            intent.action == com.saurav.pixelmusic.utils.AppAnimationManager.ACTION_OPEN_REMOVE_ANIMATIONS_SETTINGS -> {
+                _pendingRouteNavigation.value = Screen.SettingsCategory.createRouteWithHighlight(
+                    com.saurav.pixelmusic.presentation.model.SettingsCategory.APPEARANCE.id,
+                    "Remove animations"
+                )
+                intent.action = null
+            }
+
             intent.getBooleanExtra("NAVIGATE_TO_ABOUT", false) -> {
                 com.saurav.pixelmusic.utils.InAppUpdater.requestOpenUpdateSheet()
                 intent.removeExtra("NAVIGATE_TO_ABOUT")
@@ -2061,6 +2069,18 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         playerViewModel.checkAndReconnectMediaController()
+        if (intent?.getBooleanExtra("is_benchmark", false) != true) {
+            com.saurav.pixelmusic.utils.AppAnimationManager.startLagMonitor(
+                activity = this,
+                scope = lifecycleScope,
+                userPreferencesRepository = userPreferencesRepository
+            )
+        }
+    }
+
+    override fun onPause() {
+        com.saurav.pixelmusic.utils.AppAnimationManager.stopLagMonitor()
+        super.onPause()
     }
 }
 
