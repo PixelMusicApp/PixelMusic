@@ -499,6 +499,7 @@ internal fun StyleProgressSection(
                     backdrop = sliderBackdrop,
                     accentColor = activeTrackColor,
                     trackColor = inactiveTrackColor,
+                    isPlaying = isPlaying,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(vertical = 8.dp)
