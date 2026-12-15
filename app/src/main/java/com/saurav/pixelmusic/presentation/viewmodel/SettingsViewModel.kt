@@ -181,6 +181,18 @@ data class SettingsUiState(
     val lastfmUsername: String = "",
     val lastfmScrobblingEnabled: Boolean = false,
     val lastfmUseNowPlaying: Boolean = false,
+    val lastfmSyncLikes: Boolean = false,
+    val librefmSession: String = "",
+    val librefmUsername: String = "",
+    val librefmScrobblingEnabled: Boolean = false,
+    val librefmUseNowPlaying: Boolean = true,
+    val librefmSyncLikes: Boolean = true,
+    val listenbrainzToken: String = "",
+    val listenbrainzUsername: String = "",
+    val listenbrainzServerUrl: String = "https://api.listenbrainz.org",
+    val listenbrainzScrobblingEnabled: Boolean = false,
+    val listenbrainzUseNowPlaying: Boolean = true,
+    val listenbrainzSyncLikes: Boolean = true,
     val scrobbleDelayPercent: Float = 0.5f,
     val scrobbleMinSongDuration: Int = 30,
     val scrobbleDelaySeconds: Int = 180,
@@ -855,7 +867,41 @@ class SettingsViewModel @Inject constructor(
             }
         }
         
-        // Group 3: Remaining individual collectors (loading state, tweaks)
+        // Group 3: Remaining individual collectors (loading state, tweaks, additional scrobblers)
+        viewModelScope.launch {
+            combine(
+                userPreferencesRepository.lastfmSyncLikesFlow,
+                userPreferencesRepository.librefmSessionFlow,
+                userPreferencesRepository.librefmUsernameFlow,
+                userPreferencesRepository.librefmScrobblingEnabledFlow,
+                userPreferencesRepository.librefmUseNowPlayingFlow,
+                userPreferencesRepository.librefmSyncLikesFlow,
+                userPreferencesRepository.listenbrainzTokenFlow,
+                userPreferencesRepository.listenbrainzUsernameFlow,
+                userPreferencesRepository.listenbrainzServerUrlFlow,
+                userPreferencesRepository.listenbrainzScrobblingEnabledFlow,
+                userPreferencesRepository.listenbrainzUseNowPlayingFlow,
+                userPreferencesRepository.listenbrainzSyncLikesFlow
+            ) { values ->
+                _uiState.update { state ->
+                    state.copy(
+                        lastfmSyncLikes = values[0] as Boolean,
+                        librefmSession = values[1] as String,
+                        librefmUsername = values[2] as String,
+                        librefmScrobblingEnabled = values[3] as Boolean,
+                        librefmUseNowPlaying = values[4] as Boolean,
+                        librefmSyncLikes = values[5] as Boolean,
+                        listenbrainzToken = values[6] as String,
+                        listenbrainzUsername = values[7] as String,
+                        listenbrainzServerUrl = values[8] as String,
+                        listenbrainzScrobblingEnabled = values[9] as Boolean,
+                        listenbrainzUseNowPlaying = values[10] as Boolean,
+                        listenbrainzSyncLikes = values[11] as Boolean
+                    )
+                }
+            }.collect {}
+        }
+
         viewModelScope.launch {
             userPreferencesRepository.fullPlayerLoadingTweaksFlow.collect { tweaks ->
                 _uiState.update { it.copy(fullPlayerLoadingTweaks = tweaks) }
@@ -2430,6 +2476,78 @@ fun setVerboseLoggingEnabled(enabled: Boolean) {
     fun setLastfmUseNowPlaying(enabled: Boolean) {
         viewModelScope.launch {
             userPreferencesRepository.setLastfmUseNowPlaying(enabled)
+        }
+    }
+
+    fun setLastfmSyncLikes(enabled: Boolean) {
+        viewModelScope.launch {
+            userPreferencesRepository.setLastfmSyncLikes(enabled)
+        }
+    }
+
+    fun setLibrefmSession(session: String) {
+        viewModelScope.launch {
+            userPreferencesRepository.setLibrefmSession(session)
+        }
+    }
+
+    fun setLibrefmUsername(username: String) {
+        viewModelScope.launch {
+            userPreferencesRepository.setLibrefmUsername(username)
+        }
+    }
+
+    fun setLibrefmScrobblingEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            userPreferencesRepository.setLibrefmScrobblingEnabled(enabled)
+        }
+    }
+
+    fun setLibrefmUseNowPlaying(enabled: Boolean) {
+        viewModelScope.launch {
+            userPreferencesRepository.setLibrefmUseNowPlaying(enabled)
+        }
+    }
+
+    fun setLibrefmSyncLikes(enabled: Boolean) {
+        viewModelScope.launch {
+            userPreferencesRepository.setLibrefmSyncLikes(enabled)
+        }
+    }
+
+    fun setListenbrainzToken(token: String) {
+        viewModelScope.launch {
+            userPreferencesRepository.setListenbrainzToken(token)
+        }
+    }
+
+    fun setListenbrainzUsername(username: String) {
+        viewModelScope.launch {
+            userPreferencesRepository.setListenbrainzUsername(username)
+        }
+    }
+
+    fun setListenbrainzServerUrl(url: String) {
+        viewModelScope.launch {
+            userPreferencesRepository.setListenbrainzServerUrl(url)
+        }
+    }
+
+    fun setListenbrainzScrobblingEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            userPreferencesRepository.setListenbrainzScrobblingEnabled(enabled)
+        }
+    }
+
+    fun setListenbrainzUseNowPlaying(enabled: Boolean) {
+        viewModelScope.launch {
+            userPreferencesRepository.setListenbrainzUseNowPlaying(enabled)
+        }
+    }
+
+    fun setListenbrainzSyncLikes(enabled: Boolean) {
+        viewModelScope.launch {
+            userPreferencesRepository.setListenbrainzSyncLikes(enabled)
         }
     }
 

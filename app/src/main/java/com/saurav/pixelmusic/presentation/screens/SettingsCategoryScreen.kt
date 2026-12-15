@@ -2752,6 +2752,19 @@ fun SettingsCategoryScreen(
                                         }
                                     )
                                     SwitchSettingItem(
+                                        title = stringResource(R.string.lastfm_sync_likes),
+                                        subtitle = stringResource(R.string.lastfm_sync_likes_desc),
+                                        checked = uiState.lastfmSyncLikes,
+                                        onCheckedChange = { settingsViewModel.setLastfmSyncLikes(it) },
+                                        leadingIcon = {
+                                            Icon(
+                                                painter = painterResource(R.drawable.rounded_favorite_24),
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.secondary
+                                            )
+                                        }
+                                    )
+                                    SwitchSettingItem(
                                         title = "Auto Re-login",
                                         subtitle = if (autoReloginEnabled && hasSavedCredentials) {
                                             "Automatically sign back in if your Last.fm session expires"
@@ -2871,6 +2884,516 @@ fun SettingsCategoryScreen(
                                 }
 
 
+                            }
+                            SettingsCategory.LIBREFM -> {
+                                var showLibreFmLoginDialog by remember { mutableStateOf(false) }
+                                var libreUsernameInput by remember { mutableStateOf(uiState.librefmUsername) }
+                                var librePasswordInput by remember { mutableStateOf("") }
+                                var librePasswordVisible by remember { mutableStateOf(false) }
+                                var isLibreLoggingIn by remember { mutableStateOf(false) }
+                                var libreLoginError by remember { mutableStateOf<String?>(null) }
+                                val libreScope = rememberCoroutineScope()
+                                val isLibreConnected = uiState.librefmSession.isNotBlank()
+
+                                if (showLibreFmLoginDialog) {
+                                    AlertDialog(
+                                        onDismissRequest = {
+                                            if (!isLibreLoggingIn) {
+                                                showLibreFmLoginDialog = false
+                                                libreLoginError = null
+                                            }
+                                        },
+                                        title = { Text(stringResource(R.string.librefm_login_dialog_title)) },
+                                        text = {
+                                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                                Text(
+                                                    text = stringResource(R.string.librefm_login_dialog_desc),
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                                OutlinedTextField(
+                                                    value = libreUsernameInput,
+                                                    onValueChange = {
+                                                        libreUsernameInput = it
+                                                        libreLoginError = null
+                                                    },
+                                                    label = { Text(stringResource(R.string.lastfm_username)) },
+                                                    singleLine = true,
+                                                    enabled = !isLibreLoggingIn,
+                                                    modifier = Modifier.fillMaxWidth()
+                                                )
+                                                OutlinedTextField(
+                                                    value = librePasswordInput,
+                                                    onValueChange = {
+                                                        librePasswordInput = it
+                                                        libreLoginError = null
+                                                    },
+                                                    label = { Text(stringResource(R.string.lastfm_password)) },
+                                                    singleLine = true,
+                                                    enabled = !isLibreLoggingIn,
+                                                    visualTransformation = if (librePasswordVisible) {
+                                                        androidx.compose.ui.text.input.VisualTransformation.None
+                                                    } else {
+                                                        androidx.compose.ui.text.input.PasswordVisualTransformation()
+                                                    },
+                                                    trailingIcon = {
+                                                        IconButton(
+                                                            onClick = { librePasswordVisible = !librePasswordVisible },
+                                                            enabled = !isLibreLoggingIn
+                                                        ) {
+                                                            Icon(
+                                                                painter = painterResource(
+                                                                    if (librePasswordVisible) {
+                                                                        R.drawable.rounded_visibility_off_24
+                                                                    } else {
+                                                                        R.drawable.rounded_visibility_24
+                                                                    }
+                                                                ),
+                                                                contentDescription = null
+                                                            )
+                                                        }
+                                                    },
+                                                    modifier = Modifier.fillMaxWidth()
+                                                )
+                                                if (!libreLoginError.isNullOrBlank()) {
+                                                    Text(
+                                                        text = libreLoginError!!,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.error
+                                                    )
+                                                }
+                                            }
+                                        },
+                                        confirmButton = {
+                                            TextButton(
+                                                enabled = !isLibreLoggingIn && libreUsernameInput.isNotBlank() && librePasswordInput.isNotBlank(),
+                                                onClick = {
+                                                    isLibreLoggingIn = true
+                                                    libreLoginError = null
+                                                    libreScope.launch {
+                                                        val result = playerViewModel.editionHooks.loginLibreFm(
+                                                            username = libreUsernameInput.trim(),
+                                                            password = librePasswordInput
+                                                        )
+                                                        isLibreLoggingIn = false
+                                                        result.fold(
+                                                            onSuccess = { canonicalUsername ->
+                                                                settingsViewModel.setLibrefmUsername(canonicalUsername)
+                                                                settingsViewModel.setLibrefmScrobblingEnabled(true)
+                                                                librePasswordInput = ""
+                                                                showLibreFmLoginDialog = false
+                                                                Toast.makeText(
+                                                                    context,
+                                                                    context.getString(R.string.lastfm_login_success),
+                                                                    Toast.LENGTH_SHORT
+                                                                ).show()
+                                                            },
+                                                            onFailure = { throwable ->
+                                                                libreLoginError = throwable.localizedMessage
+                                                                    ?: "Failed to log in to Libre.fm"
+                                                            }
+                                                        )
+                                                    }
+                                                }
+                                            ) {
+                                                if (isLibreLoggingIn) {
+                                                    CircularProgressIndicator(
+                                                        modifier = Modifier.size(16.dp),
+                                                        strokeWidth = 2.dp
+                                                    )
+                                                } else {
+                                                    Text(stringResource(R.string.lastfm_action_login))
+                                                }
+                                            }
+                                        },
+                                        dismissButton = {
+                                            TextButton(
+                                                enabled = !isLibreLoggingIn,
+                                                onClick = {
+                                                    showLibreFmLoginDialog = false
+                                                    libreLoginError = null
+                                                }
+                                            ) {
+                                                Text(stringResource(android.R.string.cancel))
+                                            }
+                                        }
+                                    )
+                                }
+
+                                SettingsSubsection(title = stringResource(R.string.settings_accounts_row_title)) {
+                                    SettingsItem(
+                                        title = if (isLibreConnected) {
+                                            stringResource(R.string.lastfm_logged_in_as, uiState.librefmUsername.ifBlank { "Libre.fm" })
+                                        } else {
+                                            stringResource(R.string.lastfm_not_logged_in)
+                                        },
+                                        subtitle = if (isLibreConnected) {
+                                            "Click to Log Out"
+                                        } else {
+                                            "Click to Log In with your Libre.fm username and password"
+                                        },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = Icons.Outlined.Person,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.secondary
+                                            )
+                                        },
+                                        trailingIcon = {
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        },
+                                        onClick = {
+                                            if (isLibreConnected) {
+                                                settingsViewModel.setLibrefmSession("")
+                                                settingsViewModel.setLibrefmUsername("")
+                                                settingsViewModel.setLibrefmScrobblingEnabled(false)
+                                                playerViewModel.editionHooks.clearLibreFmSession()
+                                                Toast.makeText(context, "Logged out from Libre.fm", Toast.LENGTH_SHORT).show()
+                                            } else {
+                                                libreUsernameInput = uiState.librefmUsername
+                                                libreLoginError = null
+                                                showLibreFmLoginDialog = true
+                                            }
+                                        }
+                                    )
+                                }
+
+                                SettingsSubsection(title = "Options") {
+                                    SwitchSettingItem(
+                                        title = stringResource(R.string.lastfm_enable_scrobbling),
+                                        subtitle = stringResource(R.string.librefm_enable_scrobbling_desc),
+                                        checked = uiState.librefmScrobblingEnabled,
+                                        onCheckedChange = { settingsViewModel.setLibrefmScrobblingEnabled(it) },
+                                        leadingIcon = {
+                                            Icon(
+                                                painter = painterResource(R.drawable.rounded_music_note_24),
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.secondary
+                                            )
+                                        }
+                                    )
+                                    SwitchSettingItem(
+                                        title = stringResource(R.string.lastfm_now_playing),
+                                        subtitle = stringResource(R.string.librefm_now_playing_desc),
+                                        checked = uiState.librefmUseNowPlaying,
+                                        onCheckedChange = { settingsViewModel.setLibrefmUseNowPlaying(it) },
+                                        leadingIcon = {
+                                            Icon(
+                                                painter = painterResource(R.drawable.rounded_touch_app_24),
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.secondary
+                                            )
+                                        }
+                                    )
+                                    SwitchSettingItem(
+                                        title = stringResource(R.string.lastfm_sync_likes),
+                                        subtitle = stringResource(R.string.librefm_sync_likes_desc),
+                                        checked = uiState.librefmSyncLikes,
+                                        onCheckedChange = { settingsViewModel.setLibrefmSyncLikes(it) },
+                                        leadingIcon = {
+                                            Icon(
+                                                painter = painterResource(R.drawable.rounded_favorite_24),
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.secondary
+                                            )
+                                        }
+                                    )
+                                }
+
+                                SettingsSubsection(title = stringResource(R.string.lastfm_scrobbling_configuration)) {
+                                    SliderSettingsItem(
+                                        label = stringResource(R.string.lastfm_scrobble_min_track_duration, uiState.scrobbleMinSongDuration),
+                                        value = uiState.scrobbleMinSongDuration.toFloat(),
+                                        valueRange = 10f..120f,
+                                        steps = 11,
+                                        onValueChange = { settingsViewModel.setScrobbleMinSongDuration(it.toInt()) },
+                                        valueText = { "${it.toInt()}s" }
+                                    )
+                                    SliderSettingsItem(
+                                        label = stringResource(R.string.lastfm_scrobble_delay_percent, (uiState.scrobbleDelayPercent * 100).toInt()),
+                                        value = uiState.scrobbleDelayPercent,
+                                        valueRange = 0.3f..0.95f,
+                                        steps = 0,
+                                        onValueChange = { settingsViewModel.setScrobbleDelayPercent(it) },
+                                        valueText = { "${(it * 100).toInt()}%" }
+                                    )
+                                    SliderSettingsItem(
+                                        label = stringResource(R.string.lastfm_scrobble_delay_seconds, uiState.scrobbleDelaySeconds),
+                                        value = uiState.scrobbleDelaySeconds.toFloat(),
+                                        valueRange = 30f..360f,
+                                        steps = 11,
+                                        onValueChange = { settingsViewModel.setScrobbleDelaySeconds(it.toInt()) },
+                                        valueText = { "${it.toInt()}s" }
+                                    )
+                                }
+                            }
+                            SettingsCategory.LISTENBRAINZ -> {
+                                var showLbLoginDialog by remember { mutableStateOf(false) }
+                                var lbTokenInput by remember { mutableStateOf(uiState.listenbrainzToken) }
+                                var lbServerUrlInput by remember { mutableStateOf(uiState.listenbrainzServerUrl) }
+                                var lbTokenVisible by remember { mutableStateOf(false) }
+                                var isLbValidating by remember { mutableStateOf(false) }
+                                var lbLoginError by remember { mutableStateOf<String?>(null) }
+                                val lbScope = rememberCoroutineScope()
+                                val isLbConnected = uiState.listenbrainzToken.isNotBlank()
+
+                                if (showLbLoginDialog) {
+                                    AlertDialog(
+                                        onDismissRequest = {
+                                            if (!isLbValidating) {
+                                                showLbLoginDialog = false
+                                                lbLoginError = null
+                                            }
+                                        },
+                                        title = { Text(stringResource(R.string.listenbrainz_login_dialog_title)) },
+                                        text = {
+                                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                                Text(
+                                                    text = "Paste your ListenBrainz User Token from listenbrainz.org/settings/ to submit listens, playing now, and likes.",
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                                OutlinedTextField(
+                                                    value = lbTokenInput,
+                                                    onValueChange = {
+                                                        lbTokenInput = it
+                                                        lbLoginError = null
+                                                    },
+                                                    label = { Text(stringResource(R.string.listenbrainz_token_label)) },
+                                                    singleLine = true,
+                                                    enabled = !isLbValidating,
+                                                    visualTransformation = if (lbTokenVisible) {
+                                                        androidx.compose.ui.text.input.VisualTransformation.None
+                                                    } else {
+                                                        androidx.compose.ui.text.input.PasswordVisualTransformation()
+                                                    },
+                                                    trailingIcon = {
+                                                        IconButton(
+                                                            onClick = { lbTokenVisible = !lbTokenVisible },
+                                                            enabled = !isLbValidating
+                                                        ) {
+                                                            Icon(
+                                                                painter = painterResource(
+                                                                    if (lbTokenVisible) {
+                                                                        R.drawable.rounded_visibility_off_24
+                                                                    } else {
+                                                                        R.drawable.rounded_visibility_24
+                                                                    }
+                                                                ),
+                                                                contentDescription = null
+                                                            )
+                                                        }
+                                                    },
+                                                    modifier = Modifier.fillMaxWidth()
+                                                )
+                                                OutlinedTextField(
+                                                    value = lbServerUrlInput,
+                                                    onValueChange = {
+                                                        lbServerUrlInput = it
+                                                        lbLoginError = null
+                                                    },
+                                                    label = { Text(stringResource(R.string.listenbrainz_server_url_label)) },
+                                                    placeholder = { Text("https://api.listenbrainz.org") },
+                                                    singleLine = true,
+                                                    enabled = !isLbValidating,
+                                                    modifier = Modifier.fillMaxWidth()
+                                                )
+                                                TextButton(
+                                                    enabled = !isLbValidating,
+                                                    onClick = {
+                                                        runCatching {
+                                                            context.startActivity(
+                                                                android.content.Intent(
+                                                                    android.content.Intent.ACTION_VIEW,
+                                                                    android.net.Uri.parse("https://listenbrainz.org/settings/")
+                                                                )
+                                                            )
+                                                        }
+                                                    }
+                                                ) {
+                                                    Text("Get User Token on listenbrainz.org")
+                                                }
+                                                if (!lbLoginError.isNullOrBlank()) {
+                                                    Text(
+                                                        text = lbLoginError!!,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.error
+                                                    )
+                                                }
+                                            }
+                                        },
+                                        confirmButton = {
+                                            TextButton(
+                                                enabled = !isLbValidating && lbTokenInput.isNotBlank(),
+                                                onClick = {
+                                                    isLbValidating = true
+                                                    lbLoginError = null
+                                                    lbScope.launch {
+                                                        val targetUrl = lbServerUrlInput.trim().ifBlank { "https://api.listenbrainz.org" }
+                                                        val result = playerViewModel.editionHooks.loginListenBrainz(
+                                                            token = lbTokenInput.trim(),
+                                                            serverUrl = targetUrl
+                                                        )
+                                                        isLbValidating = false
+                                                        result.fold(
+                                                            onSuccess = { username ->
+                                                                settingsViewModel.setListenbrainzUsername(username)
+                                                                settingsViewModel.setListenbrainzServerUrl(targetUrl)
+                                                                settingsViewModel.setListenbrainzScrobblingEnabled(true)
+                                                                showLbLoginDialog = false
+                                                                Toast.makeText(
+                                                                    context,
+                                                                    context.getString(R.string.lastfm_login_success),
+                                                                    Toast.LENGTH_SHORT
+                                                                ).show()
+                                                            },
+                                                            onFailure = { throwable ->
+                                                                lbLoginError = throwable.localizedMessage
+                                                                    ?: "Failed to validate ListenBrainz token"
+                                                            }
+                                                        )
+                                                    }
+                                                }
+                                            ) {
+                                                if (isLbValidating) {
+                                                    CircularProgressIndicator(
+                                                        modifier = Modifier.size(16.dp),
+                                                        strokeWidth = 2.dp
+                                                    )
+                                                } else {
+                                                    Text(stringResource(R.string.lastfm_action_login))
+                                                }
+                                            }
+                                        },
+                                        dismissButton = {
+                                            TextButton(
+                                                enabled = !isLbValidating,
+                                                onClick = {
+                                                    showLbLoginDialog = false
+                                                    lbLoginError = null
+                                                }
+                                            ) {
+                                                Text(stringResource(android.R.string.cancel))
+                                            }
+                                        }
+                                    )
+                                }
+
+                                SettingsSubsection(title = stringResource(R.string.settings_accounts_row_title)) {
+                                    SettingsItem(
+                                        title = if (isLbConnected) {
+                                            stringResource(R.string.lastfm_logged_in_as, uiState.listenbrainzUsername.ifBlank { "ListenBrainz" })
+                                        } else {
+                                            stringResource(R.string.lastfm_not_logged_in)
+                                        },
+                                        subtitle = if (isLbConnected) {
+                                            "Click to Disconnect"
+                                        } else {
+                                            "Click to connect using your ListenBrainz user token"
+                                        },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = Icons.Outlined.Person,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.secondary
+                                            )
+                                        },
+                                        trailingIcon = {
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        },
+                                        onClick = {
+                                            if (isLbConnected) {
+                                                settingsViewModel.setListenbrainzToken("")
+                                                settingsViewModel.setListenbrainzUsername("")
+                                                settingsViewModel.setListenbrainzScrobblingEnabled(false)
+                                                playerViewModel.editionHooks.clearListenBrainzSession()
+                                                Toast.makeText(context, "Disconnected from ListenBrainz", Toast.LENGTH_SHORT).show()
+                                            } else {
+                                                lbTokenInput = uiState.listenbrainzToken
+                                                lbServerUrlInput = uiState.listenbrainzServerUrl.ifBlank { "https://api.listenbrainz.org" }
+                                                lbLoginError = null
+                                                showLbLoginDialog = true
+                                            }
+                                        }
+                                    )
+                                }
+
+                                SettingsSubsection(title = "Options") {
+                                    SwitchSettingItem(
+                                        title = stringResource(R.string.listenbrainz_enable_scrobbling),
+                                        subtitle = stringResource(R.string.listenbrainz_enable_scrobbling_desc),
+                                        checked = uiState.listenbrainzScrobblingEnabled,
+                                        onCheckedChange = { settingsViewModel.setListenbrainzScrobblingEnabled(it) },
+                                        leadingIcon = {
+                                            Icon(
+                                                painter = painterResource(R.drawable.rounded_music_note_24),
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.secondary
+                                            )
+                                        }
+                                    )
+                                    SwitchSettingItem(
+                                        title = stringResource(R.string.listenbrainz_now_playing),
+                                        subtitle = stringResource(R.string.listenbrainz_now_playing_desc),
+                                        checked = uiState.listenbrainzUseNowPlaying,
+                                        onCheckedChange = { settingsViewModel.setListenbrainzUseNowPlaying(it) },
+                                        leadingIcon = {
+                                            Icon(
+                                                painter = painterResource(R.drawable.rounded_touch_app_24),
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.secondary
+                                            )
+                                        }
+                                    )
+                                    SwitchSettingItem(
+                                        title = stringResource(R.string.lastfm_sync_likes),
+                                        subtitle = stringResource(R.string.listenbrainz_sync_likes_desc),
+                                        checked = uiState.listenbrainzSyncLikes,
+                                        onCheckedChange = { settingsViewModel.setListenbrainzSyncLikes(it) },
+                                        leadingIcon = {
+                                            Icon(
+                                                painter = painterResource(R.drawable.rounded_favorite_24),
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.secondary
+                                            )
+                                        }
+                                    )
+                                }
+
+                                SettingsSubsection(title = stringResource(R.string.lastfm_scrobbling_configuration)) {
+                                    SliderSettingsItem(
+                                        label = stringResource(R.string.lastfm_scrobble_min_track_duration, uiState.scrobbleMinSongDuration),
+                                        value = uiState.scrobbleMinSongDuration.toFloat(),
+                                        valueRange = 10f..120f,
+                                        steps = 11,
+                                        onValueChange = { settingsViewModel.setScrobbleMinSongDuration(it.toInt()) },
+                                        valueText = { "${it.toInt()}s" }
+                                    )
+                                    SliderSettingsItem(
+                                        label = stringResource(R.string.lastfm_scrobble_delay_percent, (uiState.scrobbleDelayPercent * 100).toInt()),
+                                        value = uiState.scrobbleDelayPercent,
+                                        valueRange = 0.3f..0.95f,
+                                        steps = 0,
+                                        onValueChange = { settingsViewModel.setScrobbleDelayPercent(it) },
+                                        valueText = { "${(it * 100).toInt()}%" }
+                                    )
+                                    SliderSettingsItem(
+                                        label = stringResource(R.string.lastfm_scrobble_delay_seconds, uiState.scrobbleDelaySeconds),
+                                        value = uiState.scrobbleDelaySeconds.toFloat(),
+                                        valueRange = 30f..360f,
+                                        steps = 11,
+                                        onValueChange = { settingsViewModel.setScrobbleDelaySeconds(it.toInt()) },
+                                        valueText = { "${it.toInt()}s" }
+                                    )
+                                }
                             }
                             SettingsCategory.LIQUID_GLASS -> {
                                 val liquidGlassConfig = com.saurav.pixelmusic.ui.liquidglass.LocalGlassEffectConfig.current

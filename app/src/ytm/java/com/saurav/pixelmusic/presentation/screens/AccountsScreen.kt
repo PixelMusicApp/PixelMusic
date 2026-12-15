@@ -97,6 +97,8 @@ fun AccountsScreen(
     onBackClick: () -> Unit,
     onOpenYoutubeAuth: () -> Unit = {},
     onOpenLastfmSettings: () -> Unit = {},
+    onOpenLibrefmSettings: () -> Unit = {},
+    onOpenListenbrainzSettings: () -> Unit = {},
     viewModel: AccountsViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
@@ -246,7 +248,9 @@ fun AccountsScreen(
                                 context = context,
                                 service = account.service,
                                 onOpenYoutubeAuth = onOpenYoutubeAuth,
-                                onOpenLastfmSettings = onOpenLastfmSettings
+                                onOpenLastfmSettings = onOpenLastfmSettings,
+                                onOpenLibrefmSettings = onOpenLibrefmSettings,
+                                onOpenListenbrainzSettings = onOpenListenbrainzSettings
                             )
                         },
                         onLogout = { viewModel.logout(account.service) },
@@ -274,7 +278,9 @@ fun AccountsScreen(
                                 context = context,
                                 service = service,
                                 onOpenYoutubeAuth = onOpenYoutubeAuth,
-                                onOpenLastfmSettings = onOpenLastfmSettings
+                                onOpenLastfmSettings = onOpenLastfmSettings,
+                                onOpenLibrefmSettings = onOpenLibrefmSettings,
+                                onOpenListenbrainzSettings = onOpenListenbrainzSettings
                             )
                         },
                         title = if (nonYoutubeConnected.isNotEmpty()) "Connect More Services" else stringResource(R.string.presentation_batch_b_accounts_no_linked_title),
@@ -650,6 +656,22 @@ private fun servicePalette(service: ExternalServiceAccount): ServicePalette {
             primaryActionContainer = Color(0xFF6E1B1B),
             primaryActionTint = Color(0xFFFFDAD9)
         )
+        ExternalServiceAccount.LIBREFM -> ServicePalette(
+            iconContainer = Color(0xFFFFDCC2),
+            iconTint = Color(0xFF6B3500),
+            statusContainer = Color(0xFFFFDCC2),
+            statusTint = Color(0xFF6B3500),
+            primaryActionContainer = Color(0xFF6B3500),
+            primaryActionTint = Color(0xFFFFDCC2)
+        )
+        ExternalServiceAccount.LISTENBRAINZ -> ServicePalette(
+            iconContainer = Color(0xFFE3DFFF),
+            iconTint = Color(0xFF353070),
+            statusContainer = Color(0xFFE3DFFF),
+            statusTint = Color(0xFF353070),
+            primaryActionContainer = Color(0xFF353070),
+            primaryActionTint = Color(0xFFE3DFFF)
+        )
     }
 }
 
@@ -657,6 +679,8 @@ private fun accountIcon(service: ExternalServiceAccount): Int {
     return when (service) {
         ExternalServiceAccount.YOUTUBE -> R.drawable.rounded_music_note_24
         ExternalServiceAccount.LASTFM -> R.drawable.rounded_music_note_24
+        ExternalServiceAccount.LIBREFM -> R.drawable.rounded_music_note_24
+        ExternalServiceAccount.LISTENBRAINZ -> R.drawable.rounded_music_note_24
     }
 }
 
@@ -675,6 +699,8 @@ private fun serviceDisplayName(service: ExternalServiceAccount): String {
     return when (service) {
         ExternalServiceAccount.YOUTUBE -> "YouTube Client"
         ExternalServiceAccount.LASTFM -> "Last.fm"
+        ExternalServiceAccount.LIBREFM -> "Libre.fm"
+        ExternalServiceAccount.LISTENBRAINZ -> "ListenBrainz"
     }
 }
 
@@ -682,7 +708,9 @@ private fun openService(
     context: Context,
     service: ExternalServiceAccount,
     onOpenYoutubeAuth: () -> Unit,
-    onOpenLastfmSettings: () -> Unit = {}
+    onOpenLastfmSettings: () -> Unit = {},
+    onOpenLibrefmSettings: () -> Unit = {},
+    onOpenListenbrainzSettings: () -> Unit = {}
 ) {
     when (service) {
         ExternalServiceAccount.YOUTUBE -> {
@@ -690,6 +718,12 @@ private fun openService(
         }
         ExternalServiceAccount.LASTFM -> {
             onOpenLastfmSettings()
+        }
+        ExternalServiceAccount.LIBREFM -> {
+            onOpenLibrefmSettings()
+        }
+        ExternalServiceAccount.LISTENBRAINZ -> {
+            onOpenListenbrainzSettings()
         }
     }
 }

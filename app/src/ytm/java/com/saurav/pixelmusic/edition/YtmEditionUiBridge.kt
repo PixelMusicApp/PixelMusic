@@ -253,6 +253,12 @@ class YtmEditionUiBridge @Inject constructor(
                         },
                         onOpenLastfmSettings = {
                             navController.navigateSafely(Screen.SettingsCategory.createRoute(com.saurav.pixelmusic.presentation.model.SettingsCategory.LASTFM.id))
+                        },
+                        onOpenLibrefmSettings = {
+                            navController.navigateSafely(Screen.SettingsCategory.createRoute(com.saurav.pixelmusic.presentation.model.SettingsCategory.LIBREFM.id))
+                        },
+                        onOpenListenbrainzSettings = {
+                            navController.navigateSafely(Screen.SettingsCategory.createRoute(com.saurav.pixelmusic.presentation.model.SettingsCategory.LISTENBRAINZ.id))
                         }
                     )
                 }

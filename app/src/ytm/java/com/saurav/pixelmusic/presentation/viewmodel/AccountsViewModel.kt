@@ -21,7 +21,9 @@ import kotlinx.coroutines.flow.stateIn
 
 enum class ExternalServiceAccount {
     YOUTUBE,
-    LASTFM
+    LASTFM,
+    LIBREFM,
+    LISTENBRAINZ
 }
 
 data class ExternalAccountUiModel(
@@ -78,13 +80,40 @@ class AccountsViewModel @Inject constructor(
         Triple(loggedIn, username, enabled)
     }
 
+    private val librefmStateFlow = combine(
+        userPreferencesRepository.librefmSessionFlow.map { it.isNotBlank() }.distinctUntilChanged(),
+        userPreferencesRepository.librefmUsernameFlow,
+        userPreferencesRepository.librefmScrobblingEnabledFlow
+    ) { loggedIn, username, enabled ->
+        Triple(loggedIn, username, enabled)
+    }
+
+    private val listenbrainzStateFlow = combine(
+        userPreferencesRepository.listenbrainzTokenFlow.map { it.isNotBlank() }.distinctUntilChanged(),
+        userPreferencesRepository.listenbrainzUsernameFlow,
+        userPreferencesRepository.listenbrainzScrobblingEnabledFlow
+    ) { loggedIn, username, enabled ->
+        Triple(loggedIn, username, enabled)
+    }
+
+    private val scrobblersStateFlow = combine(
+        lastfmStateFlow,
+        librefmStateFlow,
+        listenbrainzStateFlow
+    ) { lastfm, librefm, listenbrainz ->
+        Triple(lastfm, librefm, listenbrainz)
+    }
+
     val uiState: StateFlow<AccountsUiState> = combine(
         youtubeStateFlow,
-        lastfmStateFlow,
+        scrobblersStateFlow,
         loggingOutServices,
         datastoreRepository.ytUsername,
         com.saurav.pixelmusic.data.remote.youtube.YoutubeHelper.lastHistoryReportStatus
-    ) { (youtubeConnected, youtubePlaylistCount), (lastfmConnected, lastfmUsername, lastfmScrobbleEnabled), activeLogouts, ytName, lastHistoryReport ->
+    ) { (youtubeConnected, youtubePlaylistCount), (lastfmState, librefmState, listenbrainzState), activeLogouts, ytName, lastHistoryReport ->
+        val (lastfmConnected, lastfmUsername, lastfmScrobbleEnabled) = lastfmState
+        val (librefmConnected, librefmUsername, librefmScrobbleEnabled) = librefmState
+        val (listenbrainzConnected, listenbrainzUsername, listenbrainzScrobbleEnabled) = listenbrainzState
 
         val calculatedUserName = when {
             youtubeConnected && ytName.isNotBlank() -> ytName
@@ -118,11 +147,35 @@ class AccountsViewModel @Inject constructor(
                     )
                 )
             }
+            if (librefmConnected) {
+                add(
+                    ExternalAccountUiModel(
+                        service = ExternalServiceAccount.LIBREFM,
+                        title = "Libre.fm",
+                        accountLabel = if (librefmUsername.isNotBlank()) librefmUsername else "Libre.fm connected",
+                        syncedContentLabel = if (librefmScrobbleEnabled) "Scrobbling enabled" else "Scrobbling disabled",
+                        isLoggingOut = ExternalServiceAccount.LIBREFM in activeLogouts
+                    )
+                )
+            }
+            if (listenbrainzConnected) {
+                add(
+                    ExternalAccountUiModel(
+                        service = ExternalServiceAccount.LISTENBRAINZ,
+                        title = "ListenBrainz",
+                        accountLabel = if (listenbrainzUsername.isNotBlank()) listenbrainzUsername else "ListenBrainz connected",
+                        syncedContentLabel = if (listenbrainzScrobbleEnabled) "Listens enabled" else "Listens disabled",
+                        isLoggingOut = ExternalServiceAccount.LISTENBRAINZ in activeLogouts
+                    )
+                )
+            }
         }
 
         val disconnectedServices = buildList {
             if (!youtubeConnected) add(ExternalServiceAccount.YOUTUBE)
             if (!lastfmConnected) add(ExternalServiceAccount.LASTFM)
+            if (!librefmConnected) add(ExternalServiceAccount.LIBREFM)
+            if (!listenbrainzConnected) add(ExternalServiceAccount.LISTENBRAINZ)
         }
 
         AccountsUiState(
@@ -177,6 +230,18 @@ class AccountsViewModel @Inject constructor(
                             userPreferencesRepository.setLastfmSession("")
                             userPreferencesRepository.setLastfmUsername("")
                             com.saurav.pixelmusic.data.lastfm.LastFM.sessionKey = null
+                        }
+                        ExternalServiceAccount.LIBREFM -> {
+                            userPreferencesRepository.setLibrefmSession("")
+                            userPreferencesRepository.setLibrefmUsername("")
+                            userPreferencesRepository.setLibrefmScrobblingEnabled(false)
+                            com.saurav.pixelmusic.data.lastfm.LibreFM.sessionKey = null
+                        }
+                        ExternalServiceAccount.LISTENBRAINZ -> {
+                            userPreferencesRepository.setListenbrainzToken("")
+                            userPreferencesRepository.setListenbrainzUsername("")
+                            userPreferencesRepository.setListenbrainzScrobblingEnabled(false)
+                            com.saurav.pixelmusic.data.lastfm.ListenBrainz.token = null
                         }
                     }
                 }
