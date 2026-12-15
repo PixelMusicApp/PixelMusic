@@ -305,7 +305,8 @@ fun SettingsScreen(
                         it != SettingsCategory.LISTENBRAINZ &&
                         it != SettingsCategory.CONTENT &&
                         it != SettingsCategory.SOURCES &&
-                        (!com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION || it != SettingsCategory.PIXEL_JAM)
+                        (!com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION || it != SettingsCategory.PIXEL_JAM) &&
+                        (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM || it != SettingsCategory.LIQUID_GLASS)
                     }
 
                     val totalItems = mainCategories.size + 1
