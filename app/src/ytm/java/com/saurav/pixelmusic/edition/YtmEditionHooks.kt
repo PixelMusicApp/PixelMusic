@@ -3225,28 +3225,39 @@ class YtmEditionHooks @Inject constructor(
 
         fun collectRenderers(
             element: kotlinx.serialization.json.JsonElement,
-            out: MutableList<kotlinx.serialization.json.JsonObject>
+            sectionHint: String?,
+            out: MutableList<Pair<kotlinx.serialization.json.JsonObject, String?>>
         ) {
             when (element) {
                 is kotlinx.serialization.json.JsonObject -> {
-                    val notif = element["notificationRenderer"] as? kotlinx.serialization.json.JsonObject
+                    val sectionObj = element["multiPageMenuNotificationSectionRenderer"] as? kotlinx.serialization.json.JsonObject
+                    if (sectionObj != null) {
+                        val headerText = extractText(
+                            (sectionObj["notificationSectionTitle"] as? kotlinx.serialization.json.JsonObject)
+                                ?: (sectionObj["notificationSectionHeader"] as? kotlinx.serialization.json.JsonObject)
+                        ).takeIf { it.isNotBlank() } ?: sectionHint
+                        sectionObj.values.forEach { child -> collectRenderers(child, headerText, out) }
+                        return
+                    }
+                    val notif = (element["notificationRenderer"] as? kotlinx.serialization.json.JsonObject)
+                        ?: (element["musicNotificationRenderer"] as? kotlinx.serialization.json.JsonObject)
                     if (notif != null) {
-                        out.add(notif)
+                        out.add(notif to sectionHint)
                     } else {
-                        element.values.forEach { child -> collectRenderers(child, out) }
+                        element.values.forEach { child -> collectRenderers(child, sectionHint, out) }
                     }
                 }
                 is kotlinx.serialization.json.JsonArray -> {
-                    element.forEach { child -> collectRenderers(child, out) }
+                    element.forEach { child -> collectRenderers(child, sectionHint, out) }
                 }
                 else -> Unit
             }
         }
 
-        val renderers = mutableListOf<kotlinx.serialization.json.JsonObject>()
-        collectRenderers(root, renderers)
+        val renderers = mutableListOf<Pair<kotlinx.serialization.json.JsonObject, String?>>()
+        collectRenderers(root, null, renderers)
 
-        renderers.forEachIndexed { idx, renderer ->
+        renderers.forEachIndexed { idx, (renderer, sectionHint) ->
             val notifId = (renderer["notificationId"] as? kotlinx.serialization.json.JsonPrimitive)?.content
                 ?.takeIf { it.isNotBlank() } ?: "yt_notif_$idx"
             if (!seenIds.add(notifId)) return@forEachIndexed
@@ -3256,6 +3267,12 @@ class YtmEditionHooks @Inject constructor(
 
             val sentTime = extractText(renderer["sentTimeText"] as? kotlinx.serialization.json.JsonObject)
             val isRead = (renderer["read"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toBooleanStrictOrNull() ?: true
+            val sectionLower = sectionHint?.lowercase().orEmpty()
+            val isNewItem = when {
+                sectionLower.contains("earlier") || sectionLower.contains("older") -> false
+                sectionLower.contains("new") || sectionLower.contains("important") -> true
+                else -> !isRead
+            }
 
             val avatarUrl = extractBestThumb(renderer["thumbnail"] as? kotlinx.serialization.json.JsonObject)
             val videoThumbUrl = extractBestThumb(renderer["videoThumbnail"] as? kotlinx.serialization.json.JsonObject)
@@ -3263,6 +3280,8 @@ class YtmEditionHooks @Inject constructor(
             val navEndpoint = renderer["navigationEndpoint"] as? kotlinx.serialization.json.JsonObject
             val watchVideoId = ((navEndpoint?.get("watchEndpoint") as? kotlinx.serialization.json.JsonObject)
                 ?.get("videoId") as? kotlinx.serialization.json.JsonPrimitive)?.content
+            val watchPlaylistId = ((navEndpoint?.get("watchPlaylistEndpoint") as? kotlinx.serialization.json.JsonObject)
+                ?.get("playlistId") as? kotlinx.serialization.json.JsonPrimitive)?.content
             val browseId = ((navEndpoint?.get("browseEndpoint") as? kotlinx.serialization.json.JsonObject)
                 ?.get("browseId") as? kotlinx.serialization.json.JsonPrimitive)?.content
 
@@ -3270,10 +3289,14 @@ class YtmEditionHooks @Inject constructor(
                 !watchVideoId.isNullOrBlank() -> ActivityTargetType.SONG to watchVideoId
                 !browseId.isNullOrBlank() && (browseId.startsWith("MPRE") || browseId.startsWith("OLAK")) ->
                     ActivityTargetType.ALBUM to browseId
-                !browseId.isNullOrBlank() && (browseId.startsWith("VL") || browseId.startsWith("PL")) ->
+                !browseId.isNullOrBlank() && (browseId.startsWith("VL") || browseId.startsWith("PL") || browseId.startsWith("RDCLAK")) ->
                     ActivityTargetType.PLAYLIST to browseId.removePrefix("VL")
                 !browseId.isNullOrBlank() && browseId.startsWith("UC") ->
                     ActivityTargetType.ARTIST to browseId
+                !watchPlaylistId.isNullOrBlank() && watchPlaylistId.startsWith("OLAK") ->
+                    ActivityTargetType.ALBUM to watchPlaylistId
+                !watchPlaylistId.isNullOrBlank() ->
+                    ActivityTargetType.PLAYLIST to watchPlaylistId.removePrefix("VL")
                 else -> ActivityTargetType.SONG to ""
             }
 
@@ -3286,7 +3309,7 @@ class YtmEditionHooks @Inject constructor(
                 highlight = "",
                 subtitle = "",
                 timestampLabel = sentTime,
-                isNew = !isRead,
+                isNew = isNewItem,
                 leadingAvatarUrl = avatarUrl,
                 trailingThumbUrl = videoThumbUrl,
                 targetType = targetType,
@@ -3295,7 +3318,7 @@ class YtmEditionHooks @Inject constructor(
                 deleteEndpointType = deleteEndpointType
             )
 
-            if (!isRead) newItems.add(item) else earlierItems.add(item)
+            if (isNewItem) newItems.add(item) else earlierItems.add(item)
         }
 
         ActivityFeedResult(
