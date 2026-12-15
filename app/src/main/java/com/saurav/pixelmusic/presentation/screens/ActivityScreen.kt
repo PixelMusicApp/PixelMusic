@@ -211,7 +211,8 @@ fun ActivityScreen(
         if (selectedCategory == ActivityCategory.ALL) uiState.earlierItems
         else uiState.earlierItems.filter { it.category == selectedCategory }
     }
-    val showSuggestedArtists = false
+    val showSuggestedArtists = uiState.suggestedArtists.isNotEmpty() &&
+        (selectedCategory == ActivityCategory.ALL || selectedCategory == ActivityCategory.YOUTUBE)
 
     Box(
         modifier = Modifier
