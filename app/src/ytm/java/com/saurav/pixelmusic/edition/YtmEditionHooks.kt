@@ -3593,25 +3593,40 @@ class YtmEditionHooks @Inject constructor(
         }
 
         coroutineScope {
-            val androidMusicDeferred = async {
-                YouTube.getMusicActivityFeedJson(useAndroidMusic = true).getOrNull()
+            // Query YouTube Music's get_notification_menu (WEB_REMIX on www.youtube.com),
+            // FEmusic_activity_feed (WEB_REMIX), and WEB get_notification_menu fallback in parallel.
+            val notifWebRemixDeferred = async {
+                YouTube.getNotificationMenuJson(useWebRemix = true).getOrNull()
             }
-            val webRemixDeferred = async {
+            val browseWebRemixDeferred = async {
                 YouTube.getMusicActivityFeedJson(useAndroidMusic = false).getOrNull()
             }
+            val notifWebDeferred = async {
+                YouTube.getNotificationMenuJson(useWebRemix = false).getOrNull()
+            }
+            val browseAndroidMusicDeferred = async {
+                YouTube.getMusicActivityFeedJson(useAndroidMusic = true).getOrNull()
+            }
 
-            val androidResult = parseActivityJson(androidMusicDeferred.await())
-            val webRemixResult = parseActivityJson(webRemixDeferred.await())
+            val notifWebRemix = parseActivityJson(notifWebRemixDeferred.await())
+            val browseWebRemix = parseActivityJson(browseWebRemixDeferred.await())
+            val notifWeb = parseActivityJson(notifWebDeferred.await())
+            val browseAndroid = parseActivityJson(browseAndroidMusicDeferred.await())
 
-            val hasAndroidNotifications = androidResult.newItems.isNotEmpty() || androidResult.earlierItems.isNotEmpty()
-            val primaryNew = if (hasAndroidNotifications) androidResult.newItems else webRemixResult.newItems
-            val primaryEarlier = if (hasAndroidNotifications) androidResult.earlierItems else webRemixResult.earlierItems
-            val artists = (androidResult.suggestedArtists + webRemixResult.suggestedArtists)
-                .distinctBy { it.id }
+            val chosenNotifications = listOf(notifWebRemix, browseWebRemix, browseAndroid, notifWeb)
+                .firstOrNull { it.newItems.isNotEmpty() || it.earlierItems.isNotEmpty() }
+                ?: ActivityFeedResult()
+
+            val artists = (
+                notifWebRemix.suggestedArtists +
+                    browseWebRemix.suggestedArtists +
+                    browseAndroid.suggestedArtists +
+                    notifWeb.suggestedArtists
+                ).distinctBy { it.id }
 
             ActivityFeedResult(
-                newItems = primaryNew,
-                earlierItems = primaryEarlier,
+                newItems = chosenNotifications.newItems,
+                earlierItems = chosenNotifications.earlierItems,
                 suggestedArtists = artists
             )
         }
