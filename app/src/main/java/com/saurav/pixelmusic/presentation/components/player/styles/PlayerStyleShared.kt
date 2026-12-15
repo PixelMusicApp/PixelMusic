@@ -94,6 +94,11 @@ import com.saurav.pixelmusic.presentation.components.player.SharedPlayerMarqueeT
 import com.saurav.pixelmusic.presentation.components.player.captureUntransformedBounds
 import com.saurav.pixelmusic.presentation.components.scoped.rememberSmoothProgress
 import com.saurav.pixelmusic.presentation.viewmodel.PlayerSheetState
+import com.saurav.pixelmusic.ui.liquidglass.LiquidSlider
+import com.saurav.pixelmusic.ui.liquidglass.LocalAppBackdrop
+import com.saurav.pixelmusic.ui.liquidglass.LocalGlassEffectConfig
+import com.saurav.pixelmusic.ui.liquidglass.backdrop.backdrops.rememberCanvasBackdrop
+import com.saurav.pixelmusic.ui.liquidglass.isGlassAllowed
 import com.saurav.pixelmusic.ui.theme.GoogleSansRounded
 import com.saurav.pixelmusic.ui.theme.LocalPixelMusicDarkTheme
 import com.saurav.pixelmusic.utils.ThumbnailUrlUtils
@@ -470,30 +475,60 @@ internal fun StyleProgressSection(
                 .fillMaxWidth()
                 .captureUntransformedBounds(rootCoordsHolder, progressBounds)
         ) {
-            WavyMusicSlider(
-                value = displayFraction,
-                onValueChange = { frac ->
-                    sliderDragValue = frac.coerceIn(0f, 1f)
-                },
-                onValueChangeFinished = {
-                    val committed = sliderDragValue ?: return@WavyMusicSlider
-                    targetSeekFraction = committed
-                    lastSeekFinishedTime = System.currentTimeMillis()
-                    sliderDragValue = null
-                    params.onSeek((committed * durationForCalc).roundToLong())
-                },
-                modifier = Modifier.fillMaxWidth(),
-                trackHeight = trackHeight,
-                thumbRadius = 7.5.dp,
-                activeTrackColor = activeTrackColor,
-                inactiveTrackColor = inactiveTrackColor,
-                thumbColor = thumbColor,
-                waveAmplitudeWhenPlaying = waveAmplitudeWhenPlaying,
-                waveLength = 54.dp,
-                hideInactiveTrackPortion = false,
-                isPlaying = isPlaying,
-                isWaveEligible = isExpanded && sliderDragValue == null
-            )
+            val useLiquidSlider = LocalGlassEffectConfig.current.globalEnabled && isGlassAllowed()
+            if (useLiquidSlider) {
+                val fallbackSurfaceColor = LocalMaterialTheme.current.surfaceContainer
+                val fallbackBackdrop = rememberCanvasBackdrop(
+                    remember(fallbackSurfaceColor) { { drawRect(fallbackSurfaceColor) } }
+                )
+                val sliderBackdrop = LocalAppBackdrop.current ?: fallbackBackdrop
+
+                LiquidSlider(
+                    value = { displayFraction },
+                    onValueChange = { frac ->
+                        sliderDragValue = frac.coerceIn(0f, 1f)
+                    },
+                    onValueChangeFinished = {
+                        val committed = sliderDragValue ?: displayFraction
+                        targetSeekFraction = committed
+                        lastSeekFinishedTime = System.currentTimeMillis()
+                        sliderDragValue = null
+                        params.onSeek((committed * durationForCalc).roundToLong())
+                    },
+                    valueRange = 0f..1f,
+                    backdrop = sliderBackdrop,
+                    accentColor = activeTrackColor,
+                    trackColor = inactiveTrackColor,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 8.dp)
+                )
+            } else {
+                WavyMusicSlider(
+                    value = displayFraction,
+                    onValueChange = { frac ->
+                        sliderDragValue = frac.coerceIn(0f, 1f)
+                    },
+                    onValueChangeFinished = {
+                        val committed = sliderDragValue ?: return@WavyMusicSlider
+                        targetSeekFraction = committed
+                        lastSeekFinishedTime = System.currentTimeMillis()
+                        sliderDragValue = null
+                        params.onSeek((committed * durationForCalc).roundToLong())
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    trackHeight = trackHeight,
+                    thumbRadius = 7.5.dp,
+                    activeTrackColor = activeTrackColor,
+                    inactiveTrackColor = inactiveTrackColor,
+                    thumbColor = thumbColor,
+                    waveAmplitudeWhenPlaying = waveAmplitudeWhenPlaying,
+                    waveLength = 54.dp,
+                    hideInactiveTrackPortion = false,
+                    isPlaying = isPlaying,
+                    isWaveEligible = isExpanded && sliderDragValue == null
+                )
+            }
         }
 
         Spacer(modifier = Modifier.height(2.dp))

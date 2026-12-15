@@ -64,11 +64,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.graphics.RectangleShape
 import com.saurav.pixelmusic.presentation.components.LocalMaterialTheme
-import com.saurav.pixelmusic.ui.liquidglass.LocalGlassEffectConfig
-import com.saurav.pixelmusic.ui.liquidglass.frostedSheetGlass
-import com.saurav.pixelmusic.ui.liquidglass.isGlassAllowed
 import androidx.compose.ui.draw.drawBehind
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
@@ -143,7 +139,6 @@ fun AnimatedPlaybackControls(
     var playPauseVisualState by remember { mutableStateOf(isPlaying) }
     var pendingPlayPauseState by remember { mutableStateOf<Boolean?>(null) }
     val hapticFeedback = LocalHapticFeedback.current
-    val useFrostedGlass = LocalGlassEffectConfig.current.globalEnabled && isGlassAllowed()
 
     LaunchedEffect(lastClicked) {
         if (lastClicked != null) {
@@ -290,31 +285,15 @@ fun AnimatedPlaybackControls(
                         clip = true
                         shape = DynamicTransportButtonShape(rxPx = rx, ryPx = ry)
                     }
-                    .then(
-                        if (useFrostedGlass) {
-                            val baseColor = if (sourceMorphProgressProvider != null && sourceColorOtherButtons != Color.Unspecified) {
-                                val f = sourceMorphProgressProvider().coerceIn(0f, 1f)
-                                androidx.compose.ui.graphics.lerp(sourceColorOtherButtons, colorPreviousButton, f)
-                            } else {
-                                colorPreviousButton
-                            }
-                            Modifier.frostedSheetGlass(
-                                shape = RectangleShape,
-                                containerColor = baseColor,
-                                frozen = { false },
-                            )
+                    .drawBehind {
+                        val baseColor = if (sourceMorphProgressProvider != null && sourceColorOtherButtons != Color.Unspecified) {
+                            val f = sourceMorphProgressProvider().coerceIn(0f, 1f)
+                            androidx.compose.ui.graphics.lerp(sourceColorOtherButtons, colorPreviousButton, f)
                         } else {
-                            Modifier.drawBehind {
-                                val baseColor = if (sourceMorphProgressProvider != null && sourceColorOtherButtons != Color.Unspecified) {
-                                    val f = sourceMorphProgressProvider().coerceIn(0f, 1f)
-                                    androidx.compose.ui.graphics.lerp(sourceColorOtherButtons, colorPreviousButton, f)
-                                } else {
-                                    colorPreviousButton
-                                }
-                                drawRect(baseColor)
-                            }
+                            colorPreviousButton
                         }
-                    )
+                        drawRect(baseColor)
+                    }
                     .clickable {
                         lastClicked = PlaybackButtonType.PREVIOUS
                         hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -421,31 +400,15 @@ fun AnimatedPlaybackControls(
                         clip = true
                         shape = DynamicTransportButtonShape(rxPx = rx, ryPx = ry)
                     }
-                    .then(
-                        if (useFrostedGlass) {
-                            val baseColor = if (sourceMorphProgressProvider != null && sourceColorPlayPause != Color.Unspecified) {
-                                val f = sourceMorphProgressProvider().coerceIn(0f, 1f)
-                                androidx.compose.ui.graphics.lerp(sourceColorPlayPause, colorPlayPause, f)
-                            } else {
-                                colorPlayPause
-                            }
-                            Modifier.frostedSheetGlass(
-                                shape = RectangleShape,
-                                containerColor = baseColor,
-                                frozen = { false },
-                            )
+                    .drawBehind {
+                        val baseColor = if (sourceMorphProgressProvider != null && sourceColorPlayPause != Color.Unspecified) {
+                            val f = sourceMorphProgressProvider().coerceIn(0f, 1f)
+                            androidx.compose.ui.graphics.lerp(sourceColorPlayPause, colorPlayPause, f)
                         } else {
-                            Modifier.drawBehind {
-                                val baseColor = if (sourceMorphProgressProvider != null && sourceColorPlayPause != Color.Unspecified) {
-                                    val f = sourceMorphProgressProvider().coerceIn(0f, 1f)
-                                    androidx.compose.ui.graphics.lerp(sourceColorPlayPause, colorPlayPause, f)
-                                } else {
-                                    colorPlayPause
-                                }
-                                drawRect(baseColor)
-                            }
+                            colorPlayPause
                         }
-                    )
+                        drawRect(baseColor)
+                    }
                     .expressiveTapColorWave(
                         waveColor = tintPlayPauseIcon.copy(alpha = 0.28f)
                     )
@@ -555,31 +518,15 @@ fun AnimatedPlaybackControls(
                         clip = true
                         shape = DynamicTransportButtonShape(rxPx = rx, ryPx = ry)
                     }
-                    .then(
-                        if (useFrostedGlass) {
-                            val baseColor = if (sourceMorphProgressProvider != null && sourceColorOtherButtons != Color.Unspecified) {
-                                val f = sourceMorphProgressProvider().coerceIn(0f, 1f)
-                                androidx.compose.ui.graphics.lerp(sourceColorOtherButtons, colorNextButton, f)
-                            } else {
-                                colorNextButton
-                            }
-                            Modifier.frostedSheetGlass(
-                                shape = RectangleShape,
-                                containerColor = baseColor,
-                                frozen = { false },
-                            )
+                    .drawBehind {
+                        val baseColor = if (sourceMorphProgressProvider != null && sourceColorOtherButtons != Color.Unspecified) {
+                            val f = sourceMorphProgressProvider().coerceIn(0f, 1f)
+                            androidx.compose.ui.graphics.lerp(sourceColorOtherButtons, colorNextButton, f)
                         } else {
-                            Modifier.drawBehind {
-                                val baseColor = if (sourceMorphProgressProvider != null && sourceColorOtherButtons != Color.Unspecified) {
-                                    val f = sourceMorphProgressProvider().coerceIn(0f, 1f)
-                                    androidx.compose.ui.graphics.lerp(sourceColorOtherButtons, colorNextButton, f)
-                                } else {
-                                    colorNextButton
-                                }
-                                drawRect(baseColor)
-                            }
+                            colorNextButton
                         }
-                    )
+                        drawRect(baseColor)
+                    }
                     .clickable {
                         lastClicked = PlaybackButtonType.NEXT
                         hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)

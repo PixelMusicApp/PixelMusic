@@ -78,9 +78,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Outline
-import androidx.compose.ui.graphics.RectangleShape
+import com.saurav.pixelmusic.ui.liquidglass.LiquidSlider
+import com.saurav.pixelmusic.ui.liquidglass.LocalAppBackdrop
 import com.saurav.pixelmusic.ui.liquidglass.LocalGlassEffectConfig
-import com.saurav.pixelmusic.ui.liquidglass.frostedSheetGlass
+import com.saurav.pixelmusic.ui.liquidglass.backdrop.backdrops.rememberCanvasBackdrop
 import com.saurav.pixelmusic.ui.liquidglass.isGlassAllowed
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
@@ -1052,7 +1053,6 @@ private fun LyricStagePlayPausePill(
         label = "lyricPlayCorner"
     )
     val pillShape = RoundedCornerShape(cornerRadius)
-    val useFrostedGlass = LocalGlassEffectConfig.current.globalEnabled && isGlassAllowed()
 
     Box(
         modifier = modifier
@@ -1084,21 +1084,10 @@ private fun LyricStagePlayPausePill(
                 )
                 clip = true
             }
-            .then(
-                if (useFrostedGlass) {
-                    val t = morphTracker.evaluate(expansionFractionProvider()).sizeT.coerceIn(0f, 1f)
-                    Modifier.frostedSheetGlass(
-                        shape = RectangleShape,
-                        containerColor = lerpColor(miniContainerColor, containerColor, t),
-                        frozen = { false },
-                    )
-                } else {
-                    Modifier.drawBehind {
-                        val t = morphTracker.evaluate(expansionFractionProvider()).sizeT.coerceIn(0f, 1f)
-                        drawRect(lerpColor(miniContainerColor, containerColor, t))
-                    }
-                }
-            )
+            .drawBehind {
+                val t = morphTracker.evaluate(expansionFractionProvider()).sizeT.coerceIn(0f, 1f)
+                drawRect(lerpColor(miniContainerColor, containerColor, t))
+            }
             .expressiveTapColorWave(
                 waveColor = contentColor.copy(alpha = 0.18f),
                 shape = pillShape
@@ -1234,7 +1223,6 @@ private fun LyricStageCookieSkipButton(
         animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing),
         label = "cookieSkipPressScale"
     )
-    val useFrostedGlass = LocalGlassEffectConfig.current.globalEnabled && isGlassAllowed()
 
     Box(
         modifier = Modifier
@@ -1267,21 +1255,10 @@ private fun LyricStageCookieSkipButton(
                 this.shape = if (s.sizeT < 0.22f) CircleShape else shape
                 clip = true
             }
-            .then(
-                if (useFrostedGlass) {
-                    val t = morphTracker.evaluate(expansionFractionProvider()).sizeT.coerceIn(0f, 1f)
-                    Modifier.frostedSheetGlass(
-                        shape = RectangleShape,
-                        containerColor = lerpColor(miniContainerColor, containerColor, t),
-                        frozen = { false },
-                    )
-                } else {
-                    Modifier.drawBehind {
-                        val t = morphTracker.evaluate(expansionFractionProvider()).sizeT.coerceIn(0f, 1f)
-                        drawRect(lerpColor(miniContainerColor, containerColor, t))
-                    }
-                }
-            ),
+            .drawBehind {
+                val t = morphTracker.evaluate(expansionFractionProvider()).sizeT.coerceIn(0f, 1f)
+                drawRect(lerpColor(miniContainerColor, containerColor, t))
+            },
         contentAlignment = Alignment.Center
     ) {
         val iconVector = ImageVector.vectorResource(iconRes)
@@ -1409,78 +1386,121 @@ private fun LyricStageDottedSeekBar(
             },
         verticalArrangement = Arrangement.Center
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(34.dp)
-                .captureUntransformedBounds(rootCoordsHolder, progressBounds)
-                .onSizeChanged { size: IntSize ->
-                    trackWidthPx = size.width.toFloat().coerceAtLeast(1f)
-                }
-                .pointerInput(params.song.id) {
-                    detectTapGestures { offset ->
-                        val frac = (offset.x / trackWidthPx).coerceIn(0f, 1f)
-                        targetSeekFraction = frac
-                        lastSeekFinishedTime = System.currentTimeMillis()
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        params.onSeek((frac * latestDurationForCalc).roundToLong())
-                    }
-                }
-                .pointerInput(params.song.id) {
-                    detectHorizontalDragGestures(
-                        onDragStart = { offset ->
-                            sliderDragValue = (offset.x / trackWidthPx).coerceIn(0f, 1f)
-                        },
-                        onHorizontalDrag = { change, _ ->
-                            change.consume()
-                            sliderDragValue = (change.position.x / trackWidthPx).coerceIn(0f, 1f)
-                        },
-                        onDragEnd = {
-                            val committed = sliderDragValue ?: return@detectHorizontalDragGestures
-                            targetSeekFraction = committed
-                            lastSeekFinishedTime = System.currentTimeMillis()
-                            sliderDragValue = null
-                            params.onSeek((committed * latestDurationForCalc).roundToLong())
-                        },
-                        onDragCancel = {
-                            sliderDragValue = null
+        val useLiquidSlider = LocalGlassEffectConfig.current.globalEnabled && isGlassAllowed()
+        if (useLiquidSlider) {
+            val fallbackSurfaceColor = LocalMaterialTheme.current.surfaceContainer
+            val fallbackBackdrop = rememberCanvasBackdrop(
+                remember(fallbackSurfaceColor) { { drawRect(fallbackSurfaceColor) } }
+            )
+            val sliderBackdrop = LocalAppBackdrop.current ?: fallbackBackdrop
+            val lastHapticStep = remember { intArrayOf(-1) }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(34.dp)
+                    .captureUntransformedBounds(rootCoordsHolder, progressBounds),
+                contentAlignment = Alignment.Center
+            ) {
+                LiquidSlider(
+                    value = { displayFraction },
+                    onValueChange = { frac ->
+                        val clamped = frac.coerceIn(0f, 1f)
+                        sliderDragValue = clamped
+                        val quantized = (clamped * 20f).toInt()
+                        if (quantized != lastHapticStep[0]) {
+                            lastHapticStep[0] = quantized
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         }
-                    )
-                },
-            contentAlignment = Alignment.Center
-        ) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val dotCount = 14
-                val thumbBaseRadius = 11.dp.toPx()
-                val thumbRadius = thumbBaseRadius * thumbScale
-                val activeDotRadius = 3.8.dp.toPx()
-                val inactiveDotRadius = 2.9.dp.toPx()
+                    },
+                    onValueChangeFinished = {
+                        val committed = sliderDragValue ?: displayFraction
+                        targetSeekFraction = committed
+                        lastSeekFinishedTime = System.currentTimeMillis()
+                        sliderDragValue = null
+                        params.onSeek((committed * latestDurationForCalc).roundToLong())
+                    },
+                    valueRange = 0f..1f,
+                    backdrop = sliderBackdrop,
+                    accentColor = activeDotColor,
+                    trackColor = inactiveDotColor,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(34.dp)
+                    .captureUntransformedBounds(rootCoordsHolder, progressBounds)
+                    .onSizeChanged { size: IntSize ->
+                        trackWidthPx = size.width.toFloat().coerceAtLeast(1f)
+                    }
+                    .pointerInput(params.song.id) {
+                        detectTapGestures { offset ->
+                            val frac = (offset.x / trackWidthPx).coerceIn(0f, 1f)
+                            targetSeekFraction = frac
+                            lastSeekFinishedTime = System.currentTimeMillis()
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            params.onSeek((frac * latestDurationForCalc).roundToLong())
+                        }
+                    }
+                    .pointerInput(params.song.id) {
+                        detectHorizontalDragGestures(
+                            onDragStart = { offset ->
+                                sliderDragValue = (offset.x / trackWidthPx).coerceIn(0f, 1f)
+                            },
+                            onHorizontalDrag = { change, _ ->
+                                change.consume()
+                                sliderDragValue = (change.position.x / trackWidthPx).coerceIn(0f, 1f)
+                            },
+                            onDragEnd = {
+                                val committed = sliderDragValue ?: return@detectHorizontalDragGestures
+                                targetSeekFraction = committed
+                                lastSeekFinishedTime = System.currentTimeMillis()
+                                sliderDragValue = null
+                                params.onSeek((committed * latestDurationForCalc).roundToLong())
+                            },
+                            onDragCancel = {
+                                sliderDragValue = null
+                            }
+                        )
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val dotCount = 14
+                    val thumbBaseRadius = 11.dp.toPx()
+                    val thumbRadius = thumbBaseRadius * thumbScale
+                    val activeDotRadius = 3.8.dp.toPx()
+                    val inactiveDotRadius = 2.9.dp.toPx()
 
-                val startX = thumbBaseRadius
-                val endX = (size.width - thumbBaseRadius).coerceAtLeast(startX + 1f)
-                val span = endX - startX
-                val centerY = size.height * 0.5f
-                val thumbX = startX + span * displayFraction
+                    val startX = thumbBaseRadius
+                    val endX = (size.width - thumbBaseRadius).coerceAtLeast(startX + 1f)
+                    val span = endX - startX
+                    val centerY = size.height * 0.5f
+                    val thumbX = startX + span * displayFraction
 
-                for (i in 0 until dotCount) {
-                    val dotFraction = i.toFloat() / (dotCount - 1).toFloat()
-                    val dotX = startX + span * dotFraction
-                    val distToThumb = abs(dotX - thumbX)
-                    if (distToThumb < thumbRadius * 1.15f) continue
+                    for (i in 0 until dotCount) {
+                        val dotFraction = i.toFloat() / (dotCount - 1).toFloat()
+                        val dotX = startX + span * dotFraction
+                        val distToThumb = abs(dotX - thumbX)
+                        if (distToThumb < thumbRadius * 1.15f) continue
 
-                    val isElapsed = dotX < thumbX
+                        val isElapsed = dotX < thumbX
+                        drawCircle(
+                            color = if (isElapsed) activeDotColor else inactiveDotColor,
+                            radius = if (isElapsed) activeDotRadius else inactiveDotRadius,
+                            center = Offset(dotX, centerY)
+                        )
+                    }
+
                     drawCircle(
-                        color = if (isElapsed) activeDotColor else inactiveDotColor,
-                        radius = if (isElapsed) activeDotRadius else inactiveDotRadius,
-                        center = Offset(dotX, centerY)
+                        color = thumbColor,
+                        radius = thumbRadius,
+                        center = Offset(thumbX, centerY)
                     )
                 }
-
-                drawCircle(
-                    color = thumbColor,
-                    radius = thumbRadius,
-                    center = Offset(thumbX, centerY)
-                )
             }
         }
 
