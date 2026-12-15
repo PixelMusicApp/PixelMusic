@@ -139,27 +139,10 @@ fun AlbumDetailScreen(
     var showPlaylistBottomSheet by remember { mutableStateOf(false) }
     var playlistSheetSongs by remember { mutableStateOf<List<Song>>(emptyList()) }
 
-    val isDarkTheme = LocalPixelMusicDarkTheme.current
     val baseColorScheme = MaterialTheme.colorScheme
-    val albumArtUri = uiState.album?.albumArtUriString?.takeIf { it.isNotBlank() }
-    val albumColorSchemeFlow = remember(albumArtUri) {
-        albumArtUri?.let { playerViewModel.themeStateHolder.getAlbumColorSchemeFlow(it, eager = false) }
-    }
-    val albumColorSchemePair = (albumColorSchemeFlow ?: remember { flowOf(null) })
-        .collectAsStateWithLifecycle(initialValue = null).value
-    val albumColorScheme = remember(albumColorSchemePair, isDarkTheme, baseColorScheme) {
-        albumColorSchemePair?.let { pair -> if (isDarkTheme) pair.dark else pair.light }
-            ?: baseColorScheme
-    }
-
-    LaunchedEffect(albumArtUri) {
-        if (albumArtUri != null) {
-            playerViewModel.themeStateHolder.ensureAlbumColorScheme(albumArtUri)
-        }
-    }
 
     MaterialTheme(
-        colorScheme = albumColorScheme,
+        colorScheme = baseColorScheme,
         typography = MaterialTheme.typography,
         shapes = MaterialTheme.shapes
     ) {

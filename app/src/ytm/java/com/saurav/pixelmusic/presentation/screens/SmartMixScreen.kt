@@ -281,9 +281,7 @@ private fun SmartMixConfigurator(
     val fabAreaHeight = 56.dp + 20.dp + (if (isPlayerActive) MiniPlayerHeight else 0.dp) + bottomBarHeightDp
     val isDark = androidx.compose.foundation.isSystemInDarkTheme()
 
-    val playerColorSchemePair by playerViewModel.activePlayerColorSchemePair.collectAsStateWithLifecycle()
-    val activeColorScheme = playerColorSchemePair?.let { if (isDark) it.dark else it.light }
-        ?: MaterialTheme.colorScheme
+    val activeColorScheme = MaterialTheme.colorScheme
 
     val modeColors = remember(activeColorScheme) {
         mapOf(
