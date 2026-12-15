@@ -4,6 +4,11 @@ import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.toArgb
+import com.saurav.pixelmusic.ui.glancewidget.studioArtStyles
+import com.saurav.pixelmusic.ui.glancewidget.studioStyleArt
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
@@ -125,10 +130,13 @@ fun WidgetStudioScreen(onBackClick: () -> Unit) {
         scope.launch { WidgetStudioStore.apply(context) }
     }
 
+    val scroll = androidx.compose.material3.TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     Scaffold(
+        modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
         topBar = {
-            TopAppBar(
-                title = { Text("Widget Studio") },
+            androidx.compose.material3.LargeTopAppBar(
+                scrollBehavior = scroll,
+                title = { Text("Widget Studio", fontFamily = com.saurav.pixelmusic.ui.theme.GoogleSansRounded, fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     IconButton(onClick = onBackClick) {
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
@@ -168,8 +176,8 @@ fun WidgetStudioScreen(onBackClick: () -> Unit) {
                 BoxWithConstraints(Modifier.height(392.dp).padding(16.dp), contentAlignment = Alignment.Center) {
                     val limit = maxWidth.value
                     val density = LocalDensity.current.density
-                    val w by animateDpAsState(minOf(wide, limit).dp, spring(dampingRatio = 0.7f, stiffness = 300f), label = "w")
-                    val h by animateDpAsState(high.dp, spring(dampingRatio = 0.7f, stiffness = 300f), label = "h")
+                    val w = minOf(wide, limit).dp
+                    val h = high.dp
                     Box {
                         CompositionLocalProvider(LocalArtTap provides {
                             update(config.copy(shape = studioShapes[(studioShapes.indexOf(config.shape) + 1) % studioShapes.size]))
@@ -192,7 +200,7 @@ fun WidgetStudioScreen(onBackClick: () -> Unit) {
 
             Choices(
                 "Style",
-                listOf("HERO" to "Expressive", "LYRICS" to "Lyrics focus", "BIG_TYPE" to "Big type", "GIANT_PLAY" to "Giant play", "SPOTLIGHT" to "Spotlight"),
+                listOf("HERO" to "Expressive", "LYRICS" to "Lyrics focus", "BIG_TYPE" to "Big type", "GIANT_PLAY" to "Giant play", "SPOTLIGHT" to "Spotlight", "VINYL" to "Vinyl", "CASSETTE" to "Cassette", "WAVEFORM" to "Waveform", "ARCH_WINDOW" to "Arch window", "STICKERS" to "Stickers", "DIAL" to "Round dial"),
                 config.layout
             ) { update(config.copy(layout = it)) }
             Choices(
@@ -235,8 +243,10 @@ fun WidgetStudioScreen(onBackClick: () -> Unit) {
 
 @Composable
 private fun Choices(title: String, options: List<Pair<String, String>>, selected: String, onSelect: (String) -> Unit) {
-    Column {
-        Text(title, style = MaterialTheme.typography.titleMedium)
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(MaterialTheme.colorScheme.surfaceContainer).padding(horizontal = 16.dp, vertical = 12.dp)
+    ) {
+        Text(title, style = MaterialTheme.typography.titleMedium, fontFamily = com.saurav.pixelmusic.ui.theme.GoogleSansRounded, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
         Row(
             modifier = Modifier.horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -251,7 +261,7 @@ private fun Choices(title: String, options: List<Pair<String, String>>, selected
 @Composable
 private fun Toggle(title: String, description: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(
-        modifier = Modifier.fillMaxWidth().clickable { onChange(!checked) },
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(MaterialTheme.colorScheme.surfaceContainer).clickable { onChange(!checked) }.padding(16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f)) {
@@ -319,6 +329,27 @@ private fun WidgetPreview(config: WidgetStudioConfig, size: PreviewSize) {
                     PreviewButton(accent, onAccent, Modifier.fillMaxWidth().height(48.dp))
                 }
             }
+            config.layout == "GIANT_PLAY" -> Column(Modifier.fillMaxSize()) {
+                PreviewText(title, 20, onBackground, FontWeight.Bold)
+                PreviewText(subtitle, 13, onBackground)
+                Spacer(Modifier.height(10.dp))
+                PreviewButton(accent, onAccent, Modifier.fillMaxWidth().weight(1f))
+            }
+            config.layout == "SPOTLIGHT" || config.layout in studioArtStyles -> Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.SpaceBetween) {
+                val side = minOf(w - 48.dp, h - 160.dp).coerceAtLeast(48.dp)
+                if (config.layout == "SPOTLIGHT") PreviewArt(config.shape, side)
+                else {
+                    val tint = accent.toArgb()
+                    val bitmap = remember(config.layout, tint) { studioStyleArt(config.layout, null, tint, 480).asImageBitmap() }
+                    androidx.compose.foundation.Image(bitmap, null, Modifier.size(side))
+                }
+                PreviewText(title, 17, onBackground, FontWeight.Bold)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SkipButton(accent, onAccent, R.drawable.rounded_skip_previous_filled_24)
+                    PreviewButton(accent, onAccent, Modifier.weight(1f).height(52.dp))
+                    SkipButton(accent, onAccent, R.drawable.rounded_skip_next_filled_24)
+                }
+            }
             else -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
                 if (config.layout == "HERO") {
                     PreviewArt(config.shape, (h - 190.dp).coerceAtLeast(56.dp))
@@ -335,9 +366,9 @@ private fun WidgetPreview(config: WidgetStudioConfig, size: PreviewSize) {
                     PreviewText(if (config.layout == "LYRICS") title else subtitle, 14, onBackground)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Box(Modifier.width(56.dp).height(56.dp).clip(RoundedCornerShape(28.dp)).background(accent.copy(alpha = 0.6f)))
+                    SkipButton(accent, onAccent, R.drawable.rounded_skip_previous_filled_24)
                     PreviewButton(accent, onAccent, Modifier.weight(1f).height(56.dp))
-                    Box(Modifier.width(56.dp).height(56.dp).clip(RoundedCornerShape(28.dp)).background(accent.copy(alpha = 0.6f)))
+                    SkipButton(accent, onAccent, R.drawable.rounded_skip_next_filled_24)
                 }
             }
         }
@@ -352,6 +383,13 @@ private fun Modifier.fadeOnChange(key: String): Modifier {
         alpha = a.value
         scaleX = 0.92f + 0.08f * a.value
         scaleY = scaleX
+    }
+}
+
+@Composable
+private fun SkipButton(color: Color, tint: Color, icon: Int) {
+    Box(Modifier.size(52.dp).clip(CircleShape).background(color.copy(alpha = 0.7f)), contentAlignment = Alignment.Center) {
+        Icon(painterResource(icon), contentDescription = null, tint = tint)
     }
 }
 
