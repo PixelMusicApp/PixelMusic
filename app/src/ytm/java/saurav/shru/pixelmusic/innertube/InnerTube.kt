@@ -776,38 +776,10 @@ class InnerTube {
         }
     }
 
-    private fun HttpRequestBuilder.ytWebAuthClient(authState: PlaybackAuthState = currentAuthState()) {
-        val webClient = YouTubeClient.WEB
-        val origin = YouTubeClient.ORIGIN_YOUTUBE
-        val cookieMap = authState.cookie?.let(::parseCookieString).orEmpty()
-        contentType(ContentType.Application.Json)
-        headers {
-            append("X-Goog-Api-Format-Version", "1")
-            append("X-YouTube-Client-Name", webClient.clientId)
-            append("X-YouTube-Client-Version", webClient.clientVersion)
-            append("Origin", origin)
-            append("X-Origin", origin)
-            append("Referer", "$origin/")
-            authState.visitorData?.let { append("X-Goog-Visitor-Id", it) }
-            append("X-Goog-AuthUser", "0")
-            authState.delegatedPageId?.let { pageId ->
-                append("X-Goog-PageId", pageId)
-            }
-            authState.cookie?.let { cookie ->
-                append("Cookie", cookie)
-                buildSapisidAuthorizationHeader(cookieMap, origin)?.let { authHeader ->
-                    append("Authorization", authHeader)
-                }
-            }
-        }
-        userAgent(webClient.userAgent)
-        parameter("prettyPrint", false)
-    }
-
-    private fun buildWebContextJson(authState: PlaybackAuthState = currentAuthState()) = buildJsonObject {
+    private fun buildWebRemixContextJson(authState: PlaybackAuthState = currentAuthState()) = buildJsonObject {
         putJsonObject("client") {
-            put("clientName", YouTubeClient.WEB.clientName)
-            put("clientVersion", YouTubeClient.WEB.clientVersion)
+            put("clientName", YouTubeClient.WEB_REMIX.clientName)
+            put("clientVersion", YouTubeClient.WEB_REMIX.clientVersion)
             put("hl", locale.hl)
             locale.gl?.let { put("gl", it) }
             authState.visitorData?.let { put("visitorData", it) }
@@ -822,11 +794,11 @@ class InnerTube {
     ) = withRetry {
         val authState = currentAuthState()
         val payload = buildJsonObject {
-            put("context", buildWebContextJson(authState))
+            put("context", buildWebRemixContextJson(authState))
             put("notificationsMenuRequestType", requestType)
         }
-        httpClient.post("https://www.youtube.com/youtubei/v1/notification/get_notification_menu") {
-            ytWebAuthClient(authState)
+        httpClient.post("notification/get_notification_menu") {
+            ytClient(YouTubeClient.WEB_REMIX, setLogin = true, authState = authState)
             setBody(payload.toString())
         }
     }
@@ -834,11 +806,11 @@ class InnerTube {
     suspend fun recordNotificationInteraction(serializedRequest: String) = withRetry {
         val authState = currentAuthState()
         val payload = buildJsonObject {
-            put("context", buildWebContextJson(authState))
+            put("context", buildWebRemixContextJson(authState))
             put("serializedRecordNotificationInteractionsRequest", serializedRequest)
         }
-        httpClient.post("https://www.youtube.com/youtubei/v1/notification/record_interactions") {
-            ytWebAuthClient(authState)
+        httpClient.post("notification/record_interactions") {
+            ytClient(YouTubeClient.WEB_REMIX, setLogin = true, authState = authState)
             setBody(payload.toString())
         }
     }
@@ -846,13 +818,13 @@ class InnerTube {
     suspend fun sendYoutubeFeedback(feedbackToken: String) = withRetry {
         val authState = currentAuthState()
         val payload = buildJsonObject {
-            put("context", buildWebContextJson(authState))
+            put("context", buildWebRemixContextJson(authState))
             putJsonArray("feedbackTokens") {
                 add(feedbackToken)
             }
         }
-        httpClient.post("https://www.youtube.com/youtubei/v1/feedback") {
-            ytWebAuthClient(authState)
+        httpClient.post("feedback") {
+            ytClient(YouTubeClient.WEB_REMIX, setLogin = true, authState = authState)
             setBody(payload.toString())
         }
     }
