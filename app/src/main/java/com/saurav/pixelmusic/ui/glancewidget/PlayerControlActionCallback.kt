@@ -91,6 +91,9 @@ class PlayerControlActionCallback : ActionCallback {
             val glanceManager = GlanceAppWidgetManager(context)
             when (action) {
                 PlayerActions.PLAY_PAUSE -> {
+                    glanceManager.getGlanceIds(ExpressiveWidget::class.java).forEach {
+                        ExpressiveWidget().update(context, it)
+                    }
                     glanceManager.getGlanceIds(PixelMusicGlanceWidget::class.java).forEach {
                         PixelMusicGlanceWidget().update(context, it)
                     }
@@ -105,6 +108,9 @@ class PlayerControlActionCallback : ActionCallback {
                     }
                 }
                 PlayerActions.FAVORITE -> {
+                    glanceManager.getGlanceIds(ExpressiveWidget::class.java).forEach {
+                        ExpressiveWidget().update(context, it)
+                    }
                     glanceManager.getGlanceIds(PixelMusicGlanceWidget::class.java).forEach {
                         PixelMusicGlanceWidget().update(context, it)
                     }
