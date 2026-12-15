@@ -121,13 +121,7 @@ fun ArtistSongsAllScreen(
     val statusBarTopPadding = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottomBarHeightDp = resolveNavBarOccupiedHeight(systemNavBarInset, navBarCompactMode)
 
-    val isDarkTheme = LocalPixelMusicDarkTheme.current
     val baseColorScheme = MaterialTheme.colorScheme
-    val artistColorSchemePair by viewModel.artistColorScheme.collectAsStateWithLifecycle()
-    val artistColorScheme = remember(artistColorSchemePair, isDarkTheme, baseColorScheme) {
-        artistColorSchemePair?.let { pair -> if (isDarkTheme) pair.dark else pair.light }
-            ?: baseColorScheme
-    }
 
     LaunchedEffect(artistId, uiState.artist?.id, uiState.isLoading) {
         if (!uiState.isLoading && uiState.artist != null) {
@@ -160,7 +154,7 @@ fun ArtistSongsAllScreen(
     }
 
     MaterialTheme(
-        colorScheme = artistColorScheme,
+        colorScheme = baseColorScheme,
         typography = MaterialTheme.typography,
         shapes = MaterialTheme.shapes
     ) {

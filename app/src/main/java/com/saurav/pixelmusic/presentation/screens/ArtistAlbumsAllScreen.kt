@@ -84,13 +84,7 @@ fun ArtistAlbumsAllScreen(
     val isMotionBlurEnabled by viewModel.userPreferencesRepository.uiMotionBlurEnabledFlow
         .collectAsStateWithLifecycle(initialValue = false)
 
-    val isDarkTheme = LocalPixelMusicDarkTheme.current
     val baseColorScheme = MaterialTheme.colorScheme
-    val artistColorSchemePair by viewModel.artistColorScheme.collectAsStateWithLifecycle()
-    val artistColorScheme = remember(artistColorSchemePair, isDarkTheme, baseColorScheme) {
-        artistColorSchemePair?.let { pair -> if (isDarkTheme) pair.dark else pair.light }
-            ?: baseColorScheme
-    }
 
     LaunchedEffect(artistId, type, uiState.artist?.id, uiState.isLoading) {
         if (!uiState.isLoading && uiState.artist != null) {
@@ -144,7 +138,7 @@ fun ArtistAlbumsAllScreen(
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
 
     MaterialTheme(
-        colorScheme = artistColorScheme,
+        colorScheme = baseColorScheme,
         typography = MaterialTheme.typography,
         shapes = MaterialTheme.shapes
     ) {

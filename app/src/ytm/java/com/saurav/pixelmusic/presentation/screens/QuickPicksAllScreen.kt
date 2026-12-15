@@ -81,6 +81,9 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
 import com.saurav.pixelmusic.data.model.Song
 import com.saurav.pixelmusic.presentation.components.ExpressiveHeroCollageHeader
+import com.saurav.pixelmusic.ui.liquidglass.LiquidSegmentedControl
+import com.saurav.pixelmusic.ui.liquidglass.LocalGlassEffectConfig
+import com.saurav.pixelmusic.ui.liquidglass.isGlassAllowed
 import com.saurav.pixelmusic.presentation.components.MiniPlayerHeight
 import com.saurav.pixelmusic.presentation.components.ExpressiveGroupedCardSpacing
 import com.saurav.pixelmusic.presentation.components.expressiveGroupedCardShape
@@ -274,41 +277,53 @@ fun QuickPicksAllScreen(
 
             // Category chips
             item(key = "qp_chips") {
-                CompositionLocalProvider(
-                    LocalMinimumInteractiveComponentSize provides 0.dp
-                ) {
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.padding(vertical = 8.dp)
+                val useLiquidSegmented = LocalGlassEffectConfig.current.globalEnabled && isGlassAllowed()
+                if (useLiquidSegmented && categories.isNotEmpty()) {
+                    LiquidSegmentedControl(
+                        options = categories,
+                        selectedIndex = categories.indexOf(selectedCategory).coerceAtLeast(0),
+                        onOptionSelected = { index ->
+                            categories.getOrNull(index)?.let { quickPicksViewModel.setCategory(it) }
+                        },
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                    )
+                } else {
+                    CompositionLocalProvider(
+                        LocalMinimumInteractiveComponentSize provides 0.dp
                     ) {
-                        items(categories, key = { it }) { category ->
-                            val isSelected = selectedCategory == category
-                            FilterChip(
-                                selected = isSelected,
-                                onClick = { quickPicksViewModel.setCategory(category) },
-                                label = {
-                                    Text(
-                                        text = category,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.padding(vertical = 8.dp)
+                        ) {
+                            items(categories, key = { it }) { category ->
+                                val isSelected = selectedCategory == category
+                                FilterChip(
+                                    selected = isSelected,
+                                    onClick = { quickPicksViewModel.setCategory(category) },
+                                    label = {
+                                        Text(
+                                            text = category,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                        )
+                                    },
+                                    shape = CircleShape,
+                                    elevation = FilterChipDefaults.filterChipElevation(elevation = 0.dp),
+                                    border = FilterChipDefaults.filterChipBorder(
+                                        borderColor = Color.Transparent,
+                                        selectedBorderColor = Color.Transparent,
+                                        enabled = true,
+                                        selected = isSelected
+                                    ),
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                        selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+                                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                        labelColor = MaterialTheme.colorScheme.onSurface
                                     )
-                                },
-                                shape = CircleShape,
-                                elevation = FilterChipDefaults.filterChipElevation(elevation = 0.dp),
-                                border = FilterChipDefaults.filterChipBorder(
-                                    borderColor = Color.Transparent,
-                                    selectedBorderColor = Color.Transparent,
-                                    enabled = true,
-                                    selected = isSelected
-                                ),
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = MaterialTheme.colorScheme.primary,
-                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
-                                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                                    labelColor = MaterialTheme.colorScheme.onSurface
                                 )
-                            )
+                            }
                         }
                     }
                 }

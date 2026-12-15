@@ -73,6 +73,9 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import com.saurav.pixelmusic.ui.liquidglass.LiquidSegmentedControl
+import com.saurav.pixelmusic.ui.liquidglass.LocalGlassEffectConfig
+import com.saurav.pixelmusic.ui.liquidglass.isGlassAllowed
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -556,20 +559,42 @@ fun SearchScreen(
                                 playerViewModel.updateSearchFilter(SearchFilterType.ALL)
                             }
                         }
-                        CompositionLocalProvider(
-                            LocalMinimumInteractiveComponentSize provides 0.dp
-                        ) {
-                            LazyRow(
-                                modifier = Modifier.fillMaxWidth(),
-                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        val useLiquidSegmented = LocalGlassEffectConfig.current.globalEnabled && isGlassAllowed()
+                        if (useLiquidSegmented) {
+                            val filterLabels = remember(filters) {
+                                filters.map { filterType ->
+                                    when (filterType) {
+                                        SearchFilterType.FEATURED_PLAYLISTS -> "Featured"
+                                        SearchFilterType.PODCASTS -> "Podcasts"
+                                        SearchFilterType.EPISODES -> "Episodes"
+                                        else -> filterType.name.lowercase().replaceFirstChar { it.titlecase() }
+                                    }
+                                }
+                            }
+                            LiquidSegmentedControl(
+                                options = filterLabels,
+                                selectedIndex = filters.indexOf(currentFilter).coerceAtLeast(0),
+                                onOptionSelected = { index ->
+                                    filters.getOrNull(index)?.let { playerViewModel.updateSearchFilter(it) }
+                                },
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                            )
+                        } else {
+                            CompositionLocalProvider(
+                                LocalMinimumInteractiveComponentSize provides 0.dp
                             ) {
-                                items(filters, key = { it.name }) { filterType ->
-                                    SearchFilterChip(
-                                        filterType = filterType,
-                                        currentFilter = currentFilter,
-                                        playerViewModel = playerViewModel
-                                    )
+                                LazyRow(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    items(filters, key = { it.name }) { filterType ->
+                                        SearchFilterChip(
+                                            filterType = filterType,
+                                            currentFilter = currentFilter,
+                                            playerViewModel = playerViewModel
+                                        )
+                                    }
                                 }
                             }
                         }

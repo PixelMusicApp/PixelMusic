@@ -80,6 +80,9 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import com.saurav.pixelmusic.ui.liquidglass.LiquidSegmentedControl
+import com.saurav.pixelmusic.ui.liquidglass.LocalGlassEffectConfig
+import com.saurav.pixelmusic.ui.liquidglass.isGlassAllowed
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -1188,20 +1191,32 @@ private fun InlineMoodsAndVibesSection(
             onActionClick = onSeeAllClick
         )
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            MOOD_CHIPS.forEach { mood ->
-                ExploreFilterChip(
-                    text = mood,
-                    isSelected = selectedMood == mood,
-                    onClick = { onMoodClick(mood) }
-                )
+        val useLiquidSegmented = LocalGlassEffectConfig.current.globalEnabled && isGlassAllowed()
+        if (useLiquidSegmented) {
+            LiquidSegmentedControl(
+                options = MOOD_CHIPS,
+                selectedIndex = MOOD_CHIPS.indexOf(selectedMood).coerceAtLeast(0),
+                onOptionSelected = { index ->
+                    MOOD_CHIPS.getOrNull(index)?.let(onMoodClick)
+                },
+                modifier = Modifier.padding(horizontal = 16.dp)
+            )
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                MOOD_CHIPS.forEach { mood ->
+                    ExploreFilterChip(
+                        text = mood,
+                        isSelected = selectedMood == mood,
+                        onClick = { onMoodClick(mood) }
+                    )
+                }
             }
         }
 
@@ -1266,20 +1281,34 @@ private fun SocialTrendingSection(
             title = "Trending • $regionLabel"
         )
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            TrendingPlatform.entries.forEach { platform ->
-                ExploreFilterChip(
-                    text = platform.label,
-                    isSelected = selectedPlatform == platform,
-                    onClick = { onPlatformClick(platform) }
-                )
+        val useLiquidSegmented = LocalGlassEffectConfig.current.globalEnabled && isGlassAllowed()
+        if (useLiquidSegmented) {
+            val platforms = TrendingPlatform.entries
+            val labels = remember(platforms) { platforms.map { it.label } }
+            LiquidSegmentedControl(
+                options = labels,
+                selectedIndex = platforms.indexOf(selectedPlatform).coerceAtLeast(0),
+                onOptionSelected = { index ->
+                    platforms.getOrNull(index)?.let(onPlatformClick)
+                },
+                modifier = Modifier.padding(horizontal = 16.dp)
+            )
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TrendingPlatform.entries.forEach { platform ->
+                    ExploreFilterChip(
+                        text = platform.label,
+                        isSelected = selectedPlatform == platform,
+                        onClick = { onPlatformClick(platform) }
+                    )
+                }
             }
         }
 
@@ -1436,20 +1465,35 @@ private fun ChartRegionSelectorRow(
 ) {
     val colorScheme = MaterialTheme.colorScheme
 
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        EXPLORE_CHART_REGIONS.forEach { (name, code) ->
-            ExploreFilterChip(
-                text = name,
-                isSelected = selectedCountryName == name,
-                onClick = { onSelectRegion(name, code) }
-            )
+    val useLiquidSegmented = LocalGlassEffectConfig.current.globalEnabled && isGlassAllowed()
+    if (useLiquidSegmented) {
+        val regionLabels = remember { EXPLORE_CHART_REGIONS.map { it.first } }
+        LiquidSegmentedControl(
+            options = regionLabels,
+            selectedIndex = EXPLORE_CHART_REGIONS.indexOfFirst { it.first == selectedCountryName }.coerceAtLeast(0),
+            onOptionSelected = { index ->
+                EXPLORE_CHART_REGIONS.getOrNull(index)?.let { (name, code) ->
+                    onSelectRegion(name, code)
+                }
+            },
+            modifier = Modifier.padding(horizontal = 16.dp)
+        )
+    } else {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            EXPLORE_CHART_REGIONS.forEach { (name, code) ->
+                ExploreFilterChip(
+                    text = name,
+                    isSelected = selectedCountryName == name,
+                    onClick = { onSelectRegion(name, code) }
+                )
+            }
         }
     }
 }
