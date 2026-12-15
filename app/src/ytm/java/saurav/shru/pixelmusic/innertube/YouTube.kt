@@ -2922,6 +2922,12 @@ suspend fun artist(browseId: String): Result<ArtistPage> = runCatching {
         return innerTube.getMediaInfo(videoId)
     }
 
+    suspend fun getMusicActivityFeedJson(useAndroidMusic: Boolean = true): Result<String> = runCatching {
+        restoreAccountAuthSnapshotIfNeeded()
+        val client = if (useAndroidMusic) YouTubeClient.ANDROID_MUSIC else YouTubeClient.WEB_REMIX
+        innerTube.browseActivityFeed(client).bodyAsText()
+    }
+
     suspend fun getNotificationMenuJson(): Result<String> = runCatching {
         restoreAccountAuthSnapshotIfNeeded()
         if (!hasLoginCookie()) {

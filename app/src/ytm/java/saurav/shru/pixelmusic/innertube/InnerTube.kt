@@ -789,6 +789,36 @@ class InnerTube {
         }
     }
 
+    suspend fun browseActivityFeed(
+        client: YouTubeClient = YouTubeClient.ANDROID_MUSIC
+    ) = withRetry {
+        val authState = currentAuthState()
+        val payload = buildJsonObject {
+            putJsonObject("context") {
+                putJsonObject("client") {
+                    put("clientName", client.clientName)
+                    put("clientVersion", client.clientVersion)
+                    put("hl", locale.hl)
+                    locale.gl?.let { put("gl", it) }
+                    client.osName?.let { put("osName", it) }
+                    client.osVersion?.let { put("osVersion", it) }
+                    client.androidSdkVersion?.toIntOrNull()?.let { put("androidSdkVersion", it) }
+                    authState.visitorData?.let { put("visitorData", it) }
+                }
+                putJsonObject("user") {
+                    if (client.loginSupported) {
+                        authState.dataSyncId?.let { put("onBehalfOfUser", it) }
+                    }
+                }
+            }
+            put("browseId", "FEmusic_activity_feed")
+        }
+        httpClient.post("browse") {
+            ytClient(client, setLogin = true, authState = authState)
+            setBody(payload.toString())
+        }
+    }
+
     suspend fun getNotificationMenu(
         requestType: String = "NOTIFICATIONS_MENU_REQUEST_TYPE_INBOX"
     ) = withRetry {

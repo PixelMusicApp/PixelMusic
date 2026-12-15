@@ -50,7 +50,40 @@ class ActivityViewModel @Inject constructor(
     private val autoBackupManager: AutoBackupManager
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(ActivityUiState())
+    private companion object {
+        const val CACHE_TTL_MS = 5 * 60 * 1000L
+
+        @Volatile var cachedNewItems: List<ActivityFeedItem> = emptyList()
+        @Volatile var cachedEarlierItems: List<ActivityFeedItem> = emptyList()
+        @Volatile var cachedSuggestedArtists: List<SuggestedArtistItem> = emptyList()
+        @Volatile var cachedQuota: MuzoQuotaStatus? = null
+        @Volatile var cachedSignedIn: Boolean? = null
+        @Volatile var cachedAtMs: Long = 0L
+
+        fun hasCacheFor(signedIn: Boolean): Boolean =
+            cachedAtMs > 0L && cachedSignedIn == signedIn
+
+        fun isFreshFor(signedIn: Boolean): Boolean =
+            hasCacheFor(signedIn) && (System.currentTimeMillis() - cachedAtMs) < CACHE_TTL_MS
+    }
+
+    private val initialSignedIn = editionHooks.hasYoutubeLoginCookie()
+    private val hasWarmCache = hasCacheFor(initialSignedIn)
+
+    private val _uiState = MutableStateFlow(
+        if (hasWarmCache) {
+            ActivityUiState(
+                isLoading = false,
+                isSignedIn = initialSignedIn,
+                muzoQuota = cachedQuota,
+                newItems = cachedNewItems,
+                earlierItems = cachedEarlierItems,
+                suggestedArtists = cachedSuggestedArtists
+            )
+        } else {
+            ActivityUiState(isSignedIn = initialSignedIn)
+        }
+    )
     val uiState: StateFlow<ActivityUiState> = _uiState.asStateFlow()
 
     init {
@@ -66,19 +99,21 @@ class ActivityViewModel @Inject constructor(
                 }
             }
         }
-        refresh(initial = true)
+        if (!isFreshFor(initialSignedIn)) {
+            refresh(initial = !hasWarmCache, silent = hasWarmCache)
+        }
     }
 
     fun selectCategory(category: ActivityCategory) {
         _uiState.update { it.copy(selectedCategory = category) }
     }
 
-    fun refresh(initial: Boolean = false) {
+    fun refresh(initial: Boolean = false, silent: Boolean = false) {
         viewModelScope.launch {
             _uiState.update {
                 it.copy(
-                    isLoading = initial && it.newItems.isEmpty() && it.earlierItems.isEmpty(),
-                    isRefreshing = !initial,
+                    isLoading = initial && it.newItems.isEmpty() && it.earlierItems.isEmpty() && it.suggestedArtists.isEmpty(),
+                    isRefreshing = !initial && !silent,
                     errorMessage = null
                 )
             }
@@ -102,6 +137,17 @@ class ActivityViewModel @Inject constructor(
                     val feed = feedDeferred.await()
 
                     val signedIn = editionHooks.hasYoutubeLoginCookie()
+                    val newItems = feed?.newItems ?: emptyList()
+                    val earlierItems = feed?.earlierItems ?: emptyList()
+                    val suggestedArtists = feed?.suggestedArtists ?: emptyList()
+
+                    cachedNewItems = newItems
+                    cachedEarlierItems = earlierItems
+                    cachedSuggestedArtists = suggestedArtists
+                    cachedQuota = quota
+                    cachedSignedIn = signedIn
+                    cachedAtMs = System.currentTimeMillis()
+
                     _uiState.update { current ->
                         current.copy(
                             isLoading = false,
@@ -109,9 +155,9 @@ class ActivityViewModel @Inject constructor(
                             isSignedIn = signedIn,
                             muzoQuota = quota,
                             updateState = update ?: current.updateState,
-                            newItems = feed?.newItems ?: emptyList(),
-                            earlierItems = feed?.earlierItems ?: emptyList(),
-                            suggestedArtists = emptyList(),
+                            newItems = newItems,
+                            earlierItems = earlierItems,
+                            suggestedArtists = suggestedArtists,
                             errorMessage = null
                         )
                     }
@@ -134,11 +180,13 @@ class ActivityViewModel @Inject constructor(
         val prevNew = _uiState.value.newItems
         val prevEarlier = _uiState.value.earlierItems
 
+        val updatedNew = prevNew.filterNot { it.id == item.id }
+        val updatedEarlier = prevEarlier.filterNot { it.id == item.id }
         _uiState.update { state ->
             state.copy(
                 deletingItemIds = state.deletingItemIds + item.id,
-                newItems = state.newItems.filterNot { it.id == item.id },
-                earlierItems = state.earlierItems.filterNot { it.id == item.id }
+                newItems = updatedNew,
+                earlierItems = updatedEarlier
             )
         }
 
@@ -149,6 +197,8 @@ class ActivityViewModel @Inject constructor(
 
             _uiState.update { state ->
                 if (success) {
+                    cachedNewItems = updatedNew
+                    cachedEarlierItems = updatedEarlier
                     state.copy(deletingItemIds = state.deletingItemIds - item.id)
                 } else {
                     state.copy(
@@ -170,15 +220,19 @@ class ActivityViewModel @Inject constructor(
                 editionHooks.subscribeYoutubeChannelResult(artist.id, targetSubscribe)
             }.getOrDefault(false)
             _uiState.update { state ->
+                val updatedArtists = if (success) {
+                    state.suggestedArtists.map { item ->
+                        if (item.id == artist.id) item.copy(isSubscribed = targetSubscribe) else item
+                    }
+                } else {
+                    state.suggestedArtists
+                }
+                if (success) {
+                    cachedSuggestedArtists = updatedArtists
+                }
                 state.copy(
                     subscribingArtistIds = state.subscribingArtistIds - artist.id,
-                    suggestedArtists = if (success) {
-                        state.suggestedArtists.map { item ->
-                            if (item.id == artist.id) item.copy(isSubscribed = targetSubscribe) else item
-                        }
-                    } else {
-                        state.suggestedArtists
-                    }
+                    suggestedArtists = updatedArtists
                 )
             }
         }

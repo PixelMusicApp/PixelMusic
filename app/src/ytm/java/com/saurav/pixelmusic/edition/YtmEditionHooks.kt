@@ -3162,131 +3162,72 @@ class YtmEditionHooks @Inject constructor(
             return@withContext ActivityFeedResult()
         }
 
-        val rawJson = YouTube.getNotificationMenuJson().getOrNull()
-            ?: return@withContext ActivityFeedResult()
-
-        val root = runCatching {
-            kotlinx.serialization.json.Json.parseToJsonElement(rawJson) as? kotlinx.serialization.json.JsonObject
-        }.getOrNull() ?: return@withContext ActivityFeedResult()
-
-        val newItems = mutableListOf<ActivityFeedItem>()
-        val earlierItems = mutableListOf<ActivityFeedItem>()
-        val seenIds = HashSet<String>()
-
-        fun extractText(obj: kotlinx.serialization.json.JsonObject?): String {
-            if (obj == null) return ""
+        fun extractAnyText(el: kotlinx.serialization.json.JsonElement?): String {
+            if (el == null) return ""
+            if (el is kotlinx.serialization.json.JsonPrimitive) return el.content.trim()
+            val obj = el as? kotlinx.serialization.json.JsonObject ?: return ""
+            val content = (obj["content"] as? kotlinx.serialization.json.JsonPrimitive)?.content
+            if (!content.isNullOrBlank()) return content.trim()
             val simple = (obj["simpleText"] as? kotlinx.serialization.json.JsonPrimitive)?.content
-            if (!simple.isNullOrBlank()) return simple
+            if (!simple.isNullOrBlank()) return simple.trim()
             val runs = obj["runs"] as? kotlinx.serialization.json.JsonArray ?: return ""
-            return runs.mapNotNull { el ->
-                ((el as? kotlinx.serialization.json.JsonObject)?.get("text") as? kotlinx.serialization.json.JsonPrimitive)?.content
+            return runs.mapNotNull { run ->
+                ((run as? kotlinx.serialization.json.JsonObject)?.get("text") as? kotlinx.serialization.json.JsonPrimitive)?.content
             }.joinToString("").trim()
         }
 
-        fun extractBestThumb(obj: kotlinx.serialization.json.JsonObject?): String? {
-            val thumbs = obj?.get("thumbnails") as? kotlinx.serialization.json.JsonArray ?: return null
-            val url = thumbs.mapNotNull { el ->
-                ((el as? kotlinx.serialization.json.JsonObject)?.get("url") as? kotlinx.serialization.json.JsonPrimitive)?.content
-            }.lastOrNull()?.takeIf { it.isNotBlank() } ?: return null
+        fun normalizeThumb(raw: String?): String? {
+            val url = raw?.takeIf { it.isNotBlank() } ?: return null
             val normalized = if (url.startsWith("//")) "https:$url" else url
             return upgradeThumbnailUrlToHighQuality(normalized)
         }
 
-        fun extractDeleteInfo(renderer: kotlinx.serialization.json.JsonObject): Pair<String?, String?> {
-            val menuItems = (((renderer["contextualMenu"] as? kotlinx.serialization.json.JsonObject)
-                ?.get("menuRenderer") as? kotlinx.serialization.json.JsonObject)
-                ?.get("items") as? kotlinx.serialization.json.JsonArray)
-                ?: return null to null
-
-            var fallback: Pair<String, String>? = null
-            for (el in menuItems) {
-                val serviceItem = (el as? kotlinx.serialization.json.JsonObject)
-                    ?.get("menuServiceItemRenderer") as? kotlinx.serialization.json.JsonObject ?: continue
-                val label = extractText(serviceItem["text"] as? kotlinx.serialization.json.JsonObject).lowercase()
-                val endpoint = serviceItem["serviceEndpoint"] as? kotlinx.serialization.json.JsonObject ?: continue
-
-                val interactionToken = ((endpoint["recordNotificationInteractionsEndpoint"] as? kotlinx.serialization.json.JsonObject)
-                    ?.get("serializedInteractionsRequest") as? kotlinx.serialization.json.JsonPrimitive)?.content
-                val feedbackToken = ((endpoint["feedbackEndpoint"] as? kotlinx.serialization.json.JsonObject)
-                    ?.get("feedbackToken") as? kotlinx.serialization.json.JsonPrimitive)?.content
-
-                val candidate = when {
-                    !interactionToken.isNullOrBlank() -> interactionToken to "record_interactions"
-                    !feedbackToken.isNullOrBlank() -> feedbackToken to "feedback"
-                    else -> null
-                } ?: continue
-
-                val isHideAction = label.contains("hide") || label.contains("remove") || label.contains("dismiss")
-                if (isHideAction) return candidate
-                if (fallback == null) fallback = candidate
+        fun extractBestThumb(obj: kotlinx.serialization.json.JsonObject?): String? {
+            if (obj == null) return null
+            val directThumbs = obj["thumbnails"] as? kotlinx.serialization.json.JsonArray
+            if (directThumbs != null) {
+                val url = directThumbs.mapNotNull { el ->
+                    ((el as? kotlinx.serialization.json.JsonObject)?.get("url") as? kotlinx.serialization.json.JsonPrimitive)?.content
+                }.lastOrNull()
+                return normalizeThumb(url)
             }
-            return fallback ?: (null to null)
+            val nestedMusicThumb = (obj["musicThumbnailRenderer"] as? kotlinx.serialization.json.JsonObject)
+                ?.get("thumbnail") as? kotlinx.serialization.json.JsonObject
+            if (nestedMusicThumb != null) return extractBestThumb(nestedMusicThumb)
+
+            val sources = ((obj["image"] as? kotlinx.serialization.json.JsonObject)
+                ?.get("sources") as? kotlinx.serialization.json.JsonArray)
+                ?: (obj["sources"] as? kotlinx.serialization.json.JsonArray)
+            if (sources != null) {
+                val url = sources.mapNotNull { el ->
+                    ((el as? kotlinx.serialization.json.JsonObject)?.get("url") as? kotlinx.serialization.json.JsonPrimitive)?.content
+                }.lastOrNull()
+                return normalizeThumb(url)
+            }
+            return null
         }
 
-        fun collectRenderers(
-            element: kotlinx.serialization.json.JsonElement,
-            sectionHint: String?,
-            out: MutableList<Pair<kotlinx.serialization.json.JsonObject, String?>>
-        ) {
-            when (element) {
-                is kotlinx.serialization.json.JsonObject -> {
-                    val sectionObj = element["multiPageMenuNotificationSectionRenderer"] as? kotlinx.serialization.json.JsonObject
-                    if (sectionObj != null) {
-                        val headerText = extractText(
-                            (sectionObj["notificationSectionTitle"] as? kotlinx.serialization.json.JsonObject)
-                                ?: (sectionObj["notificationSectionHeader"] as? kotlinx.serialization.json.JsonObject)
-                        ).takeIf { it.isNotBlank() } ?: sectionHint
-                        sectionObj.values.forEach { child -> collectRenderers(child, headerText, out) }
-                        return
-                    }
-                    val notif = (element["notificationRenderer"] as? kotlinx.serialization.json.JsonObject)
-                        ?: (element["musicNotificationRenderer"] as? kotlinx.serialization.json.JsonObject)
-                    if (notif != null) {
-                        out.add(notif to sectionHint)
-                    } else {
-                        element.values.forEach { child -> collectRenderers(child, sectionHint, out) }
-                    }
-                }
-                is kotlinx.serialization.json.JsonArray -> {
-                    element.forEach { child -> collectRenderers(child, sectionHint, out) }
-                }
-                else -> Unit
-            }
-        }
-
-        val renderers = mutableListOf<Pair<kotlinx.serialization.json.JsonObject, String?>>()
-        collectRenderers(root, null, renderers)
-
-        renderers.forEachIndexed { idx, (renderer, sectionHint) ->
-            val notifId = (renderer["notificationId"] as? kotlinx.serialization.json.JsonPrimitive)?.content
-                ?.takeIf { it.isNotBlank() } ?: "yt_notif_$idx"
-            if (!seenIds.add(notifId)) return@forEachIndexed
-
-            val message = extractText(renderer["shortMessage"] as? kotlinx.serialization.json.JsonObject)
-            if (message.isBlank()) return@forEachIndexed
-
-            val sentTime = extractText(renderer["sentTimeText"] as? kotlinx.serialization.json.JsonObject)
-            val isRead = (renderer["read"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toBooleanStrictOrNull() ?: true
-            val sectionLower = sectionHint?.lowercase().orEmpty()
-            val isNewItem = when {
-                sectionLower.contains("earlier") || sectionLower.contains("older") -> false
-                sectionLower.contains("new") || sectionLower.contains("important") -> true
-                else -> !isRead
-            }
-
-            val avatarUrl = extractBestThumb(renderer["thumbnail"] as? kotlinx.serialization.json.JsonObject)
-            val videoThumbUrl = extractBestThumb(renderer["videoThumbnail"] as? kotlinx.serialization.json.JsonObject)
-
-            val navEndpoint = renderer["navigationEndpoint"] as? kotlinx.serialization.json.JsonObject
-            val watchVideoId = ((navEndpoint?.get("watchEndpoint") as? kotlinx.serialization.json.JsonObject)
+        fun resolveTargetFromEndpoint(endpoint: kotlinx.serialization.json.JsonObject?): Pair<ActivityTargetType, String> {
+            if (endpoint == null) return ActivityTargetType.SONG to ""
+            val cmd = (endpoint["innertubeCommand"] as? kotlinx.serialization.json.JsonObject) ?: endpoint
+            val watchVideoId = ((cmd["watchEndpoint"] as? kotlinx.serialization.json.JsonObject)
                 ?.get("videoId") as? kotlinx.serialization.json.JsonPrimitive)?.content
-            val watchPlaylistId = ((navEndpoint?.get("watchPlaylistEndpoint") as? kotlinx.serialization.json.JsonObject)
+            val watchPlaylistId = ((cmd["watchPlaylistEndpoint"] as? kotlinx.serialization.json.JsonObject)
                 ?.get("playlistId") as? kotlinx.serialization.json.JsonPrimitive)?.content
-            val browseId = ((navEndpoint?.get("browseEndpoint") as? kotlinx.serialization.json.JsonObject)
-                ?.get("browseId") as? kotlinx.serialization.json.JsonPrimitive)?.content
+            val browseObj = cmd["browseEndpoint"] as? kotlinx.serialization.json.JsonObject
+            val browseId = (browseObj?.get("browseId") as? kotlinx.serialization.json.JsonPrimitive)?.content
+            val pageType = (((browseObj?.get("browseEndpointContextSupportedConfigs") as? kotlinx.serialization.json.JsonObject)
+                ?.get("browseEndpointContextMusicConfig") as? kotlinx.serialization.json.JsonObject)
+                ?.get("pageType") as? kotlinx.serialization.json.JsonPrimitive)?.content
 
-            val (targetType, targetId) = when {
+            return when {
                 !watchVideoId.isNullOrBlank() -> ActivityTargetType.SONG to watchVideoId
+                pageType == "MUSIC_PAGE_TYPE_ARTIST" && !browseId.isNullOrBlank() ->
+                    ActivityTargetType.ARTIST to browseId
+                pageType == "MUSIC_PAGE_TYPE_ALBUM" && !browseId.isNullOrBlank() ->
+                    ActivityTargetType.ALBUM to browseId
+                pageType == "MUSIC_PAGE_TYPE_PLAYLIST" && !browseId.isNullOrBlank() ->
+                    ActivityTargetType.PLAYLIST to browseId.removePrefix("VL")
                 !browseId.isNullOrBlank() && (browseId.startsWith("MPRE") || browseId.startsWith("OLAK")) ->
                     ActivityTargetType.ALBUM to browseId
                 !browseId.isNullOrBlank() && (browseId.startsWith("VL") || browseId.startsWith("PL") || browseId.startsWith("RDCLAK")) ->
@@ -3299,33 +3240,381 @@ class YtmEditionHooks @Inject constructor(
                     ActivityTargetType.PLAYLIST to watchPlaylistId.removePrefix("VL")
                 else -> ActivityTargetType.SONG to ""
             }
-
-            val (deleteToken, deleteEndpointType) = extractDeleteInfo(renderer)
-
-            val item = ActivityFeedItem(
-                id = notifId,
-                category = ActivityCategory.YOUTUBE,
-                title = message,
-                highlight = "",
-                subtitle = "",
-                timestampLabel = sentTime,
-                isNew = isNewItem,
-                leadingAvatarUrl = avatarUrl,
-                trailingThumbUrl = videoThumbUrl,
-                targetType = targetType,
-                targetId = targetId,
-                deleteToken = deleteToken,
-                deleteEndpointType = deleteEndpointType
-            )
-
-            if (isNewItem) newItems.add(item) else earlierItems.add(item)
         }
 
-        ActivityFeedResult(
-            newItems = newItems,
-            earlierItems = earlierItems,
-            suggestedArtists = emptyList()
-        )
+        fun extractDeleteTokenDeep(el: kotlinx.serialization.json.JsonElement?): Pair<String?, String?> {
+            if (el == null) return null to null
+            var foundHide: Pair<String, String>? = null
+            var fallback: Pair<String, String>? = null
+
+            fun walk(node: kotlinx.serialization.json.JsonElement) {
+                if (foundHide != null) return
+                when (node) {
+                    is kotlinx.serialization.json.JsonObject -> {
+                        val recObj = node["recordNotificationInteractionsEndpoint"] as? kotlinx.serialization.json.JsonObject
+                        val recToken = (recObj?.get("serializedInteractionsRequest") as? kotlinx.serialization.json.JsonPrimitive)?.content
+                        if (!recToken.isNullOrBlank()) {
+                            foundHide = recToken to "record_interactions"
+                            return
+                        }
+                        val fbObj = node["feedbackEndpoint"] as? kotlinx.serialization.json.JsonObject
+                        val fbToken = (fbObj?.get("feedbackToken") as? kotlinx.serialization.json.JsonPrimitive)?.content
+                        if (!fbToken.isNullOrBlank() && fallback == null) {
+                            fallback = fbToken to "feedback"
+                        }
+                        node.values.forEach { walk(it) }
+                    }
+                    is kotlinx.serialization.json.JsonArray -> node.forEach { walk(it) }
+                    else -> Unit
+                }
+            }
+            walk(el)
+            return foundHide ?: fallback ?: (null to null)
+        }
+
+        fun parseActivityJson(rawJson: String?): ActivityFeedResult {
+            if (rawJson.isNullOrBlank()) return ActivityFeedResult()
+            val root = runCatching {
+                kotlinx.serialization.json.Json.parseToJsonElement(rawJson) as? kotlinx.serialization.json.JsonObject
+            }.getOrNull() ?: return ActivityFeedResult()
+
+            val newItems = mutableListOf<ActivityFeedItem>()
+            val earlierItems = mutableListOf<ActivityFeedItem>()
+            val suggestedArtists = mutableListOf<SuggestedArtistItem>()
+            val seenIds = HashSet<String>()
+            val seenArtistIds = HashSet<String>()
+
+            fun isEarlierSection(section: String?): Boolean {
+                val lower = section?.lowercase().orEmpty()
+                return lower.contains("earlier") || lower.contains("older")
+            }
+
+            fun isSuggestedSection(section: String?): Boolean {
+                val lower = section?.lowercase().orEmpty()
+                return lower.contains("suggested") || lower.contains("subscribe")
+            }
+
+            fun addNotificationItem(
+                id: String,
+                title: String,
+                subtitle: String,
+                timestamp: String,
+                isNew: Boolean,
+                avatarUrl: String?,
+                trailingUrl: String?,
+                targetType: ActivityTargetType,
+                targetId: String,
+                deleteToken: String?,
+                deleteEndpointType: String?
+            ) {
+                if (title.isBlank() || !seenIds.add(id)) return
+                val item = ActivityFeedItem(
+                    id = id,
+                    category = ActivityCategory.YOUTUBE,
+                    title = title,
+                    highlight = "",
+                    subtitle = subtitle,
+                    timestampLabel = timestamp,
+                    isNew = isNew,
+                    leadingAvatarUrl = avatarUrl,
+                    trailingThumbUrl = trailingUrl,
+                    targetType = targetType,
+                    targetId = targetId,
+                    deleteToken = deleteToken,
+                    deleteEndpointType = deleteEndpointType
+                )
+                if (isNew) newItems.add(item) else earlierItems.add(item)
+            }
+
+            fun parseNotificationRenderer(renderer: kotlinx.serialization.json.JsonObject, sectionHint: String?, idx: Int) {
+                val notifId = (renderer["notificationId"] as? kotlinx.serialization.json.JsonPrimitive)?.content
+                    ?.takeIf { it.isNotBlank() } ?: "ytm_notif_${sectionHint.orEmpty()}_$idx"
+                val message = extractAnyText(renderer["shortMessage"])
+                if (message.isBlank()) return
+                val sentTime = extractAnyText(renderer["sentTimeText"])
+                val isRead = (renderer["read"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toBooleanStrictOrNull() ?: true
+                val isNew = when {
+                    isEarlierSection(sectionHint) -> false
+                    !sectionHint.isNullOrBlank() -> true
+                    else -> !isRead
+                }
+                val avatarUrl = extractBestThumb(renderer["thumbnail"] as? kotlinx.serialization.json.JsonObject)
+                val videoThumbUrl = extractBestThumb(renderer["videoThumbnail"] as? kotlinx.serialization.json.JsonObject)
+                val (targetType, targetId) = resolveTargetFromEndpoint(renderer["navigationEndpoint"] as? kotlinx.serialization.json.JsonObject)
+                val (delToken, delType) = extractDeleteTokenDeep(renderer["contextualMenu"])
+                addNotificationItem(
+                    id = notifId,
+                    title = message,
+                    subtitle = "",
+                    timestamp = sentTime,
+                    isNew = isNew,
+                    avatarUrl = avatarUrl,
+                    trailingUrl = videoThumbUrl,
+                    targetType = targetType,
+                    targetId = targetId,
+                    deleteToken = delToken,
+                    deleteEndpointType = delType
+                )
+            }
+
+            fun parseResponsiveListItem(renderer: kotlinx.serialization.json.JsonObject, sectionHint: String?, idx: Int) {
+                val flexColumns = renderer["flexColumns"] as? kotlinx.serialization.json.JsonArray ?: return
+                val texts = flexColumns.mapNotNull { col ->
+                    val flex = (col as? kotlinx.serialization.json.JsonObject)
+                        ?.get("musicResponsiveListItemFlexColumnRenderer") as? kotlinx.serialization.json.JsonObject
+                    extractAnyText(flex?.get("text")).takeIf { it.isNotBlank() }
+                }
+                if (texts.isEmpty()) return
+                val primary = texts.first()
+                val secondary = texts.drop(1).joinToString(" • ")
+
+                val thumb = extractBestThumb(renderer["thumbnail"] as? kotlinx.serialization.json.JsonObject)
+                val navObj = (renderer["navigationEndpoint"] as? kotlinx.serialization.json.JsonObject)
+                    ?: (((flexColumns.firstOrNull() as? kotlinx.serialization.json.JsonObject)
+                        ?.get("musicResponsiveListItemFlexColumnRenderer") as? kotlinx.serialization.json.JsonObject)
+                        ?.get("text") as? kotlinx.serialization.json.JsonObject)
+                        ?.let { it["runs"] as? kotlinx.serialization.json.JsonArray }
+                        ?.firstNotNullOfOrNull { run ->
+                            (run as? kotlinx.serialization.json.JsonObject)?.get("navigationEndpoint") as? kotlinx.serialization.json.JsonObject
+                        }
+                val (targetType, targetId) = resolveTargetFromEndpoint(navObj)
+
+                if (isSuggestedSection(sectionHint) && targetType == ActivityTargetType.ARTIST && targetId.isNotBlank()) {
+                    if (seenArtistIds.add(targetId)) {
+                        suggestedArtists.add(
+                            SuggestedArtistItem(
+                                id = targetId,
+                                name = primary,
+                                subtitle = secondary.ifBlank { "Artist" },
+                                thumbnailUrl = thumb,
+                                isSubscribed = false
+                            )
+                        )
+                    }
+                    return
+                }
+
+                val (delToken, delType) = extractDeleteTokenDeep(renderer["menu"])
+                addNotificationItem(
+                    id = "ytm_row_${targetId.ifBlank { primary.hashCode().toString() }}_$idx",
+                    title = primary,
+                    subtitle = "",
+                    timestamp = secondary,
+                    isNew = !isEarlierSection(sectionHint),
+                    avatarUrl = null,
+                    trailingUrl = thumb,
+                    targetType = targetType,
+                    targetId = targetId,
+                    deleteToken = delToken,
+                    deleteEndpointType = delType
+                )
+            }
+
+            fun parseElementModel(model: kotlinx.serialization.json.JsonObject, currentSection: String?, idx: Int): String? {
+                val shelfHeader = model["musicShelfHeaderWrapperModel"] as? kotlinx.serialization.json.JsonObject
+                if (shelfHeader != null) {
+                    val headerTitle = extractAnyText((shelfHeader["header"] as? kotlinx.serialization.json.JsonObject)?.get("title"))
+                    if (headerTitle.isNotBlank()) return headerTitle
+                }
+
+                val listItemWrapper = model["musicListItemWrapperModel"] as? kotlinx.serialization.json.JsonObject
+                val itemData = listItemWrapper?.get("musicListItemData") as? kotlinx.serialization.json.JsonObject
+                if (itemData != null) {
+                    val title = extractAnyText(itemData["title"])
+                    val subtitle = extractAnyText(itemData["subtitle"])
+                    val thumb = extractBestThumb(itemData["thumbnail"] as? kotlinx.serialization.json.JsonObject)
+                    val secondaryThumb = extractBestThumb(
+                        (itemData["trailingThumbnail"] as? kotlinx.serialization.json.JsonObject)
+                            ?: (itemData["secondaryThumbnail"] as? kotlinx.serialization.json.JsonObject)
+                            ?: (itemData["accessoryThumbnail"] as? kotlinx.serialization.json.JsonObject)
+                    )
+                    val (targetType, targetId) = resolveTargetFromEndpoint(itemData["onTap"] as? kotlinx.serialization.json.JsonObject)
+                    val cropOptions = (itemData["thumbnail"] as? kotlinx.serialization.json.JsonObject)
+                        ?.get("cropOptions")?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }
+
+                    val looksLikeArtist = isSuggestedSection(currentSection) ||
+                        (targetType == ActivityTargetType.ARTIST && cropOptions == "MUSIC_THUMBNAIL_CROP_OPTIONS_CIRCLE")
+
+                    if (looksLikeArtist && targetId.isNotBlank() && title.isNotBlank()) {
+                        if (seenArtistIds.add(targetId)) {
+                            suggestedArtists.add(
+                                SuggestedArtistItem(
+                                    id = targetId,
+                                    name = title,
+                                    subtitle = subtitle.ifBlank { "Artist" },
+                                    thumbnailUrl = thumb,
+                                    isSubscribed = false
+                                )
+                            )
+                        }
+                        return currentSection
+                    }
+
+                    if (title.isNotBlank()) {
+                        val (delToken, delType) = extractDeleteTokenDeep(itemData["menuCommand"])
+                        addNotificationItem(
+                            id = "ytm_el_${targetId.ifBlank { title.hashCode().toString() }}_$idx",
+                            title = title,
+                            subtitle = "",
+                            timestamp = subtitle,
+                            isNew = !isEarlierSection(currentSection),
+                            avatarUrl = if (secondaryThumb != null) thumb else null,
+                            trailingUrl = secondaryThumb ?: thumb,
+                            targetType = targetType,
+                            targetId = targetId,
+                            deleteToken = delToken,
+                            deleteEndpointType = delType
+                        )
+                    }
+                    return currentSection
+                }
+
+                // Generic activity/notification Elements wrapper fallback
+                for ((key, value) in model.entries) {
+                    val childObj = value as? kotlinx.serialization.json.JsonObject ?: continue
+                    if (key.contains("Notification", ignoreCase = true) || key.contains("Activity", ignoreCase = true)) {
+                        val msg = extractAnyText(
+                            childObj["shortMessage"]
+                                ?: childObj["title"]
+                                ?: childObj["primaryText"]
+                                ?: childObj["text"]
+                        )
+                        if (msg.isNotBlank()) {
+                            val time = extractAnyText(
+                                childObj["sentTimeText"]
+                                    ?: childObj["subtitle"]
+                                    ?: childObj["timestamp"]
+                                    ?: childObj["secondaryText"]
+                            )
+                            val avatar = extractBestThumb(
+                                (childObj["thumbnail"] as? kotlinx.serialization.json.JsonObject)
+                                    ?: (childObj["avatar"] as? kotlinx.serialization.json.JsonObject)
+                                    ?: (childObj["leadingThumbnail"] as? kotlinx.serialization.json.JsonObject)
+                            )
+                            val trailing = extractBestThumb(
+                                (childObj["videoThumbnail"] as? kotlinx.serialization.json.JsonObject)
+                                    ?: (childObj["trailingThumbnail"] as? kotlinx.serialization.json.JsonObject)
+                                    ?: (childObj["artwork"] as? kotlinx.serialization.json.JsonObject)
+                            )
+                            val (targetType, targetId) = resolveTargetFromEndpoint(
+                                (childObj["onTap"] as? kotlinx.serialization.json.JsonObject)
+                                    ?: (childObj["navigationEndpoint"] as? kotlinx.serialization.json.JsonObject)
+                            )
+                            val (delToken, delType) = extractDeleteTokenDeep(childObj)
+                            addNotificationItem(
+                                id = "ytm_act_${targetId.ifBlank { msg.hashCode().toString() }}_$idx",
+                                title = msg,
+                                subtitle = "",
+                                timestamp = time,
+                                isNew = !isEarlierSection(currentSection),
+                                avatarUrl = avatar,
+                                trailingUrl = trailing ?: avatar,
+                                targetType = targetType,
+                                targetId = targetId,
+                                deleteToken = delToken,
+                                deleteEndpointType = delType
+                            )
+                        }
+                    }
+                }
+                return currentSection
+            }
+
+            var itemCounter = 0
+            fun walk(element: kotlinx.serialization.json.JsonElement, sectionHint: String?) {
+                when (element) {
+                    is kotlinx.serialization.json.JsonObject -> {
+                        val shelfObj = element["musicShelfRenderer"] as? kotlinx.serialization.json.JsonObject
+                        if (shelfObj != null) {
+                            val title = extractAnyText(shelfObj["title"]).takeIf { it.isNotBlank() } ?: sectionHint
+                            (shelfObj["contents"] as? kotlinx.serialization.json.JsonArray)?.forEach { walk(it, title) }
+                            return
+                        }
+                        val notifSection = element["multiPageMenuNotificationSectionRenderer"] as? kotlinx.serialization.json.JsonObject
+                        if (notifSection != null) {
+                            val title = extractAnyText(
+                                notifSection["notificationSectionTitle"] ?: notifSection["notificationSectionHeader"]
+                            ).takeIf { it.isNotBlank() } ?: sectionHint
+                            notifSection.values.forEach { walk(it, title) }
+                            return
+                        }
+                        val itemSection = element["itemSectionRenderer"] as? kotlinx.serialization.json.JsonObject
+                        if (itemSection != null) {
+                            var localSection = sectionHint
+                            val contents = itemSection["contents"] as? kotlinx.serialization.json.JsonArray
+                            contents?.forEach { entry ->
+                                val entryObj = entry as? kotlinx.serialization.json.JsonObject
+                                val elRenderer = entryObj?.get("elementRenderer") as? kotlinx.serialization.json.JsonObject
+                                val model = (((elRenderer?.get("newElement") as? kotlinx.serialization.json.JsonObject)
+                                    ?.get("type") as? kotlinx.serialization.json.JsonObject)
+                                    ?.get("componentType") as? kotlinx.serialization.json.JsonObject)
+                                    ?.get("model") as? kotlinx.serialization.json.JsonObject
+                                if (model != null) {
+                                    localSection = parseElementModel(model, localSection, itemCounter++)
+                                } else {
+                                    walk(entry, localSection)
+                                }
+                            }
+                            return
+                        }
+                        val notif = (element["notificationRenderer"] as? kotlinx.serialization.json.JsonObject)
+                            ?: (element["musicNotificationRenderer"] as? kotlinx.serialization.json.JsonObject)
+                        if (notif != null) {
+                            parseNotificationRenderer(notif, sectionHint, itemCounter++)
+                            return
+                        }
+                        val responsive = element["musicResponsiveListItemRenderer"] as? kotlinx.serialization.json.JsonObject
+                        if (responsive != null) {
+                            parseResponsiveListItem(responsive, sectionHint, itemCounter++)
+                            return
+                        }
+                        val elRenderer = element["elementRenderer"] as? kotlinx.serialization.json.JsonObject
+                        val model = (((elRenderer?.get("newElement") as? kotlinx.serialization.json.JsonObject)
+                            ?.get("type") as? kotlinx.serialization.json.JsonObject)
+                            ?.get("componentType") as? kotlinx.serialization.json.JsonObject)
+                            ?.get("model") as? kotlinx.serialization.json.JsonObject
+                        if (model != null) {
+                            parseElementModel(model, sectionHint, itemCounter++)
+                            return
+                        }
+                        element.values.forEach { walk(it, sectionHint) }
+                    }
+                    is kotlinx.serialization.json.JsonArray -> element.forEach { walk(it, sectionHint) }
+                    else -> Unit
+                }
+            }
+
+            walk(root, null)
+            return ActivityFeedResult(
+                newItems = newItems,
+                earlierItems = earlierItems,
+                suggestedArtists = suggestedArtists
+            )
+        }
+
+        coroutineScope {
+            val androidMusicDeferred = async {
+                YouTube.getMusicActivityFeedJson(useAndroidMusic = true).getOrNull()
+            }
+            val webRemixDeferred = async {
+                YouTube.getMusicActivityFeedJson(useAndroidMusic = false).getOrNull()
+            }
+
+            val androidResult = parseActivityJson(androidMusicDeferred.await())
+            val webRemixResult = parseActivityJson(webRemixDeferred.await())
+
+            val hasAndroidNotifications = androidResult.newItems.isNotEmpty() || androidResult.earlierItems.isNotEmpty()
+            val primaryNew = if (hasAndroidNotifications) androidResult.newItems else webRemixResult.newItems
+            val primaryEarlier = if (hasAndroidNotifications) androidResult.earlierItems else webRemixResult.earlierItems
+            val artists = (androidResult.suggestedArtists + webRemixResult.suggestedArtists)
+                .distinctBy { it.id }
+
+            ActivityFeedResult(
+                newItems = primaryNew,
+                earlierItems = primaryEarlier,
+                suggestedArtists = artists
+            )
+        }
     }
 
     override suspend fun deleteActivityNotification(item: ActivityFeedItem): Boolean = withContext(Dispatchers.IO) {
