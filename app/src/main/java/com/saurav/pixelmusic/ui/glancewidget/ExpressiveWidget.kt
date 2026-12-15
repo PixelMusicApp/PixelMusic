@@ -156,30 +156,75 @@ class ExpressiveWidget : GlanceAppWidget() {
     }
 
     @Composable
+    private fun WidgetArt(ui: Ui, size: Dp) {
+        if (ui.config.layout in studioArtStyles) {
+            val px = (size.value * ui.context.resources.displayMetrics.density).toInt().coerceIn(64, 400)
+            val accentArgb = ui.colors.accent.getColor(ui.context).toArgb()
+            val artKey = when {
+                ui.info.albumArtBitmapData != null -> AlbumArtBitmapCache.getKey(ui.info.albumArtBitmapData)
+                ui.info.albumArtUri != null -> ui.info.albumArtUri
+                else -> "none"
+            }
+            val cacheKey = "style:${ui.config.layout}:$artKey:$accentArgb:$px"
+            val bitmap = AlbumArtBitmapCache.getBitmap(cacheKey) ?: studioStyleArt(
+                ui.config.layout,
+                shapedArtwork(ui.context, ui.info, "SQUIRCLE", px),
+                accentArgb,
+                px
+            ).also { AlbumArtBitmapCache.putBitmap(cacheKey, it) }
+            Image(
+                provider = ImageProvider(bitmap),
+                contentDescription = ui.context.getString(R.string.widget_album_art),
+                modifier = GlanceModifier.size(size)
+            )
+        } else {
+            Art(ui, size)
+        }
+    }
+
+    @Composable
     private fun Tiny(ui: Ui, w: Dp, h: Dp) {
-        val art = minOf(w, h) - 12.dp
+        if (ui.config.layout == "GIANT_PLAY") {
+            Box(modifier = GlanceModifier.fillMaxSize().padding(10.dp), contentAlignment = Alignment.Center) {
+                PlayButton(ui, GlanceModifier.fillMaxSize(), 40.dp)
+            }
+            return
+        }
+        val art = (minOf(w, h) - 12.dp).coerceAtLeast(48.dp)
         Box(modifier = GlanceModifier.size(art), contentAlignment = Alignment.BottomEnd) {
-            Art(ui, art)
+            WidgetArt(ui, art)
             PlayButton(ui, GlanceModifier.size(if (art >= 100.dp) 48.dp else 36.dp), 24.dp)
         }
     }
 
     @Composable
     private fun Bar(ui: Ui, w: Dp, h: Dp) {
-        val art = minOf(h - 12.dp, 72.dp)
-        val button = minOf(h - 12.dp, 56.dp)
+        val art = minOf(h - 12.dp, 72.dp).coerceAtLeast(36.dp)
+        val button = minOf(h - 12.dp, 56.dp).coerceAtLeast(36.dp)
         Row(
             modifier = GlanceModifier.fillMaxSize().padding(horizontal = 8.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Art(ui, art)
+            WidgetArt(ui, art)
             Spacer(GlanceModifier.width(8.dp))
             Column(modifier = GlanceModifier.defaultWeight()) {
-                Label(ui.title, 14, ui.colors.onBackground, FontWeight.Bold)
-                if (h >= 56.dp) Label(ui.subtitle, 12, ui.colors.onBackground, FontWeight.Medium)
+                when (ui.config.layout) {
+                    "LYRICS" -> {
+                        Label(ui.lyric.ifEmpty { ui.title }, 14, ui.colors.onBackground, FontWeight.Bold)
+                        if (h >= 56.dp) Label(ui.title, 11, ui.colors.onBackground, FontWeight.Medium)
+                    }
+                    "BIG_TYPE" -> {
+                        Label(ui.title, 17, ui.colors.onBackground, FontWeight.Bold)
+                    }
+                    else -> {
+                        Label(ui.title, 14, ui.colors.onBackground, FontWeight.Bold)
+                        if (h >= 56.dp) Label(ui.subtitle, 12, ui.colors.onBackground, FontWeight.Medium)
+                    }
+                }
             }
-            PlayButton(ui, GlanceModifier.size(button), 24.dp)
-            if (w >= 270.dp) {
+            val playMod = if (ui.config.layout == "GIANT_PLAY") GlanceModifier.width(82.dp).height(button) else GlanceModifier.size(button)
+            PlayButton(ui, playMod, 24.dp)
+            if (w >= 270.dp && ui.config.layout != "GIANT_PLAY") {
                 Spacer(GlanceModifier.width(4.dp))
                 NextButton(ui, GlanceModifier.width(44.dp).height(button))
             }
@@ -188,37 +233,121 @@ class ExpressiveWidget : GlanceAppWidget() {
 
     @Composable
     private fun Tower(ui: Ui, w: Dp, h: Dp) {
-        val art = minOf(w - 24.dp, h - 132.dp).coerceAtLeast(48.dp)
-        Column(
-            modifier = GlanceModifier.fillMaxSize().padding(12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Art(ui, art)
-            Spacer(GlanceModifier.defaultWeight())
-            Label(ui.title, 15, ui.colors.onBackground, FontWeight.Bold)
-            Label(ui.subtitle, 12, ui.colors.onBackground, FontWeight.Medium, if (h >= 260.dp) 3 else 1)
-            Spacer(GlanceModifier.defaultWeight())
-            PlayButton(ui, GlanceModifier.fillMaxWidth().height(52.dp), 28.dp)
+        when (ui.config.layout) {
+            "GIANT_PLAY" -> {
+                Column(modifier = GlanceModifier.fillMaxSize().padding(12.dp)) {
+                    Label(ui.title, 16, ui.colors.onBackground, FontWeight.Bold)
+                    Label(ui.subtitle, 12, ui.colors.onBackground, FontWeight.Medium)
+                    Spacer(GlanceModifier.height(8.dp))
+                    PlayButton(ui, GlanceModifier.fillMaxWidth().defaultWeight(), 48.dp)
+                }
+            }
+            "LYRICS" -> {
+                Column(modifier = GlanceModifier.fillMaxSize().padding(12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Art(ui, 36.dp)
+                        Spacer(GlanceModifier.width(8.dp))
+                        Label(ui.title, 13, ui.colors.onBackground, FontWeight.Bold)
+                    }
+                    Spacer(GlanceModifier.defaultWeight())
+                    Label(ui.lyric.ifEmpty { ui.subtitle }, 18, ui.colors.onBackground, FontWeight.Bold, 3)
+                    Spacer(GlanceModifier.defaultWeight())
+                    PlayButton(ui, GlanceModifier.fillMaxWidth().height(48.dp), 26.dp)
+                }
+            }
+            "BIG_TYPE" -> {
+                Column(modifier = GlanceModifier.fillMaxSize().padding(12.dp)) {
+                    Art(ui, 40.dp)
+                    Spacer(GlanceModifier.defaultWeight())
+                    Label(ui.title, 24, ui.colors.onBackground, FontWeight.Bold, 2)
+                    Label(ui.subtitle, 12, ui.colors.onBackground, FontWeight.Medium)
+                    Spacer(GlanceModifier.defaultWeight())
+                    PlayButton(ui, GlanceModifier.fillMaxWidth().height(48.dp), 26.dp)
+                }
+            }
+            else -> {
+                val art = minOf(w - 24.dp, h - 132.dp).coerceAtLeast(48.dp)
+                Column(
+                    modifier = GlanceModifier.fillMaxSize().padding(12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    WidgetArt(ui, art)
+                    Spacer(GlanceModifier.defaultWeight())
+                    Label(ui.title, 15, ui.colors.onBackground, FontWeight.Bold)
+                    Label(ui.subtitle, 12, ui.colors.onBackground, FontWeight.Medium, if (h >= 260.dp) 3 else 1)
+                    Spacer(GlanceModifier.defaultWeight())
+                    PlayButton(ui, GlanceModifier.fillMaxWidth().height(52.dp), 28.dp)
+                }
+            }
         }
     }
 
     @Composable
     private fun Compact(ui: Ui, w: Dp, h: Dp) {
-        val art = minOf(h - 24.dp, w * 0.4f)
-        Row(
-            modifier = GlanceModifier.fillMaxSize().padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Art(ui, art)
-            Spacer(GlanceModifier.width(12.dp))
-            Column(modifier = GlanceModifier.defaultWeight().fillMaxHeight()) {
-                Label(ui.title, 17, ui.colors.onBackground, FontWeight.Bold)
-                Label(ui.subtitle, 13, ui.colors.onBackground, FontWeight.Medium, if (h >= 160.dp) 2 else 1)
-                Spacer(GlanceModifier.defaultWeight())
-                Row(modifier = GlanceModifier.fillMaxWidth().height(if (h >= 160.dp) 60.dp else 46.dp)) {
-                    PlayButton(ui, GlanceModifier.defaultWeight().fillMaxHeight(), 30.dp)
+        when (ui.config.layout) {
+            "GIANT_PLAY" -> {
+                Row(
+                    modifier = GlanceModifier.fillMaxSize().padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = GlanceModifier.defaultWeight()) {
+                        Label(ui.title, 18, ui.colors.onBackground, FontWeight.Bold, 2)
+                        Label(ui.subtitle, 12, ui.colors.onBackground, FontWeight.Medium)
+                    }
+                    Spacer(GlanceModifier.width(12.dp))
+                    PlayButton(ui, GlanceModifier.width((w * 0.42f).coerceAtLeast(96.dp)).fillMaxHeight(), 44.dp)
+                }
+            }
+            "LYRICS" -> {
+                Column(modifier = GlanceModifier.fillMaxSize().padding(12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Art(ui, 34.dp)
+                        Spacer(GlanceModifier.width(8.dp))
+                        Column(modifier = GlanceModifier.defaultWeight()) {
+                            Label(ui.title, 13, ui.colors.onBackground, FontWeight.Bold)
+                            Label(ui.info.artistName, 11, ui.colors.onBackground, FontWeight.Medium)
+                        }
+                        PlayButton(ui, GlanceModifier.size(40.dp), 22.dp)
+                        Spacer(GlanceModifier.width(4.dp))
+                        NextButton(ui, GlanceModifier.size(40.dp))
+                    }
+                    Spacer(GlanceModifier.defaultWeight())
+                    Label(ui.lyric.ifEmpty { "♪ ${ui.title}" }, 18, ui.colors.onBackground, FontWeight.Bold, 2)
+                }
+            }
+            "BIG_TYPE" -> {
+                Row(
+                    modifier = GlanceModifier.fillMaxSize().padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = GlanceModifier.defaultWeight()) {
+                        Label(ui.title, 26, ui.colors.onBackground, FontWeight.Bold, 2)
+                        Label(ui.subtitle, 13, ui.colors.onBackground, FontWeight.Medium)
+                    }
+                    Spacer(GlanceModifier.width(10.dp))
+                    PlayButton(ui, GlanceModifier.size(56.dp), 28.dp)
                     Spacer(GlanceModifier.width(6.dp))
-                    NextButton(ui, GlanceModifier.width(52.dp).fillMaxHeight())
+                    NextButton(ui, GlanceModifier.width(44.dp).height(56.dp))
+                }
+            }
+            else -> {
+                val art = minOf(h - 24.dp, w * 0.4f).coerceAtLeast(48.dp)
+                Row(
+                    modifier = GlanceModifier.fillMaxSize().padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    WidgetArt(ui, art)
+                    Spacer(GlanceModifier.width(12.dp))
+                    Column(modifier = GlanceModifier.defaultWeight().fillMaxHeight()) {
+                        Label(ui.title, 17, ui.colors.onBackground, FontWeight.Bold)
+                        Label(ui.subtitle, 13, ui.colors.onBackground, FontWeight.Medium, if (h >= 160.dp) 2 else 1)
+                        Spacer(GlanceModifier.defaultWeight())
+                        Row(modifier = GlanceModifier.fillMaxWidth().height(if (h >= 160.dp) 60.dp else 46.dp)) {
+                            PlayButton(ui, GlanceModifier.defaultWeight().fillMaxHeight(), 30.dp)
+                            Spacer(GlanceModifier.width(6.dp))
+                            NextButton(ui, GlanceModifier.width(52.dp).fillMaxHeight())
+                        }
+                    }
                 }
             }
         }
@@ -310,10 +439,8 @@ class ExpressiveWidget : GlanceAppWidget() {
     @Composable
     private fun ArtStyle(ui: Ui, w: Dp, h: Dp) {
         val size = minOf(w - 32.dp, h - 150.dp).coerceAtLeast(48.dp)
-        val px = (size.value * ui.context.resources.displayMetrics.density).toInt().coerceIn(64, 400)
-        val bitmap = studioStyleArt(ui.config.layout, shapedArtwork(ui.context, ui.info, "SQUIRCLE", px), ui.colors.accent.getColor(ui.context).toArgb(), px)
         Column(modifier = GlanceModifier.fillMaxSize().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Image(ImageProvider(bitmap), ui.context.getString(R.string.widget_album_art), GlanceModifier.size(size))
+            WidgetArt(ui, size)
             Spacer(GlanceModifier.defaultWeight())
             Label(ui.title, 17, ui.colors.onBackground, FontWeight.Bold)
             Label(ui.subtitle, 12, ui.colors.onBackground, FontWeight.Medium)
