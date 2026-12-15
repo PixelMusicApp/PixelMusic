@@ -1,4 +1,4 @@
-<img src="app/src/main/res/drawable/ic_launcher_custom_fg.png" width="130" height="130" alt="PixelMusic Logo" />
+<img src="app/src/main/res/drawable/ic_launcher_custom_fg.webp" width="130" height="130" alt="PixelMusic Logo" />
 
 # 🎵 PixelMusic
 
