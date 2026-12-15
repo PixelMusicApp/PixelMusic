@@ -292,15 +292,7 @@ fun MusicRecognitionOverlay(
             )
         }
 
-        val reducedMotion = remember(context) {
-            runCatching {
-                android.provider.Settings.Global.getFloat(
-                    context.contentResolver,
-                    android.provider.Settings.Global.ANIMATOR_DURATION_SCALE,
-                    1f
-                ) == 0f
-            }.getOrDefault(false)
-        }
+        val reducedMotion = com.saurav.pixelmusic.utils.AppAnimationManager.isAnimationsRemoved
         val orbEaseOut = remember { androidx.compose.animation.core.CubicBezierEasing(0.23f, 1f, 0.32f, 1f) }
         val orbAppearProgress = remember { Animatable(0f) }
         val orbZoomScale = remember { Animatable(0.94f) }

@@ -125,6 +125,28 @@ override fun onCreate() {
     // 1. Init the logger sink FIRST (before anything else may log)
     PixelLogger.init(this)
 
+    // Install app-scoped Compose MotionDurationScale before any Activity creates a Recomposer
+    com.saurav.pixelmusic.utils.AppAnimationManager.install(this)
+
+    // Keep PixelMusic's "Remove animations" preference synced to AppAnimationManager
+    startupScope.launch {
+        try {
+            userPreferencesRepository.get().removeAnimationsEnabledFlow.collect { enabled ->
+                com.saurav.pixelmusic.utils.AppAnimationManager.setAppRemoveAnimations(enabled)
+            }
+        } catch (t: Throwable) {
+            android.util.Log.e("PM-BOOT", "removeAnimations collector crashed", t)
+        }
+    }
+
+    // Auto-enable Remove animations on low-end / older devices if user hasn't overridden it
+    startupScope.launch {
+        com.saurav.pixelmusic.utils.AppAnimationManager.evaluateInitialAutoEnable(
+            context = this@PixelMusicApplication,
+            userPreferencesRepository = userPreferencesRepository.get()
+        )
+    }
+
 // 2. Observe the verbose-logging toggle and drive PixelLogger
 startupScope.launch {
     try {

@@ -109,8 +109,9 @@ fun WavyMusicSlider(
         label = "ThumbInteractionAnim"
     )
 
-    // La onda sólo si: el track está reproduciendo, no hay interacción, el contexto lo permite y NO está en Performance Mode
-    val shouldShowWave = isWaveEligible && isPlaying && !isInteracting && !performanceModeEnabled
+    // La onda sólo si: el track está reproduciendo, no hay interacción, el contexto lo permite y NO está en Performance Mode ni Remove animations
+    val shouldShowWave = isWaveEligible && isPlaying && !isInteracting && !performanceModeEnabled &&
+        !com.saurav.pixelmusic.utils.AppAnimationManager.isAnimationsRemoved
 
     val animatedWaveAmplitude by animateDpAsState(
         targetValue = if (shouldShowWave) waveAmplitudeWhenPlaying else 0.dp,

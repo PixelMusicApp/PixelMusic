@@ -583,6 +583,9 @@ constructor(
         val HOME_QUICK_PICKS_STYLE = stringPreferencesKey("home_quick_picks_style")
         val SEARCH_SOURCE = stringPreferencesKey("search_source")
         val PERFORMANCE_MODE_ENABLED = booleanPreferencesKey("performance_mode_enabled")
+        val REMOVE_ANIMATIONS_ENABLED = booleanPreferencesKey("remove_animations_enabled")
+        val REMOVE_ANIMATIONS_USER_OVERRIDDEN = booleanPreferencesKey("remove_animations_user_overridden")
+        val REMOVE_ANIMATIONS_AUTO_NOTIFIED = booleanPreferencesKey("remove_animations_auto_notified")
         val AUDIO_OFFLOAD_ENABLED = booleanPreferencesKey("audio_offload_enabled")
         val PREFER_TELEGRAM_ALTERNATIVE = booleanPreferencesKey("prefer_telegram_alternative")
         val LASTFM_SESSION = stringPreferencesKey("lastfm_session")
@@ -667,6 +670,36 @@ constructor(
             if (enabled) {
                 preferences[PreferencesKeys.AUDIO_OFFLOAD_ENABLED] = true
             }
+        }
+    }
+
+    val removeAnimationsEnabledFlow: Flow<Boolean> =
+        dataStore.data.map { preferences ->
+            preferences[PreferencesKeys.REMOVE_ANIMATIONS_ENABLED] ?: false
+        }
+
+    val removeAnimationsUserOverriddenFlow: Flow<Boolean> =
+        dataStore.data.map { preferences ->
+            preferences[PreferencesKeys.REMOVE_ANIMATIONS_USER_OVERRIDDEN] ?: false
+        }
+
+    val removeAnimationsAutoNotifiedFlow: Flow<Boolean> =
+        dataStore.data.map { preferences ->
+            preferences[PreferencesKeys.REMOVE_ANIMATIONS_AUTO_NOTIFIED] ?: false
+        }
+
+    suspend fun setRemoveAnimationsEnabled(enabled: Boolean, isUserAction: Boolean = true) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.REMOVE_ANIMATIONS_ENABLED] = enabled
+            if (isUserAction) {
+                preferences[PreferencesKeys.REMOVE_ANIMATIONS_USER_OVERRIDDEN] = true
+            }
+        }
+    }
+
+    suspend fun markRemoveAnimationsAutoNotified() {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.REMOVE_ANIMATIONS_AUTO_NOTIFIED] = true
         }
     }
 
