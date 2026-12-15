@@ -60,7 +60,8 @@ data class WidgetStudioConfig(
     val shape: String = "COOKIE",
     val palette: String = "ALBUM",
     val showLyrics: Boolean = true,
-    val transparent: Boolean = false
+    val transparent: Boolean = false,
+    val base: String = "ROUNDED"
 )
 
 @Serializable
