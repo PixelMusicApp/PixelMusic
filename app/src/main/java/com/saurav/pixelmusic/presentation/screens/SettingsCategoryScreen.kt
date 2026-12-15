@@ -847,6 +847,9 @@ fun SettingsCategoryScreen(
                                         }
                                     )
                                     AppIconSelectorCard()
+                                    WidgetStudioEntryCard(
+                                        onClick = { navController.navigateSafely(Screen.WidgetStudio.route) }
+                                    )
                                 }
 
                                 SettingsSubsection(title = stringResource(R.string.setcat_now_playing)) {

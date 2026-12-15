@@ -475,6 +475,19 @@ fun AppNavigation(
                 }
             }
             composable(
+                Screen.WidgetStudio.route,
+                enterTransition = { enterTransition() },
+                exitTransition = { exitTransition() },
+                popEnterTransition = { popEnterTransition() },
+                popExitTransition = { popExitTransition() },
+            ) {
+                ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
+                    com.saurav.pixelmusic.presentation.screens.WidgetStudioScreen(
+                        onBackClick = { navController.popBackStack() }
+                    )
+                }
+            }
+            composable(
                 Screen.MusicLiveWallpaper.route,
                 enterTransition = { enterTransition() },
                 exitTransition = { exitTransition() },

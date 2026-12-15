@@ -2790,6 +2790,15 @@ class MusicService : MediaLibraryService() {
     }
 
     private var lastWidgetPlayerInfo: PlayerInfo? = null
+    private val widgetLyricsTicker by lazy {
+        WidgetLyricsTicker(
+            scope = serviceScope,
+            context = applicationContext,
+            musicRepository = musicRepository,
+            position = { resolveCastRemoteSnapshot()?.currentPositionMs ?: engine.masterPlayer.currentPosition },
+            onLineChanged = { requestWidgetFullUpdate(force = true) }
+        )
+    }
     private var lastPeriodicSnapshotPersistAtMs: Long = 0L
 
     private fun pushOptimisticWidgetState(transform: (PlayerInfo) -> PlayerInfo) {
@@ -2853,6 +2862,8 @@ class MusicService : MediaLibraryService() {
         if (old.isShuffleEnabled != new.isShuffleEnabled) return true
         if (old.repeatMode != new.repeatMode) return true
         if (old.totalDurationMs != new.totalDurationMs) return true
+        if (old.lyricLine != new.lyricLine || old.nextLyricLine != new.nextLyricLine) return true
+        if (old.studio != new.studio) return true
 
         val drift = kotlin.math.abs(old.currentPositionMs - new.currentPositionMs)
         return drift > 3000L
@@ -3045,7 +3056,20 @@ class MusicService : MediaLibraryService() {
             }
         }
 
+        widgetLyricsTicker.onState(
+            mediaId = mediaId,
+            title = title,
+            artist = artist,
+            album = currentItem?.mediaMetadata?.albumTitle?.toString().orEmpty(),
+            artworkUri = artworkUri?.toString(),
+            durationMs = totalDuration,
+            isPlaying = isPlaying
+        )
+
         return PlayerInfo(
+            lyricLine = widgetLyricsTicker.currentLine,
+            nextLyricLine = widgetLyricsTicker.nextLine,
+            studio = com.saurav.pixelmusic.ui.glancewidget.WidgetStudioStore.load(applicationContext),
             songTitle = title,
             artistName = artist,
             isPlaying = isPlaying,
@@ -3402,7 +3426,7 @@ class MusicService : MediaLibraryService() {
     private var lastPushedBlurSquareDigest: BarWidgetDigest? = null
     private var lastPushedControlDigest: ControlWidgetDigest? = null
     private var lastPushedMainDigest: MainWidgetDigest? = null
-    private var lastPushedExpressiveDigest: Pair<BarWidgetDigest, Boolean>? = null
+    private var lastPushedExpressiveDigest: List<Any>? = null
 
     private fun resolveWidgetArtFileUri(playerInfo: PlayerInfo): String? {
         val bytes = playerInfo.albumArtBitmapData
@@ -3482,7 +3506,13 @@ class MusicService : MediaLibraryService() {
             val barChanged = barGlanceIds.isNotEmpty() && barDigest != lastPushedBarDigest
             val blurSquareChanged = blurSquareGlanceIds.isNotEmpty() && barDigest != lastPushedBlurSquareDigest
             val controlChanged = controlGlanceIds.isNotEmpty() && controlDigest != lastPushedControlDigest
-            val expressiveDigest = barDigest to widgetPlayerInfo.isFavorite
+            val expressiveDigest: List<Any> = listOf(
+                barDigest,
+                widgetPlayerInfo.isFavorite,
+                widgetPlayerInfo.lyricLine,
+                widgetPlayerInfo.nextLyricLine,
+                widgetPlayerInfo.studio,
+            )
             val expressiveChanged = expressiveGlanceIds.isNotEmpty() && expressiveDigest != lastPushedExpressiveDigest
 
             if (!mainChanged && !barChanged && !blurSquareChanged && !controlChanged && !expressiveChanged) {

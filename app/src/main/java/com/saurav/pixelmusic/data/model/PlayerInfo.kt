@@ -53,6 +53,16 @@ data class WidgetThemeColors(
     val darkPrevNextIcon: Int
 )
 
+/** User choices made in Widget Studio. Values are stored as names so old state stays readable. */
+@Serializable
+data class WidgetStudioConfig(
+    val layout: String = "HERO",
+    val shape: String = "COOKIE",
+    val palette: String = "ALBUM",
+    val showLyrics: Boolean = true,
+    val transparent: Boolean = false
+)
+
 @Serializable
 data class PlayerInfo(
     val songTitle: String = "",
@@ -69,6 +79,9 @@ data class PlayerInfo(
     val themeColors: WidgetThemeColors? = null,
     val isShuffleEnabled: Boolean = false,
     val repeatMode: Int = 0, // 0 = OFF, 1 = ONE, 2 = ALL
+    val lyricLine: String = "",
+    val nextLyricLine: String = "",
+    val studio: WidgetStudioConfig = WidgetStudioConfig(),
 ) {
     // equals y hashCode para ByteArray, ya que el por defecto no es comparando contenido
     override fun equals(other: Any?): Boolean {
@@ -94,6 +107,9 @@ data class PlayerInfo(
         if (themeColors != other.themeColors) return false
         if (isShuffleEnabled != other.isShuffleEnabled) return false
         if (repeatMode != other.repeatMode) return false
+        if (lyricLine != other.lyricLine) return false
+        if (nextLyricLine != other.nextLyricLine) return false
+        if (studio != other.studio) return false
 
         return true
     }
@@ -113,6 +129,9 @@ data class PlayerInfo(
         result = 31 * result + (themeColors?.hashCode() ?: 0)
         result = 31 * result + isShuffleEnabled.hashCode()
         result = 31 * result + repeatMode
+        result = 31 * result + lyricLine.hashCode()
+        result = 31 * result + nextLyricLine.hashCode()
+        result = 31 * result + studio.hashCode()
         return result
     }
 }
