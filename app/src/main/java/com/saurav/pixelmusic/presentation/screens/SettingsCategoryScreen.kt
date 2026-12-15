@@ -88,6 +88,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
@@ -177,6 +178,7 @@ import com.saurav.pixelmusic.presentation.components.CollapsibleCommonTopBar
 import com.saurav.pixelmusic.presentation.components.ExpressiveTopBarContent
 import com.saurav.pixelmusic.presentation.components.FileExplorerDialog
 import com.saurav.pixelmusic.presentation.components.MiniPlayerHeight
+import com.saurav.pixelmusic.presentation.components.SmartImage
 import com.saurav.pixelmusic.presentation.model.SettingsCategory
 // LocalSettingsHighlightTitle lives in the same package (SettingsComponents.kt)
 import com.saurav.pixelmusic.presentation.navigation.Screen
@@ -225,10 +227,20 @@ fun SettingsCategoryScreen(
     val isSyncing by settingsViewModel.isSyncing.collectAsStateWithLifecycle()
     val syncProgress by settingsViewModel.syncProgress.collectAsStateWithLifecycle()
     val dataTransferProgress by settingsViewModel.dataTransferProgress.collectAsStateWithLifecycle()
-    val paletteRegenerateTargets by if (category == SettingsCategory.DEVELOPER) {
+    val paletteRegenerateTargets by if (category == SettingsCategory.DEVELOPER && com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
         playerViewModel.paletteRegenerationTargets.collectAsStateWithLifecycle()
     } else {
         remember { mutableStateOf(emptyList()) }
+    }
+    val dailyMixSongs: List<Song> by if (category == SettingsCategory.DEVELOPER && com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
+        playerViewModel.dailyMixSongs.collectAsStateWithLifecycle()
+    } else {
+        remember { mutableStateOf(emptyList()) }
+    }
+    val statsUiState by if (category == SettingsCategory.DEVELOPER && com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
+        statsViewModel.uiState.collectAsStateWithLifecycle()
+    } else {
+        remember { mutableStateOf(com.saurav.pixelmusic.presentation.viewmodel.StatsViewModel.StatsUiState(isLoading = false)) }
     }
     val explorerRoot = settingsViewModel.explorerRoot()
 
@@ -242,6 +254,13 @@ fun SettingsCategoryScreen(
     var showRegenerateDailyMixDialog by remember { mutableStateOf(false) }
     var showRegenerateStatsDialog by remember { mutableStateOf(false) }
     var showRegenerateAllPalettesDialog by remember { mutableStateOf(false) }
+    var showRebuildAllCachesDialog by remember { mutableStateOf(false) }
+    var isDailyMixRegenerating by remember { mutableStateOf(false) }
+    var dailyMixRegeneratedRecently by remember { mutableStateOf(false) }
+    var isStatsRegenerating by remember { mutableStateOf(false) }
+    var statsRegeneratedRecently by remember { mutableStateOf(false) }
+    var isRebuildAllRunning by remember { mutableStateOf(false) }
+    var rebuildAllCompletedRecently by remember { mutableStateOf(false) }
     var showExportDataDialog by remember { mutableStateOf(false) }
     var showImportFlow by remember { mutableStateOf(false) }
     var exportSections by remember { mutableStateOf(BackupSection.defaultSelection) }
@@ -2221,41 +2240,118 @@ fun SettingsCategoryScreen(
                                     )
                                 }
 
-                                SettingsSubsection(title = stringResource(R.string.setcat_maintenance)) {
-                                    ActionSettingsItem(
-                                        title = stringResource(R.string.setcat_force_daily_mix_title),
-                                        subtitle = stringResource(R.string.setcat_force_daily_mix_subtitle),
-                                        icon = {
-                                            Icon(painterResource(R.drawable.rounded_instant_mix_24), null, tint = MaterialTheme.colorScheme.secondary)
-                                        },
-                                        primaryActionLabel = stringResource(R.string.setcat_regenerate_daily_mix_action),
-                                        onPrimaryAction = { showRegenerateDailyMixDialog = true }
-                                    )
-                                    ActionSettingsItem(
-                                        title = stringResource(R.string.setcat_force_stats_title),
-                                        subtitle = stringResource(R.string.setcat_force_stats_subtitle),
-                                        icon = {
-                                            Icon(painterResource(R.drawable.rounded_monitoring_24), null, tint = MaterialTheme.colorScheme.secondary)
-                                        },
-                                        primaryActionLabel = stringResource(R.string.setcat_regenerate_stats_action),
-                                        onPrimaryAction = { showRegenerateStatsDialog = true }
-                                    )
-                                    ActionSettingsItem(
-                                        title = stringResource(R.string.setcat_force_palette_title),
-                                        subtitle = if (paletteRegenerateTargets.isEmpty()) {
-                                            stringResource(R.string.setcat_force_palette_empty)
+                                if (com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
+                                    SettingsSubsection(title = stringResource(R.string.setcat_maintenance)) {
+                                        val isAnyMaintenanceRunning =
+                                            isRebuildAllRunning || isDailyMixRegenerating || isStatsRegenerating || isAnyPaletteRegenerateRunning
+                                        val paletteProgress = if (isPaletteBulkRegenerateRunning && paletteBulkTotalCount > 0) {
+                                            paletteBulkCompletedCount.toFloat() / paletteBulkTotalCount.toFloat()
                                         } else {
-                                            stringResource(R.string.setcat_force_palette_subtitle)
-                                        },
-                                        icon = {
-                                            Icon(painterResource(R.drawable.rounded_style_24), null, tint = MaterialTheme.colorScheme.secondary)
-                                        },
-                                        primaryActionLabel = if (isPaletteBulkRegenerateRunning) stringResource(R.string.setcat_regenerating) else stringResource(R.string.setcat_regenerate_all),
-                                        onPrimaryAction = { showRegenerateAllPalettesDialog = true },
-                                        secondaryActionLabel = stringResource(R.string.setcat_choose_song),
-                                        onSecondaryAction = { showPaletteRegenerateSheet = true },
-                                        enabled = paletteRegenerateTargets.isNotEmpty() && !isAnyPaletteRegenerateRunning
-                                    )
+                                            null
+                                        }
+
+                                        ActionSettingsItem(
+                                            title = "Rebuild All Local Caches",
+                                            subtitle = "Refresh Daily Mix, playback stats, and all cached album color palettes in one go.",
+                                            icon = {
+                                                Icon(Icons.Rounded.Refresh, null, tint = MaterialTheme.colorScheme.primary)
+                                            },
+                                            primaryActionLabel = if (isRebuildAllRunning) {
+                                                if (paletteBulkTotalCount > 0) {
+                                                    "Rebuilding ($paletteBulkCompletedCount/$paletteBulkTotalCount)…"
+                                                } else {
+                                                    "Rebuilding…"
+                                                }
+                                            } else {
+                                                "Rebuild Everything"
+                                            },
+                                            onPrimaryAction = { showRebuildAllCachesDialog = true },
+                                            enabled = !isAnyMaintenanceRunning,
+                                            statusBadge = when {
+                                                isRebuildAllRunning && paletteBulkTotalCount > 0 -> "$paletteBulkCompletedCount / $paletteBulkTotalCount"
+                                                isRebuildAllRunning -> "Running"
+                                                rebuildAllCompletedRecently -> "Updated"
+                                                else -> "Local library"
+                                            },
+                                            isRunning = isRebuildAllRunning,
+                                            progress = if (isRebuildAllRunning) paletteProgress else null,
+                                            useIconBadge = true
+                                        )
+                                        ActionSettingsItem(
+                                            title = stringResource(R.string.setcat_force_daily_mix_title),
+                                            subtitle = stringResource(R.string.setcat_force_daily_mix_subtitle),
+                                            icon = {
+                                                Icon(painterResource(R.drawable.rounded_instant_mix_24), null, tint = MaterialTheme.colorScheme.secondary)
+                                            },
+                                            primaryActionLabel = if (isDailyMixRegenerating) {
+                                                stringResource(R.string.setcat_regenerating)
+                                            } else {
+                                                stringResource(R.string.setcat_regenerate_daily_mix_action)
+                                            },
+                                            onPrimaryAction = { showRegenerateDailyMixDialog = true },
+                                            enabled = !isAnyMaintenanceRunning,
+                                            statusBadge = when {
+                                                isDailyMixRegenerating -> "Updating"
+                                                dailyMixRegeneratedRecently -> "Updated"
+                                                dailyMixSongs.isNotEmpty() -> "${dailyMixSongs.size} tracks"
+                                                else -> "Empty"
+                                            },
+                                            isRunning = isDailyMixRegenerating,
+                                            useIconBadge = true
+                                        )
+                                        ActionSettingsItem(
+                                            title = stringResource(R.string.setcat_force_stats_title),
+                                            subtitle = stringResource(R.string.setcat_force_stats_subtitle),
+                                            icon = {
+                                                Icon(painterResource(R.drawable.rounded_monitoring_24), null, tint = MaterialTheme.colorScheme.secondary)
+                                            },
+                                            primaryActionLabel = if (isStatsRegenerating || statsUiState.isRefreshing) {
+                                                stringResource(R.string.setcat_regenerating)
+                                            } else {
+                                                stringResource(R.string.setcat_regenerate_stats_action)
+                                            },
+                                            onPrimaryAction = { showRegenerateStatsDialog = true },
+                                            enabled = !isAnyMaintenanceRunning && !statsUiState.isRefreshing,
+                                            statusBadge = when {
+                                                isStatsRegenerating || statsUiState.isRefreshing -> "Recalculating"
+                                                statsRegeneratedRecently -> "Updated"
+                                                else -> "Ready"
+                                            },
+                                            isRunning = isStatsRegenerating || statsUiState.isRefreshing,
+                                            useIconBadge = true
+                                        )
+                                        ActionSettingsItem(
+                                            title = stringResource(R.string.setcat_force_palette_title),
+                                            subtitle = if (paletteRegenerateTargets.isEmpty()) {
+                                                stringResource(R.string.setcat_force_palette_empty)
+                                            } else {
+                                                stringResource(R.string.setcat_force_palette_subtitle)
+                                            },
+                                            icon = {
+                                                Icon(painterResource(R.drawable.rounded_style_24), null, tint = MaterialTheme.colorScheme.secondary)
+                                            },
+                                            primaryActionLabel = if (isPaletteBulkRegenerateRunning) {
+                                                stringResource(R.string.setcat_regenerating)
+                                            } else {
+                                                stringResource(R.string.setcat_regenerate_all)
+                                            },
+                                            onPrimaryAction = { showRegenerateAllPalettesDialog = true },
+                                            secondaryActionLabel = stringResource(R.string.setcat_choose_song),
+                                            onSecondaryAction = { showPaletteRegenerateSheet = true },
+                                            enabled = paletteRegenerateTargets.isNotEmpty() && !isAnyMaintenanceRunning,
+                                            statusBadge = when {
+                                                isPaletteBulkRegenerateRunning && paletteBulkTotalCount > 0 ->
+                                                    "$paletteBulkCompletedCount / $paletteBulkTotalCount"
+                                                isPaletteRegenerateRunning -> "Updating"
+                                                paletteRegenerateTargets.isNotEmpty() -> "${paletteRegenerateTargets.size} albums"
+                                                else -> "No artwork"
+                                            },
+                                            isRunning = isAnyPaletteRegenerateRunning,
+                                            progress = paletteProgress,
+                                            useIconBadge = true,
+                                            sideBySideActions = true
+                                        )
+                                    }
                                 }
 
                                 SettingsSubsection(
@@ -2991,7 +3087,7 @@ fun SettingsCategoryScreen(
         }
     )
 
-    if (showPaletteRegenerateSheet) {
+    if (com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION && showPaletteRegenerateSheet) {
         SmoothModalBottomSheet(
             onDismissRequest = {
                 if (!isAnyPaletteRegenerateRunning) {
@@ -3035,7 +3131,7 @@ fun SettingsCategoryScreen(
         }
     }
 
-    if (showRegenerateAllPalettesDialog) {
+    if (com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION && showRegenerateAllPalettesDialog) {
         AlertDialog(
             icon = {
                 Icon(
@@ -3197,7 +3293,77 @@ fun SettingsCategoryScreen(
         )
     }
 
-    if (showRegenerateDailyMixDialog) {
+    if (com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION && showRebuildAllCachesDialog) {
+        AlertDialog(
+            icon = { Icon(Icons.Rounded.Refresh, null, tint = MaterialTheme.colorScheme.primary) },
+            title = { Text("Rebuild all local caches?") },
+            text = {
+                Text(
+                    if (paletteRegenerateTargets.isNotEmpty()) {
+                        "This will regenerate your Daily Mix, recalculate playback statistics, and refresh ${paletteRegenerateTargets.size} album color palettes."
+                    } else {
+                        "This will regenerate your Daily Mix and recalculate your local playback statistics."
+                    }
+                )
+            },
+            onDismissRequest = { showRebuildAllCachesDialog = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showRebuildAllCachesDialog = false
+                        isRebuildAllRunning = true
+                        rebuildAllCompletedRecently = false
+                        isDailyMixRegenerating = true
+                        isStatsRegenerating = true
+                        playerViewModel.forceUpdateDailyMix()
+                        statsViewModel.forceRegenerateStats()
+                        coroutineScope.launch {
+                            val targets = paletteRegenerateTargets
+                            var successCount = 0
+                            if (targets.isNotEmpty()) {
+                                isPaletteBulkRegenerateRunning = true
+                                paletteBulkCompletedCount = 0
+                                paletteBulkTotalCount = targets.size
+                                targets.forEachIndexed { index, song ->
+                                    if (playerViewModel.forceRegenerateAlbumPaletteForSong(song)) {
+                                        successCount++
+                                    }
+                                    paletteBulkCompletedCount = index + 1
+                                }
+                                isPaletteBulkRegenerateRunning = false
+                            } else {
+                                delay(900)
+                            }
+                            isDailyMixRegenerating = false
+                            isStatsRegenerating = false
+                            isRebuildAllRunning = false
+                            dailyMixRegeneratedRecently = true
+                            statsRegeneratedRecently = true
+                            rebuildAllCompletedRecently = true
+                            Toast.makeText(
+                                context,
+                                if (targets.isNotEmpty()) {
+                                    "Local caches rebuilt ($successCount/${targets.size} palettes refreshed)"
+                                } else {
+                                    "Daily Mix and playback stats rebuilt"
+                                },
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
+                    }
+                ) {
+                    Text("Rebuild All", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRebuildAllCachesDialog = false }) {
+                    Text(stringResource(R.string.cancel), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        )
+    }
+
+    if (com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION && showRegenerateDailyMixDialog) {
         AlertDialog(
             icon = { Icon(painterResource(R.drawable.rounded_instant_mix_24), null, tint = MaterialTheme.colorScheme.primary) },
             title = { Text(stringResource(R.string.dialog_regenerate_daily_mix_title)) },
@@ -3207,8 +3373,15 @@ fun SettingsCategoryScreen(
                 TextButton(
                     onClick = {
                         showRegenerateDailyMixDialog = false
+                        isDailyMixRegenerating = true
+                        dailyMixRegeneratedRecently = false
                         playerViewModel.forceUpdateDailyMix()
                         Toast.makeText(context, context.getString(R.string.toast_daily_mix_regeneration_started), Toast.LENGTH_SHORT).show()
+                        coroutineScope.launch {
+                            delay(1000)
+                            isDailyMixRegenerating = false
+                            dailyMixRegeneratedRecently = true
+                        }
                     }
                 ) {
                     Text(stringResource(R.string.dialog_regenerate), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -3222,7 +3395,7 @@ fun SettingsCategoryScreen(
         )
     }
 
-    if (showRegenerateStatsDialog) {
+    if (com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION && showRegenerateStatsDialog) {
         AlertDialog(
             icon = { Icon(painterResource(R.drawable.rounded_monitoring_24), null, tint = MaterialTheme.colorScheme.primary) },
             title = { Text(stringResource(R.string.dialog_regenerate_stats_title)) },
@@ -3232,8 +3405,15 @@ fun SettingsCategoryScreen(
                 TextButton(
                     onClick = {
                         showRegenerateStatsDialog = false
+                        isStatsRegenerating = true
+                        statsRegeneratedRecently = false
                         statsViewModel.forceRegenerateStats()
                         Toast.makeText(context, context.getString(R.string.toast_stats_regeneration_started), Toast.LENGTH_SHORT).show()
+                        coroutineScope.launch {
+                            delay(1000)
+                            isStatsRegenerating = false
+                            statsRegeneratedRecently = true
+                        }
                     }
                 ) {
                     Text(stringResource(R.string.dialog_regenerate), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -4453,40 +4633,53 @@ private fun PaletteRegenerateSongSheetContent(
                 itemsIndexed(songs, key = { index, song -> "${song.id}_$index" }) { _, song ->
                     Surface(
                         color = MaterialTheme.colorScheme.surfaceContainer,
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(14.dp))
                             .clickable(enabled = !isRunning) { onSongClick(song) }
                     ) {
-                        Column(
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = song.title,
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                            SmartImage(
+                                model = song.albumArtUriString,
+                                contentDescription = null,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.size(44.dp),
+                                isThumbnail = true
                             )
-                            Text(
-                                text = song.displayArtist,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            if (song.album.isNotBlank()) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
                                 Text(
-                                    text = song.album,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                                    text = song.title,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
+                                Text(
+                                    text = song.displayArtist,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (song.album.isNotBlank()) {
+                                    Text(
+                                        text = song.album,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                         }
                     }

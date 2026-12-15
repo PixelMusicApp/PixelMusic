@@ -51,7 +51,7 @@ class ActivityViewModel @Inject constructor(
 ) : ViewModel() {
 
     private companion object {
-        const val CACHE_TTL_MS = 5 * 60 * 1000L
+        const val CACHE_TTL_MS = 5L * 60L * 60L * 1000L // 5 hours
 
         @Volatile var cachedNewItems: List<ActivityFeedItem> = emptyList()
         @Volatile var cachedEarlierItems: List<ActivityFeedItem> = emptyList()
