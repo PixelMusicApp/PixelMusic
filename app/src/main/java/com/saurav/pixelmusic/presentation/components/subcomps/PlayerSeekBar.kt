@@ -152,6 +152,7 @@ fun PlayerSeekBar(
                     backdrop = sliderBackdrop,
                     accentColor = primaryColor,
                     trackColor = primaryColor.copy(alpha = 0.2f),
+                    isPlaying = isPlaying,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(vertical = 8.dp)

@@ -1,6 +1,9 @@
 package com.saurav.pixelmusic.ui.liquidglass
 
 import androidx.annotation.IntRange
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -169,6 +172,7 @@ fun LiquidSlider(
     onValueChangeFinished: (() -> Unit)? = null,
     accentColor: Color = Color(0xFF34C759),
     trackColor: Color = Color.White.copy(alpha = 0.22f),
+    isPlaying: Boolean? = null,
 ) {
     val trackBackdrop = rememberLayerBackdrop()
     val capsuleShape = remember { RoundedCornerShape(percent = 50) }
@@ -177,6 +181,11 @@ fun LiquidSlider(
     val currentValueRange by rememberUpdatedState(valueRange)
     val currentSteps by rememberUpdatedState(steps)
     val currentEnabled by rememberUpdatedState(enabled)
+    val playingGlassProgress by animateFloatAsState(
+        targetValue = if (isPlaying == true) 1f else 0f,
+        animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
+        label = "liquidSliderPlayingGlass",
+    )
 
     BoxWithConstraints(
         modifier
@@ -192,14 +201,15 @@ fun LiquidSlider(
         var didDrag by remember { mutableStateOf(false) }
         var isDragging by remember { mutableStateOf(false) }
 
-        val dampedDragAnimation = remember(animationScope, valueRange) {
+        val isMediaProgress = isPlaying != null
+        val dampedDragAnimation = remember(animationScope, valueRange, isMediaProgress) {
             DampedDragAnimation(
                 animationScope = animationScope,
                 initialValue = value().coerceIn(valueRange),
                 valueRange = valueRange,
                 visibilityThreshold = visibilityThreshold,
                 initialScale = 1f,
-                pressedScale = 1.5f,
+                pressedScale = if (isMediaProgress) 1.35f else 1.5f,
                 onDragStarted = {
                     isDragging = true
                 },
@@ -230,9 +240,13 @@ fun LiquidSlider(
         }
 
         val externalValue = value().coerceIn(valueRange)
-        LaunchedEffect(dampedDragAnimation, externalValue) {
+        LaunchedEffect(dampedDragAnimation, externalValue, isMediaProgress) {
             if (!isDragging && kotlin.math.abs(dampedDragAnimation.targetValue - externalValue) > visibilityThreshold) {
-                dampedDragAnimation.animateToValue(externalValue)
+                if (isMediaProgress) {
+                    dampedDragAnimation.snapValue(externalValue)
+                } else {
+                    dampedDragAnimation.animateToValue(externalValue)
+                }
             }
         }
 
@@ -309,7 +323,11 @@ fun LiquidSlider(
                     backdrop = rememberCombinedBackdrop(
                         backdrop,
                         rememberBackdrop(trackBackdrop) { drawBackdrop ->
-                            val progress = dampedDragAnimation.pressProgress
+                            val progress = if (isMediaProgress) {
+                                maxOf(playingGlassProgress, dampedDragAnimation.pressProgress)
+                            } else {
+                                dampedDragAnimation.pressProgress
+                            }
                             val scaleX = lerp(2f / 3f, 1f, progress)
                             val scaleY = lerp(0f, 1f, progress)
                             scale(scaleX, scaleY) {
@@ -319,7 +337,11 @@ fun LiquidSlider(
                     ),
                     shape = { capsuleShape },
                     effects = {
-                        val progress = dampedDragAnimation.pressProgress
+                        val progress = if (isMediaProgress) {
+                            maxOf(playingGlassProgress, dampedDragAnimation.pressProgress)
+                        } else {
+                            dampedDragAnimation.pressProgress
+                        }
                         blur(8f.dp.toPx() * (1f - progress))
                         lens(
                             10f.dp.toPx() * progress,
@@ -328,7 +350,11 @@ fun LiquidSlider(
                         )
                     },
                     highlight = {
-                        val progress = dampedDragAnimation.pressProgress
+                        val progress = if (isMediaProgress) {
+                            maxOf(playingGlassProgress, dampedDragAnimation.pressProgress)
+                        } else {
+                            dampedDragAnimation.pressProgress
+                        }
                         Highlight.Ambient.copy(
                             width = Highlight.Ambient.width / 1.5f,
                             blurRadius = Highlight.Ambient.blurRadius / 1.5f,
@@ -342,7 +368,11 @@ fun LiquidSlider(
                         )
                     },
                     innerShadow = {
-                        val progress = dampedDragAnimation.pressProgress
+                        val progress = if (isMediaProgress) {
+                            maxOf(playingGlassProgress, dampedDragAnimation.pressProgress)
+                        } else {
+                            dampedDragAnimation.pressProgress
+                        }
                         InnerShadow(
                             radius = 4f.dp * progress,
                             alpha = progress,
@@ -356,7 +386,11 @@ fun LiquidSlider(
                         scaleY *= 1f - (velocity * 0.25f).fastCoerceIn(-0.2f, 0.2f)
                     },
                     onDrawSurface = {
-                        val progress = dampedDragAnimation.pressProgress
+                        val progress = if (isMediaProgress) {
+                            maxOf(playingGlassProgress, dampedDragAnimation.pressProgress)
+                        } else {
+                            dampedDragAnimation.pressProgress
+                        }
                         drawRect(Color.White.copy(alpha = 1f - progress))
                     },
                 )

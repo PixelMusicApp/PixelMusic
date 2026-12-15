@@ -1424,6 +1424,7 @@ private fun LyricStageDottedSeekBar(
                     backdrop = sliderBackdrop,
                     accentColor = activeDotColor,
                     trackColor = inactiveDotColor,
+                    isPlaying = params.isPlayingProvider(),
                     modifier = Modifier.fillMaxWidth()
                 )
             }
