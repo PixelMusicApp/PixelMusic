@@ -937,7 +937,7 @@ fun LibraryScreen(
                         onPageSelected = { targetIdx ->
                             val delta = targetIdx - currentTabIndex
                             if (delta != 0) {
-                                coroutineScope.launch {
+                                scope.launch {
                                     pagerState.animateScrollToPage(pagerState.currentPage + delta)
                                 }
                             }

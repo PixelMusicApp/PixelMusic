@@ -45,7 +45,10 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastCoerceIn
 import androidx.compose.ui.util.fastRoundToInt
+import com.saurav.pixelmusic.ui.liquidglass.backdrop.backdrops.layerBackdrop
 import com.saurav.pixelmusic.ui.liquidglass.backdrop.backdrops.rememberCanvasBackdrop
+import com.saurav.pixelmusic.ui.liquidglass.backdrop.backdrops.rememberCombinedBackdrop
+import com.saurav.pixelmusic.ui.liquidglass.backdrop.backdrops.rememberLayerBackdrop
 import com.saurav.pixelmusic.ui.liquidglass.backdrop.catalog.utils.DampedDragAnimation
 import com.saurav.pixelmusic.ui.liquidglass.backdrop.drawBackdrop
 import com.saurav.pixelmusic.ui.liquidglass.backdrop.effects.blur
@@ -95,10 +98,15 @@ fun LiquidSegmentedControl(
     val selectedTextColor = colorScheme.primary
     val unselectedTextColor = colorScheme.onSurfaceVariant
 
-    val fallbackBackdrop = rememberCanvasBackdrop(
+    // LiquidSegmentedControl is rendered inside screens that are descendants of
+    // MainActivity's layerBackdrop(appBackdrop). Sampling LocalAppBackdrop from
+    // inside its own subtree creates a RenderNode cycle and overflows
+    // RenderThread's stack (SIGSEGV in libhwui computeTransformImpl). Use a
+    // local surface CanvasBackdrop combined with a sibling trackBackdrop instead.
+    val surfaceBackdrop = rememberCanvasBackdrop(
         remember(surfaceColor) { { drawRect(surfaceColor) } }
     )
-    val backdrop = LocalAppBackdrop.current ?: fallbackBackdrop
+    val trackBackdrop = rememberLayerBackdrop()
     val capsuleShape = remember { RoundedCornerShape(percent = 50) }
     val animationScope = rememberCoroutineScope()
     val density = LocalDensity.current
@@ -291,8 +299,9 @@ fun LiquidSegmentedControl(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(SegmentedControlHeight)
+                    .layerBackdrop(trackBackdrop)
                     .drawBackdrop(
-                        backdrop = backdrop,
+                        backdrop = surfaceBackdrop,
                         shape = { capsuleShape },
                         effects = {
                             blur(8.dp.toPx())
@@ -337,7 +346,10 @@ fun LiquidSegmentedControl(
                         }
                         .padding(SegmentedIndicatorPadding)
                         .drawBackdrop(
-                            backdrop = backdrop,
+                            backdrop = rememberCombinedBackdrop(
+                                surfaceBackdrop,
+                                trackBackdrop,
+                            ),
                             shape = { capsuleShape },
                             effects = {
                                 val progress = dampedDragAnimation.pressProgress
