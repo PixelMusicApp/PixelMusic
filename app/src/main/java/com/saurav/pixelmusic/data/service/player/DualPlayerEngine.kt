@@ -1589,6 +1589,12 @@ class DualPlayerEngine @Inject constructor(
                     }
                 }
 
+                if (scheme == "tg") {
+                    return dataSpec.buildUpon()
+                        .setKey(streamCacheKeyFor(uri))
+                        .build()
+                }
+
                 if (effectiveCacheKey != null && dataSpec.key == null) {
                     return dataSpec.buildUpon().setKey(streamCacheKeyFor(uri)).build()
                 }
@@ -1599,7 +1605,18 @@ class DualPlayerEngine @Inject constructor(
         
         val httpDataSourceFactory = OkHttpDataSource.Factory(streamOkHttpClient)
             
-        val baseDataSourceFactory = DefaultDataSource.Factory(context, httpDataSourceFactory)
+        val defaultDataSourceFactory = DefaultDataSource.Factory(context, httpDataSourceFactory)
+        val telegramDataSourceFactory = editionHooks.createTelegramDataSourceFactory()
+        val baseDataSourceFactory: androidx.media3.datasource.DataSource.Factory = if (telegramDataSourceFactory != null) {
+            androidx.media3.datasource.DataSource.Factory {
+                SchemeRoutingDataSource(
+                    telegramFactory = telegramDataSourceFactory,
+                    defaultFactory = defaultDataSourceFactory
+                )
+            }
+        } else {
+            defaultDataSourceFactory
+        }
         val exoCache = editionHooks.getExoCacheOrNull()
         val upstreamDataSourceFactory: androidx.media3.datasource.DataSource.Factory = if (exoCache != null) {
             CacheDataSource.Factory()
@@ -1611,6 +1628,46 @@ class DualPlayerEngine @Inject constructor(
         }
 
         return ResolvingDataSource.Factory(upstreamDataSourceFactory, resolver)
+    }
+
+    private class SchemeRoutingDataSource(
+        private val telegramFactory: androidx.media3.datasource.DataSource.Factory,
+        private val defaultFactory: androidx.media3.datasource.DataSource.Factory
+    ) : androidx.media3.datasource.DataSource {
+        private var active: androidx.media3.datasource.DataSource? = null
+        private val transferListeners = mutableListOf<androidx.media3.datasource.TransferListener>()
+
+        override fun addTransferListener(transferListener: androidx.media3.datasource.TransferListener) {
+            transferListeners.add(transferListener)
+            active?.addTransferListener(transferListener)
+        }
+
+        override fun open(dataSpec: DataSpec): Long {
+            val delegate = if (dataSpec.uri.scheme == "tg") {
+                telegramFactory.createDataSource()
+            } else {
+                defaultFactory.createDataSource()
+            }
+            transferListeners.forEach { delegate.addTransferListener(it) }
+            active = delegate
+            return delegate.open(dataSpec)
+        }
+
+        override fun read(buffer: ByteArray, offset: Int, length: Int): Int =
+            active?.read(buffer, offset, length) ?: C.RESULT_END_OF_INPUT
+
+        override fun getUri(): Uri? = active?.uri
+
+        override fun getResponseHeaders(): Map<String, List<String>> =
+            active?.responseHeaders ?: emptyMap()
+
+        override fun close() {
+            try {
+                active?.close()
+            } finally {
+                active = null
+            }
+        }
     }
 
     fun setPauseAtEndOfMediaItems(shouldPause: Boolean) {

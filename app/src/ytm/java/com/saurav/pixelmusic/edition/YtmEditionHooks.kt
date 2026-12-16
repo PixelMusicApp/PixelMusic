@@ -13,6 +13,10 @@ import com.saurav.pixelmusic.data.database.MusicDao
 import com.saurav.pixelmusic.data.database.youtube.AppDatabase
 import com.saurav.pixelmusic.BuildConfig
 import com.saurav.pixelmusic.data.addon.PixelAddonClient
+import com.saurav.pixelmusic.data.telegram.TelegramClientManager
+import com.saurav.pixelmusic.data.telegram.TelegramDataSource
+import com.saurav.pixelmusic.data.telegram.TelegramMusicResolver
+import com.saurav.pixelmusic.data.telegram.TelegramPreferencesStore
 import com.saurav.pixelmusic.data.lastfm.LastFM
 import com.saurav.pixelmusic.data.lastfm.LastFmWebClient
 import com.saurav.pixelmusic.data.lastfm.LastFmWebSessionStore
@@ -120,6 +124,9 @@ class YtmEditionHooks @Inject constructor(
     private val lastFmWebClient: LastFmWebClient,
     private val lastFmWebSessionStore: LastFmWebSessionStore,
     private val pixelAddonClient: PixelAddonClient,
+    private val telegramClientManager: TelegramClientManager,
+    private val telegramMusicResolver: TelegramMusicResolver,
+    private val telegramPreferencesStore: TelegramPreferencesStore,
     private val thumbnailPrefetcher: com.saurav.pixelmusic.data.image.ThumbnailPrefetcher
 ) : EditionHooks {
 
@@ -755,13 +762,24 @@ class YtmEditionHooks @Inject constructor(
         pixelAddonClient.getHeadersForUri(url)
 
     override fun isAddonStreamUri(url: String): Boolean =
-        pixelAddonClient.isAddonStreamUri(url)
+        pixelAddonClient.isAddonStreamUri(url) || telegramMusicResolver.isTelegramStreamUri(url)
+
+    override fun createTelegramDataSourceFactory(): androidx.media3.datasource.DataSource.Factory =
+        TelegramDataSource.Factory(telegramClientManager)
 
     override fun getAddonStreamQuality(mediaId: String?, uri: String?): AddonStreamQualityInfo? {
         if (!uri.isNullOrBlank()) {
+            if (telegramMusicResolver.isTelegramStreamUri(uri)) {
+                return telegramMusicResolver.getCachedQuality(uri)
+                    ?: telegramMusicResolver.getCachedQuality(mediaId)
+                    ?: AddonStreamQualityInfo(format = "FLAC", sourceName = "Telegram")
+            }
             if (!pixelAddonClient.isAddonStreamUri(uri)) return null
             return pixelAddonClient.getCachedQuality(uri)
                 ?: pixelAddonClient.getCachedQuality(mediaId)
+        }
+        if (telegramClientManager.isReady() && telegramPreferencesStore.streamingEnabled.value) {
+            telegramMusicResolver.getCachedQuality(mediaId)?.let { return it }
         }
         if (!isLosslessStreamingActive()) {
             return null
@@ -771,6 +789,7 @@ class YtmEditionHooks @Inject constructor(
 
     override fun getStreamCacheKeySuffix(url: String): String =
         when {
+            telegramMusicResolver.isTelegramStreamUri(url) -> "_tg"
             url.contains("saavncdn.com", ignoreCase = true) || url.contains("jiosaavn.com", ignoreCase = true) -> "_saavn"
             pixelAddonClient.isAddonStreamUri(url) -> pixelAddonClient.getStreamCacheKeySuffix(url)
             else -> ""
@@ -788,12 +807,14 @@ class YtmEditionHooks @Inject constructor(
 
     override fun clearAllYoutubeStreamCaches() {
         pixelAddonClient.clearCaches()
+        telegramMusicResolver.clearRuntimeCaches()
         YoutubeHelper.clearAllStreamCaches()
         exoCache.clearAllCache()
     }
 
     override fun invalidateYoutubeStreamCache(ytId: String) {
         pixelAddonClient.invalidateAndMarkFailed(ytId)
+        telegramPreferencesStore.invalidateMatch(ytId)
         YoutubeHelper.invalidateStreamCache(ytId)
     }
 
@@ -820,12 +841,32 @@ class YtmEditionHooks @Inject constructor(
                     return@runCatching localPath
                 }
             }
+            val activeQuality = YoutubeHelper.getActiveStreamingQuality(context)
+            val durationSec = (durationMs / 1000L).toInt().takeIf { it > 0 }
+            if (title.isNotBlank() &&
+                telegramClientManager.isReady() &&
+                telegramPreferencesStore.streamingEnabled.value &&
+                activeQuality == com.saurav.pixelmusic.data.preferences.StreamingAudioQuality.LOSSLESS
+            ) {
+                val tgStream = runCatching {
+                    telegramMusicResolver.resolveTrack(
+                        youtubeId = youtubeId,
+                        title = title,
+                        artist = artist,
+                        durationSec = durationSec
+                    )
+                }.onFailure {
+                    Timber.tag("YtmEditionHooks").w("Telegram lossless resolver failed (%s)", it.javaClass.simpleName)
+                }.getOrNull()
+                if (tgStream != null && tgStream.playableUri.isNotBlank()) {
+                    Timber.tag("YtmEditionHooks").i("Using Telegram stream: format=%s", tgStream.formatLabel)
+                    return@runCatching tgStream.playableUri
+                }
+            }
             val addonEnabledNow = userPreferencesRepository.addonSourcesEnabledFlow.first()
             if (title.isNotBlank() && addonEnabledNow) {
-                val activeQuality = YoutubeHelper.getActiveStreamingQuality(context)
                 Timber.tag("YtmEditionHooks").i("Lossless route: addonEnabled=%s quality=%s title=%s", addonEnabledNow, activeQuality, title)
                 if (activeQuality == com.saurav.pixelmusic.data.preferences.StreamingAudioQuality.LOSSLESS) {
-                    val durationSec = (durationMs / 1000L).toInt().takeIf { it > 0 }
                     val addonStream = runCatching {
                         pixelAddonClient.resolveStreamForTrack(
                             youtubeId = youtubeId,
