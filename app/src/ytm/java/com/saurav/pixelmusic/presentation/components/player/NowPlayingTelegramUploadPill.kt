@@ -269,7 +269,7 @@ fun NowPlayingTelegramUploadPill(
                                 boundsTransform = containerBoundsTransform,
                                 enter = fadeIn(tween(200, delayMillis = 100, easing = LinearOutSlowInEasing)),
                                 exit = fadeOut(tween(110, easing = FastOutLinearInEasing)),
-                                resizeMode = SharedTransitionScope.ResizeMode.ScaleToBounds(
+                                resizeMode = SharedTransitionScope.ResizeMode.scaleToBounds(
                                     ContentScale.Crop,
                                     Alignment.TopStart
                                 ),
@@ -363,7 +363,7 @@ fun NowPlayingTelegramUploadPill(
                                 boundsTransform = containerBoundsTransform,
                                 enter = fadeIn(tween(240, delayMillis = 120, easing = LinearOutSlowInEasing)),
                                 exit = fadeOut(tween(120, easing = FastOutLinearInEasing)),
-                                resizeMode = SharedTransitionScope.ResizeMode.ScaleToBounds(
+                                resizeMode = SharedTransitionScope.ResizeMode.scaleToBounds(
                                     ContentScale.Crop,
                                     Alignment.TopStart
                                 ),
