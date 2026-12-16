@@ -122,10 +122,7 @@ fun PlayerSeekBar(
         val useLiquidSlider = LocalGlassEffectConfig.current.globalEnabled && isGlassAllowed()
         androidx.compose.runtime.key(songId) {
             if (useLiquidSlider) {
-                val fallbackBackdrop = rememberCanvasBackdrop(
-                    remember(backgroundColor) { { drawRect(backgroundColor) } }
-                )
-                val sliderBackdrop = LocalAppBackdrop.current ?: fallbackBackdrop
+                val sliderBackdrop = LocalAppBackdrop.current
 
                 LiquidSlider(
                     value = { seekFraction.coerceIn(0f, 1f) },

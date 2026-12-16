@@ -42,7 +42,7 @@ class OkHttpDeezerApiService(
                 if (!response.isSuccessful) {
                     throw HttpStatusException(response.code, response.message)
                 }
-                val body = response.body?.string().orEmpty()
+                val body = response.body.string()
                 gson.fromJson(body, DeezerSearchResponse::class.java) ?: DeezerSearchResponse(emptyList())
             }
         }
