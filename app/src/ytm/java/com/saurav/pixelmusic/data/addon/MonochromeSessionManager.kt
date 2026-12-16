@@ -80,8 +80,10 @@ class MonochromeSessionManager @Inject constructor(
         private const val KEY_SESSION = "session"
         private const val KEY_EXPIRES = "expires"
 
-        const val PARENT_HOST_URL = "https://tauri.localhost/"
-        const val CHALLENGE_IFRAME_URL = "https://monochrome.st/challenge"
+        const val PARENT_HOST_URL = "https://monochrome.st/challenge"
+        const val TURNSTILE_SITEKEY = "0x4AAAAAAGmew3RJQYpSCpQZ"
+        const val TURNSTILE_SCRIPT_URL =
+            "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=onTurnstileLoad"
         const val JS_BRIDGE_NAME = "MonochromeBridge"
         const val MONOCHROME_USER_AGENT =
             "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
@@ -110,6 +112,7 @@ class MonochromeSessionManager @Inject constructor(
               <head>
                 <meta charset="utf-8" />
                 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+                <link rel="icon" href="data:," />
                 <style>
                   html, body {
                     margin: 0;
@@ -122,12 +125,11 @@ class MonochromeSessionManager @Inject constructor(
                     align-items: center;
                     justify-content: center;
                   }
-                  iframe {
-                    border: 0;
-                    width: 300px;
-                    height: 65px;
-                    background: transparent;
-                    display: block;
+                  #cf-slot {
+                    display: flex;
+                    align-items: center;
+                    justify-content: center;
+                    min-height: 65px;
                   }
                 </style>
                 <script>
@@ -138,21 +140,38 @@ class MonochromeSessionManager @Inject constructor(
                       }
                     } catch (e) {}
                   }
-                  window.addEventListener('message', function(e) {
-                    if (e.origin !== 'https://monochrome.st') return;
-                    var d = e.data;
-                    if (!d || d.type !== 'monochrome-challenge') return;
-                    notifyHost(d.state || '', d.token || '');
-                  });
+                  window.onTurnstileLoad = function() {
+                    try {
+                      notifyHost('iframe_loaded', '');
+                      if (!window.turnstile || typeof window.turnstile.render !== 'function') {
+                        notifyHost('error', 'turnstile_missing');
+                        return;
+                      }
+                      window.turnstile.render('#cf-slot', {
+                        sitekey: '$TURNSTILE_SITEKEY',
+                        appearance: 'interaction-only',
+                        theme: 'auto',
+                        'before-interactive-callback': function() { notifyHost('interactive', ''); },
+                        'after-interactive-callback': function() { notifyHost('idle', ''); },
+                        callback: function(token) { notifyHost('done', token || ''); },
+                        'error-callback': function(code) { notifyHost('error', String(code || 'challenge_error')); },
+                        'expired-callback': function() { notifyHost('error', 'challenge_expired'); },
+                        'timeout-callback': function() { notifyHost('error', 'challenge_timeout'); }
+                      });
+                    } catch (e) {
+                      notifyHost('error', String(e && e.message ? e.message : 'render_failed'));
+                    }
+                  };
                 </script>
+                <script
+                  src="$TURNSTILE_SCRIPT_URL"
+                  async
+                  defer
+                  onerror="notifyHost('error', 'turnstile_script_failed')"
+                ></script>
               </head>
               <body>
-                <iframe
-                  src="$CHALLENGE_IFRAME_URL"
-                  title="Monochrome verification"
-                  onload="notifyHost('iframe_loaded', '')"
-                  onerror="notifyHost('error', 'iframe_load_failed')"
-                ></iframe>
+                <div id="cf-slot"></div>
               </body>
             </html>
         """.trimIndent()
