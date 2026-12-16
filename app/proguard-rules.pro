@@ -40,6 +40,10 @@
 # Rules for TagLib
 -keep class com.kyant.taglib.** { *; }
 
+# Rules for TDLib JNI (on-demand Telegram native library)
+-keep class org.drinkless.tdlib.** { *; }
+-dontwarn org.drinkless.tdlib.**
+
 # Rules for JAudioTagger (keep only reflection-instantiated frame bodies & readers/writers)
 -keep class org.jaudiotagger.tag.id3.framebody.** { *; }
 -keep class org.jaudiotagger.audio.**.*FileReader { <init>(...); }

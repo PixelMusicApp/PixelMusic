@@ -81,6 +81,9 @@ jobs:
         # startup overhead twice on every test build.
         # --no-daemon: CI runners are fresh VMs (no daemon reuse benefit), and this
         # bypasses the broken gradle-daemon-jvm.properties toolchain spec entirely.
+        env:
+          TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
+          TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
         run: |
           ./gradlew :app:assembleYtmRelease -PAPP_VERSION_CODE=33 -PAPP_VERSION_NAME="test-build-${{ env.NEXT_NUM }}" --profile
           python3 - << 'PY' || true
