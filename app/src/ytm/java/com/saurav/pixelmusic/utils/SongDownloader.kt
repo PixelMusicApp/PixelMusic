@@ -64,7 +64,9 @@ object SongDownloader {
     }
 
     private const val CHANNEL_ID = "pixelmusic_song_download_channel"
-    private const val CHUNK_SIZE = 2 * 1024 * 1024L // 2MB chunks for faster throughput and smooth progress
+    private const val CHUNK_SIZE = 1024 * 1024L // 1 MB (2 x 512 KB) chunks for 8-way parallel downloads
+    private const val MAX_PARALLEL_WORKERS_LOSSLESS = 8
+    private const val MAX_PARALLEL_WORKERS_YOUTUBE = 6
 
     private enum class NetworkProvider {
         OKHTTP_PRIMARY,
@@ -81,8 +83,8 @@ object SongDownloader {
     private fun createDownloadOkHttpClient(): OkHttpClient {
         return com.saurav.pixelmusic.data.network.NetworkProxyConfig.applyTo(OkHttpClient.Builder())
             .dispatcher(okhttp3.Dispatcher().apply {
-                maxRequests = 32
-                maxRequestsPerHost = 12
+                maxRequests = 48
+                maxRequestsPerHost = 16
             })
             .connectTimeout(20, TimeUnit.SECONDS)
             .readTimeout(60, TimeUnit.SECONDS)
@@ -368,67 +370,52 @@ object SongDownloader {
                 try {
                     raf.setLength(totalBytes)
 
+                    val isYoutubeCdn = streamUrl.contains("googlevideo.com", ignoreCase = true) ||
+                        streamUrl.contains("youtube.com", ignoreCase = true)
+                    val targetWorkers = if (isYoutubeCdn) MAX_PARALLEL_WORKERS_YOUTUBE else MAX_PARALLEL_WORKERS_LOSSLESS
+                    val workerCount = minOf(targetWorkers, chunks.size).coerceAtLeast(1)
+
                     coroutineScope {
-                        val workerPrimary = launch(Dispatchers.IO) {
-                            val buffer = ByteArray(64 * 1024)
-                            while (isActive && !isCancelled) {
-                                while (isPaused) {
-                                    if (isCancelled) throw Exception("Cancelled by user")
-                                    notificationBuilder.setContentText("${playlistProgress?.let { "$it - " } ?: ""}Paused")
-                                    updateLiveProgress(context, notificationManager, notificationId, notificationBuilder, totalDownloaded.get(), totalBytes, playlistProgress)
-                                    delay(1000)
+                        val workers = List(workerCount) { workerIdx ->
+                            val preferredProvider = when (workerIdx % 3) {
+                                0 -> NetworkProvider.OKHTTP_PRIMARY
+                                1 -> NetworkProvider.OKHTTP_SECONDARY
+                                else -> NetworkProvider.HTTP_URL_CONNECTION
+                            }
+                            launch(Dispatchers.IO) {
+                                val buffer = ByteArray(64 * 1024)
+                                while (isActive && !isCancelled) {
+                                    while (isPaused) {
+                                        if (isCancelled) throw Exception("Cancelled by user")
+                                        if (workerIdx == 0) {
+                                            notificationBuilder.setContentText("${playlistProgress?.let { "$it - " } ?: ""}Paused")
+                                            updateLiveProgress(context, notificationManager, notificationId, notificationBuilder, totalDownloaded.get(), totalBytes, playlistProgress)
+                                        }
+                                        delay(1000)
+                                    }
+                                    val chunk = chunkQueue.poll() ?: break
+                                    downloadChunkWithRetry(
+                                        chunk = chunk,
+                                        preferredProvider = preferredProvider,
+                                        activeUrlRef = activeStreamUrl,
+                                        addonHeaders = addonHeaders,
+                                        ytSong = ytSong,
+                                        context = context,
+                                        raf = raf,
+                                        rafLock = rafLock,
+                                        buffer = buffer,
+                                        totalDownloaded = totalDownloaded,
+                                        totalBytes = totalBytes,
+                                        notificationManager = notificationManager,
+                                        notificationId = notificationId,
+                                        notificationBuilder = notificationBuilder,
+                                        playlistProgress = playlistProgress
+                                    )
                                 }
-                                val chunk = chunkQueue.poll() ?: break
-                                downloadChunkWithRetry(
-                                    chunk = chunk,
-                                    preferredProvider = NetworkProvider.OKHTTP_PRIMARY,
-                                    activeUrlRef = activeStreamUrl,
-                                    addonHeaders = addonHeaders,
-                                    ytSong = ytSong,
-                                    context = context,
-                                    raf = raf,
-                                    rafLock = rafLock,
-                                    buffer = buffer,
-                                    totalDownloaded = totalDownloaded,
-                                    totalBytes = totalBytes,
-                                    notificationManager = notificationManager,
-                                    notificationId = notificationId,
-                                    notificationBuilder = notificationBuilder,
-                                    playlistProgress = playlistProgress
-                                )
                             }
                         }
 
-                        val workerSecondary = launch(Dispatchers.IO) {
-                            val buffer = ByteArray(64 * 1024)
-                            while (isActive && !isCancelled) {
-                                while (isPaused) {
-                                    if (isCancelled) throw Exception("Cancelled by user")
-                                    delay(1000)
-                                }
-                                val chunk = chunkQueue.poll() ?: break
-                                downloadChunkWithRetry(
-                                    chunk = chunk,
-                                    preferredProvider = NetworkProvider.HTTP_URL_CONNECTION,
-                                    activeUrlRef = activeStreamUrl,
-                                    addonHeaders = addonHeaders,
-                                    ytSong = ytSong,
-                                    context = context,
-                                    raf = raf,
-                                    rafLock = rafLock,
-                                    buffer = buffer,
-                                    totalDownloaded = totalDownloaded,
-                                    totalBytes = totalBytes,
-                                    notificationManager = notificationManager,
-                                    notificationId = notificationId,
-                                    notificationBuilder = notificationBuilder,
-                                    playlistProgress = playlistProgress
-                                )
-                            }
-                        }
-
-                        workerPrimary.join()
-                        workerSecondary.join()
+                        workers.forEach { it.join() }
                     }
                 } finally {
                     try { raf.close() } catch (_: Exception) {}
