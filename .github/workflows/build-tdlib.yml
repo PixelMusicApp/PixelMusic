@@ -1,0 +1,181 @@
+name: Build TDLib (Android)
+
+on:
+  workflow_dispatch:
+    inputs:
+      td_ref:
+        description: "tdlib/td git branch, tag, or commit SHA to build"
+        required: false
+        default: "master"
+        type: string
+      abis:
+        description: "Space-separated Android ABIs to package into tdlib/"
+        required: false
+        default: "arm64-v8a armeabi-v7a"
+        type: string
+      commit_to_main:
+        description: "Commit generated tdlib/ binaries, manifest.json, and Java JNI bindings to main"
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  build-tdlib:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+
+    steps:
+      - name: Checkout PixelMusic
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 1
+
+      - name: Free disk space on runner
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/share/boost || true
+          df -h
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Clone official tdlib/td
+        run: |
+          git clone --depth 1 --branch "${{ inputs.td_ref }}" https://github.com/tdlib/td.git td_src || {
+            git clone https://github.com/tdlib/td.git td_src
+            git -C td_src checkout "${{ inputs.td_ref }}"
+          }
+          TD_COMMIT="$(git -C td_src rev-parse HEAD)"
+          TD_SHORT="$(git -C td_src rev-parse --short=8 HEAD)"
+          TD_BASE_VER="$(grep -oE 'project\(TDLib VERSION [0-9]+\.[0-9]+\.[0-9]+' td_src/CMakeLists.txt | awk '{print $3}' || echo '1.8.0')"
+          echo "TD_COMMIT=$TD_COMMIT" >> "$GITHUB_ENV"
+          echo "TD_VERSION=${TD_BASE_VER}-${TD_SHORT}" >> "$GITHUB_ENV"
+          echo "Building TDLib ${TD_BASE_VER}-${TD_SHORT} ($TD_COMMIT)"
+
+      - name: Build TDLib for Android via official Dockerfile
+        working-directory: td_src/example/android
+        run: |
+          mkdir -p tdlib_out
+          docker buildx build \
+            --build-arg COMMIT_HASH="$TD_COMMIT" \
+            --build-arg TDLIB_INTERFACE=JAVA \
+            --output type=local,dest=tdlib_out \
+            .
+          ls -la tdlib_out
+
+      - name: Extract binaries, Java JNI bindings, and generate manifest.json
+        run: |
+          set -euo pipefail
+          WORK_DIR="$PWD/tdlib_extracted"
+          rm -rf "$WORK_DIR"
+          mkdir -p "$WORK_DIR"
+
+          if [ -f "td_src/example/android/tdlib_out/tdlib.zip" ]; then
+            unzip -q "td_src/example/android/tdlib_out/tdlib.zip" -d "$WORK_DIR"
+          else
+            cp -r td_src/example/android/tdlib_out/* "$WORK_DIR/"
+          fi
+
+          # Locate generated org/drinkless/tdlib Java sources
+          JAVA_SRC_DIR="$(find "$WORK_DIR" -type d -path '*/org/drinkless/tdlib' | head -n 1)"
+          if [ -z "$JAVA_SRC_DIR" ]; then
+            echo "ERROR: Could not locate org/drinkless/tdlib Java sources in build output."
+            find "$WORK_DIR" -maxdepth 4
+            exit 1
+          fi
+
+          TARGET_JAVA_DIR="app/src/ytm/java/org/drinkless/tdlib"
+          rm -rf "$TARGET_JAVA_DIR"
+          mkdir -p "$TARGET_JAVA_DIR"
+          cp -r "$JAVA_SRC_DIR"/*.java "$TARGET_JAVA_DIR/"
+          echo "Copied Java bindings to $TARGET_JAVA_DIR:"
+          ls -la "$TARGET_JAVA_DIR"
+
+          # Package requested ABIs into tdlib/<abi>/libtdjni.so.gz
+          rm -rf tdlib
+          mkdir -p tdlib
+          BUILT_AT="$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
+
+          python3 - <<'PY'
+          import gzip
+          import hashlib
+          import json
+          import os
+          import pathlib
+          import shutil
+
+          work_dir = pathlib.Path("tdlib_extracted")
+          abis = os.environ.get("INPUT_ABIS", "arm64-v8a armeabi-v7a").split()
+          td_version = os.environ["TD_VERSION"]
+          td_commit = os.environ["TD_COMMIT"]
+          built_at = os.environ["BUILT_AT"]
+
+          manifest = {
+              "version": td_version,
+              "td_commit": td_commit,
+              "built_at": built_at,
+              "abis": {}
+          }
+
+          for abi in abis:
+              matches = list(work_dir.glob(f"**/{abi}/libtdjni.so"))
+              if not matches:
+                  raise RuntimeError(f"Missing libtdjni.so for ABI: {abi}")
+              so_path = matches[0]
+              raw_bytes = so_path.read_bytes()
+              raw_sha256 = hashlib.sha256(raw_bytes).hexdigest()
+
+              out_dir = pathlib.Path("tdlib") / abi
+              out_dir.mkdir(parents=True, exist_ok=True)
+              gz_path = out_dir / "libtdjni.so.gz"
+
+              with open(gz_path, "wb") as f_out:
+                  with gzip.GzipFile(filename="libtdjni.so", mode="wb", fileobj=f_out, compresslevel=9, mtime=0) as gz:
+                      gz.write(raw_bytes)
+
+              gz_bytes = gz_path.read_bytes()
+              gz_sha256 = hashlib.sha256(gz_bytes).hexdigest()
+
+              manifest["abis"][abi] = {
+                  "file": f"tdlib/{abi}/libtdjni.so.gz",
+                  "sha256": raw_sha256,
+                  "size": len(raw_bytes),
+                  "gz_sha256": gz_sha256,
+                  "gz_size": len(gz_bytes),
+              }
+              print(f"Packaged {abi}: raw={len(raw_bytes)}B -> gz={len(gz_bytes)}B")
+
+          pathlib.Path("tdlib/manifest.json").write_text(
+              json.dumps(manifest, indent=2) + "\n", encoding="utf-8"
+          )
+          print(pathlib.Path("tdlib/manifest.json").read_text(encoding="utf-8"))
+          PY
+        env:
+          INPUT_ABIS: ${{ inputs.abis }}
+          BUILT_AT: ${{ github.run_started_at }}
+
+      - name: Upload TDLib bundle artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: tdlib-android-${{ env.TD_VERSION }}
+          path: |
+            tdlib/
+            app/src/ytm/java/org/drinkless/tdlib/
+          retention-days: 14
+
+      - name: Commit TDLib binaries and bindings to main
+        if: ${{ inputs.commit_to_main }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add tdlib/ app/src/ytm/java/org/drinkless/tdlib/
+          if git diff --cached --quiet; then
+            echo "No changes to commit."
+            exit 0
+          fi
+          git commit -m "chore(tdlib): update Android TDLib binaries and JNI bindings (${TD_VERSION})"
+          git pull --rebase origin main
+          git push origin main
