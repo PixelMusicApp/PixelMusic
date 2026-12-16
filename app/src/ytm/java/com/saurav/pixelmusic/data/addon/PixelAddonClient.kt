@@ -125,15 +125,17 @@ class PixelAddonClient @Inject constructor(
         val openUntilMs: Long = 0L
     )
 
-    private data class FlacStreamInfo(
-        val sampleRate: Int,
-        val bitDepth: Int
+    private data class LosslessStreamInfo(
+        val format: String,
+        val mimeType: String,
+        val sampleRate: Int?,
+        val bitDepth: Int?
     )
 
-    private sealed interface FlacProbeResult {
-        data class Success(val info: FlacStreamInfo) : FlacProbeResult
-        data object Unauthorized : FlacProbeResult
-        data object Failed : FlacProbeResult
+    private sealed interface LosslessProbeResult {
+        data class Success(val info: LosslessStreamInfo) : LosslessProbeResult
+        data object Unauthorized : LosslessProbeResult
+        data object Failed : LosslessProbeResult
     }
 
     val monochromeSessionState = monochromeSessionManager.sessionState
@@ -1091,16 +1093,16 @@ class PixelAddonClient @Inject constructor(
         val streamHeaders = linkedMapOf(
             "Authorization" to "Bearer $apiKey",
             "User-Agent" to PIXELMUSIC_USER_AGENT,
-            "Accept" to "audio/flac, application/octet-stream;q=0.9, */*;q=0.8"
+            "Accept" to "audio/flac, audio/alac, audio/wav, audio/aiff, application/octet-stream;q=0.9, */*;q=0.8"
         )
 
         for (candidateUrl in candidateUrls) {
-            when (val probe = probeMonochromeFlac(candidateUrl, streamHeaders)) {
-                is FlacProbeResult.Success -> {
+            when (val probe = probeLosslessStream(candidateUrl, streamHeaders)) {
+                is LosslessProbeResult.Success -> {
                     return AddonStreamResult(
                         playableUri = candidateUrl,
-                        mimeType = MimeTypes.AUDIO_FLAC,
-                        format = "FLAC",
+                        mimeType = probe.info.mimeType,
+                        format = probe.info.format,
                         bitDepth = probe.info.bitDepth,
                         sampleRate = probe.info.sampleRate,
                         bitrate = null,
@@ -1110,11 +1112,11 @@ class PixelAddonClient @Inject constructor(
                         isDashManifest = false
                     )
                 }
-                FlacProbeResult.Unauthorized -> {
+                LosslessProbeResult.Unauthorized -> {
                     Timber.tag(TAG).w("Muzo Data CDN rejected API key (401)")
                     return null
                 }
-                FlacProbeResult.Failed -> Unit
+                LosslessProbeResult.Failed -> Unit
             }
         }
         return null
@@ -1200,7 +1202,7 @@ class PixelAddonClient @Inject constructor(
             "User-Agent" to monochromeSessionManager.effectiveUserAgent,
             "Origin" to "https://monochrome.st",
             "Referer" to "https://monochrome.st/",
-            "Accept" to "audio/flac, application/octet-stream;q=0.9, */*;q=0.8"
+            "Accept" to "audio/flac, audio/alac, audio/wav, audio/aiff, application/octet-stream;q=0.9, */*;q=0.8"
         )
 
         var session = monochromeSessionManager.ensureSession(
@@ -1225,13 +1227,13 @@ class PixelAddonClient @Inject constructor(
 
             var gotUnauthorized = false
             for ((streamUrl, isTracksEndpoint) in candidateUrls) {
-                when (val probe = probeMonochromeFlac(streamUrl, headers)) {
-                    is FlacProbeResult.Success -> {
+                when (val probe = probeLosslessStream(streamUrl, headers)) {
+                    is LosslessProbeResult.Success -> {
                         preferMonochromeTracksEndpointFirst = isTracksEndpoint
                         return AddonStreamResult(
                             playableUri = streamUrl,
-                            mimeType = MimeTypes.AUDIO_FLAC,
-                            format = "FLAC",
+                            mimeType = probe.info.mimeType,
+                            format = probe.info.format,
                             bitDepth = probe.info.bitDepth,
                             sampleRate = probe.info.sampleRate,
                             bitrate = null,
@@ -1241,11 +1243,11 @@ class PixelAddonClient @Inject constructor(
                             isDashManifest = false
                         )
                     }
-                    FlacProbeResult.Unauthorized -> {
+                    LosslessProbeResult.Unauthorized -> {
                         gotUnauthorized = true
                         break
                     }
-                    FlacProbeResult.Failed -> Unit
+                    LosslessProbeResult.Failed -> Unit
                 }
             }
 
@@ -1262,49 +1264,162 @@ class PixelAddonClient @Inject constructor(
         }
     }
 
-    /** Reads the FLAC STREAMINFO block instead of trusting the provider's quality label. */
-    private fun probeMonochromeFlac(url: String, headers: Map<String, String>): FlacProbeResult {
+    /**
+     * Verifies genuine lossless headers (FLAC, ALAC in MP4, WAV, AIFF) instead of trusting
+     * provider quality labels, strictly rejecting silent lossy AAC/MP3 fallbacks.
+     */
+    private fun probeLosslessStream(url: String, headers: Map<String, String>): LosslessProbeResult {
         return runCatching {
             val requestBuilder = Request.Builder()
                 .url(url)
-                .header("Range", "bytes=0-41")
+                .header("Range", "bytes=0-8191")
                 .get()
             headers.forEach { (key, value) -> requestBuilder.header(key, value) }
             playbackHttpClient.newCall(requestBuilder.build()).execute().use { response ->
                 if (response.code == 401) {
-                    return@use FlacProbeResult.Unauthorized
+                    return@use LosslessProbeResult.Unauthorized
                 }
                 if (!response.isSuccessful) {
-                    return@use FlacProbeResult.Failed
+                    return@use LosslessProbeResult.Failed
                 }
                 val input = response.body.byteStream()
-                val bytes = ByteArray(42)
+                val bytes = ByteArray(8192)
                 var offset = 0
                 while (offset < bytes.size) {
                     val count = input.read(bytes, offset, bytes.size - offset)
                     if (count <= 0) break
                     offset += count
                 }
-                if (offset < bytes.size) return@use FlacProbeResult.Failed
-                if (bytes[0] != 'f'.code.toByte() || bytes[1] != 'L'.code.toByte() ||
-                    bytes[2] != 'a'.code.toByte() || bytes[3] != 'C'.code.toByte()
-                ) {
-                    return@use FlacProbeResult.Failed
-                }
-
-                val blockType = bytes[4].toInt() and 0x7F
-                val blockLength = ((bytes[5].toInt() and 0xFF) shl 16) or
-                    ((bytes[6].toInt() and 0xFF) shl 8) or
-                    (bytes[7].toInt() and 0xFF)
-                if (blockType != 0 || blockLength < 34) return@use FlacProbeResult.Failed
-
-                val packedStreamInfo = ByteBuffer.wrap(bytes, 18, 8).long
-                val sampleRate = ((packedStreamInfo ushr 44) and 0xFFFFF).toInt()
-                val bitDepth = (((packedStreamInfo ushr 36) and 0x1F).toInt()) + 1
-                if (sampleRate <= 0 || bitDepth !in 4..32) return@use FlacProbeResult.Failed
-                FlacProbeResult.Success(FlacStreamInfo(sampleRate = sampleRate, bitDepth = bitDepth))
+                val parsed = parseLosslessHeader(bytes, offset)
+                if (parsed != null) LosslessProbeResult.Success(parsed) else LosslessProbeResult.Failed
             }
-        }.getOrDefault(FlacProbeResult.Failed)
+        }.getOrDefault(LosslessProbeResult.Failed)
+    }
+
+    private fun parseLosslessHeader(bytes: ByteArray, length: Int): LosslessStreamInfo? {
+        if (length < 12) return null
+
+        // 1) Native FLAC ("fLaC" + STREAMINFO)
+        if (length >= 42 &&
+            bytes[0] == 'f'.code.toByte() && bytes[1] == 'L'.code.toByte() &&
+            bytes[2] == 'a'.code.toByte() && bytes[3] == 'C'.code.toByte()
+        ) {
+            val blockType = bytes[4].toInt() and 0x7F
+            val blockLength = ((bytes[5].toInt() and 0xFF) shl 16) or
+                ((bytes[6].toInt() and 0xFF) shl 8) or
+                (bytes[7].toInt() and 0xFF)
+            if (blockType != 0 || blockLength < 34) return null
+            val packedStreamInfo = ByteBuffer.wrap(bytes, 18, 8).long
+            val sampleRate = ((packedStreamInfo ushr 44) and 0xFFFFF).toInt()
+            val bitDepth = (((packedStreamInfo ushr 36) and 0x1F).toInt()) + 1
+            if (sampleRate <= 0 || bitDepth !in 4..32) return null
+            return LosslessStreamInfo(
+                format = "FLAC",
+                mimeType = MimeTypes.AUDIO_FLAC,
+                sampleRate = sampleRate,
+                bitDepth = bitDepth
+            )
+        }
+
+        // 2) WAV ("RIFF....WAVE" + PCM/IEEE-float "fmt " chunk)
+        if (length >= 44 &&
+            bytes[0] == 'R'.code.toByte() && bytes[1] == 'I'.code.toByte() &&
+            bytes[2] == 'F'.code.toByte() && bytes[3] == 'F'.code.toByte() &&
+            bytes[8] == 'W'.code.toByte() && bytes[9] == 'A'.code.toByte() &&
+            bytes[10] == 'V'.code.toByte() && bytes[11] == 'E'.code.toByte()
+        ) {
+            var pos = 12
+            while (pos + 8 <= length) {
+                val chunkSize = (bytes[pos + 4].toInt() and 0xFF) or
+                    ((bytes[pos + 5].toInt() and 0xFF) shl 8) or
+                    ((bytes[pos + 6].toInt() and 0xFF) shl 16) or
+                    ((bytes[pos + 7].toInt() and 0xFF) shl 24)
+                val isFmt = bytes[pos] == 'f'.code.toByte() &&
+                    bytes[pos + 1] == 'm'.code.toByte() &&
+                    bytes[pos + 2] == 't'.code.toByte() &&
+                    bytes[pos + 3] == ' '.code.toByte()
+                val dataPos = pos + 8
+                if (isFmt && dataPos + 16 <= length) {
+                    val audioFormat = (bytes[dataPos].toInt() and 0xFF) or
+                        ((bytes[dataPos + 1].toInt() and 0xFF) shl 8)
+                    if (audioFormat != 1 && audioFormat != 3 && audioFormat != 0xFFFE) return null
+                    val sampleRate = (bytes[dataPos + 4].toInt() and 0xFF) or
+                        ((bytes[dataPos + 5].toInt() and 0xFF) shl 8) or
+                        ((bytes[dataPos + 6].toInt() and 0xFF) shl 16) or
+                        ((bytes[dataPos + 7].toInt() and 0xFF) shl 24)
+                    val bitDepth = (bytes[dataPos + 14].toInt() and 0xFF) or
+                        ((bytes[dataPos + 15].toInt() and 0xFF) shl 8)
+                    if (sampleRate > 0 && bitDepth in 8..64) {
+                        return LosslessStreamInfo(
+                            format = "WAV",
+                            mimeType = "audio/wav",
+                            sampleRate = sampleRate,
+                            bitDepth = bitDepth
+                        )
+                    }
+                    return null
+                }
+                if (chunkSize < 0) break
+                pos += 8 + chunkSize + (chunkSize and 1)
+            }
+            return null
+        }
+
+        // 3) AIFF / AIFC ("FORM....AIFF" or "FORM....AIFC")
+        if (bytes[0] == 'F'.code.toByte() && bytes[1] == 'O'.code.toByte() &&
+            bytes[2] == 'R'.code.toByte() && bytes[3] == 'M'.code.toByte() &&
+            bytes[8] == 'A'.code.toByte() && bytes[9] == 'I'.code.toByte() &&
+            bytes[10] == 'F'.code.toByte() &&
+            (bytes[11] == 'F'.code.toByte() || bytes[11] == 'C'.code.toByte())
+        ) {
+            return LosslessStreamInfo(
+                format = "AIFF",
+                mimeType = "audio/aiff",
+                sampleRate = null,
+                bitDepth = null
+            )
+        }
+
+        // 4) ALAC inside MP4/M4A ("....ftyp" with explicit "alac" codec box; rejects lossy "mp4a"/AAC)
+        if (bytes[4] == 'f'.code.toByte() && bytes[5] == 't'.code.toByte() &&
+            bytes[6] == 'y'.code.toByte() && bytes[7] == 'p'.code.toByte()
+        ) {
+            var foundAlac = false
+            var bitDepth: Int? = null
+            var sampleRate: Int? = null
+            var i = 8
+            while (i + 4 <= length) {
+                if (bytes[i] == 'a'.code.toByte() && bytes[i + 1] == 'l'.code.toByte() &&
+                    bytes[i + 2] == 'a'.code.toByte() && bytes[i + 3] == 'c'.code.toByte()
+                ) {
+                    foundAlac = true
+                    // Parse ALACSpecificConfig inside the inner 'alac' atom when available
+                    val cfg = i + 8
+                    if (cfg + 24 <= length) {
+                        val bd = bytes[cfg + 5].toInt() and 0xFF
+                        val sr = ((bytes[cfg + 20].toInt() and 0xFF) shl 24) or
+                            ((bytes[cfg + 21].toInt() and 0xFF) shl 16) or
+                            ((bytes[cfg + 22].toInt() and 0xFF) shl 8) or
+                            (bytes[cfg + 23].toInt() and 0xFF)
+                        if (bd in listOf(16, 20, 24, 32) && sr in 8_000..384_000) {
+                            bitDepth = bd
+                            sampleRate = sr
+                        }
+                    }
+                }
+                i++
+            }
+            if (foundAlac) {
+                return LosslessStreamInfo(
+                    format = "ALAC",
+                    mimeType = "audio/alac",
+                    sampleRate = sampleRate,
+                    bitDepth = bitDepth
+                )
+            }
+        }
+
+        return null
     }
 
     private fun extractStreamPayloads(root: JSONObject): List<JSONObject> {
