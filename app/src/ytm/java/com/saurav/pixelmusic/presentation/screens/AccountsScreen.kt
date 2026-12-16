@@ -34,6 +34,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -90,6 +91,7 @@ import androidx.compose.material3.AlertDialog
 
 import androidx.compose.ui.text.font.FontFamily
 import com.saurav.pixelmusic.presentation.screens.youtube.AuthViewModel
+import com.saurav.pixelmusic.ui.theme.GoogleSansRounded
 import androidx.compose.ui.unit.sp
 
 @Composable
@@ -293,6 +295,10 @@ fun AccountsScreen(
                     )
                 }
             }
+
+            item(key = "accounts_privacy_card") {
+                AccountsPrivacyCard()
+            }
         }
 
         Surface(
@@ -337,6 +343,74 @@ fun AccountsScreen(
                     authViewModel.saveManualCookie(token)
                 }
             )
+        }
+    }
+}
+
+@Composable
+private fun AccountsPrivacyCard() {
+    val privacyPoints = listOf(
+        "On-device sign-in & tokens" to "Your YouTube cookies, Telegram phone number, 2FA password, and scrobbler keys stay strictly on your device — PixelMusic has no account server and never sees your credentials.",
+        "Direct service connections" to "YouTube, Telegram (via TDLib), Last.fm, Libre.fm, and ListenBrainz connect directly from your phone to their official servers with no third-party login proxy.",
+        "Local-only Telegram indexing" to "Channel syncing only reads audio metadata (title, artist, format, size) from the chats you pick and stores the index locally on your device — private messages are never uploaded.",
+        "Anonymous lossless contributions" to "Community Lossless contributions are strictly opt-in and only run when you tap Contribute. Files are posted via @PixelMusicAppBot as clean copies with no name or 'Forwarded from' tag, indexing only basic track metadata to prevent duplicates.",
+        "Protected chats stay private" to "Telegram chats and channels with 'Restrict Saving Content' enabled are automatically respected and never offered for contribution. Only lossless formats (FLAC, ALAC, WAV, AIFF, WavPack, APE, DSD) are accepted.",
+        "Zero extra upload & instant removal" to "Personal mirroring and Telegram contributions reuse Telegram's remote file IDs with 0 MB extra upload. Disconnecting an account clears its local session immediately, and Clear Cache deletes cached audio."
+    )
+
+    Surface(
+        color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.35f),
+        shape = AbsoluteSmoothCornerShape(24.dp, 60),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp)
+    ) {
+        Column(modifier = Modifier.padding(18.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Rounded.Lock,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.tertiary,
+                    modifier = Modifier.size(22.dp)
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Text(
+                    text = "Privacy & Your Data",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontFamily = GoogleSansRounded,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                privacyPoints.forEach { (lead, body) ->
+                    Row(verticalAlignment = Alignment.Top) {
+                        Text(
+                            text = "•",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.tertiary,
+                            modifier = Modifier.padding(end = 8.dp)
+                        )
+                        Column {
+                            Text(
+                                text = lead,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = body,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }
