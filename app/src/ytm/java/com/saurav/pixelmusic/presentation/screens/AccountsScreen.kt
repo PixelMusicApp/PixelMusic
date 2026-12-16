@@ -226,6 +226,11 @@ fun AccountsScreen(
                 )
             }
 
+            // Telegram Lossless Account Card (YTM-only, on-demand TDLib)
+            item(key = "telegram_account_card") {
+                TelegramAccountCard()
+            }
+
             if (nonYoutubeConnected.isNotEmpty()) {
                 item {
                     Text(

@@ -568,6 +568,8 @@ interface EditionHooks {
 
     fun isAddonStreamUri(url: String): Boolean = false
 
+    fun createTelegramDataSourceFactory(): androidx.media3.datasource.DataSource.Factory? = null
+
     fun observeMuzoQuotaExhausted(): Flow<Boolean> = kotlinx.coroutines.flow.flowOf(false)
 
     suspend fun fetchMuzoQuotaStatus(): MuzoQuotaStatus? = null
