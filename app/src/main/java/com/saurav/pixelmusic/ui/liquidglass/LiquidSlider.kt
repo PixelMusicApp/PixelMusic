@@ -173,6 +173,7 @@ fun LiquidSlider(
     accentColor: Color = Color(0xFF34C759),
     trackColor: Color = Color.White.copy(alpha = 0.22f),
     isPlaying: Boolean? = null,
+    readOnly: Boolean = false,
 ) {
     val trackBackdrop = rememberLayerBackdrop()
     val capsuleShape = remember { RoundedCornerShape(percent = 50) }
@@ -187,10 +188,12 @@ fun LiquidSlider(
         label = "liquidSliderPlayingGlass",
     )
 
+    val isInteractive = enabled && !readOnly
+
     BoxWithConstraints(
         modifier
             .fillMaxWidth()
-            .graphicsLayer { alpha = if (enabled) 1f else 0.45f },
+            .graphicsLayer { alpha = if (enabled || readOnly) 1f else 0.45f },
         contentAlignment = Alignment.CenterStart,
     ) {
         val trackWidth = constraints.maxWidth.coerceAtLeast(1)
@@ -271,7 +274,7 @@ fun LiquidSlider(
                     .clip(capsuleShape)
                     .background(trackColor)
                     .then(
-                        if (enabled) {
+                        if (isInteractive) {
                             Modifier.pointerInput(animationScope) {
                                 detectTapGestures { position ->
                                     if (!currentEnabled) return@detectTapGestures
@@ -319,7 +322,7 @@ fun LiquidSlider(
                         (-size.width / 2f + trackWidth * dampedDragAnimation.progress)
                             .fastCoerceIn(-size.width / 4f, trackWidth - size.width * 3f / 4f) * if (isLtr) 1f else -1f
                 }
-                .then(if (enabled) dampedDragAnimation.modifier else Modifier)
+                .then(if (isInteractive) dampedDragAnimation.modifier else Modifier)
                 .drawBackdrop(
                     backdrop = rememberCombinedBackdrop(
                         backdrop,
