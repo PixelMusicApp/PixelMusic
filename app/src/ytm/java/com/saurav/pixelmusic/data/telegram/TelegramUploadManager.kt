@@ -956,9 +956,11 @@ class TelegramUploadManager @Inject constructor(
                     val remoteId = content.document.document?.remote?.id?.takeIf { it.isNotBlank() }
                         ?: throw IllegalStateException("Remote document ID unavailable")
                     TdApi.InputMessageDocument(
-                        TdApi.InputFileRemote(remoteId),
-                        null,
-                        true,
+                        TdApi.InputDocument(
+                            TdApi.InputFileRemote(remoteId),
+                            null,
+                            true
+                        ),
                         TdApi.FormattedText(captionText, emptyArray())
                     )
                 }
