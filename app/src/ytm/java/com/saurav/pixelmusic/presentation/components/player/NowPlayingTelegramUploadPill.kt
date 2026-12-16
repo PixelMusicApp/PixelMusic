@@ -29,8 +29,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.ExpandLess
-import androidx.compose.material.icons.rounded.Lyrics
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
@@ -94,7 +94,7 @@ fun NowPlayingTelegramUploadPill(
         }
     }
 
-    val cookieShape = remember { MaterialShapes.Cookie9Sided.toShape() }
+    val cookieShape = MaterialShapes.Cookie9Sided.toShape()
     val cornerRadius by animateDpAsState(
         targetValue = if (expanded) 28.dp else 22.dp,
         animationSpec = spring(
@@ -251,7 +251,7 @@ fun NowPlayingTelegramUploadPill(
                                 modifier = Modifier.size(32.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.ExpandLess,
+                                    imageVector = Icons.Rounded.KeyboardArrowUp,
                                     contentDescription = "Collapse",
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(20.dp)
@@ -281,7 +281,7 @@ fun NowPlayingTelegramUploadPill(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Lyrics,
+                                    imageVector = Icons.Rounded.Info,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(15.dp)

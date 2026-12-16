@@ -50,9 +50,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.ExpandLess
-import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.Lyrics
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Warning
@@ -430,7 +430,7 @@ private fun NotificationTopSheet(
                                 item(key = "top_sheet_update") {
                                     TopSheetAlertCard(
                                         title = "PixelMusic ${available.versionName} available",
-                                        subtitle = available.changelog.lines().firstOrNull { it.isNotBlank() }
+                                        subtitle = available.changelog?.lines()?.firstOrNull { it.isNotBlank() }
                                             ?: "Tap to view release notes and update",
                                         actionLabel = "Update",
                                         isWarning = false,
@@ -446,13 +446,13 @@ private fun NotificationTopSheet(
 
                         // 3. Muzo Quota Alert Card
                         val quota = uiState.muzoQuota
-                        if (quota != null && quota.remaining <= 5) {
+                        if (quota != null && quota.remainingToday <= 5) {
                             item(key = "top_sheet_quota") {
                                 TopSheetAlertCard(
-                                    title = if (quota.remaining <= 0) "Muzo Data quota reached" else "Muzo Data quota low",
-                                    subtitle = "${quota.remaining} of ${quota.limit} requests remaining",
+                                    title = if (quota.remainingToday <= 0) "Muzo Data quota reached" else "Muzo Data quota low",
+                                    subtitle = "${quota.remainingToday} of ${quota.dailyLimit} requests remaining",
                                     actionLabel = "Sources",
-                                    isWarning = quota.remaining <= 0,
+                                    isWarning = quota.remainingToday <= 0,
                                     onClick = {
                                         didReactToFeed = true
                                         closeSheet()
@@ -515,7 +515,7 @@ private fun NotificationTopSheet(
                             allFeedItems.isEmpty() &&
                             uiState.suggestedArtists.isEmpty() &&
                             !uiState.hasNewerAppUpdate &&
-                            (quota == null || quota.remaining > 5)
+                            (quota == null || quota.remainingToday > 5)
 
                         if (nothingVisible) {
                             item(key = "top_sheet_empty") {
@@ -726,7 +726,7 @@ private fun TransferProgressNotificationCard(
                             imageVector = when (item.stage) {
                                 TransferStage.FAILED -> Icons.Rounded.Warning
                                 TransferStage.COMPLETED -> Icons.Rounded.CheckCircle
-                                TransferStage.EMBEDDING_LYRICS -> Icons.Rounded.Lyrics
+                                TransferStage.EMBEDDING_LYRICS -> Icons.Rounded.Info
                                 else -> Icons.AutoMirrored.Rounded.Send
                             },
                             contentDescription = null,
@@ -962,7 +962,7 @@ private fun StackedNotificationDeck(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Icon(
-                                imageVector = Icons.Rounded.ExpandLess,
+                                imageVector = Icons.Rounded.KeyboardArrowUp,
                                 contentDescription = "Collapse stack",
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(16.dp)
@@ -1011,7 +1011,7 @@ private fun NotificationStackItemCard(
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             SmartImage(
-                model = item.thumbnailUrl,
+                model = item.trailingThumbUrl ?: item.leadingAvatarUrl,
                 contentDescription = item.title,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
@@ -1037,9 +1037,9 @@ private fun NotificationStackItemCard(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                if (item.timestampText.isNotBlank()) {
+                if (item.timestampLabel.isNotBlank()) {
                     Text(
-                        text = item.timestampText,
+                        text = item.timestampLabel,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
                         maxLines = 1
@@ -1064,7 +1064,7 @@ private fun NotificationStackItemCard(
                             color = MaterialTheme.colorScheme.onPrimaryContainer
                         )
                         Icon(
-                            imageVector = Icons.Rounded.ExpandMore,
+                            imageVector = Icons.Rounded.KeyboardArrowDown,
                             contentDescription = "Expand stack",
                             tint = MaterialTheme.colorScheme.onPrimaryContainer,
                             modifier = Modifier.size(15.dp)
