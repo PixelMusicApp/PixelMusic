@@ -67,7 +67,7 @@ class OkHttpLrcLibApiService(
             if (!response.isSuccessful) {
                 throw HttpStatusException(response.code, response.message)
             }
-            val body = response.body?.string().orEmpty()
+            val body = response.body.string()
             if (body.isBlank()) null else gson.fromJson(body, LrcLibResponse::class.java)
         }
     }
@@ -88,7 +88,7 @@ class OkHttpLrcLibApiService(
             if (!response.isSuccessful) {
                 throw HttpStatusException(response.code, response.message)
             }
-            val body = response.body?.string().orEmpty()
+            val body = response.body.string()
             if (body.isBlank()) null else gson.fromJson(body, Array<LrcLibResponse>::class.java)
         }
     }

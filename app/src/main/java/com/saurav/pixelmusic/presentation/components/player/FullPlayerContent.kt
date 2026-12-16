@@ -3789,11 +3789,7 @@ private fun EfficientSlider(
 
     val useLiquidSlider = LocalGlassEffectConfig.current.globalEnabled && isGlassAllowed()
     if (useLiquidSlider) {
-        val fallbackSurfaceColor = LocalMaterialTheme.current.surfaceContainer
-        val fallbackBackdrop = rememberCanvasBackdrop(
-            remember(fallbackSurfaceColor) { { drawRect(fallbackSurfaceColor) } }
-        )
-        val sliderBackdrop = LocalAppBackdrop.current ?: fallbackBackdrop
+        val sliderBackdrop = LocalAppBackdrop.current
         val latestCommittedValue = remember { floatArrayOf(valueState.value) }
         val currentOnValueCommit = rememberUpdatedState(onValueCommit)
 

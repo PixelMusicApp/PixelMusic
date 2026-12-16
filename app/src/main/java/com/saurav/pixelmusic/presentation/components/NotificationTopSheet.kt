@@ -799,7 +799,7 @@ private fun NotificationTopSheet(
                         }
 
                         // 3. Muzo Quota Alert Card
-                        if (showQuotaCard && quota != null) {
+                        if (showQuotaCard) {
                             item(key = "top_sheet_quota") {
                                 Box(
                                     modifier = Modifier
@@ -1512,18 +1512,15 @@ private fun SwipeDismissNotificationWrapper(
     content: @Composable () -> Unit
 ) {
     val dismissState = rememberSwipeToDismissBoxState(
-        confirmValueChange = { value ->
-            if (value == SwipeToDismissBoxValue.StartToEnd ||
-                value == SwipeToDismissBoxValue.EndToStart
-            ) {
-                onDismiss()
-                true
-            } else {
-                false
-            }
-        },
         positionalThreshold = { totalDistance -> totalDistance * 0.30f }
     )
+    LaunchedEffect(dismissState.currentValue) {
+        if (dismissState.currentValue == SwipeToDismissBoxValue.StartToEnd ||
+            dismissState.currentValue == SwipeToDismissBoxValue.EndToStart
+        ) {
+            onDismiss()
+        }
+    }
     SwipeToDismissBox(
         state = dismissState,
         enableDismissFromStartToEnd = true,
