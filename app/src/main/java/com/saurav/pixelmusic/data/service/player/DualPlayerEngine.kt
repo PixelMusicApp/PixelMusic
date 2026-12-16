@@ -652,7 +652,7 @@ class DualPlayerEngine @Inject constructor(
                                 }
 
                                 val freshUriStr = freshUri.toString()
-                                if (freshUriStr != canonicalUriStr && (freshUriStr.startsWith("http") || freshUriStr.startsWith("file"))) {
+                                if (freshUriStr != canonicalUriStr && (freshUriStr.startsWith("http") || freshUriStr.startsWith("file") || freshUriStr.startsWith("tg://", ignoreCase = true))) {
                                     resolvedUriCache.put(canonicalUriStr, freshUri)
                                     activePlaybackResolvedUris[canonicalUriStr] = freshUri
                                     val currentItem = playerA.currentMediaItem
@@ -1498,7 +1498,7 @@ class DualPlayerEngine @Inject constructor(
                 if (scheme == "youtube" || uriString.startsWith("youtube://")) {
                     val localPath = localFilePathCache[uriString]
                         ?: (effectiveCacheKey?.let { localFilePathCache["youtube://$it"] })
-                    if (localPath != null && File(localPath).exists()) {
+                    if (localPath != null && localPath.startsWith("/") && File(localPath).exists()) {
                         return dataSpec.buildUpon()
                             .setUri(Uri.fromFile(File(localPath)))
                             .setKey(effectiveCacheKey ?: uriString)
@@ -1819,7 +1819,7 @@ private val inFlightResolutions = java.util.concurrent.ConcurrentHashMap<String,
         hintArtist: String? = null
     ): Uri? = withContext(Dispatchers.IO) {
         try {
-            if (uriString.startsWith("http://") || uriString.startsWith("https://") || uriString.startsWith("file://")) {
+            if (uriString.startsWith("http://") || uriString.startsWith("https://") || uriString.startsWith("file://") || uriString.startsWith("tg://", ignoreCase = true)) {
                 return@withContext Uri.parse(uriString)
             }
             var youtubeId = uriString.substringAfter("youtube://").removePrefix("youtube_")
@@ -1892,7 +1892,10 @@ private val inFlightResolutions = java.util.concurrent.ConcurrentHashMap<String,
                 album = album
             ) ?: return@withContext null
 
-            if (path.startsWith("file://", ignoreCase = true)) {
+            if (path.startsWith("file://", ignoreCase = true) ||
+                path.startsWith("tg://", ignoreCase = true) ||
+                path.startsWith("content://", ignoreCase = true)
+            ) {
                 return@withContext Uri.parse(path)
             }
             if (!path.startsWith("http", ignoreCase = true)) {
