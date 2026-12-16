@@ -2,9 +2,12 @@ package com.saurav.pixelmusic.edition
 
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.navigation.NavController
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
+import com.saurav.pixelmusic.data.model.Lyrics
 import com.saurav.pixelmusic.data.model.Song
 import com.saurav.pixelmusic.presentation.viewmodel.PlayerViewModel
 import com.saurav.pixelmusic.presentation.viewmodel.SettingsViewModel
@@ -69,6 +72,15 @@ interface EditionUiBridge {
 
     @Composable
     fun TelegramBackupPromptHost(playerViewModel: PlayerViewModel) {}
+
+    @Composable
+    fun NowPlayingTelegramUploadPillHost(
+        currentSongId: String?,
+        currentLyrics: Lyrics?,
+        topBarButtonBg: Color,
+        topBarIconColor: Color,
+        modifier: Modifier = Modifier
+    ) {}
 
     @Composable
     fun HomeQuickPicksHost(

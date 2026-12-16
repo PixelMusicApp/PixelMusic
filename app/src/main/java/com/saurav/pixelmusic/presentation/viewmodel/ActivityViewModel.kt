@@ -46,12 +46,16 @@ data class ActivityUiState(
 
 @HiltViewModel
 class ActivityViewModel @Inject constructor(
+    @dagger.hilt.android.qualifiers.ApplicationContext private val context: android.content.Context,
     private val editionHooks: EditionHooks,
     private val autoBackupManager: AutoBackupManager
 ) : ViewModel() {
 
     private companion object {
         const val CACHE_TTL_MS = 5L * 60L * 60L * 1000L // 5 hours
+        const val PREFS_NAME = "activity_notifications_state"
+        const val KEY_CLEARED_FEED_IDS = "cleared_feed_ids"
+        const val KEY_CLEARED_ARTIST_IDS = "cleared_artist_ids"
 
         @Volatile var cachedNewItems: List<ActivityFeedItem> = emptyList()
         @Volatile var cachedEarlierItems: List<ActivityFeedItem> = emptyList()
@@ -67,8 +71,20 @@ class ActivityViewModel @Inject constructor(
             hasCacheFor(signedIn) && (System.currentTimeMillis() - cachedAtMs) < CACHE_TTL_MS
     }
 
+    private val prefs by lazy {
+        context.getSharedPreferences(PREFS_NAME, android.content.Context.MODE_PRIVATE)
+    }
+
+    private fun loadClearedFeedIds(): Set<String> =
+        prefs.getStringSet(KEY_CLEARED_FEED_IDS, emptySet())?.toSet().orEmpty()
+
+    private fun loadClearedArtistIds(): Set<String> =
+        prefs.getStringSet(KEY_CLEARED_ARTIST_IDS, emptySet())?.toSet().orEmpty()
+
     private val initialSignedIn = editionHooks.hasYoutubeLoginCookie()
     private val hasWarmCache = hasCacheFor(initialSignedIn)
+    private val initialClearedFeed = loadClearedFeedIds()
+    private val initialClearedArtists = loadClearedArtistIds()
 
     private val _uiState = MutableStateFlow(
         if (hasWarmCache) {
@@ -76,9 +92,9 @@ class ActivityViewModel @Inject constructor(
                 isLoading = false,
                 isSignedIn = initialSignedIn,
                 muzoQuota = cachedQuota,
-                newItems = cachedNewItems,
-                earlierItems = cachedEarlierItems,
-                suggestedArtists = cachedSuggestedArtists
+                newItems = cachedNewItems.filterNot { it.id in initialClearedFeed },
+                earlierItems = cachedEarlierItems.filterNot { it.id in initialClearedFeed },
+                suggestedArtists = cachedSuggestedArtists.filterNot { it.id in initialClearedArtists }
             )
         } else {
             ActivityUiState(isSignedIn = initialSignedIn)
@@ -106,6 +122,42 @@ class ActivityViewModel @Inject constructor(
 
     fun selectCategory(category: ActivityCategory) {
         _uiState.update { it.copy(selectedCategory = category) }
+    }
+
+    /**
+     * Marks recommendation and new-release items that were shown without user interaction
+     * as cleared so they won't reappear on the next open of the Top Notification Sheet.
+     */
+    fun markUnreactedFeedItemsCleared(feedItemIds: Set<String>, artistIds: Set<String>) {
+        if (feedItemIds.isEmpty() && artistIds.isEmpty()) return
+        val updatedFeedCleared = (loadClearedFeedIds() + feedItemIds).takeLast(400).toSet()
+        val updatedArtistCleared = (loadClearedArtistIds() + artistIds).takeLast(120).toSet()
+        prefs.edit()
+            .putStringSet(KEY_CLEARED_FEED_IDS, updatedFeedCleared)
+            .putStringSet(KEY_CLEARED_ARTIST_IDS, updatedArtistCleared)
+            .apply()
+
+        val filteredNew = _uiState.value.newItems.filterNot { it.id in feedItemIds }
+        val filteredEarlier = _uiState.value.earlierItems.filterNot { it.id in feedItemIds }
+        val filteredArtists = _uiState.value.suggestedArtists.filterNot { it.id in artistIds }
+        cachedNewItems = filteredNew
+        cachedEarlierItems = filteredEarlier
+        cachedSuggestedArtists = filteredArtists
+
+        _uiState.update {
+            it.copy(
+                newItems = filteredNew,
+                earlierItems = filteredEarlier,
+                suggestedArtists = filteredArtists
+            )
+        }
+    }
+
+    fun clearAllFeedNotifications() {
+        val current = _uiState.value
+        val feedIds = (current.newItems + current.earlierItems).map { it.id }.toSet()
+        val artistIds = current.suggestedArtists.map { it.id }.toSet()
+        markUnreactedFeedItemsCleared(feedIds, artistIds)
     }
 
     fun refresh(initial: Boolean = false, silent: Boolean = false) {
@@ -137,9 +189,11 @@ class ActivityViewModel @Inject constructor(
                     val feed = feedDeferred.await()
 
                     val signedIn = editionHooks.hasYoutubeLoginCookie()
-                    val newItems = feed?.newItems ?: emptyList()
-                    val earlierItems = feed?.earlierItems ?: emptyList()
-                    val suggestedArtists = feed?.suggestedArtists ?: emptyList()
+                    val clearedFeed = loadClearedFeedIds()
+                    val clearedArtists = loadClearedArtistIds()
+                    val newItems = (feed?.newItems ?: emptyList()).filterNot { it.id in clearedFeed }
+                    val earlierItems = (feed?.earlierItems ?: emptyList()).filterNot { it.id in clearedFeed }
+                    val suggestedArtists = (feed?.suggestedArtists ?: emptyList()).filterNot { it.id in clearedArtists }
 
                     cachedNewItems = newItems
                     cachedEarlierItems = earlierItems

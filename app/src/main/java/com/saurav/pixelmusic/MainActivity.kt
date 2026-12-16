@@ -1983,7 +1983,16 @@ class MainActivity : ComponentActivity() {
                     }
                 )
 
-                // 4. Global Material You Expressive Toast Pill & Top Source Sync Beacon overlays
+                // 4. OriginOS / OxygenOS-style Top Notification Sheet (pre-fetched in background)
+                val activityViewModel: com.saurav.pixelmusic.presentation.viewmodel.ActivityViewModel =
+                    androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel()
+                com.saurav.pixelmusic.presentation.components.NotificationTopSheetHost(
+                    navController = navController,
+                    playerViewModel = playerViewModel,
+                    activityViewModel = activityViewModel
+                )
+
+                // 5. Global Material You Expressive Toast Pill & Top Source Sync Beacon overlays
                 SourceSyncBeaconHost()
                 PixelToastHost()
                 }

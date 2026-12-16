@@ -57,7 +57,7 @@ import androidx.compose.animation.slideOutHorizontally
 import com.saurav.pixelmusic.data.addon.AddonSourcesStore
 import com.saurav.pixelmusic.data.addon.PixelAddonClient
 import com.saurav.pixelmusic.data.telegram.TelegramUploadManager
-import com.saurav.pixelmusic.presentation.components.player.TelegramBackupPromptOverlay
+import com.saurav.pixelmusic.presentation.components.player.NowPlayingTelegramUploadPill
 import com.saurav.pixelmusic.presentation.screens.SmartMixScreen
 import com.saurav.pixelmusic.presentation.screens.SourcesSettingsContent
 import com.saurav.pixelmusic.presentation.screens.YtmMixScreen
@@ -557,9 +557,25 @@ class YtmEditionUiBridge @Inject constructor(
 
     @Composable
     override fun TelegramBackupPromptHost(playerViewModel: PlayerViewModel) {
-        TelegramBackupPromptOverlay(
+        // Transfer progress now lives inside the Top Notification Sheet and
+        // upload suggestions morph cleanly inside the Now Playing top bar.
+    }
+
+    @Composable
+    override fun NowPlayingTelegramUploadPillHost(
+        currentSongId: String?,
+        currentLyrics: com.saurav.pixelmusic.data.model.Lyrics?,
+        topBarButtonBg: androidx.compose.ui.graphics.Color,
+        topBarIconColor: androidx.compose.ui.graphics.Color,
+        modifier: androidx.compose.ui.Modifier
+    ) {
+        NowPlayingTelegramUploadPill(
             uploadManager = telegramUploadManager,
-            playerViewModel = playerViewModel
+            currentSongId = currentSongId,
+            currentLyrics = currentLyrics,
+            topBarButtonBg = topBarButtonBg,
+            topBarIconColor = topBarIconColor,
+            modifier = modifier
         )
     }
 

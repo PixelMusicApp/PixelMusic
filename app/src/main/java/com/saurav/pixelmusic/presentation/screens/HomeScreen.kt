@@ -1035,10 +1035,11 @@ fun HomeScreen(
                     }
                 }
             ) {
+                val hasActiveTransfers by com.saurav.pixelmusic.data.notifications.NotificationTransferHub.hasActiveTransfers.collectAsStateWithLifecycle()
                 Surface(
                     onClick = {
                         if (homeTitleAlpha > 0.05f) {
-                            navController.navigateSafely(Screen.Activity.route)
+                            com.saurav.pixelmusic.data.notifications.NotificationSheetController.open()
                         }
                     },
                     shape = CircleShape,
@@ -1111,7 +1112,7 @@ fun HomeScreen(
             }
 
             androidx.compose.animation.AnimatedVisibility(
-                visible = hasAppUpdateAlert || muzoQuotaExhausted,
+                visible = hasAppUpdateAlert || muzoQuotaExhausted || hasActiveTransfers,
                 enter = androidx.compose.animation.scaleIn() + androidx.compose.animation.fadeIn(),
                 exit = androidx.compose.animation.scaleOut() + androidx.compose.animation.fadeOut(),
                 modifier = Modifier
@@ -1122,7 +1123,13 @@ fun HomeScreen(
                     modifier = Modifier
                         .size(11.dp)
                         .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.error)
+                        .background(
+                            if (hasActiveTransfers && !hasAppUpdateAlert && !muzoQuotaExhausted) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.error
+                            }
+                        )
                 )
             }
             }
