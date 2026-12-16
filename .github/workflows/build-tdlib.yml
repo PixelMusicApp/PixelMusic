@@ -61,7 +61,7 @@ jobs:
           mkdir -p tdlib_out
           docker buildx build \
             --build-arg COMMIT_HASH="$TD_COMMIT" \
-            --build-arg TDLIB_INTERFACE=JAVA \
+            --build-arg TDLIB_INTERFACE=Java \
             --output type=local,dest=tdlib_out \
             .
           ls -la tdlib_out
