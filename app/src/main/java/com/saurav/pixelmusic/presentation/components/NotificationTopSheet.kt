@@ -1,26 +1,24 @@
 package com.saurav.pixelmusic.presentation.components
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.togetherWith
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -37,38 +35,45 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Warning
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberSwipeToDismissBoxState
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -78,6 +83,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
@@ -94,11 +100,9 @@ import com.saurav.pixelmusic.data.notifications.NotificationSheetController
 import com.saurav.pixelmusic.data.notifications.NotificationTransferHub
 import com.saurav.pixelmusic.data.notifications.NotificationTransferItem
 import com.saurav.pixelmusic.data.notifications.TransferStage
-import com.saurav.pixelmusic.edition.ActivityCategory
 import com.saurav.pixelmusic.edition.ActivityFeedItem
 import com.saurav.pixelmusic.edition.ActivityTargetType
 import com.saurav.pixelmusic.edition.EditionHooksRegistry
-import com.saurav.pixelmusic.edition.SuggestedArtistItem
 import com.saurav.pixelmusic.presentation.model.SettingsCategory
 import com.saurav.pixelmusic.presentation.navigation.Screen
 import com.saurav.pixelmusic.presentation.navigation.navigateSafely
@@ -107,8 +111,11 @@ import com.saurav.pixelmusic.presentation.viewmodel.PlayerViewModel
 import com.saurav.pixelmusic.ui.theme.GoogleSansRounded
 import com.saurav.pixelmusic.utils.InAppUpdater
 import com.saurav.pixelmusic.utils.UpdateState
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
+
+private val TopSheetSlowGlideEasing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
 
 @Composable
 fun NotificationTopSheetHost(
@@ -154,85 +161,82 @@ private fun NotificationTopSheet(
     val screenHeightDp = LocalConfiguration.current.screenHeightDp.dp
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
 
-    val halfHeightDp = (screenHeightDp * 0.56f).coerceIn(360.dp, 540.dp)
+    val halfHeightDp = (screenHeightDp * 0.60f).coerceIn(380.dp, 560.dp)
     val fullHeightDp = (screenHeightDp * 0.88f).coerceAtLeast(halfHeightDp + 120.dp)
     val halfHeightPx = with(density) { halfHeightDp.toPx() }
     val fullHeightPx = with(density) { fullHeightDp.toPx() }
 
-    // 0f = hidden above top edge, 1f = half-screen resting shade, >1f = expanded toward full height
-    val sheetHeightPx = remember { Animatable(0f) }
+    // Slow, silky modal glide progress: 0f = fully tucked above top edge, 1f = resting open
+    val openProgress = remember { Animatable(0f) }
+    val sheetHeightPx = remember { Animatable(halfHeightPx) }
     var isExpanded by remember { mutableStateOf(false) }
     var isDismissing by remember { mutableStateOf(false) }
-    var stackExpanded by remember { mutableStateOf(false) }
 
-    // Track whether the user interacted with any recommendation/new-release notification during this open
-    var didReactToFeed by remember { mutableStateOf(false) }
-    val initialFeedSnapshot = remember { mutableStateOf<Pair<Set<String>, Set<String>>>(emptySet<String>() to emptySet()) }
+    val listState = rememberLazyListState()
+    val expandedIds = remember { mutableStateMapOf<String, Boolean>() }
+    val dismissingIds = remember { mutableStateMapOf<String, Boolean>() }
+    var isClearingAll by remember { mutableStateOf(false) }
+
+    val allFeedItems = remember(uiState.newItems, uiState.earlierItems) {
+        uiState.newItems + uiState.earlierItems
+    }
 
     LaunchedEffect(visible) {
         if (visible) {
             isDismissing = false
-            didReactToFeed = false
-            val feedIds = (uiState.newItems + uiState.earlierItems)
-                .filter { it.category == ActivityCategory.RELEASES || it.category == ActivityCategory.RECOMMENDED }
-                .map { it.id }
-                .toSet()
-            val artistIds = uiState.suggestedArtists.map { it.id }.toSet()
-            initialFeedSnapshot.value = feedIds to artistIds
-
-            sheetHeightPx.animateTo(
-                targetValue = halfHeightPx,
-                animationSpec = spring(
-                    dampingRatio = 0.86f,
-                    stiffness = Spring.StiffnessMediumLow
+            isExpanded = false
+            sheetHeightPx.snapTo(halfHeightPx)
+            openProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(
+                    durationMillis = 480,
+                    easing = TopSheetSlowGlideEasing
                 )
             )
         } else if (!isDismissing) {
             isDismissing = true
-            sheetHeightPx.animateTo(
+            openProgress.animateTo(
                 targetValue = 0f,
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioNoBouncy,
-                    stiffness = Spring.StiffnessMedium
+                animationSpec = tween(
+                    durationMillis = 400,
+                    easing = FastOutSlowInEasing
                 )
             )
             onDismissFinished()
-        }
-    }
-
-    // Also update snapshot if background pre-fetch finishes right while the sheet is open
-    LaunchedEffect(uiState.newItems, uiState.earlierItems, uiState.suggestedArtists) {
-        if (visible && initialFeedSnapshot.value.first.isEmpty() && initialFeedSnapshot.value.second.isEmpty()) {
-            val feedIds = (uiState.newItems + uiState.earlierItems)
-                .filter { it.category == ActivityCategory.RELEASES || it.category == ActivityCategory.RECOMMENDED }
-                .map { it.id }
-                .toSet()
-            val artistIds = uiState.suggestedArtists.map { it.id }.toSet()
-            if (feedIds.isNotEmpty() || artistIds.isNotEmpty()) {
-                initialFeedSnapshot.value = feedIds to artistIds
-            }
         }
     }
 
     fun closeSheet() {
         if (isDismissing) return
         isDismissing = true
-        if (!didReactToFeed) {
-            val (feedIds, artistIds) = initialFeedSnapshot.value
-            if (feedIds.isNotEmpty() || artistIds.isNotEmpty()) {
-                activityViewModel.markUnreactedFeedItemsCleared(feedIds, artistIds)
-            }
-        }
         NotificationSheetController.close()
         scope.launch {
-            sheetHeightPx.animateTo(
+            openProgress.animateTo(
                 targetValue = 0f,
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioNoBouncy,
-                    stiffness = Spring.StiffnessMedium
+                animationSpec = tween(
+                    durationMillis = 400,
+                    easing = FastOutSlowInEasing
                 )
             )
             onDismissFinished()
+        }
+    }
+
+    fun triggerCascadingClearAll() {
+        if (isClearingAll) return
+        isClearingAll = true
+        scope.launch {
+            val currentItems = allFeedItems.toList()
+            currentItems.forEachIndexed { index, item ->
+                dismissingIds[item.id] = true
+                if (index < 8) delay(35L)
+            }
+            delay(260L)
+            activityViewModel.clearAllFeedNotifications()
+            NotificationTransferHub.clearFinished()
+            dismissingIds.clear()
+            expandedIds.clear()
+            isClearingAll = false
         }
     }
 
@@ -240,9 +244,9 @@ private fun NotificationTopSheet(
         closeSheet()
     }
 
-    val openProgress = (sheetHeightPx.value / halfHeightPx).coerceIn(0f, 1f)
-    val scrimAlpha = 0.44f * openProgress
-    val currentHeightDp = with(density) { sheetHeightPx.value.coerceAtLeast(0f).toDp() }
+    val scrimAlpha = 0.44f * openProgress.value.coerceIn(0f, 1f)
+    val currentHeightDp = with(density) { sheetHeightPx.value.coerceAtLeast(halfHeightPx * 0.5f).toDp() }
+    val slideOffsetPx = -(sheetHeightPx.value * (1f - openProgress.value))
 
     val refreshTransition = rememberInfiniteTransition(label = "top_sheet_refresh_spin")
     val refreshRotation by refreshTransition.animateFloat(
@@ -256,7 +260,6 @@ private fun NotificationTopSheet(
     )
 
     val handleItemClick: (ActivityFeedItem) -> Unit = { item ->
-        didReactToFeed = true
         closeSheet()
         when (item.targetType) {
             ActivityTargetType.ALBUM -> {
@@ -299,12 +302,26 @@ private fun NotificationTopSheet(
         }
     }
 
-    val allFeedItems = remember(uiState.newItems, uiState.earlierItems) {
-        uiState.newItems + uiState.earlierItems
+    val quota = uiState.muzoQuota
+    val showQuotaCard = quota != null && quota.remainingToday <= 5
+    val activeCount = transfers.size +
+        allFeedItems.size +
+        (if (uiState.hasNewerAppUpdate) 1 else 0) +
+        (if (showQuotaCard) 1 else 0)
+
+    val stackZonePx = with(density) { 165.dp.toPx() }
+    val sheetShape = remember {
+        AbsoluteSmoothCornerShape(
+            cornerRadiusTL = 0.dp,
+            cornerRadiusTR = 0.dp,
+            cornerRadiusBL = 32.dp,
+            cornerRadiusBR = 32.dp,
+            smoothnessAsPercent = 60
+        )
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        // Dimmed backdrop scrim (OriginOS / OxygenOS shade)
+        // Dimmed backdrop scrim
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -317,58 +334,51 @@ private fun NotificationTopSheet(
                 }
         )
 
-        // Inverted Top Notification Sheet
-        if (currentHeightDp > 1.dp) {
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(currentHeightDp)
-                    .align(Alignment.TopCenter),
-                shape = RoundedCornerShape(bottomStart = 32.dp, bottomEnd = 32.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                tonalElevation = 8.dp,
-                shadowElevation = 16.dp
-            ) {
+        // Inverted Modal Top Sheet using PixelMusic's Material 3 Expressive theme
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(currentHeightDp)
+                .align(Alignment.TopCenter)
+                .graphicsLayer {
+                    translationY = slideOffsetPx
+                },
+            shape = sheetShape,
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            tonalElevation = 6.dp,
+            shadowElevation = 14.dp,
+            border = BorderStroke(
+                width = 1.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f)
+            )
+        ) {
+            Box(modifier = Modifier.fillMaxSize()) {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(top = statusBarTop + 8.dp)
                 ) {
-                    // Header row (OriginOS / OxygenOS style)
+                    // Header row
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 6.dp),
+                            .padding(horizontal = 20.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Text(
-                            text = "Notifications",
-                            fontFamily = GoogleSansRounded,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 22.sp,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.weight(1f)
-                        )
-
-                        if (allFeedItems.isNotEmpty() || uiState.suggestedArtists.isNotEmpty() || transfers.any { !it.isOngoing }) {
-                            Surface(
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .clickable {
-                                        didReactToFeed = true
-                                        activityViewModel.clearAllFeedNotifications()
-                                        NotificationTransferHub.clearFinished()
-                                    }
-                            ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Notifications",
+                                fontFamily = GoogleSansRounded,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 23.sp,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            if (activeCount > 0) {
                                 Text(
-                                    text = "Clear",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                                    text = "$activeCount active",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
@@ -377,7 +387,7 @@ private fun NotificationTopSheet(
                             shape = CircleShape,
                             color = MaterialTheme.colorScheme.surfaceContainerHigh,
                             modifier = Modifier
-                                .size(36.dp)
+                                .size(38.dp)
                                 .clip(CircleShape)
                                 .clickable(enabled = !uiState.isRefreshing) {
                                     activityViewModel.refresh(initial = false, silent = false)
@@ -398,160 +408,210 @@ private fun NotificationTopSheet(
                         }
                     }
 
-                    // Stacked notification cards list
-                    LazyColumn(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth(),
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        // 1. Live Transfer Progress Notification Cards (Telegram FLAC backup, etc.)
-                        items(
-                            items = transfers,
-                            key = { "transfer_${it.id}" }
-                        ) { transfer ->
-                            TransferProgressNotificationCard(
-                                item = transfer,
-                                modifier = Modifier.animateItem(
-                                    fadeInSpec = tween(220),
-                                    placementSpec = spring(
-                                        dampingRatio = 0.84f,
-                                        stiffness = Spring.StiffnessMediumLow
-                                    )
-                                )
-                            )
-                        }
-
-                        // 2. App Update Alert Card
-                        if (uiState.hasNewerAppUpdate) {
-                            val available = uiState.updateState as? UpdateState.Available
-                            if (available != null) {
-                                item(key = "top_sheet_update") {
-                                    TopSheetAlertCard(
-                                        title = "PixelMusic ${available.versionName} available",
-                                        subtitle = available.changelog?.lines()?.firstOrNull { it.isNotBlank() }
-                                            ?: "Tap to view release notes and update",
-                                        actionLabel = "Update",
-                                        isWarning = false,
-                                        onClick = {
-                                            didReactToFeed = true
-                                            closeSheet()
-                                            InAppUpdater.requestOpenUpdateSheet()
-                                        }
-                                    )
-                                }
-                            }
-                        }
-
-                        // 3. Muzo Quota Alert Card
-                        val quota = uiState.muzoQuota
-                        if (quota != null && quota.remainingToday <= 5) {
-                            item(key = "top_sheet_quota") {
-                                TopSheetAlertCard(
-                                    title = if (quota.remainingToday <= 0) "Muzo Data quota reached" else "Muzo Data quota low",
-                                    subtitle = "${quota.remainingToday} of ${quota.dailyLimit} requests remaining",
-                                    actionLabel = "Sources",
-                                    isWarning = quota.remainingToday <= 0,
-                                    onClick = {
-                                        didReactToFeed = true
-                                        closeSheet()
-                                        navController.navigateSafely(
-                                            Screen.SettingsCategory.createRoute(SettingsCategory.LIBRARY.id)
+                    // Scrollable OriginOS / OxygenOS Stacked Notification List
+                    if (activeCount == 0) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.padding(horizontal = 32.dp)
+                            ) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    modifier = Modifier.size(56.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Notifications,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(26.dp)
                                         )
                                     }
+                                }
+                                Text(
+                                    text = "No notifications",
+                                    fontFamily = GoogleSansRounded,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 17.sp,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "Active transfers, new releases, and alerts will appear here.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
-
-                        // 4. Stacked Notification Deck for New Releases & Recommendations
-                        if (allFeedItems.isNotEmpty()) {
-                            item(key = "stacked_feed_deck") {
-                                StackedNotificationDeck(
-                                    items = allFeedItems,
-                                    expanded = stackExpanded,
-                                    onToggleExpand = {
-                                        stackExpanded = !stackExpanded
-                                        if (stackExpanded && !isExpanded) {
-                                            isExpanded = true
-                                            scope.launch {
-                                                sheetHeightPx.animateTo(
-                                                    fullHeightPx,
-                                                    spring(dampingRatio = 0.84f, stiffness = Spring.StiffnessMediumLow)
-                                                )
-                                            }
-                                        }
-                                    },
-                                    onItemClick = handleItemClick,
-                                    onDismissItem = { item ->
-                                        didReactToFeed = true
-                                        activityViewModel.deleteNotification(item)
-                                    }
-                                )
-                            }
-                        }
-
-                        // 5. Suggested Artists Card (compact)
-                        if (uiState.suggestedArtists.isNotEmpty()) {
-                            item(key = "suggested_artists_stack") {
-                                SuggestedArtistsNotificationCard(
-                                    artists = uiState.suggestedArtists.take(4),
-                                    subscribingIds = uiState.subscribingArtistIds,
-                                    onArtistClick = { artist ->
-                                        didReactToFeed = true
-                                        closeSheet()
-                                        navController.navigateSafely(Screen.ArtistDetail.createRoute(artist.id))
-                                    },
-                                    onSubscribeClick = { artist ->
-                                        didReactToFeed = true
-                                        activityViewModel.toggleSubscribeArtist(artist)
-                                    }
-                                )
-                            }
-                        }
-
-                        // Empty state
-                        val nothingVisible = transfers.isEmpty() &&
-                            allFeedItems.isEmpty() &&
-                            uiState.suggestedArtists.isEmpty() &&
-                            !uiState.hasNewerAppUpdate &&
-                            (quota == null || quota.remainingToday > 5)
-
-                        if (nothingVisible) {
-                            item(key = "top_sheet_empty") {
-                                Column(
+                    } else {
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth(),
+                            contentPadding = PaddingValues(
+                                start = 16.dp,
+                                end = 16.dp,
+                                top = 6.dp,
+                                bottom = 92.dp
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            // 1. Live Transfer Progress Cards (Telegram FLAC backup, etc.)
+                            items(
+                                items = transfers,
+                                key = { "transfer_${it.id}" }
+                            ) { transfer ->
+                                val itemKey = "transfer_${transfer.id}"
+                                Box(
                                     modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 36.dp, horizontal = 24.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                        .animateItem(
+                                            fadeInSpec = tween(250),
+                                            fadeOutSpec = tween(200),
+                                            placementSpec = spring(
+                                                dampingRatio = Spring.DampingRatioLowBouncy,
+                                                stiffness = Spring.StiffnessMediumLow
+                                            )
+                                        )
+                                        .stackScrollEffect(
+                                            listState = listState,
+                                            itemKey = itemKey,
+                                            stackZoneHeightPx = stackZonePx
+                                        )
                                 ) {
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                        modifier = Modifier.size(54.dp)
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Notifications,
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.primary,
-                                                modifier = Modifier.size(26.dp)
+                                    TransferProgressNotificationCard(item = transfer)
+                                }
+                            }
+
+                            // 2. App Update Alert Card
+                            if (uiState.hasNewerAppUpdate) {
+                                val available = uiState.updateState as? UpdateState.Available
+                                if (available != null) {
+                                    item(key = "top_sheet_update") {
+                                        Box(
+                                            modifier = Modifier
+                                                .animateItem(fadeInSpec = tween(240))
+                                                .stackScrollEffect(
+                                                    listState = listState,
+                                                    itemKey = "top_sheet_update",
+                                                    stackZoneHeightPx = stackZonePx
+                                                )
+                                        ) {
+                                            TopSheetAlertCard(
+                                                title = "PixelMusic ${available.versionName} available",
+                                                subtitle = available.changelog?.lines()?.firstOrNull { it.isNotBlank() }
+                                                    ?: "Tap to view release notes and update",
+                                                actionLabel = "Update",
+                                                isWarning = false,
+                                                onClick = {
+                                                    closeSheet()
+                                                    InAppUpdater.requestOpenUpdateSheet()
+                                                }
                                             )
                                         }
                                     }
-                                    Text(
-                                        text = "All caught up",
-                                        fontFamily = GoogleSansRounded,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 17.sp,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Text(
-                                        text = "Active uploads, new releases, and alerts will appear here.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
+                                }
+                            }
+
+                            // 3. Muzo Quota Alert Card
+                            if (showQuotaCard && quota != null) {
+                                item(key = "top_sheet_quota") {
+                                    Box(
+                                        modifier = Modifier
+                                            .animateItem(fadeInSpec = tween(240))
+                                            .stackScrollEffect(
+                                                listState = listState,
+                                                itemKey = "top_sheet_quota",
+                                                stackZoneHeightPx = stackZonePx
+                                            )
+                                    ) {
+                                        TopSheetAlertCard(
+                                            title = if (quota.remainingToday <= 0) "Muzo Data quota reached" else "Muzo Data quota low",
+                                            subtitle = "${quota.remainingToday} of ${quota.dailyLimit} requests remaining",
+                                            actionLabel = "Sources",
+                                            isWarning = quota.remainingToday <= 0,
+                                            onClick = {
+                                                closeSheet()
+                                                navController.navigateSafely(
+                                                    Screen.SettingsCategory.createRoute(SettingsCategory.LIBRARY.id)
+                                                )
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+
+                            // 4. Stacked Notification Cards with OriginOS/OxygenOS Bottom Stack + Swipe-to-Dismiss + Expand
+                            itemsIndexed(
+                                items = allFeedItems,
+                                key = { _, item -> item.id }
+                            ) { _, item ->
+                                val isCardExpanded = expandedIds[item.id] == true
+                                val isCascadingOut = dismissingIds[item.id] == true
+
+                                val cascadeScale by animateFloatAsState(
+                                    targetValue = if (isCascadingOut) 0.78f else 1f,
+                                    animationSpec = tween(240, easing = FastOutSlowInEasing),
+                                    label = "cascadeScale_${item.id}"
+                                )
+                                val cascadeAlpha by animateFloatAsState(
+                                    targetValue = if (isCascadingOut) 0f else 1f,
+                                    animationSpec = tween(220),
+                                    label = "cascadeAlpha_${item.id}"
+                                )
+                                val cascadeTranslationX by animateFloatAsState(
+                                    targetValue = if (isCascadingOut) 320f else 0f,
+                                    animationSpec = tween(240, easing = FastOutSlowInEasing),
+                                    label = "cascadeSlide_${item.id}"
+                                )
+
+                                Box(
+                                    modifier = Modifier
+                                        .animateItem(
+                                            fadeInSpec = tween(250),
+                                            fadeOutSpec = tween(200),
+                                            placementSpec = spring(
+                                                dampingRatio = Spring.DampingRatioLowBouncy,
+                                                stiffness = Spring.StiffnessMediumLow
+                                            )
+                                        )
+                                        .stackScrollEffect(
+                                            listState = listState,
+                                            itemKey = item.id,
+                                            stackZoneHeightPx = stackZonePx
+                                        )
+                                        .graphicsLayer {
+                                            scaleX = cascadeScale
+                                            scaleY = cascadeScale
+                                            alpha *= cascadeAlpha
+                                            translationX = cascadeTranslationX
+                                        }
+                                ) {
+                                    SwipeDismissNotificationWrapper(
+                                        onDismiss = {
+                                            expandedIds.remove(item.id)
+                                            activityViewModel.dismissFeedNotificationLocally(item)
+                                        }
+                                    ) {
+                                        StackedFeedNotificationCard(
+                                            item = item,
+                                            isExpanded = isCardExpanded,
+                                            onToggleExpand = {
+                                                expandedIds[item.id] = !isCardExpanded
+                                            },
+                                            onOpenClick = { handleItemClick(item) },
+                                            onDismissClick = {
+                                                expandedIds.remove(item.id)
+                                                activityViewModel.dismissFeedNotificationLocally(item)
+                                            }
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -570,56 +630,79 @@ private fun NotificationTopSheet(
                                     onVerticalDrag = { change, dragAmount ->
                                         change.consume()
                                         velocityTracker.addPosition(change.uptimeMillis, change.position)
-                                        val next = (sheetHeightPx.value + dragAmount)
-                                            .coerceIn(0f, fullHeightPx * 1.04f)
                                         scope.launch {
-                                            sheetHeightPx.snapTo(next)
+                                            if (dragAmount < 0f && sheetHeightPx.value <= halfHeightPx + 4f) {
+                                                // Dragging up from half-sheet smoothly glides sheet upward
+                                                val nextProgress = (openProgress.value + (dragAmount / halfHeightPx))
+                                                    .coerceIn(0f, 1f)
+                                                openProgress.snapTo(nextProgress)
+                                            } else {
+                                                if (openProgress.value < 1f) {
+                                                    val nextProgress = (openProgress.value + (dragAmount / halfHeightPx))
+                                                        .coerceIn(0f, 1f)
+                                                    openProgress.snapTo(nextProgress)
+                                                } else {
+                                                    val nextH = (sheetHeightPx.value + dragAmount)
+                                                        .coerceIn(halfHeightPx, fullHeightPx * 1.03f)
+                                                    sheetHeightPx.snapTo(nextH)
+                                                }
+                                            }
                                         }
                                     },
                                     onDragEnd = {
                                         val velocityY = velocityTracker.calculateVelocity().y
-                                        val current = sheetHeightPx.value
                                         when {
-                                            velocityY < -750f || current < halfHeightPx * 0.62f -> {
+                                            velocityY < -650f || openProgress.value < 0.72f -> {
                                                 closeSheet()
                                             }
-                                            velocityY > 650f || current > (halfHeightPx + fullHeightPx) * 0.5f -> {
+                                            velocityY > 600f || sheetHeightPx.value > (halfHeightPx + fullHeightPx) * 0.5f -> {
                                                 isExpanded = true
                                                 scope.launch {
-                                                    sheetHeightPx.animateTo(
-                                                        fullHeightPx,
-                                                        spring(
-                                                            dampingRatio = 0.84f,
-                                                            stiffness = Spring.StiffnessMediumLow
+                                                    launch {
+                                                        openProgress.animateTo(
+                                                            1f,
+                                                            tween(320, easing = TopSheetSlowGlideEasing)
                                                         )
-                                                    )
+                                                    }
+                                                    launch {
+                                                        sheetHeightPx.animateTo(
+                                                            fullHeightPx,
+                                                            spring(dampingRatio = 0.88f, stiffness = 260f)
+                                                        )
+                                                    }
                                                 }
                                             }
                                             else -> {
                                                 isExpanded = false
                                                 scope.launch {
-                                                    sheetHeightPx.animateTo(
-                                                        halfHeightPx,
-                                                        spring(
-                                                            dampingRatio = 0.84f,
-                                                            stiffness = Spring.StiffnessMediumLow
+                                                    launch {
+                                                        openProgress.animateTo(
+                                                            1f,
+                                                            tween(320, easing = TopSheetSlowGlideEasing)
                                                         )
-                                                    )
+                                                    }
+                                                    launch {
+                                                        sheetHeightPx.animateTo(
+                                                            halfHeightPx,
+                                                            spring(dampingRatio = 0.88f, stiffness = 260f)
+                                                        )
+                                                    }
                                                 }
                                             }
                                         }
                                     },
                                     onDragCancel = {
                                         scope.launch {
+                                            openProgress.animateTo(1f, tween(320, easing = TopSheetSlowGlideEasing))
                                             sheetHeightPx.animateTo(
                                                 if (isExpanded) fullHeightPx else halfHeightPx,
-                                                spring(dampingRatio = 0.84f, stiffness = Spring.StiffnessMediumLow)
+                                                spring(dampingRatio = 0.88f, stiffness = 260f)
                                             )
                                         }
                                     }
                                 )
                             }
-                            .padding(top = 8.dp, bottom = 14.dp),
+                            .padding(top = 6.dp, bottom = 14.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Box(
@@ -628,6 +711,271 @@ private fun NotificationTopSheet(
                                 .height(4.5.dp)
                                 .clip(CircleShape)
                                 .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.36f))
+                        )
+                    }
+                }
+
+                // Floating "Clear all" Pill (OriginOS / OxygenOS Style, PixelMusic M3E colors)
+                AnimatedVisibility(
+                    visible = allFeedItems.isNotEmpty() || transfers.any { !it.isOngoing },
+                    enter = scaleIn(spring(dampingRatio = 0.72f)) + fadeIn(),
+                    exit = scaleOut() + fadeOut(),
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 32.dp)
+                ) {
+                    Surface(
+                        onClick = { triggerCascadingClearAll() },
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                        tonalElevation = 6.dp,
+                        shadowElevation = 8.dp
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Delete,
+                                contentDescription = "Clear all",
+                                modifier = Modifier.size(17.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Clear all",
+                                fontFamily = GoogleSansRounded,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 13.sp
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Zero-recomposition OriginOS / OxygenOS bottom stack collapse effect.
+ * Cards entering the bottom `stackZoneHeightPx` compress upward, scale down, and fade smoothly.
+ */
+private fun Modifier.stackScrollEffect(
+    listState: LazyListState,
+    itemKey: Any,
+    stackZoneHeightPx: Float
+): Modifier = this.graphicsLayer {
+    val layoutInfo = listState.layoutInfo
+    val itemInfo = layoutInfo.visibleItemsInfo.find { it.key == itemKey } ?: return@graphicsLayer
+    val viewportBottom = layoutInfo.viewportEndOffset.toFloat()
+    val stackStartY = viewportBottom - stackZoneHeightPx
+    val itemTop = itemInfo.offset.toFloat()
+    val itemHeight = itemInfo.size.toFloat()
+
+    if (itemTop > stackStartY && stackZoneHeightPx > 0f) {
+        val progress = ((itemTop - stackStartY) / stackZoneHeightPx).coerceIn(0f, 1f)
+        val targetScale = 1f - (0.14f * progress)
+        scaleX = targetScale
+        scaleY = targetScale
+        transformOrigin = TransformOrigin(0.5f, 0f)
+        translationY = -(itemHeight * 0.62f * progress)
+        alpha = (1f - (progress * 0.72f)).coerceIn(0f, 1f)
+    }
+
+    if (itemTop < 0f && itemHeight > 0f) {
+        val topProgress = (-itemTop / itemHeight).coerceIn(0f, 1f)
+        val topScale = 1f - (0.06f * topProgress)
+        scaleX = topScale
+        scaleY = topScale
+        alpha = (1f - (0.45f * topProgress)).coerceIn(0f, 1f)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SwipeDismissNotificationWrapper(
+    onDismiss: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    val dismissState = rememberSwipeToDismissBoxState(
+        confirmValueChange = { value ->
+            if (value == SwipeToDismissBoxValue.StartToEnd ||
+                value == SwipeToDismissBoxValue.EndToStart
+            ) {
+                onDismiss()
+                true
+            } else {
+                false
+            }
+        },
+        positionalThreshold = { totalDistance -> totalDistance * 0.38f }
+    )
+    SwipeToDismissBox(
+        state = dismissState,
+        backgroundContent = {
+            val progress = dismissState.progress
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 20.dp),
+                contentAlignment = if (dismissState.dismissDirection == SwipeToDismissBoxValue.StartToEnd) {
+                    Alignment.CenterStart
+                } else {
+                    Alignment.CenterEnd
+                }
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = "Dismiss",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(
+                        alpha = (progress * 0.85f).coerceIn(0f, 0.85f)
+                    )
+                )
+            }
+        }
+    ) {
+        content()
+    }
+}
+
+@Composable
+private fun StackedFeedNotificationCard(
+    item: ActivityFeedItem,
+    isExpanded: Boolean,
+    onToggleExpand: () -> Unit,
+    onOpenClick: () -> Unit,
+    onDismissClick: () -> Unit
+) {
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (isExpanded) 180f else 0f,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "notif_chevron_${item.id}"
+    )
+    val cardShape = remember { AbsoluteSmoothCornerShape(24.dp, 60) }
+
+    Surface(
+        shape = cardShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        tonalElevation = 2.dp,
+        shadowElevation = 2.dp,
+        border = BorderStroke(
+            width = 1.dp,
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f)
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(cardShape)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = ripple(color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
+                onClick = onToggleExpand
+            )
+            .animateContentSize(
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMedium
+                )
+            )
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                SmartImage(
+                    model = item.trailingThumbUrl ?: item.leadingAvatarUrl,
+                    contentDescription = item.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(AbsoluteSmoothCornerShape(14.dp, 60))
+                )
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = item.badgeText?.takeIf { it.isNotBlank() } ?: "PixelMusic",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1
+                        )
+                        if (item.timestampLabel.isNotBlank()) {
+                            Text(
+                                text = "• ${item.timestampLabel}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                                maxLines = 1
+                            )
+                        }
+                    }
+                    Text(
+                        text = item.title,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = if (isExpanded) 3 else 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (item.subtitle.isNotBlank()) {
+                        Text(
+                            text = item.subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = if (isExpanded) 4 else 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.width(4.dp))
+                Icon(
+                    imageVector = Icons.Rounded.KeyboardArrowDown,
+                    contentDescription = if (isExpanded) "Collapse" else "Expand",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .size(22.dp)
+                        .graphicsLayer { rotationZ = chevronRotation }
+                )
+            }
+
+            if (isExpanded) {
+                Spacer(modifier = Modifier.height(10.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
+                if (item.highlight.isNotBlank() && item.highlight != item.title) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = item.highlight,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(onClick = onDismissClick) {
+                        Text(
+                            text = "Dismiss",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(6.dp))
+                    FilledTonalButton(
+                        onClick = onOpenClick,
+                        shape = CircleShape,
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                        modifier = Modifier.height(34.dp)
+                    ) {
+                        Text(
+                            text = "Open",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold
                         )
                     }
                 }
@@ -699,7 +1047,7 @@ private fun TransferProgressNotificationCard(
         },
         border = BorderStroke(
             width = 1.dp,
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f)
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
         )
     ) {
         Column(
@@ -873,222 +1221,6 @@ private fun TransferProgressNotificationCard(
 }
 
 @Composable
-private fun StackedNotificationDeck(
-    items: List<ActivityFeedItem>,
-    expanded: Boolean,
-    onToggleExpand: () -> Unit,
-    onItemClick: (ActivityFeedItem) -> Unit,
-    onDismissItem: (ActivityFeedItem) -> Unit
-) {
-    val lead = items.first()
-    val extraCount = (items.size - 1).coerceAtLeast(0)
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .animateContentSize(
-                animationSpec = spring(
-                    dampingRatio = 0.82f,
-                    stiffness = Spring.StiffnessMediumLow
-                )
-            ),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        if (!expanded && extraCount > 0) {
-            // OriginOS / OxygenOS stacked card deck with layered peeking cards underneath
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { onToggleExpand() }
-            ) {
-                if (extraCount >= 2) {
-                    Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 18.dp)
-                            .padding(top = 14.dp)
-                            .height(74.dp),
-                        shape = AbsoluteSmoothCornerShape(22.dp, 60),
-                        color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.45f)
-                    ) {}
-                }
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 9.dp)
-                        .padding(top = 7.dp)
-                        .height(78.dp),
-                    shape = AbsoluteSmoothCornerShape(23.dp, 60),
-                    color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.75f)
-                ) {}
-
-                NotificationStackItemCard(
-                    item = lead,
-                    stackCountBadge = "+$extraCount more",
-                    onClick = onToggleExpand,
-                    onDismiss = null
-                )
-            }
-        } else {
-            if (extraCount > 0) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Releases & Recommendations (${items.size})",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .clickable { onToggleExpand() }
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Text(
-                                text = "Stack",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Icon(
-                                imageVector = Icons.Rounded.KeyboardArrowUp,
-                                contentDescription = "Collapse stack",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-                    }
-                }
-            }
-
-            items.forEach { item ->
-                NotificationStackItemCard(
-                    item = item,
-                    stackCountBadge = null,
-                    onClick = { onItemClick(item) },
-                    onDismiss = item.deleteToken?.let { { onDismissItem(item) } }
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun NotificationStackItemCard(
-    item: ActivityFeedItem,
-    stackCountBadge: String?,
-    onClick: () -> Unit,
-    onDismiss: (() -> Unit)?
-) {
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(AbsoluteSmoothCornerShape(24.dp, 60))
-            .clickable(onClick = onClick),
-        shape = AbsoluteSmoothCornerShape(24.dp, 60),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        border = BorderStroke(
-            width = 1.dp,
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.24f)
-        )
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            SmartImage(
-                model = item.trailingThumbUrl ?: item.leadingAvatarUrl,
-                contentDescription = item.title,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(AbsoluteSmoothCornerShape(14.dp, 60))
-            )
-
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = item.title,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (item.subtitle.isNotBlank()) {
-                    Text(
-                        text = item.subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                if (item.timestampLabel.isNotBlank()) {
-                    Text(
-                        text = item.timestampLabel,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
-                        maxLines = 1
-                    )
-                }
-            }
-
-            if (stackCountBadge != null) {
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primaryContainer
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Text(
-                            text = stackCountBadge,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                        Icon(
-                            imageVector = Icons.Rounded.KeyboardArrowDown,
-                            contentDescription = "Expand stack",
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.size(15.dp)
-                        )
-                    }
-                }
-            } else if (onDismiss != null) {
-                IconButton(
-                    onClick = onDismiss,
-                    modifier = Modifier.size(30.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = "Dismiss",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
 private fun TopSheetAlertCard(
     title: String,
     subtitle: String,
@@ -1096,12 +1228,13 @@ private fun TopSheetAlertCard(
     isWarning: Boolean,
     onClick: () -> Unit
 ) {
+    val shape = remember { AbsoluteSmoothCornerShape(24.dp, 60) }
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(AbsoluteSmoothCornerShape(24.dp, 60))
+            .clip(shape)
             .clickable(onClick = onClick),
-        shape = AbsoluteSmoothCornerShape(24.dp, 60),
+        shape = shape,
         color = if (isWarning) {
             MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f)
         } else {
@@ -1139,95 +1272,6 @@ private fun TopSheetAlertCard(
                 modifier = Modifier.height(34.dp)
             ) {
                 Text(actionLabel, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-            }
-        }
-    }
-}
-
-@Composable
-private fun SuggestedArtistsNotificationCard(
-    artists: List<SuggestedArtistItem>,
-    subscribingIds: Set<String>,
-    onArtistClick: (SuggestedArtistItem) -> Unit,
-    onSubscribeClick: (SuggestedArtistItem) -> Unit
-) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = AbsoluteSmoothCornerShape(24.dp, 60),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        border = BorderStroke(
-            width = 1.dp,
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.24f)
-        )
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Text(
-                text = "Suggested artists",
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.primary
-            )
-            artists.forEach { artist ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(AbsoluteSmoothCornerShape(14.dp, 60))
-                        .clickable { onArtistClick(artist) },
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    SmartImage(
-                        model = artist.thumbnailUrl,
-                        contentDescription = artist.name,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                    )
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = artist.name,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        if (artist.subtitle.isNotBlank()) {
-                            Text(
-                                text = artist.subtitle,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                    FilledTonalButton(
-                        onClick = { onSubscribeClick(artist) },
-                        enabled = artist.id !in subscribingIds,
-                        shape = CircleShape,
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                        colors = ButtonDefaults.filledTonalButtonColors(
-                            containerColor = if (artist.isSubscribed) {
-                                MaterialTheme.colorScheme.surfaceContainerHighest
-                            } else {
-                                MaterialTheme.colorScheme.primaryContainer
-                            }
-                        ),
-                        modifier = Modifier.height(32.dp)
-                    ) {
-                        Text(
-                            text = if (artist.isSubscribed) "Subscribed" else "Subscribe",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                }
             }
         }
     }
