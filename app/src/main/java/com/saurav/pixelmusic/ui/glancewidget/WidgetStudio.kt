@@ -5,11 +5,25 @@ import android.graphics.Path
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.state.updateAppWidgetState
 import com.saurav.pixelmusic.data.model.WidgetStudioConfig
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import kotlin.math.cos
 import kotlin.math.sin
 
+@Serializable
+data class WidgetPreset(
+    val id: String,
+    val name: String,
+    val config: WidgetStudioConfig
+)
+
 object WidgetStudioStore {
     private const val PREFS = "widget_studio"
+    private const val KEY_PRESETS = "saved_presets_v1"
+    private const val KEY_PRESETS_SEEDED = "saved_presets_seeded_v1"
+
+    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     fun widgetIds(context: Context): List<Int> = android.appwidget.AppWidgetManager.getInstance(context)
         .getAppWidgetIds(android.content.ComponentName(context, ExpressiveWidgetReceiver::class.java)).toList()
@@ -17,6 +31,21 @@ object WidgetStudioStore {
     fun anyLyrics(context: Context): Boolean {
         val ids = widgetIds(context)
         return if (ids.isEmpty()) load(context).showLyrics else ids.any { load(context, it).showLyrics }
+    }
+
+    /** Custom display name for a placed home widget (falls back to "Widget N"). */
+    fun getWidgetName(context: Context, id: Int, fallbackIndex: Int = 0): String {
+        val saved = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString("name_$id", null)
+            ?.trim()
+        return if (!saved.isNullOrEmpty()) saved else "Widget ${fallbackIndex + 1}"
+    }
+
+    fun setWidgetName(context: Context, id: Int, name: String) {
+        val cleaned = name.trim()
+        val editor = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+        if (cleaned.isEmpty()) editor.remove("name_$id") else editor.putString("name_$id", cleaned)
+        editor.apply()
     }
 
     /** id == null is the draft for new widgets. Each placed widget keeps its own copy. */
@@ -73,7 +102,69 @@ object WidgetStudioStore {
             .remove("base$s")
             .remove("lyrics$s")
             .remove("transparent$s")
+            .remove("name$s")
             .apply()
+    }
+
+    /** Saved named presets inside Widget Studio. Seeds 3 starter presets on first use. */
+    fun loadPresets(context: Context): List<WidgetPreset> {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (!prefs.getBoolean(KEY_PRESETS_SEEDED, false)) {
+            val starters = listOf(
+                WidgetPreset(
+                    id = "starter_expressive",
+                    name = "Expressive Cookie",
+                    config = WidgetStudioConfig(layout = "HERO", shape = "COOKIE", palette = "ALBUM", showLyrics = true)
+                ),
+                WidgetPreset(
+                    id = "starter_amoled_dial",
+                    name = "AMOLED Dial",
+                    config = WidgetStudioConfig(layout = "DIAL", shape = "CIRCLE", palette = "BLACK", showLyrics = false)
+                ),
+                WidgetPreset(
+                    id = "starter_lyrics_stage",
+                    name = "Lyrics Stage",
+                    config = WidgetStudioConfig(layout = "LYRICS", shape = "SQUIRCLE", palette = "VIOLET", showLyrics = true)
+                )
+            )
+            savePresetsList(context, starters)
+            prefs.edit().putBoolean(KEY_PRESETS_SEEDED, true).apply()
+            return starters
+        }
+        val raw = prefs.getString(KEY_PRESETS, null) ?: return emptyList()
+        return runCatching { json.decodeFromString<List<WidgetPreset>>(raw) }.getOrDefault(emptyList())
+    }
+
+    private fun savePresetsList(context: Context, presets: List<WidgetPreset>) {
+        val raw = json.encodeToString(presets)
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(KEY_PRESETS, raw)
+            .apply()
+    }
+
+    fun savePreset(context: Context, name: String, config: WidgetStudioConfig): WidgetPreset {
+        val cleaned = name.trim().ifEmpty { "My Preset" }
+        val current = loadPresets(context).toMutableList()
+        val preset = WidgetPreset(
+            id = "preset_${System.currentTimeMillis()}",
+            name = cleaned,
+            config = config
+        )
+        current.add(0, preset)
+        savePresetsList(context, current)
+        return preset
+    }
+
+    fun renamePreset(context: Context, presetId: String, newName: String) {
+        val cleaned = newName.trim()
+        if (cleaned.isEmpty()) return
+        val updated = loadPresets(context).map { if (it.id == presetId) it.copy(name = cleaned) else it }
+        savePresetsList(context, updated)
+    }
+
+    fun deletePreset(context: Context, presetId: String) {
+        val updated = loadPresets(context).filterNot { it.id == presetId }
+        savePresetsList(context, updated)
     }
 
     /** Pushes the saved choices to every placed widget. */
