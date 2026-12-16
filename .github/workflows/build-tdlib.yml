@@ -63,7 +63,7 @@ jobs:
           TD_COMMIT="$(tr -d '\r\n' < version.txt)"
           TD_SHORT="${TD_COMMIT:0:8}"
           echo "TD_COMMIT=$TD_COMMIT" >> "$GITHUB_ENV"
-          echo "TD_VERSION=1.8-${TD_SHORT}" >> "$GITHUB_ENV"
+          echo "TD_VERSION=1.8-${TD_SHORT}-r2" >> "$GITHUB_ENV"
           echo "Fetched official TGX-Android/tdlib commit ${TD_COMMIT}"
 
       - name: Copy Java JNI bindings & package per-ABI bundles
@@ -103,21 +103,43 @@ jobs:
           td_commit = os.environ["TD_COMMIT"]
           built_at = os.environ["BUILT_AT"]
 
+          ndk_root = (
+              os.environ.get("ANDROID_NDK_LATEST_HOME")
+              or os.environ.get("ANDROID_NDK_HOME")
+              or os.environ.get("ANDROID_NDK_ROOT")
+              or ""
+          )
+          if not ndk_root or not pathlib.Path(ndk_root).is_dir():
+              ndk_candidates = sorted(pathlib.Path("/usr/local/lib/android/sdk/ndk").glob("*"))
+              if not ndk_candidates:
+                  raise RuntimeError("Android NDK not found on runner to bundle libc++_shared.so")
+              ndk_root = str(ndk_candidates[-1])
+
+          abi_triples = {
+              "arm64-v8a": "aarch64-linux-android",
+              "armeabi-v7a": "arm-linux-androideabi",
+              "x86_64": "x86_64-linux-android",
+              "x86": "i686-linux-android",
+          }
+
           manifest = {
               "version": td_version,
               "td_commit": td_commit,
               "built_at": built_at,
               "format": "tar.gz",
-              "load_order": ["libcryptox.so", "libsslx.so", "libtdjni.so"],
+              "load_order": ["libc++_shared.so", "libcryptox.so", "libsslx.so", "libtdjni.so"],
               "abis": {},
           }
 
           for abi in abis:
+              triple = abi_triples[abi]
+              cxx_so = pathlib.Path(ndk_root) / "toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib" / triple / "libc++_shared.so"
               crypto_so = tgx / "openssl" / ndk_dir / api_dir / abi / "lib" / "libcryptox.so"
               ssl_so = tgx / "openssl" / ndk_dir / api_dir / abi / "lib" / "libsslx.so"
               tdjni_so = tgx / "src" / "main" / "libs" / ndk_dir / api_dir / abi / "libtdjni.so"
 
               lib_files = [
+                  ("libc++_shared.so", cxx_so),
                   ("libcryptox.so", crypto_so),
                   ("libsslx.so", ssl_so),
                   ("libtdjni.so", tdjni_so),
