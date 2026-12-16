@@ -4,8 +4,12 @@ import android.net.Uri
 import android.util.LruCache
 import com.saurav.pixelmusic.edition.AddonStreamQualityInfo
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.drinkless.tdlib.TdApi
 import timber.log.Timber
 import java.util.Locale
@@ -221,35 +225,43 @@ class TelegramMusicResolver @Inject constructor(
         }.distinct()
 
         var bestCandidate: ScoredCandidate? = null
+        var searchCompletedNormally = false
 
-        for (query in queries) {
-            if (clientManager.isFloodLimited()) break
-            val candidates = mutableListOf<TdApi.Message>()
-
-            for (chatId in selectedChats.take(10)) {
+        withTimeoutOrNull(LIVE_SEARCH_BUDGET_MS) {
+            for (query in queries) {
                 if (clientManager.isFloodLimited()) break
-                candidates += searchInChat(chatId, query, TdApi.SearchMessagesFilterAudio())
-                candidates += searchInChat(chatId, query, TdApi.SearchMessagesFilterDocument())
-            }
-
-            if (prefsStore.globalSearchEnabled.value && !clientManager.isFloodLimited()) {
-                candidates += searchGlobal(query, TdApi.SearchMessagesFilterAudio())
-                candidates += searchGlobal(query, TdApi.SearchMessagesFilterDocument())
-            }
-
-            for (msg in candidates) {
-                val scored = scoreMessage(msg, title, artist, durationSec) ?: continue
-                if (bestCandidate == null || scored.score > bestCandidate.score) {
-                    bestCandidate = scored
+                val candidates = coroutineScope {
+                    val jobs = buildList {
+                        for (chatId in selectedChats.take(10)) {
+                            add(async { searchInChat(chatId, query, TdApi.SearchMessagesFilterAudio()) })
+                            add(async { searchInChat(chatId, query, TdApi.SearchMessagesFilterDocument()) })
+                        }
+                        if (prefsStore.globalSearchEnabled.value && !clientManager.isFloodLimited()) {
+                            add(async { searchGlobal(query, TdApi.SearchMessagesFilterAudio()) })
+                            add(async { searchGlobal(query, TdApi.SearchMessagesFilterDocument()) })
+                        }
+                    }
+                    jobs.awaitAll().flatten()
                 }
-            }
 
-            if (bestCandidate != null && bestCandidate.score >= 85) break
+                for (msg in candidates) {
+                    val scored = scoreMessage(msg, title, artist, durationSec) ?: continue
+                    if (bestCandidate == null || scored.score > bestCandidate.score) {
+                        bestCandidate = scored
+                    }
+                }
+
+                if (bestCandidate != null && bestCandidate.score >= 85) break
+            }
+            searchCompletedNormally = true
         }
 
         val winner = bestCandidate
         if (winner == null || winner.score < 35) {
-            prefsStore.markMissed(youtubeId)
+            // Only cache a 12h miss when search actually finished (not on cold-start timeout)
+            if (searchCompletedNormally) {
+                prefsStore.markMissed(youtubeId)
+            }
             return@withContext null
         }
 
@@ -333,7 +345,7 @@ class TelegramMusicResolver @Inject constructor(
 
     private suspend fun refreshMessageFile(chatId: Long, messageId: Long): Pair<Int, Long>? {
         val msg = runCatching {
-            clientManager.send(TdApi.GetMessage(chatId, messageId), timeoutMs = 8_000L) as? TdApi.Message
+            clientManager.send(TdApi.GetMessage(chatId, messageId), timeoutMs = 2_500L) as? TdApi.Message
         }.getOrNull() ?: return null
         val file = when (val c = msg.content) {
             is TdApi.MessageAudio -> c.audio.audio
@@ -352,7 +364,7 @@ class TelegramMusicResolver @Inject constructor(
         return runCatching {
             val res = clientManager.send(
                 TdApi.SearchChatMessages(chatId, null, query, null, 0L, 0, 12, filter),
-                timeoutMs = 8_000L
+                timeoutMs = 3_000L
             )
             (res as? TdApi.FoundChatMessages)?.messages?.toList().orEmpty()
         }.onFailure {
@@ -367,7 +379,7 @@ class TelegramMusicResolver @Inject constructor(
         return runCatching {
             val res = clientManager.send(
                 TdApi.SearchMessages(null, query, "", 15, filter, null, 0, 0),
-                timeoutMs = 8_000L
+                timeoutMs = 3_000L
             )
             (res as? TdApi.FoundMessages)?.messages?.toList().orEmpty()
         }.onFailure {
@@ -557,5 +569,6 @@ class TelegramMusicResolver @Inject constructor(
 
     companion object {
         private const val TAG = "TelegramMusicResolver"
+        private const val LIVE_SEARCH_BUDGET_MS = 4_500L
     }
 }
