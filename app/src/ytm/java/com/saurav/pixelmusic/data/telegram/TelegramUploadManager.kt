@@ -141,6 +141,9 @@ class TelegramUploadManager @Inject constructor(
 
     private val inFlightUploadIds = ConcurrentHashMap.newKeySet<String>()
 
+    @Volatile
+    private var cachedCommunityBotChatId: Long = 0L
+
     init {
         FlacTransferNotificationManager.ensureInitialized(context)
     }
@@ -399,7 +402,16 @@ class TelegramUploadManager @Inject constructor(
             return@withContext
         }
 
-        val targetChatId = resolveTargetChatId()
+        val personalChatId = resolveTargetChatId()
+        val useCommunityBot = shouldUseCommunityBot(personalChatId)
+        val botChatId = if (useCommunityBot) resolveCommunityBotChatId() else 0L
+        val targetChatId = if (useCommunityBot && botChatId != 0L) botChatId else personalChatId
+        val shouldMirrorToPersonal = useCommunityBot &&
+            botChatId != 0L &&
+            personalChatId != 0L &&
+            personalChatId != botChatId &&
+            personalChatId != TelegramPreferencesStore.COMMUNITY_LOSSLESS_CHANNEL_ID
+
         if (targetChatId == 0L) {
             val msg = "No Telegram upload chat selected"
             _uiState.value = TelegramUploadUiState.Error(candidate, msg)
@@ -647,16 +659,60 @@ class TelegramUploadManager @Inject constructor(
                 uploadStallWatchdogJob?.cancel()
             }
 
-            // Step 3: Index & cache immediately so replays stream from Telegram with 0 search calls
+            // Step 2.5: Zero-byte server-side mirror to user's personal chat / Saved Messages
             val uploadedAudio = (finalMessage.content as? TdApi.MessageAudio)?.audio
             val uploadedFile = uploadedAudio?.audio
-            if (uploadedFile != null && uploadedFile.id > 0) {
-                val finalSize = uploadedFile.size.takeIf { it > 0L } ?: tempFile.length()
+            var indexMessage = finalMessage
+            var indexFile = uploadedFile
+
+            if (shouldMirrorToPersonal) {
+                val remoteId = uploadedFile?.remote?.id?.takeIf { it.isNotBlank() }
+                if (remoteId != null) {
+                    runCatching {
+                        val mirrorAudio = TdApi.InputAudio(
+                            TdApi.InputFileRemote(remoteId),
+                            null,
+                            candidate.durationSec,
+                            candidate.title.take(64),
+                            candidate.artist.take(64)
+                        )
+                        val mirrorContent = TdApi.InputMessageAudio(
+                            mirrorAudio,
+                            TdApi.FormattedText(captionText, emptyArray())
+                        )
+                        val pendingMirror = clientManager.send(
+                            TdApi.SendMessage(personalChatId, null, null, null, null, mirrorContent),
+                            timeoutMs = 15_000L
+                        ) as? TdApi.Message
+                        if (pendingMirror != null) {
+                            val mirrorResult = withTimeout(20_000L) {
+                                clientManager.messageSendEvents.first { ev ->
+                                    when (ev) {
+                                        is TelegramMessageSendEvent.Succeeded -> ev.oldMessageId == pendingMirror.id
+                                        is TelegramMessageSendEvent.Failed -> ev.oldMessageId == pendingMirror.id
+                                    }
+                                }
+                            }
+                            if (mirrorResult is TelegramMessageSendEvent.Succeeded) {
+                                indexMessage = mirrorResult.message
+                                indexFile = (mirrorResult.message.content as? TdApi.MessageAudio)?.audio?.audio
+                                    ?: uploadedFile
+                            }
+                        }
+                    }.onFailure { err ->
+                        Timber.tag(TAG).w(err, "Personal 0-byte mirror failed for %s (community upload succeeded)", candidate.title)
+                    }
+                }
+            }
+
+            // Step 3: Index & cache immediately so replays stream from Telegram with 0 search calls
+            if (indexFile != null && indexFile.id > 0) {
+                val finalSize = indexFile.size.takeIf { it > 0L } ?: tempFile.length()
                 prefsStore.addIndexedTrack(
                     TelegramIndexedTrack(
-                        chatId = finalMessage.chatId,
-                        messageId = finalMessage.id,
-                        fileId = uploadedFile.id,
+                        chatId = indexMessage.chatId,
+                        messageId = indexMessage.id,
+                        fileId = indexFile.id,
                         fileSize = finalSize,
                         title = candidate.title,
                         performer = candidate.artist,
@@ -670,9 +726,9 @@ class TelegramUploadManager @Inject constructor(
                 prefsStore.putCachedMatch(
                     candidate.youtubeId,
                     TelegramCachedMatch(
-                        chatId = finalMessage.chatId,
-                        messageId = finalMessage.id,
-                        fileId = uploadedFile.id,
+                        chatId = indexMessage.chatId,
+                        messageId = indexMessage.id,
+                        fileId = indexFile.id,
                         fileSize = finalSize,
                         mimeType = candidate.mimeType,
                         formatLabel = candidate.formatLabel,
@@ -682,10 +738,10 @@ class TelegramUploadManager @Inject constructor(
                         cachedAtMs = System.currentTimeMillis()
                     )
                 )
-                // Ensure the upload target chat is included in selected search chats if user selected specific chats.
+                // Ensure the indexed personal chat is included in selected search chats if user selected specific chats.
                 val selected = prefsStore.selectedChatIds.value
-                if (selected.isNotEmpty() && finalMessage.chatId !in selected) {
-                    prefsStore.setSelectedChatIds(selected + finalMessage.chatId)
+                if (selected.isNotEmpty() && indexMessage.chatId !in selected && indexMessage.chatId != botChatId) {
+                    prefsStore.setSelectedChatIds(selected + indexMessage.chatId)
                 }
             }
 
@@ -947,7 +1003,8 @@ class TelegramUploadManager @Inject constructor(
     }
 
     private fun probeContentLength(candidate: TelegramBackupCandidate): Long? {
-        return runCatching {
+        // 1) Try lightweight HEAD first
+        val fromHead = runCatching {
             val reqBuilder = Request.Builder()
                 .url(candidate.downloadUrl)
                 .head()
@@ -955,6 +1012,22 @@ class TelegramUploadManager @Inject constructor(
             httpClient.newCall(reqBuilder.build()).execute().use { resp ->
                 if (!resp.isSuccessful) return@use null
                 resp.header("Content-Length")?.toLongOrNull()?.takeIf { it > 0L }
+            }
+        }.getOrNull()
+        if (fromHead != null && fromHead > 0L) return fromHead
+
+        // 2) Fallback: 1-byte Range GET (works on signed streaming CDNs that reject HEAD)
+        return runCatching {
+            val reqBuilder = Request.Builder()
+                .url(candidate.downloadUrl)
+                .get()
+                .header("Range", "bytes=0-0")
+            candidate.headers.forEach { (k, v) -> reqBuilder.header(k, v) }
+            httpClient.newCall(reqBuilder.build()).execute().use { resp ->
+                if (!resp.isSuccessful) return@use null
+                parseContentRangeTotal(resp.header("Content-Range"))
+                    ?.takeIf { it > 0L }
+                    ?: resp.header("Content-Length")?.toLongOrNull()?.takeIf { it > 1L }
             }
         }.getOrNull()
     }
@@ -991,6 +1064,25 @@ class TelegramUploadManager @Inject constructor(
         }.getOrNull()
     }
 
+    private fun shouldUseCommunityBot(personalChatId: Long): Boolean {
+        return prefsStore.contributeToCommunityChannel.value &&
+            personalChatId != TelegramPreferencesStore.COMMUNITY_LOSSLESS_CHANNEL_ID
+    }
+
+    private suspend fun resolveCommunityBotChatId(): Long {
+        val cached = cachedCommunityBotChatId
+        if (cached != 0L) return cached
+        return runCatching {
+            val chat = clientManager.send(
+                TdApi.SearchPublicChat(TelegramPreferencesStore.COMMUNITY_BOT_USERNAME),
+                timeoutMs = 10_000L
+            ) as? TdApi.Chat
+            val id = chat?.id ?: 0L
+            if (id != 0L) cachedCommunityBotChatId = id
+            id
+        }.getOrDefault(0L)
+    }
+
     fun resolveTargetChatId(): Long {
         val configured = prefsStore.uploadTargetChatId.value
         return if (configured != 0L) configured else clientManager.currentSavedMessagesChatId()
@@ -999,9 +1091,17 @@ class TelegramUploadManager @Inject constructor(
     fun resolveTargetChatTitle(): String {
         val targetId = resolveTargetChatId()
         val savedId = clientManager.currentSavedMessagesChatId()
-        if (targetId == 0L || targetId == savedId) return "Saved Messages"
-        return clientManager.availableChats.value.firstOrNull { it.chatId == targetId }?.title
-            ?: "Telegram Chat"
+        val personalTitle = if (targetId == 0L || targetId == savedId) {
+            "Saved Messages"
+        } else {
+            clientManager.availableChats.value.firstOrNull { it.chatId == targetId }?.title
+                ?: "Telegram Chat"
+        }
+        return if (shouldUseCommunityBot(targetId)) {
+            "Community + $personalTitle"
+        } else {
+            personalTitle
+        }
     }
 
     private fun detectLosslessFormat(format: String?, mimeType: String?): String? {
@@ -1009,8 +1109,11 @@ class TelegramUploadManager @Inject constructor(
         return when {
             combined.contains("FLAC") -> "FLAC"
             combined.contains("ALAC") -> "ALAC"
+            combined.contains("WAVPACK") || combined.contains("WV") -> "WV"
             combined.contains("WAV") -> "WAV"
-            combined.contains("AIFF") -> "AIFF"
+            combined.contains("AIFF") || combined.contains("AIF") -> "AIFF"
+            combined.contains("APE") || combined.contains("MONKEY") -> "APE"
+            combined.contains("DSD") || combined.contains("DSF") || combined.contains("DFF") -> "DSD"
             else -> null
         }
     }
@@ -1020,6 +1123,9 @@ class TelegramUploadManager @Inject constructor(
         "ALAC" -> "m4a"
         "WAV" -> "wav"
         "AIFF" -> "aiff"
+        "WV" -> "wv"
+        "APE" -> "ape"
+        "DSD" -> "dsf"
         else -> "flac"
     }
 
@@ -1028,6 +1134,9 @@ class TelegramUploadManager @Inject constructor(
         "ALAC" -> "audio/alac"
         "WAV" -> "audio/wav"
         "AIFF" -> "audio/aiff"
+        "WV" -> "audio/wavpack"
+        "APE" -> "audio/ape"
+        "DSD" -> "audio/dsf"
         else -> "audio/flac"
     }
 

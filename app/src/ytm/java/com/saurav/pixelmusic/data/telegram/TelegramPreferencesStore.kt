@@ -64,6 +64,11 @@ class TelegramPreferencesStore @Inject constructor(
     private val _autoUploadEnabled = MutableStateFlow(prefs.getBoolean(KEY_AUTO_UPLOAD, false))
     val autoUploadEnabled: StateFlow<Boolean> = _autoUploadEnabled.asStateFlow()
 
+    private val _contributeToCommunityChannel = MutableStateFlow(
+        prefs.getBoolean(KEY_CONTRIBUTE_COMMUNITY, true)
+    )
+    val contributeToCommunityChannel: StateFlow<Boolean> = _contributeToCommunityChannel.asStateFlow()
+
     private val _installedTdlibVersion = MutableStateFlow(prefs.getString(KEY_TDLIB_VERSION, "") ?: "")
     val installedTdlibVersion: StateFlow<String> = _installedTdlibVersion.asStateFlow()
 
@@ -111,6 +116,11 @@ class TelegramPreferencesStore @Inject constructor(
     fun setAutoUploadEnabled(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_AUTO_UPLOAD, enabled).apply()
         _autoUploadEnabled.value = enabled
+    }
+
+    fun setContributeToCommunityChannel(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_CONTRIBUTE_COMMUNITY, enabled).apply()
+        _contributeToCommunityChannel.value = enabled
     }
 
     fun setInstalledTdlibVersion(version: String) {
@@ -276,7 +286,10 @@ class TelegramPreferencesStore @Inject constructor(
         private const val KEY_UPLOAD_TARGET_CHAT = "upload_target_chat_id"
         private const val KEY_SUGGEST_UPLOAD = "suggest_upload_enabled"
         private const val KEY_AUTO_UPLOAD = "auto_upload_enabled"
+        private const val KEY_CONTRIBUTE_COMMUNITY = "contribute_community_lossless"
         private const val KEY_TDLIB_VERSION = "tdlib_installed_version"
+        const val COMMUNITY_BOT_USERNAME = "PixelMusicAppBot"
+        const val COMMUNITY_LOSSLESS_CHANNEL_ID = -1005952472796L
         private const val KEY_INDEXED_COUNT = "indexed_track_count"
         private const val MISS_TTL_MS = 12L * 60L * 60L * 1000L
     }
