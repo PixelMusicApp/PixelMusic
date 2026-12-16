@@ -73,6 +73,7 @@ private class LayerBackdropNode(
 ) : DrawModifierNode, GlobalPositionAwareModifierNode, Modifier.Node() {
 
     override fun ContentDrawScope.draw() {
+        if (!isAttached) return
         // Cleared every generation, before children (backdropStaticRegion among
         // them) redraw and repopulate it below — see LayerBackdrop.staticRegions.
         backdrop.staticRegions.clear()

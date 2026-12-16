@@ -9,11 +9,14 @@ import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.RenderProcessGoneDetail
+import android.webkit.ServiceWorkerClient
+import android.webkit.ServiceWorkerController
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
+import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.annotation.Keep
@@ -81,6 +84,7 @@ class MonochromeSessionManager @Inject constructor(
         private const val KEY_EXPIRES = "expires"
 
         const val PARENT_HOST_URL = "https://monochrome.st/challenge"
+        private const val MONOCHROME_ORIGIN = "https://monochrome.st"
         const val TURNSTILE_SITEKEY = "0x4AAAAAAGmew3RJQYpSCpQZ"
         const val TURNSTILE_SCRIPT_URL =
             "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=onTurnstileLoad"
@@ -93,6 +97,55 @@ class MonochromeSessionManager @Inject constructor(
         private const val SILENT_CHALLENGE_TIMEOUT_MS = 20_000L
         private const val SILENT_FAILURE_COOLDOWN_MS = 60_000L
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
+        private val serviceWorkerPrepared = AtomicBoolean(false)
+
+        fun isParentHostRequest(request: WebResourceRequest?): Boolean {
+            if (request == null || !request.isForMainFrame) return false
+            val uri = request.url ?: return false
+            return uri.host.equals("monochrome.st", ignoreCase = true) &&
+                uri.path?.trimEnd('/') == "/challenge"
+        }
+
+        /**
+         * Purges any cached Monochrome PWA service worker (`sw.js`) and CacheStorage for
+         * `https://monochrome.st` so Chromium cannot hijack `/challenge` before
+         * `WebViewClient.shouldInterceptRequest` runs, while preserving Cloudflare cookies.
+         */
+        fun prepareChallengeWebViewOrigin() {
+            runCatching {
+                WebStorage.getInstance().deleteOrigin(MONOCHROME_ORIGIN)
+            }
+            if (serviceWorkerPrepared.compareAndSet(false, true)) {
+                runCatching {
+                    ServiceWorkerController.getInstance().setServiceWorkerClient(
+                        object : ServiceWorkerClient() {
+                            override fun shouldInterceptRequest(
+                                request: WebResourceRequest
+                            ): WebResourceResponse? {
+                                val uri = request.url ?: return null
+                                if (uri.host.equals("monochrome.st", ignoreCase = true)) {
+                                    val path = uri.path?.trimEnd('/').orEmpty()
+                                    if (path == "/challenge") {
+                                        return createParentHostResponse()
+                                    }
+                                    if (path == "/sw.js") {
+                                        return WebResourceResponse(
+                                            "application/javascript",
+                                            "utf-8",
+                                            200,
+                                            "OK",
+                                            mapOf("Cache-Control" to "no-store"),
+                                            ByteArrayInputStream(ByteArray(0))
+                                        )
+                                    }
+                                }
+                                return null
+                            }
+                        }
+                    )
+                }
+            }
+        }
 
         fun createParentHostResponse(): WebResourceResponse {
             val bytes = buildParentHostHtml().toByteArray(Charsets.UTF_8)
@@ -133,6 +186,15 @@ class MonochromeSessionManager @Inject constructor(
                   }
                 </style>
                 <script>
+                  try {
+                    if (navigator.serviceWorker && typeof navigator.serviceWorker.getRegistrations === 'function') {
+                      navigator.serviceWorker.getRegistrations().then(function(regs) {
+                        for (var i = 0; i < regs.length; i++) {
+                          regs[i].unregister();
+                        }
+                      }).catch(function() {});
+                    }
+                  } catch (e) {}
                   function notifyHost(state, token) {
                     try {
                       if (window.$JS_BRIDGE_NAME && typeof window.$JS_BRIDGE_NAME.onChallengeMessage === 'function') {
@@ -416,9 +478,11 @@ class MonochromeSessionManager @Inject constructor(
                     created.setBackgroundColor(Color.TRANSPARENT)
                     created.layout(0, 0, 360, 120)
                     created.onResume()
+                    prepareChallengeWebViewOrigin()
                     created.settings.apply {
                         javaScriptEnabled = true
                         domStorageEnabled = true
+                        cacheMode = WebSettings.LOAD_NO_CACHE
                         loadWithOverviewMode = true
                         useWideViewPort = true
                         allowContentAccess = true
@@ -456,9 +520,7 @@ class MonochromeSessionManager @Inject constructor(
                             view: WebView?,
                             request: WebResourceRequest?
                         ): WebResourceResponse? {
-                            if (request?.isForMainFrame == true &&
-                                request.url?.toString() == PARENT_HOST_URL
-                            ) {
+                            if (isParentHostRequest(request)) {
                                 return createParentHostResponse()
                             }
                             return super.shouldInterceptRequest(view, request)
@@ -492,7 +554,11 @@ class MonochromeSessionManager @Inject constructor(
                         }
                     }
 
-                    created.loadUrl(PARENT_HOST_URL)
+                    created.postDelayed({
+                        if (!finished.get() && webView === created) {
+                            created.loadUrl(PARENT_HOST_URL)
+                        }
+                    }, 120L)
                 }
             }
         } ?: ChallengeOutcome.Error("Timed out")

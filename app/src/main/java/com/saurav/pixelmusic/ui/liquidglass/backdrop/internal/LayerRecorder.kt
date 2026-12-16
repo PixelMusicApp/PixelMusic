@@ -26,6 +26,7 @@ internal fun DrawScope.recordLayer(
     size: IntSize = this.size.toIntSize(),
     block: DrawScope.() -> Unit
 ) {
+    if (!node.node.isAttached) return
     val density = node.requireDensity()
     layer.record(size) {
         val prevDensity = drawContext.density

@@ -60,7 +60,7 @@ private class BackdropStaticRegionNode(
     override fun ContentDrawScope.draw() {
         val self = coordinates
         val source = backdrop.layerCoordinates
-        if (self != null && source != null) {
+        if (self != null && source != null && self.isAttached && source.isAttached) {
             try {
                 val topLeft = source.localPositionOf(self)
                 backdrop.staticRegions.add(Rect(topLeft, self.size.toSize()))

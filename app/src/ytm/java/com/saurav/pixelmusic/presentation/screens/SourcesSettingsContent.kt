@@ -6,6 +6,7 @@ import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.layout.Arrangement
@@ -30,10 +31,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,6 +51,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.saurav.pixelmusic.R
 import com.saurav.pixelmusic.data.addon.AddSourceStatus
@@ -255,14 +257,7 @@ fun SourcesSettingsContent(
                         source = source,
                         shape = itemShape,
                         monochromeSessionState = if (source.isBuiltIn) monochromeSessionState else null,
-                        showVerificationChallenge = source.isBuiltIn && showMonochromeVerification,
-                        onRequestVerify = { showMonochromeVerification = !showMonochromeVerification },
-                        onChallengeToken = { token ->
-                            showMonochromeVerification = false
-                            coroutineScope.launch {
-                                addonClient.completeMonochromeVerification(token)
-                            }
-                        },
+                        onRequestVerify = { showMonochromeVerification = true },
                         onToggle = { enabled ->
                             sourcesStore.setSourceEnabled(source.storageKey, enabled)
                             addonClient.clearCaches()
@@ -282,6 +277,18 @@ fun SourcesSettingsContent(
         }
         Spacer(modifier = Modifier.height(8.dp))
     }
+
+    if (showMonochromeVerification) {
+        MonochromeVerificationDialog(
+            onDismiss = { showMonochromeVerification = false },
+            onTokenReceived = { token ->
+                showMonochromeVerification = false
+                coroutineScope.launch {
+                    addonClient.completeMonochromeVerification(token)
+                }
+            }
+        )
+    }
 }
 
 @Composable
@@ -289,9 +296,7 @@ private fun AddonSourceRow(
     source: AddonSource,
     shape: RoundedCornerShape,
     monochromeSessionState: MonochromeSessionState?,
-    showVerificationChallenge: Boolean,
     onRequestVerify: () -> Unit,
-    onChallengeToken: (String) -> Unit,
     onToggle: (Boolean) -> Unit,
     onRemove: () -> Unit
 ) {
@@ -405,8 +410,7 @@ private fun AddonSourceRow(
 
             if (source.isBuiltIn && source.enabled &&
                 (monochromeSessionState is MonochromeSessionState.NeedsVerification ||
-                    monochromeSessionState is MonochromeSessionState.Failed ||
-                    showVerificationChallenge)
+                    monochromeSessionState is MonochromeSessionState.Failed)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -416,30 +420,50 @@ private fun AddonSourceRow(
                         onClick = onRequestVerify,
                         shape = RoundedCornerShape(14.dp)
                     ) {
-                        Text(if (showVerificationChallenge) "Cancel" else "Verify Session")
+                        Text("Verify Session")
                     }
                 }
             }
+        }
+    }
+}
 
-            if (source.isBuiltIn && source.enabled && showVerificationChallenge) {
-                Surface(
+@Composable
+private fun MonochromeVerificationDialog(
+    onDismiss: () -> Unit,
+    onTokenReceived: (String) -> Unit
+) {
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(28.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = 6.dp
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = "Verify Monochrome Session",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = "Complete the quick check below to unlock Monochrome FLAC streaming.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                MonochromeChallengeWebView(onTokenReceived = onTokenReceived)
+                Row(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainer
+                    horizontalArrangement = Arrangement.End
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(12.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = "Complete the quick check below to unlock Monochrome FLAC streaming.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        MonochromeChallengeWebView(onTokenReceived = onChallengeToken)
+                    TextButton(onClick = onDismiss) {
+                        Text("Cancel")
                     }
                 }
             }
@@ -452,24 +476,9 @@ private fun AddonSourceRow(
 private fun MonochromeChallengeWebView(
     onTokenReceived: (String) -> Unit
 ) {
-    var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var statusText by remember { mutableStateOf("Connecting to Monochrome check…") }
     var isWorking by remember { mutableStateOf(true) }
     var challengeError by remember { mutableStateOf<String?>(null) }
-
-    DisposableEffect(Unit) {
-        onDispose {
-            webViewRef?.let { wv ->
-                runCatching {
-                    wv.removeJavascriptInterface(MonochromeSessionManager.JS_BRIDGE_NAME)
-                    wv.stopLoading()
-                    wv.loadUrl("about:blank")
-                    wv.destroy()
-                }
-            }
-            webViewRef = null
-        }
-    }
 
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -487,8 +496,8 @@ private fun MonochromeChallengeWebView(
                     .fillMaxWidth()
                     .height(92.dp),
                 factory = { ctx ->
+                    MonochromeSessionManager.prepareChallengeWebViewOrigin()
                     WebView(ctx).apply {
-                        webViewRef = this
                         layoutParams = ViewGroup.LayoutParams(
                             ViewGroup.LayoutParams.MATCH_PARENT,
                             ViewGroup.LayoutParams.MATCH_PARENT
@@ -502,6 +511,7 @@ private fun MonochromeChallengeWebView(
                         settings.apply {
                             javaScriptEnabled = true
                             domStorageEnabled = true
+                            cacheMode = WebSettings.LOAD_NO_CACHE
                             loadWithOverviewMode = true
                             useWideViewPort = true
                             allowContentAccess = true
@@ -513,9 +523,7 @@ private fun MonochromeChallengeWebView(
                                 view: WebView?,
                                 request: WebResourceRequest?
                             ): WebResourceResponse? {
-                                if (request?.isForMainFrame == true &&
-                                    request.url?.toString() == MonochromeSessionManager.PARENT_HOST_URL
-                                ) {
+                                if (MonochromeSessionManager.isParentHostRequest(request)) {
                                     return MonochromeSessionManager.createParentHostResponse()
                                 }
                                 return super.shouldInterceptRequest(view, request)
@@ -554,7 +562,17 @@ private fun MonochromeChallengeWebView(
                             },
                             MonochromeSessionManager.JS_BRIDGE_NAME
                         )
-                        loadUrl(MonochromeSessionManager.PARENT_HOST_URL)
+                        postDelayed({
+                            runCatching { loadUrl(MonochromeSessionManager.PARENT_HOST_URL) }
+                        }, 120L)
+                    }
+                },
+                onRelease = { wv ->
+                    runCatching {
+                        wv.removeJavascriptInterface(MonochromeSessionManager.JS_BRIDGE_NAME)
+                        wv.stopLoading()
+                        wv.loadUrl("about:blank")
+                        wv.post { runCatching { wv.destroy() } }
                     }
                 }
             )
