@@ -50,6 +50,11 @@ data class TelegramBackupCandidate(
     val fileSizeBytes: Long? = null
 )
 
+data class TelegramSuggestedBackup(
+    val candidate: TelegramBackupCandidate,
+    val targetChatTitle: String
+)
+
 sealed class TelegramUploadUiState {
     data object Idle : TelegramUploadUiState()
     data class Suggested(
@@ -100,6 +105,16 @@ class TelegramUploadManager @Inject constructor(
     val uiState: StateFlow<TelegramUploadUiState> = _uiState.asStateFlow()
 
     /**
+     * Per-song suggestion map keyed by clean youtubeId so pre-fetching Song B never
+     * overwrites or dismisses Song A's active Now Playing upload pill, and Song B's pill
+     * only appears once Song B is actually loaded in Now Playing.
+     */
+    private val _suggestedBySongId = MutableStateFlow<Map<String, TelegramSuggestedBackup>>(emptyMap())
+    val suggestedBySongId: StateFlow<Map<String, TelegramSuggestedBackup>> = _suggestedBySongId.asStateFlow()
+
+    private val inFlightUploadIds = ConcurrentHashMap.newKeySet<String>()
+
+    /**
      * Called right after a lossless add-on (e.g. Monochrome) resolves a stream that was NOT
      * found in Telegram. Dynamically suggests or auto-uploads the FLAC to the user's chosen
      * Telegram backup chat/channel.
@@ -110,22 +125,25 @@ class TelegramUploadManager @Inject constructor(
         artist: String,
         album: String,
         durationMs: Long,
-        addonStream: AddonStreamResult
+        addonStream: AddonStreamResult,
+        isPrefetch: Boolean = false
     ) {
-        if (youtubeId.isBlank() || title.isBlank()) return
+        val cleanId = youtubeId.removePrefix("youtube://").removePrefix("youtube_")
+        if (cleanId.isBlank() || title.isBlank()) return
         if (!clientManager.isReady()) return
         if (!prefsStore.suggestUploadEnabled.value && !prefsStore.autoUploadEnabled.value) return
-        if (youtubeId in uploadedIds) return
+        if (cleanId in uploadedIds || cleanId in inFlightUploadIds) return
 
         val formatLabel = detectLosslessFormat(addonStream.format, addonStream.mimeType) ?: return
         val downloadUrl = resolveDirectDownloadUrl(addonStream) ?: return
 
-        if (musicResolver.isTrackInLocalIndex(youtubeId, title, artist, (durationMs / 1000L).toInt().takeIf { it > 0 })) {
+        if (musicResolver.isTrackInLocalIndex(cleanId, title, artist, (durationMs / 1000L).toInt().takeIf { it > 0 })) {
             return
         }
 
+        val existingSize = _suggestedBySongId.value[cleanId]?.candidate?.fileSizeBytes
         val candidate = TelegramBackupCandidate(
-            youtubeId = youtubeId,
+            youtubeId = cleanId,
             title = title.trim(),
             artist = artist.trim().ifBlank { "Unknown Artist" },
             album = album.trim(),
@@ -134,10 +152,11 @@ class TelegramUploadManager @Inject constructor(
             headers = addonStream.headers,
             formatLabel = formatLabel,
             mimeType = addonStream.mimeType?.takeIf { it.isNotBlank() } ?: mimeForFormat(formatLabel),
-            sourceName = addonStream.sourceName
+            sourceName = addonStream.sourceName,
+            fileSizeBytes = existingSize
         )
 
-        if (prefsStore.autoUploadEnabled.value) {
+        if (prefsStore.autoUploadEnabled.value && !isPrefetch) {
             if (_uiState.value !is TelegramUploadUiState.Downloading &&
                 _uiState.value !is TelegramUploadUiState.Uploading
             ) {
@@ -146,37 +165,56 @@ class TelegramUploadManager @Inject constructor(
             return
         }
 
-        if (youtubeId in dismissedIds) return
-
-        // Don't interrupt an active download/upload for another song.
-        val current = _uiState.value
-        if (current is TelegramUploadUiState.Downloading || current is TelegramUploadUiState.Uploading) {
-            return
-        }
+        if (cleanId in dismissedIds) return
 
         val targetChatTitle = resolveTargetChatTitle()
-        _uiState.value = TelegramUploadUiState.Suggested(
-            candidate = candidate,
-            targetChatTitle = targetChatTitle
-        )
-        // Probe exact file size in background so the Now Playing morphing card displays it
-        scope.launch {
-            val probedSize = probeContentLength(candidate)
-            if (probedSize != null && probedSize > 0L) {
-                val cur = _uiState.value
-                if (cur is TelegramUploadUiState.Suggested && cur.candidate.youtubeId == candidate.youtubeId) {
-                    _uiState.value = cur.copy(candidate = cur.candidate.copy(fileSizeBytes = probedSize))
+        val entry = TelegramSuggestedBackup(candidate = candidate, targetChatTitle = targetChatTitle)
+        _suggestedBySongId.value = _suggestedBySongId.value + (cleanId to entry)
+
+        if (!isPrefetch) {
+            val current = _uiState.value
+            if (current !is TelegramUploadUiState.Downloading && current !is TelegramUploadUiState.Uploading) {
+                _uiState.value = TelegramUploadUiState.Suggested(
+                    candidate = candidate,
+                    targetChatTitle = targetChatTitle
+                )
+            }
+        }
+
+        // Probe exact file size in background into this song's own entry
+        if (existingSize == null) {
+            scope.launch {
+                val probedSize = probeContentLength(candidate)
+                if (probedSize != null && probedSize > 0L) {
+                    val map = _suggestedBySongId.value
+                    val existing = map[cleanId]
+                    if (existing != null) {
+                        _suggestedBySongId.value = map + (
+                            cleanId to existing.copy(
+                                candidate = existing.candidate.copy(fileSizeBytes = probedSize)
+                            )
+                            )
+                    }
+                    val cur = _uiState.value
+                    if (cur is TelegramUploadUiState.Suggested && cur.candidate.youtubeId == cleanId) {
+                        _uiState.value = cur.copy(candidate = cur.candidate.copy(fileSizeBytes = probedSize))
+                    }
                 }
             }
         }
     }
 
-    fun dismissSuggestion() {
-        val current = _uiState.value
-        if (current is TelegramUploadUiState.Suggested) {
-            dismissedIds.add(current.candidate.youtubeId)
+    fun dismissSuggestion(youtubeId: String? = null) {
+        val targetId = youtubeId?.removePrefix("youtube://")?.removePrefix("youtube_")
+            ?: (_uiState.value as? TelegramUploadUiState.Suggested)?.candidate?.youtubeId
+        if (!targetId.isNullOrBlank()) {
+            dismissedIds.add(targetId)
+            _suggestedBySongId.value = _suggestedBySongId.value - targetId
         }
-        if (current !is TelegramUploadUiState.Downloading && current !is TelegramUploadUiState.Uploading) {
+        val current = _uiState.value
+        if (current is TelegramUploadUiState.Suggested &&
+            (targetId == null || current.candidate.youtubeId == targetId)
+        ) {
             _uiState.value = TelegramUploadUiState.Idle
         }
     }
@@ -185,13 +223,19 @@ class TelegramUploadManager @Inject constructor(
         candidate: TelegramBackupCandidate,
         preloadedLyrics: Lyrics? = null
     ) {
-        // Dismiss the Now Playing suggestion immediately; live progress runs inside the Top Notification Sheet
-        if (_uiState.value is TelegramUploadUiState.Suggested) {
+        val cleanId = candidate.youtubeId.removePrefix("youtube://").removePrefix("youtube_")
+        inFlightUploadIds.add(cleanId)
+        _suggestedBySongId.value = _suggestedBySongId.value - cleanId
+        if ((_uiState.value as? TelegramUploadUiState.Suggested)?.candidate?.youtubeId == cleanId) {
             _uiState.value = TelegramUploadUiState.Idle
         }
         scope.launch {
-            uploadMutex.withLock {
-                performUpload(candidate, preloadedLyrics)
+            try {
+                uploadMutex.withLock {
+                    performUpload(candidate, preloadedLyrics)
+                }
+            } finally {
+                inFlightUploadIds.remove(cleanId)
             }
         }
     }

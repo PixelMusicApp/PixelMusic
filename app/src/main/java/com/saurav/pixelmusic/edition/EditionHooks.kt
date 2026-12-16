@@ -165,6 +165,15 @@ interface EditionHooks {
         album: String = ""
     ): String?
 
+    suspend fun prefetchNextTrackStream(
+        context: Context,
+        youtubeId: String,
+        title: String,
+        artist: String,
+        durationMs: Long = 0L,
+        album: String = ""
+    ): String? = null
+
     suspend fun resolveJioSaavnFallbackUrl(
         youtubeId: String,
         title: String,

@@ -909,6 +909,13 @@ class DualPlayerEngine @Inject constructor(
         }
     }
 
+    fun cachePrefetchedYoutubeUri(youtubeId: String, resolvedUrl: String) {
+        val cleanId = youtubeId.removePrefix("youtube://").removePrefix("youtube_")
+        if (cleanId.isBlank() || resolvedUrl.isBlank()) return
+        val parsed = runCatching { Uri.parse(resolvedUrl) }.getOrNull() ?: return
+        resolvedUriCache.put("youtube://$cleanId", parsed)
+    }
+
     init {
         syncSystemVolumeFraction()
         runCatching {

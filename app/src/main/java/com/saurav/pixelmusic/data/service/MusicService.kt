@@ -162,6 +162,8 @@ class MusicService : MediaLibraryService() {
     private var lastAppliedReplayGainVolume: Float? = null
     // MediaId for which lastAppliedReplayGainVolume was computed.
     private var lastReplayGainMediaId: String? = null
+    private var nextTrackStreamPrefetchJob: kotlinx.coroutines.Job? = null
+    private var lastPrefetchedStreamKey: String? = null
     private var isDynamicIslandEnabled = com.saurav.pixelmusic.utils.AndroidVersionCompat.supportsLiveNotificationOrIsland()
     private var dynamicIslandStyle = "ANIMATED_NOTES"
     
@@ -1432,11 +1434,15 @@ class MusicService : MediaLibraryService() {
         override fun onTimelineChanged(timeline: Timeline, reason: Int) {
             requestWidgetFullUpdate(force = true)
             schedulePlaybackSnapshotPersist(immediate = timeline.isEmpty)
-            // Pre-fetch RG for the next track so the cache is warm before playback starts
+            // Pre-fetch RG and next lossless stream so the cache is warm before playback starts
             val player = engine.masterPlayer
             val nextIndex = player.nextMediaItemIndex
             if (nextIndex != androidx.media3.common.C.INDEX_UNSET) {
-                runCatching { prefetchReplayGain(player.getMediaItemAt(nextIndex)) }
+                val nextItem = runCatching { player.getMediaItemAt(nextIndex) }.getOrNull()
+                if (nextItem != null) {
+                    runCatching { prefetchReplayGain(nextItem) }
+                    runCatching { prefetchNextTrackStream(nextItem) }
+                }
             }
             val activePlayer = mediaSession?.player ?: engine.masterPlayer
             if (activePlayer.shuffleModeEnabled && reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) {
@@ -1517,10 +1523,14 @@ class MusicService : MediaLibraryService() {
                 }
             }
             applyReplayGain(mediaSession?.player?.currentMediaItem)
-            // Pre-fetch RG for the track after this one so it's cached when needed
+            // Pre-fetch RG and next lossless stream for the track after this one so it's ready instantly
             val nextIndex = engine.masterPlayer.nextMediaItemIndex
             if (nextIndex != androidx.media3.common.C.INDEX_UNSET) {
-                runCatching { prefetchReplayGain(engine.masterPlayer.getMediaItemAt(nextIndex)) }
+                val nextItem = runCatching { engine.masterPlayer.getMediaItemAt(nextIndex) }.getOrNull()
+                if (nextItem != null) {
+                    runCatching { prefetchReplayGain(nextItem) }
+                    runCatching { prefetchNextTrackStream(nextItem) }
+                }
             }
             // BUG 3 FIX: Force an immediate widget update (not debounced) on track transition
             // so album art and song info appear without the 300-800ms blank period.
@@ -1686,6 +1696,54 @@ class MusicService : MediaLibraryService() {
         if (filePath.isBlank()) return
         serviceScope.launch(Dispatchers.IO) {
             replayGainManager.readReplayGain(filePath)
+        }
+    }
+
+    /**
+     * Proactively pre-resolves the next queue track's lossless stream (Telegram / Monochrome)
+     * into DualPlayerEngine's resolvedUriCache so transitions happen seamlessly without searching
+     * after the current song ends.
+     */
+    private fun prefetchNextTrackStream(mediaItem: MediaItem?) {
+        if (mediaItem == null) return
+        val extras = mediaItem.mediaMetadata.extras
+        val localUri = mediaItem.localConfiguration?.uri?.toString()
+        val extraUri = extras?.getString("content_uri")
+        val mediaId = mediaItem.mediaId
+        val cacheKey = mediaItem.localConfiguration?.customCacheKey
+        val ytId = when {
+            localUri?.startsWith("youtube://") == true -> localUri.removePrefix("youtube://").removePrefix("youtube_")
+            extraUri?.startsWith("youtube://") == true -> extraUri.removePrefix("youtube://").removePrefix("youtube_")
+            mediaId.startsWith("youtube://") -> mediaId.removePrefix("youtube://").removePrefix("youtube_")
+            mediaId.startsWith("youtube_") -> mediaId.removePrefix("youtube_")
+            cacheKey?.matches(Regex("^[a-zA-Z0-9_-]{11}$")) == true -> cacheKey
+            mediaId.matches(Regex("^[a-zA-Z0-9_-]{11}$")) -> mediaId
+            else -> null
+        }?.takeIf { it.isNotBlank() && !it.startsWith("-15") } ?: return
+
+        if (ytId == lastPrefetchedStreamKey && nextTrackStreamPrefetchJob?.isActive == true) return
+        lastPrefetchedStreamKey = ytId
+
+        val title = mediaItem.mediaMetadata.title?.toString().orEmpty()
+        val artist = mediaItem.mediaMetadata.artist?.toString().orEmpty()
+        val album = mediaItem.mediaMetadata.albumTitle?.toString().orEmpty()
+        val durationMs = extras?.getLong(MediaItemBuilder.EXTERNAL_EXTRA_DURATION, 0L) ?: 0L
+        if (title.isBlank()) return
+
+        nextTrackStreamPrefetchJob?.cancel()
+        nextTrackStreamPrefetchJob = serviceScope.launch(Dispatchers.IO) {
+            kotlinx.coroutines.delay(450L)
+            val resolved = editionHooks.prefetchNextTrackStream(
+                context = applicationContext,
+                youtubeId = ytId,
+                title = title,
+                artist = artist,
+                durationMs = durationMs,
+                album = album
+            )
+            if (!resolved.isNullOrBlank()) {
+                engine.cachePrefetchedYoutubeUri(ytId, resolved)
+            }
         }
     }
 

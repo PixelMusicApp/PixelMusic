@@ -567,7 +567,11 @@ class YtmEditionUiBridge @Inject constructor(
         currentLyrics: com.saurav.pixelmusic.data.model.Lyrics?,
         topBarButtonBg: androidx.compose.ui.graphics.Color,
         topBarIconColor: androidx.compose.ui.graphics.Color,
-        modifier: androidx.compose.ui.Modifier
+        onCollapse: () -> Unit,
+        showDefaultCollapseButton: Boolean,
+        enabled: Boolean,
+        modifier: androidx.compose.ui.Modifier,
+        fallbackCollapseButton: @Composable () -> Unit
     ) {
         NowPlayingTelegramUploadPill(
             uploadManager = telegramUploadManager,
@@ -575,6 +579,9 @@ class YtmEditionUiBridge @Inject constructor(
             currentLyrics = currentLyrics,
             topBarButtonBg = topBarButtonBg,
             topBarIconColor = topBarIconColor,
+            onCollapse = onCollapse,
+            showDefaultCollapseButton = showDefaultCollapseButton,
+            enabled = enabled,
             modifier = modifier
         )
     }
