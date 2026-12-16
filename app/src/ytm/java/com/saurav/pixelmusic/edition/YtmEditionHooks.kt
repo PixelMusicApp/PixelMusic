@@ -851,12 +851,14 @@ class YtmEditionHooks @Inject constructor(
                 activeQuality == com.saurav.pixelmusic.data.preferences.StreamingAudioQuality.LOSSLESS
             ) {
                 val tgStream = runCatching {
-                    telegramMusicResolver.resolveTrack(
-                        youtubeId = youtubeId,
-                        title = title,
-                        artist = artist,
-                        durationSec = durationSec
-                    )
+                    kotlinx.coroutines.withTimeoutOrNull(5_500L) {
+                        telegramMusicResolver.resolveTrack(
+                            youtubeId = youtubeId,
+                            title = title,
+                            artist = artist,
+                            durationSec = durationSec
+                        )
+                    }
                 }.onFailure {
                     Timber.tag("YtmEditionHooks").w("Telegram lossless resolver failed (%s)", it.javaClass.simpleName)
                 }.getOrNull()
