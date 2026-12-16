@@ -18,7 +18,10 @@ data class TelegramResolvedStream(
     val formatLabel: String,
     val mimeType: String,
     val fileSize: Long,
-    val qualityInfo: AddonStreamQualityInfo
+    val qualityInfo: AddonStreamQualityInfo,
+    val sourceChatId: Long = 0L,
+    val sourceMessageId: Long = 0L,
+    val sourceFileId: Int = 0
 )
 
 @Singleton
@@ -507,7 +510,10 @@ class TelegramMusicResolver @Inject constructor(
             formatLabel = formatLabel,
             mimeType = mimeType,
             fileSize = fileSize,
-            qualityInfo = qualityInfo
+            qualityInfo = qualityInfo,
+            sourceChatId = chatId,
+            sourceMessageId = messageId,
+            sourceFileId = fileId
         )
     }
 

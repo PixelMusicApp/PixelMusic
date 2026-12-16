@@ -862,6 +862,14 @@ class YtmEditionHooks @Inject constructor(
                 }.getOrNull()
                 if (tgStream != null && tgStream.playableUri.isNotBlank()) {
                     Timber.tag("YtmEditionHooks").i("Using Telegram stream: format=%s", tgStream.formatLabel)
+                    telegramUploadManager.onTelegramLosslessResolved(
+                        youtubeId = youtubeId,
+                        title = title,
+                        artist = artist,
+                        album = album,
+                        durationMs = durationMs,
+                        tgStream = tgStream
+                    )
                     return@runCatching tgStream.playableUri
                 }
             }
@@ -946,6 +954,15 @@ class YtmEditionHooks @Inject constructor(
                     }.getOrNull()
                     if (tgStream != null && tgStream.playableUri.isNotBlank()) {
                         Timber.tag("YtmEditionHooks").d("Prefetched next Telegram lossless stream: %s", title)
+                        telegramUploadManager.onTelegramLosslessResolved(
+                            youtubeId = cleanId,
+                            title = title,
+                            artist = artist,
+                            album = album,
+                            durationMs = durationMs,
+                            tgStream = tgStream,
+                            isPrefetch = true
+                        )
                         return@runCatching tgStream.playableUri
                     }
                 }
