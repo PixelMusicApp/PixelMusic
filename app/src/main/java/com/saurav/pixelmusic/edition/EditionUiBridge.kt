@@ -68,6 +68,9 @@ interface EditionUiBridge {
     fun SourcesSettingsHost() {}
 
     @Composable
+    fun TelegramBackupPromptHost(playerViewModel: PlayerViewModel) {}
+
+    @Composable
     fun HomeQuickPicksHost(
         navController: NavController,
         playerViewModel: PlayerViewModel,

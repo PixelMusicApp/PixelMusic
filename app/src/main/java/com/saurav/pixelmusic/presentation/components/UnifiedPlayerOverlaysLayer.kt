@@ -504,20 +504,23 @@ internal fun UnifiedPlayerPixelJamLayer(
     playerViewModel: PlayerViewModel
 ) {
     val showSheet by playerViewModel.showPixelJamSheet.collectAsStateWithLifecycle()
-    if (showSheet) {
-        CompositionLocalProvider(
-            LocalMaterialTheme provides albumColorScheme
+    CompositionLocalProvider(
+        LocalMaterialTheme provides albumColorScheme
+    ) {
+        MaterialTheme(
+            colorScheme = LocalMaterialTheme.current,
+            typography = MaterialTheme.typography,
+            shapes = MaterialTheme.shapes
         ) {
-            MaterialTheme(
-                colorScheme = LocalMaterialTheme.current,
-                typography = MaterialTheme.typography,
-                shapes = MaterialTheme.shapes
-            ) {
+            if (showSheet) {
                 playerViewModel.editionUiBridge.PixelJamSheetHost(
                     playerViewModel = playerViewModel,
                     onDismiss = { playerViewModel.closePixelJamSheet() }
                 )
             }
+            playerViewModel.editionUiBridge.TelegramBackupPromptHost(
+                playerViewModel = playerViewModel
+            )
         }
     }
 }
