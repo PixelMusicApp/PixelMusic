@@ -592,6 +592,11 @@ class MainActivity : ComponentActivity() {
                 intent.action = null
             }
 
+            intent.action == com.saurav.pixelmusic.data.notifications.FlacTransferNotificationManager.ACTION_OPEN_NOTIFICATIONS -> {
+                com.saurav.pixelmusic.data.notifications.NotificationSheetController.open()
+                intent.action = null
+            }
+
             intent.action == "OPEN_UPDATE_SHEET" || intent.getBooleanExtra("OPEN_UPDATE_SHEET", false) -> {
                 com.saurav.pixelmusic.utils.InAppUpdater.requestOpenUpdateSheet()
                 intent.action = null

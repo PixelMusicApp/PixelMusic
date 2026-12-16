@@ -1,27 +1,33 @@
 package com.saurav.pixelmusic.data.telegram
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import com.saurav.pixelmusic.data.addon.AddonStreamResult
 import com.saurav.pixelmusic.data.model.Lyrics
 import com.saurav.pixelmusic.data.model.LyricsSourcePreference
 import com.saurav.pixelmusic.data.model.Song
+import com.saurav.pixelmusic.data.notifications.FlacTransferNotificationManager
 import com.saurav.pixelmusic.data.notifications.NotificationTransferHub
 import com.saurav.pixelmusic.data.notifications.NotificationTransferItem
 import com.saurav.pixelmusic.data.notifications.TransferStage
 import com.saurav.pixelmusic.data.repository.LyricsRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
@@ -30,9 +36,12 @@ import org.drinkless.tdlib.TdApi
 import timber.log.Timber
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -80,6 +89,19 @@ sealed class TelegramUploadUiState {
     ) : TelegramUploadUiState()
 }
 
+private class TransferControl(
+    val transferId: String
+) {
+    val isManuallyPaused = MutableStateFlow(false)
+    val isCancelled = AtomicBoolean(false)
+    @Volatile
+    var job: Job? = null
+    @Volatile
+    var pendingChatId: Long = 0L
+    @Volatile
+    var pendingTempMsgId: Long = 0L
+}
+
 @Singleton
 class TelegramUploadManager @Inject constructor(
     @ApplicationContext private val context: Context,
@@ -89,15 +111,20 @@ class TelegramUploadManager @Inject constructor(
     private val lyricsRepository: LyricsRepository
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val uploadMutex = Mutex()
+
+    // Allow up to 2 simultaneous FLAC download/upload pipelines; additional songs visibly queue.
+    private val transferSemaphore = Semaphore(MAX_CONCURRENT_TRANSFERS)
     private val dismissedIds = ConcurrentHashMap.newKeySet<String>()
     private val uploadedIds = ConcurrentHashMap.newKeySet<String>()
+    private val activeControls = ConcurrentHashMap<String, TransferControl>()
 
     private val httpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
-            .connectTimeout(20, TimeUnit.SECONDS)
-            .readTimeout(60, TimeUnit.SECONDS)
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(15, TimeUnit.SECONDS)
+            .writeTimeout(30, TimeUnit.SECONDS)
             .followRedirects(true)
+            .retryOnConnectionFailure(true)
             .build()
     }
 
@@ -113,6 +140,10 @@ class TelegramUploadManager @Inject constructor(
     val suggestedBySongId: StateFlow<Map<String, TelegramSuggestedBackup>> = _suggestedBySongId.asStateFlow()
 
     private val inFlightUploadIds = ConcurrentHashMap.newKeySet<String>()
+
+    init {
+        FlacTransferNotificationManager.ensureInitialized(context)
+    }
 
     /**
      * Called right after a lossless add-on (e.g. Monochrome) resolves a stream that was NOT
@@ -157,11 +188,7 @@ class TelegramUploadManager @Inject constructor(
         )
 
         if (prefsStore.autoUploadEnabled.value && !isPrefetch) {
-            if (_uiState.value !is TelegramUploadUiState.Downloading &&
-                _uiState.value !is TelegramUploadUiState.Uploading
-            ) {
-                startUpload(candidate)
-            }
+            startUpload(candidate)
             return
         }
 
@@ -219,32 +246,97 @@ class TelegramUploadManager @Inject constructor(
         }
     }
 
+    fun pauseTransfer(transferId: String) {
+        activeControls[transferId]?.isManuallyPaused?.value = true
+    }
+
+    fun resumeTransfer(transferId: String) {
+        activeControls[transferId]?.isManuallyPaused?.value = false
+    }
+
+    fun cancelTransfer(transferId: String) {
+        val control = activeControls.remove(transferId)
+        if (control != null) {
+            control.isCancelled.set(true)
+            control.isManuallyPaused.value = false
+            control.job?.cancel()
+            val chatId = control.pendingChatId
+            val tempMsgId = control.pendingTempMsgId
+            if (chatId != 0L && tempMsgId != 0L) {
+                scope.launch {
+                    runCatching {
+                        clientManager.send(
+                            TdApi.DeleteMessages(chatId, longArrayOf(tempMsgId), true),
+                            timeoutMs = 5_000L
+                        )
+                    }
+                }
+            }
+        }
+        val cleanId = transferId.removePrefix("tg_")
+        inFlightUploadIds.remove(cleanId)
+        NotificationTransferHub.remove(transferId)
+    }
+
     fun startUpload(
         candidate: TelegramBackupCandidate,
         preloadedLyrics: Lyrics? = null
     ) {
+        FlacTransferNotificationManager.ensureInitialized(context)
         val cleanId = candidate.youtubeId.removePrefix("youtube://").removePrefix("youtube_")
-        inFlightUploadIds.add(cleanId)
+        if (!inFlightUploadIds.add(cleanId)) return
+
         _suggestedBySongId.value = _suggestedBySongId.value - cleanId
         if ((_uiState.value as? TelegramUploadUiState.Suggested)?.candidate?.youtubeId == cleanId) {
             _uiState.value = TelegramUploadUiState.Idle
         }
-        scope.launch {
+
+        val transferId = "tg_$cleanId"
+        val targetTitle = resolveTargetChatTitle()
+        val control = TransferControl(transferId)
+        activeControls[transferId] = control
+
+        // Immediately publish QUEUED state so queued tracks appear right away in both
+        // the in-app NotificationTopSheet and Android notification panel.
+        NotificationTransferHub.upsert(
+            NotificationTransferItem(
+                id = transferId,
+                title = candidate.title,
+                artist = candidate.artist,
+                targetLabel = targetTitle,
+                formatBadge = candidate.formatLabel,
+                stage = TransferStage.QUEUED,
+                progress = 0f,
+                transferredBytes = 0L,
+                totalBytes = candidate.fileSizeBytes ?: 0L,
+                statusMessage = "Queued • Waiting for slot",
+                onCancel = { cancelTransfer(transferId) },
+                onDismiss = { cancelTransfer(transferId) }
+            )
+        )
+
+        val job = scope.launch {
             try {
-                uploadMutex.withLock {
-                    performUpload(candidate, preloadedLyrics)
+                transferSemaphore.withPermit {
+                    if (control.isCancelled.get()) return@withPermit
+                    performUpload(candidate, preloadedLyrics, control)
                 }
+            } catch (_: CancellationException) {
+                NotificationTransferHub.remove(transferId)
             } finally {
+                activeControls.remove(transferId)
                 inFlightUploadIds.remove(cleanId)
             }
         }
+        control.job = job
     }
 
     private suspend fun performUpload(
         candidate: TelegramBackupCandidate,
-        preloadedLyrics: Lyrics?
+        preloadedLyrics: Lyrics?,
+        control: TransferControl
     ) = withContext(Dispatchers.IO) {
-        val transferId = "tg_${candidate.youtubeId}"
+        val transferId = control.transferId
         val targetTitle = resolveTargetChatTitle()
 
         fun publishTransfer(
@@ -254,8 +346,13 @@ class TelegramUploadManager @Inject constructor(
             totalBytes: Long = candidate.fileSizeBytes ?: 0L,
             speedBytesPerSec: Long = 0L,
             hasLyricsEmbedded: Boolean = false,
+            statusMessage: String? = null,
+            isAutoPaused: Boolean = false,
             errorMessage: String? = null
         ) {
+            if (control.isCancelled.get()) return
+            val canPause = stage == TransferStage.DOWNLOADING
+            val canResume = stage == TransferStage.PAUSED
             NotificationTransferHub.upsert(
                 NotificationTransferItem(
                     id = transferId,
@@ -264,12 +361,23 @@ class TelegramUploadManager @Inject constructor(
                     targetLabel = targetTitle,
                     formatBadge = candidate.formatLabel,
                     stage = stage,
-                    progress = progress,
+                    progress = progress.coerceIn(0f, 1f),
                     transferredBytes = transferredBytes,
                     totalBytes = totalBytes,
                     speedBytesPerSec = speedBytesPerSec,
                     hasLyricsEmbedded = hasLyricsEmbedded,
+                    statusMessage = statusMessage,
+                    isAutoPaused = isAutoPaused,
                     errorMessage = errorMessage,
+                    onPause = if (canPause) {
+                        { pauseTransfer(transferId) }
+                    } else null,
+                    onResume = if (canResume) {
+                        { resumeTransfer(transferId) }
+                    } else null,
+                    onCancel = if (stage != TransferStage.COMPLETED && stage != TransferStage.FAILED) {
+                        { cancelTransfer(transferId) }
+                    } else null,
                     onRetry = if (stage == TransferStage.FAILED) {
                         { startUpload(candidate, preloadedLyrics) }
                     } else null,
@@ -298,7 +406,9 @@ class TelegramUploadManager @Inject constructor(
             publishTransfer(TransferStage.FAILED, 0f, errorMessage = msg)
             return@withContext
         }
-        val tempDir = File(context.cacheDir, "tg_uploads").apply { mkdirs() }
+
+        // Dedicated per-song folder so concurrent transfers never collide while Telegram still receives "Artist - Title.flac"
+        val songTempDir = File(File(context.cacheDir, "tg_uploads"), candidate.youtubeId).apply { mkdirs() }
         val safeBase = "${candidate.artist} - ${candidate.title}"
             .replace(Regex("[^\\p{L}\\p{N}\\s._-]"), "")
             .replace(Regex("\\s+"), " ")
@@ -306,26 +416,69 @@ class TelegramUploadManager @Inject constructor(
             .take(80)
             .ifBlank { candidate.youtubeId }
         val ext = extForFormat(candidate.formatLabel)
-        val tempFile = File(tempDir, "$safeBase.$ext")
+        val tempFile = File(songTempDir, "$safeBase.$ext")
+
+        var shouldDeleteTempFile = false
 
         try {
-            // Step 1: Download lossless audio from the active add-on URL (throttled smooth progress)
+            // Step 1: Resumable download with manual pause/resume and auto-pause on network hiccups
             _uiState.value = TelegramUploadUiState.Downloading(candidate, 0f)
-            publishTransfer(TransferStage.DOWNLOADING, 0f)
-            downloadStreamToFile(candidate, tempFile) { copied, total, speed ->
-                val frac = if (total > 0L) (copied.toFloat() / total.toFloat()).coerceIn(0f, 1f) else 0f
-                _uiState.value = TelegramUploadUiState.Downloading(candidate, frac)
-                publishTransfer(
-                    stage = TransferStage.DOWNLOADING,
-                    progress = frac,
-                    transferredBytes = copied,
-                    totalBytes = total.takeIf { it > 0L } ?: (candidate.fileSizeBytes ?: 0L),
-                    speedBytesPerSec = speed
-                )
+            publishTransfer(
+                stage = TransferStage.DOWNLOADING,
+                progress = 0f,
+                transferredBytes = if (tempFile.exists()) tempFile.length() else 0L,
+                totalBytes = candidate.fileSizeBytes ?: 0L
+            )
+
+            downloadStreamResumable(
+                candidate = candidate,
+                dest = tempFile,
+                control = control,
+                onProgress = { copied, total, speed ->
+                    val frac = if (total > 0L) (copied.toFloat() / total.toFloat()).coerceIn(0f, 1f) else 0f
+                    _uiState.value = TelegramUploadUiState.Downloading(candidate, frac)
+                    publishTransfer(
+                        stage = TransferStage.DOWNLOADING,
+                        progress = frac,
+                        transferredBytes = copied,
+                        totalBytes = total.takeIf { it > 0L } ?: (candidate.fileSizeBytes ?: 0L),
+                        speedBytesPerSec = speed
+                    )
+                },
+                onPaused = { copied, total, autoPaused, message ->
+                    val frac = if (total > 0L) (copied.toFloat() / total.toFloat()).coerceIn(0f, 1f) else 0f
+                    publishTransfer(
+                        stage = TransferStage.PAUSED,
+                        progress = frac,
+                        transferredBytes = copied,
+                        totalBytes = total.takeIf { it > 0L } ?: (candidate.fileSizeBytes ?: 0L),
+                        speedBytesPerSec = 0L,
+                        statusMessage = message,
+                        isAutoPaused = autoPaused
+                    )
+                }
+            )
+
+            if (control.isCancelled.get()) {
+                shouldDeleteTempFile = true
+                throw CancellationException("Transfer cancelled")
             }
 
             if (!tempFile.isFile || tempFile.length() < MIN_VALID_AUDIO_BYTES) {
+                shouldDeleteTempFile = true
                 throw IllegalStateException("Downloaded audio file was empty or incomplete")
+            }
+
+            // Wait if user manually paused right as download finished
+            waitWhileManuallyPaused(control) {
+                publishTransfer(
+                    stage = TransferStage.PAUSED,
+                    progress = 1f,
+                    transferredBytes = tempFile.length(),
+                    totalBytes = tempFile.length(),
+                    statusMessage = "Paused before upload",
+                    isAutoPaused = false
+                )
             }
 
             // Step 1.5: Embed the best matched lyrics from PixelMusic's lyrics system into FLAC Vorbis comments
@@ -349,7 +502,12 @@ class TelegramUploadManager @Inject constructor(
                 }
             }
 
-            // Step 2: Send to Telegram via TDLib InputMessageAudio
+            if (control.isCancelled.get()) {
+                shouldDeleteTempFile = true
+                throw CancellationException("Transfer cancelled")
+            }
+
+            // Step 2: Send to Telegram via TDLib InputMessageAudio (TDLib automatically resumes chunks on brief drops)
             val totalSize = tempFile.length().coerceAtLeast(1L)
             _uiState.value = TelegramUploadUiState.Uploading(candidate, 0f, targetTitle)
             publishTransfer(
@@ -377,7 +535,14 @@ class TelegramUploadManager @Inject constructor(
             ) as? TdApi.Message ?: throw IllegalStateException("Telegram did not accept the upload")
 
             val tempMsgId = pendingMsg.id
+            control.pendingChatId = targetChatId
+            control.pendingTempMsgId = tempMsgId
             val pendingFileId = (pendingMsg.content as? TdApi.MessageAudio)?.audio?.audio?.id ?: 0
+
+            val lastUploadBytesRef = AtomicLong(0L)
+            val expectedUploadBytesRef = AtomicLong(totalSize)
+            val lastUploadActivityMsRef = AtomicLong(System.currentTimeMillis())
+            val uploadAutoPausedRef = AtomicBoolean(false)
 
             val progressJob = if (pendingFileId > 0) {
                 scope.launch {
@@ -389,6 +554,12 @@ class TelegramUploadManager @Inject constructor(
                             val now = System.currentTimeMillis()
                             val uploaded = file.remote?.uploadedSize ?: 0L
                             val expected = file.size.takeIf { it > 0L } ?: totalSize
+                            if (uploaded > lastUploadBytesRef.get()) {
+                                lastUploadActivityMsRef.set(now)
+                                uploadAutoPausedRef.set(false)
+                            }
+                            lastUploadBytesRef.set(uploaded)
+                            expectedUploadBytesRef.set(expected)
                             val frac = (uploaded.toFloat() / expected.toFloat()).coerceIn(0f, 0.99f)
                             val elapsedMs = (now - lastEmitMs).coerceAtLeast(1L)
                             if (lastEmitMs == 0L || elapsedMs >= PROGRESS_EMIT_INTERVAL_MS || uploaded >= expected) {
@@ -407,6 +578,40 @@ class TelegramUploadManager @Inject constructor(
                                     hasLyricsEmbedded = lyricsEmbedded
                                 )
                             }
+                        }
+                    }
+                }
+            } else {
+                null
+            }
+
+            // Watchdog: if TDLib upload stalls due to a silent network drop, surface Auto-Paused
+            // without restarting from 0; TDLib resumes seamlessly from the same byte when network returns.
+            val uploadStallWatchdogJob = if (pendingFileId > 0) {
+                scope.launch {
+                    while (isActive && !control.isCancelled.get()) {
+                        delay(1_200L)
+                        val now = System.currentTimeMillis()
+                        val stalledForMs = now - lastUploadActivityMsRef.get()
+                        val uploaded = lastUploadBytesRef.get()
+                        val expected = expectedUploadBytesRef.get().coerceAtLeast(1L)
+                        if (stalledForMs >= UPLOAD_STALL_DETECT_MS && uploaded < expected && !uploadAutoPausedRef.get()) {
+                            uploadAutoPausedRef.set(true)
+                            val frac = (uploaded.toFloat() / expected.toFloat()).coerceIn(0f, 0.99f)
+                            publishTransfer(
+                                stage = TransferStage.PAUSED,
+                                progress = frac,
+                                transferredBytes = uploaded,
+                                totalBytes = expected,
+                                speedBytesPerSec = 0L,
+                                hasLyricsEmbedded = lyricsEmbedded,
+                                statusMessage = if (isNetworkAvailable()) {
+                                    "Connection stalled — auto-resuming…"
+                                } else {
+                                    "Network lost — will auto-resume…"
+                                },
+                                isAutoPaused = true
+                            )
                         }
                     }
                 }
@@ -439,6 +644,7 @@ class TelegramUploadManager @Inject constructor(
                 }
             } finally {
                 progressJob?.cancel()
+                uploadStallWatchdogJob?.cancel()
             }
 
             // Step 3: Index & cache immediately so replays stream from Telegram with 0 search calls
@@ -483,6 +689,7 @@ class TelegramUploadManager @Inject constructor(
                 }
             }
 
+            shouldDeleteTempFile = true
             uploadedIds.add(candidate.youtubeId)
             Timber.tag(TAG).i(
                 "Backed up %s (%s) to Telegram chat %d",
@@ -500,6 +707,9 @@ class TelegramUploadManager @Inject constructor(
             if ((_uiState.value as? TelegramUploadUiState.Completed)?.candidate?.youtubeId == candidate.youtubeId) {
                 _uiState.value = TelegramUploadUiState.Idle
             }
+        } catch (ce: CancellationException) {
+            shouldDeleteTempFile = true
+            throw ce
         } catch (e: Exception) {
             Timber.tag(TAG).w(e, "Telegram lossless backup failed for %s", candidate.title)
             val errMsg = e.message ?: "Upload failed"
@@ -510,8 +720,211 @@ class TelegramUploadManager @Inject constructor(
             )
             _uiState.value = TelegramUploadUiState.Error(candidate, errMsg)
         } finally {
-            runCatching { if (tempFile.exists()) tempFile.delete() }
+            if (shouldDeleteTempFile) {
+                runCatching { if (tempFile.exists()) tempFile.delete() }
+                runCatching { if (songTempDir.exists() && songTempDir.listFiles().isNullOrEmpty()) songTempDir.delete() }
+            }
         }
+    }
+
+    private suspend fun waitWhileManuallyPaused(
+        control: TransferControl,
+        onPausedOnce: () -> Unit
+    ) {
+        if (!control.isManuallyPaused.value) return
+        onPausedOnce()
+        while (control.isManuallyPaused.value && !control.isCancelled.get()) {
+            delay(200L)
+        }
+        if (control.isCancelled.get()) throw CancellationException("Transfer cancelled")
+    }
+
+    /**
+     * Resumable HTTP download with Range header support, manual pause/resume, and automatic
+     * pause + auto-resume on network hitches or silent drops without restarting from byte 0.
+     */
+    private suspend fun downloadStreamResumable(
+        candidate: TelegramBackupCandidate,
+        dest: File,
+        control: TransferControl,
+        onProgress: (copiedBytes: Long, totalBytes: Long, speedBytesPerSec: Long) -> Unit,
+        onPaused: (copiedBytes: Long, totalBytes: Long, isAutoPaused: Boolean, message: String) -> Unit
+    ) {
+        var knownTotalBytes = candidate.fileSizeBytes ?: -1L
+        var consecutiveNetworkErrors = 0
+
+        while (true) {
+            if (control.isCancelled.get()) throw CancellationException("Transfer cancelled")
+
+            var existingBytes = if (dest.isFile) dest.length() else 0L
+            if (knownTotalBytes > 0L && existingBytes >= knownTotalBytes) {
+                onProgress(existingBytes, knownTotalBytes, 0L)
+                return
+            }
+
+            if (control.isManuallyPaused.value) {
+                onPaused(existingBytes, knownTotalBytes.coerceAtLeast(0L), false, "Paused")
+                while (control.isManuallyPaused.value && !control.isCancelled.get()) {
+                    delay(200L)
+                }
+                if (control.isCancelled.get()) throw CancellationException("Transfer cancelled")
+                existingBytes = if (dest.isFile) dest.length() else 0L
+            }
+
+            val reqBuilder = Request.Builder().url(candidate.downloadUrl)
+            candidate.headers.forEach { (k, v) -> reqBuilder.header(k, v) }
+            if (existingBytes > 0L) {
+                reqBuilder.header("Range", "bytes=$existingBytes-")
+            }
+
+            try {
+                var pausedMidStream = false
+                httpClient.newCall(reqBuilder.build()).execute().use { response ->
+                    if (response.code == 416 && existingBytes >= MIN_VALID_AUDIO_BYTES) {
+                        // Server says requested range is at/past EOF -> already fully downloaded
+                        onProgress(existingBytes, existingBytes, 0L)
+                        return
+                    }
+                    if (!response.isSuccessful) {
+                        throw IOException("Stream download failed (HTTP ${response.code})")
+                    }
+
+                    val body = response.body
+                    val isPartial = response.code == 206 && existingBytes > 0L
+                    val contentRangeTotal = parseContentRangeTotal(response.header("Content-Range"))
+                    val bodyLen = body.contentLength()
+                    val totalBytes = when {
+                        contentRangeTotal != null && contentRangeTotal > 0L -> contentRangeTotal
+                        isPartial && bodyLen > 0L -> existingBytes + bodyLen
+                        !isPartial && bodyLen > 0L -> bodyLen
+                        knownTotalBytes > 0L -> knownTotalBytes
+                        else -> -1L
+                    }
+                    if (totalBytes > 0L) {
+                        knownTotalBytes = totalBytes
+                    }
+
+                    var copied = if (isPartial) existingBytes else 0L
+                    var checkedHeader = isPartial
+                    var lastEmitMs = System.currentTimeMillis()
+                    var lastEmitBytes = copied
+                    var speedBps = 0L
+                    val buffer = ByteArray(64 * 1024)
+
+                    // Emit immediate progress at exact resume offset so UI shows continuity cleanly
+                    onProgress(copied, knownTotalBytes.coerceAtLeast(0L), 0L)
+
+                    body.byteStream().use { input ->
+                        FileOutputStream(dest, isPartial).use { output ->
+                            while (true) {
+                                if (control.isCancelled.get()) {
+                                    throw CancellationException("Transfer cancelled")
+                                }
+                                if (control.isManuallyPaused.value) {
+                                    output.flush()
+                                    pausedMidStream = true
+                                    break
+                                }
+                                val n = input.read(buffer)
+                                if (n <= 0) break
+                                if (!checkedHeader) {
+                                    checkedHeader = true
+                                    if (candidate.formatLabel == "FLAC" && n >= 4) {
+                                        val isFlac = buffer[0] == 'f'.code.toByte() &&
+                                            buffer[1] == 'L'.code.toByte() &&
+                                            buffer[2] == 'a'.code.toByte() &&
+                                            buffer[3] == 'C'.code.toByte()
+                                        if (!isFlac) {
+                                            throw IllegalStateException("Stream is not a valid FLAC file")
+                                        }
+                                    }
+                                }
+                                output.write(buffer, 0, n)
+                                copied += n
+                                consecutiveNetworkErrors = 0
+
+                                val now = System.currentTimeMillis()
+                                val elapsed = now - lastEmitMs
+                                if (elapsed >= PROGRESS_EMIT_INTERVAL_MS) {
+                                    val deltaBytes = copied - lastEmitBytes
+                                    speedBps = (deltaBytes * 1000L) / elapsed.coerceAtLeast(1L)
+                                    lastEmitMs = now
+                                    lastEmitBytes = copied
+                                    onProgress(copied, knownTotalBytes.coerceAtLeast(0L), speedBps)
+                                }
+                            }
+                            output.flush()
+                        }
+                    }
+
+                    if (!pausedMidStream) {
+                        if (knownTotalBytes <= 0L || copied >= knownTotalBytes) {
+                            onProgress(copied, knownTotalBytes.takeIf { it > 0L } ?: copied, speedBps)
+                            return
+                        } else {
+                            // Connection closed early before reaching Content-Length: treat as transient drop & resume!
+                            throw IOException("Connection dropped at $copied / $knownTotalBytes bytes")
+                        }
+                    }
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (io: IOException) {
+                if (control.isCancelled.get()) throw CancellationException("Transfer cancelled")
+                consecutiveNetworkErrors++
+                val currentBytes = if (dest.isFile) dest.length() else 0L
+                Timber.tag(TAG).w(
+                    io,
+                    "Network hiccup during FLAC download for %s at %d bytes (attempt %d)",
+                    candidate.title,
+                    currentBytes,
+                    consecutiveNetworkErrors
+                )
+
+                if (consecutiveNetworkErrors <= MAX_AUTO_RESUME_ATTEMPTS) {
+                    val waitMsg = if (isNetworkAvailable()) {
+                        "Network hiccup — auto-resuming…"
+                    } else {
+                        "Network lost — waiting to auto-resume…"
+                    }
+                    onPaused(currentBytes, knownTotalBytes.coerceAtLeast(0L), true, waitMsg)
+                    // Wait 1.5–2 seconds (or until connectivity returns) before resuming from the exact byte offset
+                    val waitMs = if (isNetworkAvailable()) AUTO_RESUME_DELAY_MS else 2_500L
+                    var waited = 0L
+                    while (waited < waitMs && !control.isCancelled.get()) {
+                        delay(250L)
+                        waited += 250L
+                    }
+                } else {
+                    // Stay safely paused with all downloaded bytes intact so user can tap Resume whenever ready
+                    control.isManuallyPaused.value = true
+                    consecutiveNetworkErrors = 0
+                    onPaused(
+                        currentBytes,
+                        knownTotalBytes.coerceAtLeast(0L),
+                        false,
+                        "Paused due to network — tap Resume"
+                    )
+                }
+            }
+        }
+    }
+
+    private fun parseContentRangeTotal(header: String?): Long? {
+        if (header.isNullOrBlank()) return null
+        val slash = header.lastIndexOf('/')
+        if (slash < 0 || slash >= header.lastIndex) return null
+        return header.substring(slash + 1).trim().toLongOrNull()
+    }
+
+    private fun isNetworkAvailable(): Boolean {
+        return runCatching {
+            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                ?: return@runCatching true
+            val network = cm.activeNetwork ?: return@runCatching false
+            val caps = cm.getNetworkCapabilities(network) ?: return@runCatching false
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        }.getOrDefault(true)
     }
 
     private suspend fun resolveBestLyrics(candidate: TelegramBackupCandidate): Lyrics? {
@@ -544,60 +957,6 @@ class TelegramUploadManager @Inject constructor(
                 resp.header("Content-Length")?.toLongOrNull()?.takeIf { it > 0L }
             }
         }.getOrNull()
-    }
-
-    private fun downloadStreamToFile(
-        candidate: TelegramBackupCandidate,
-        dest: File,
-        onProgress: (copiedBytes: Long, totalBytes: Long, speedBytesPerSec: Long) -> Unit
-    ) {
-        val reqBuilder = Request.Builder().url(candidate.downloadUrl)
-        candidate.headers.forEach { (k, v) -> reqBuilder.header(k, v) }
-        httpClient.newCall(reqBuilder.build()).execute().use { response ->
-            if (!response.isSuccessful) {
-                throw IllegalStateException("Stream download failed (HTTP ${response.code})")
-            }
-            val body = response.body
-            val totalBytes = body.contentLength()
-            var copied = 0L
-            var checkedHeader = false
-            var lastEmitMs = System.currentTimeMillis()
-            var lastEmitBytes = 0L
-            var speedBps = 0L
-            val buffer = ByteArray(64 * 1024)
-            body.byteStream().use { input ->
-                FileOutputStream(dest).use { output ->
-                    while (true) {
-                        val n = input.read(buffer)
-                        if (n <= 0) break
-                        if (!checkedHeader) {
-                            checkedHeader = true
-                            if (candidate.formatLabel == "FLAC" && n >= 4) {
-                                val isFlac = buffer[0] == 'f'.code.toByte() &&
-                                    buffer[1] == 'L'.code.toByte() &&
-                                    buffer[2] == 'a'.code.toByte() &&
-                                    buffer[3] == 'C'.code.toByte()
-                                if (!isFlac) {
-                                    throw IllegalStateException("Stream is not a valid FLAC file")
-                                }
-                            }
-                        }
-                        output.write(buffer, 0, n)
-                        copied += n
-                        val now = System.currentTimeMillis()
-                        val elapsed = now - lastEmitMs
-                        if (elapsed >= PROGRESS_EMIT_INTERVAL_MS) {
-                            val deltaBytes = copied - lastEmitBytes
-                            speedBps = (deltaBytes * 1000L) / elapsed.coerceAtLeast(1L)
-                            lastEmitMs = now
-                            lastEmitBytes = copied
-                            onProgress(copied, totalBytes, speedBps)
-                        }
-                    }
-                }
-            }
-            onProgress(copied, totalBytes.takeIf { it > 0L } ?: copied, speedBps)
-        }
     }
 
     private fun resolveDirectDownloadUrl(stream: AddonStreamResult): String? {
@@ -674,9 +1033,13 @@ class TelegramUploadManager @Inject constructor(
 
     companion object {
         private const val TAG = "TelegramUploadManager"
+        private const val MAX_CONCURRENT_TRANSFERS = 2
         private const val MIN_VALID_AUDIO_BYTES = 64L * 1024L
-        private const val UPLOAD_TIMEOUT_MS = 5L * 60L * 1000L
+        private const val UPLOAD_TIMEOUT_MS = 15L * 60L * 1000L
         private const val PROGRESS_EMIT_INTERVAL_MS = 240L
+        private const val AUTO_RESUME_DELAY_MS = 1_600L
+        private const val MAX_AUTO_RESUME_ATTEMPTS = 12
+        private const val UPLOAD_STALL_DETECT_MS = 3_500L
         private val BASE_URL_RE = Regex("<BaseURL>(.*?)</BaseURL>", RegexOption.IGNORE_CASE)
     }
 }

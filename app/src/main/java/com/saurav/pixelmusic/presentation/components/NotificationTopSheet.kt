@@ -88,12 +88,14 @@ import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
+import com.saurav.pixelmusic.R
 import com.saurav.pixelmusic.data.notifications.NotificationSheetController
 import com.saurav.pixelmusic.data.notifications.NotificationTransferHub
 import com.saurav.pixelmusic.data.notifications.NotificationTransferItem
@@ -106,7 +108,9 @@ import com.saurav.pixelmusic.presentation.navigation.Screen
 import com.saurav.pixelmusic.presentation.navigation.navigateSafely
 import com.saurav.pixelmusic.presentation.viewmodel.ActivityViewModel
 import com.saurav.pixelmusic.presentation.viewmodel.PlayerViewModel
+import com.saurav.pixelmusic.ui.liquidglass.LiquidSlider
 import com.saurav.pixelmusic.ui.liquidglass.LocalGlassEffectConfig
+import com.saurav.pixelmusic.ui.liquidglass.backdrop.backdrops.rememberCanvasBackdrop
 import com.saurav.pixelmusic.ui.liquidglass.frostedSheetGlass
 import com.saurav.pixelmusic.ui.liquidglass.isGlassAllowed
 import com.saurav.pixelmusic.ui.theme.GoogleSansRounded
@@ -117,6 +121,8 @@ import kotlinx.coroutines.launch
 import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
 
 private val TopSheetSlowGlideEasing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+private const val STACK_EXPAND_COLLAPSE_MS = 520
+private const val STACK_HEADER_ANIM_MS = 460
 
 @Composable
 fun NotificationTopSheetHost(
@@ -166,26 +172,113 @@ private fun NotificationTopSheet(
     val useFrostedGlass = LocalGlassEffectConfig.current.globalEnabled && isGlassAllowed()
     val sheetContainerColor = MaterialTheme.colorScheme.surfaceContainerLow
 
+    val allFeedItems = remember(uiState.newItems, uiState.earlierItems) {
+        uiState.newItems + uiState.earlierItems
+    }
+
+    val quota = uiState.muzoQuota
+    val showQuotaCard = quota != null && quota.remainingToday <= 5
+    val activeCount = transfers.size +
+        allFeedItems.size +
+        (if (uiState.hasNewerAppUpdate) 1 else 0) +
+        (if (showQuotaCard) 1 else 0)
+
     val halfHeightDp = (screenHeightDp * 0.60f).coerceIn(390.dp, 560.dp)
     val fullHeightDp = (screenHeightDp * 0.88f).coerceAtLeast(halfHeightDp + 120.dp)
+
+    // Compact fit-to-content height when stacks are collapsed so opening never leaves a giant empty void
+    val compactHeightDp = remember(
+        activeCount,
+        transfers.size,
+        allFeedItems.size,
+        uiState.hasNewerAppUpdate,
+        showQuotaCard,
+        statusBarTop,
+        halfHeightDp
+    ) {
+        if (activeCount == 0) {
+            (statusBarTop + 260.dp).coerceIn(270.dp, halfHeightDp)
+        } else {
+            val headerSpace = statusBarTop + 66.dp
+            val bottomSpace = 108.dp
+            val transferSpace = when {
+                transfers.isEmpty() -> 0.dp
+                transfers.size == 1 -> 154.dp
+                else -> 146.dp
+            }
+            val updateSpace = if (uiState.hasNewerAppUpdate) 84.dp else 0.dp
+            val quotaSpace = if (showQuotaCard) 84.dp else 0.dp
+            val feedSpace = when {
+                allFeedItems.isEmpty() -> 0.dp
+                allFeedItems.size == 1 -> 96.dp
+                else -> 114.dp
+            }
+            (headerSpace + transferSpace + updateSpace + quotaSpace + feedSpace + bottomSpace)
+                .coerceIn(268.dp, halfHeightDp)
+        }
+    }
+
+    val compactHeightPx = with(density) { compactHeightDp.toPx() }
     val halfHeightPx = with(density) { halfHeightDp.toPx() }
     val fullHeightPx = with(density) { fullHeightDp.toPx() }
 
     val openProgress = remember { Animatable(0f) }
-    val sheetHeightPx = remember { Animatable(halfHeightPx) }
+    val sheetHeightPx = remember { Animatable(compactHeightPx) }
     var isExpanded by remember { mutableStateOf(false) }
     var isDismissing by remember { mutableStateOf(false) }
 
-    // OriginOS 5 collapsible stack state (collapsed by default when >1 notification)
+    // OriginOS 5 collapsible stack states (both live transfers and feed notifications follow the same rules)
     var isFeedStackExpanded by remember { mutableStateOf(false) }
+    var isTransferStackExpanded by remember { mutableStateOf(false) }
+
+    // Suppress bottom scroll fade/scale briefly while stacks are unfolding/folding to eliminate any visual hitching
+    var isStackAnimating by remember { mutableStateOf(false) }
+    LaunchedEffect(isFeedStackExpanded, isTransferStackExpanded) {
+        isStackAnimating = true
+        delay(STACK_EXPAND_COLLAPSE_MS.toLong() + 80L)
+        isStackAnimating = false
+    }
+    val scrollEffectWeight by animateFloatAsState(
+        targetValue = if (isStackAnimating) 0f else 1f,
+        animationSpec = tween(220, easing = FastOutSlowInEasing),
+        label = "stack_scroll_effect_weight"
+    )
 
     val listState = rememberLazyListState()
     val expandedCardIds = remember { mutableStateMapOf<String, Boolean>() }
     val dismissingIds = remember { mutableStateMapOf<String, Boolean>() }
     var isClearingAll by remember { mutableStateOf(false) }
 
-    val allFeedItems = remember(uiState.newItems, uiState.earlierItems) {
-        uiState.newItems + uiState.earlierItems
+    fun animateSheetToTargetHeight(feedExpanded: Boolean, transferExpanded: Boolean) {
+        val visibleCardEstimate =
+            (if (transferExpanded) transfers.size else if (transfers.isNotEmpty()) 1 else 0) +
+                (if (feedExpanded) allFeedItems.size else if (allFeedItems.isNotEmpty()) 1 else 0) +
+                (if (uiState.hasNewerAppUpdate) 1 else 0) +
+                (if (showQuotaCard) 1 else 0)
+
+        val targetPx = when {
+            !feedExpanded && !transferExpanded -> {
+                isExpanded = false
+                compactHeightPx
+            }
+            visibleCardEstimate >= 4 -> {
+                isExpanded = true
+                fullHeightPx
+            }
+            else -> {
+                isExpanded = false
+                halfHeightPx.coerceAtLeast(compactHeightPx)
+            }
+        }
+        scope.launch {
+            sheetHeightPx.animateTo(
+                targetValue = targetPx,
+                animationSpec = tween(
+                    durationMillis = STACK_EXPAND_COLLAPSE_MS,
+                    easing = TopSheetSlowGlideEasing
+                )
+            )
+        }
     }
 
     LaunchedEffect(visible) {
@@ -193,7 +286,8 @@ private fun NotificationTopSheet(
             isDismissing = false
             isExpanded = false
             isFeedStackExpanded = false
-            sheetHeightPx.snapTo(halfHeightPx)
+            isTransferStackExpanded = false
+            sheetHeightPx.snapTo(compactHeightPx)
             openProgress.animateTo(
                 targetValue = 1f,
                 animationSpec = tween(
@@ -211,6 +305,16 @@ private fun NotificationTopSheet(
                 )
             )
             onDismissFinished()
+        }
+    }
+
+    // Keep compact height smoothly synced if live transfers appear/disappear while sheet is open & collapsed
+    LaunchedEffect(compactHeightPx, visible) {
+        if (visible && !isDismissing && !isExpanded && !isFeedStackExpanded && !isTransferStackExpanded) {
+            sheetHeightPx.animateTo(
+                targetValue = compactHeightPx,
+                animationSpec = tween(durationMillis = 360, easing = TopSheetSlowGlideEasing)
+            )
         }
     }
 
@@ -245,6 +349,7 @@ private fun NotificationTopSheet(
             dismissingIds.clear()
             expandedCardIds.clear()
             isFeedStackExpanded = false
+            isTransferStackExpanded = false
             isClearingAll = false
         }
     }
@@ -254,7 +359,7 @@ private fun NotificationTopSheet(
     }
 
     val scrimAlpha = 0.44f * openProgress.value.coerceIn(0f, 1f)
-    val currentHeightDp = with(density) { sheetHeightPx.value.coerceAtLeast(halfHeightPx * 0.5f).toDp() }
+    val currentHeightDp = with(density) { sheetHeightPx.value.coerceAtLeast(compactHeightPx * 0.7f).toDp() }
     val slideOffsetPx = -(sheetHeightPx.value * (1f - openProgress.value))
 
     val handleItemClick: (ActivityFeedItem) -> Unit = { item ->
@@ -300,14 +405,7 @@ private fun NotificationTopSheet(
         }
     }
 
-    val quota = uiState.muzoQuota
-    val showQuotaCard = quota != null && quota.remainingToday <= 5
-    val activeCount = transfers.size +
-        allFeedItems.size +
-        (if (uiState.hasNewerAppUpdate) 1 else 0) +
-        (if (showQuotaCard) 1 else 0)
-
-    val stackZonePx = with(density) { 165.dp.toPx() }
+    val stackZonePx = with(density) { 88.dp.toPx() }
     val sheetShape = remember {
         RoundedCornerShape(bottomStart = 32.dp, bottomEnd = 32.dp)
     }
@@ -419,68 +517,251 @@ private fun NotificationTopSheet(
                             bottom = 104.dp
                         )
                     ) {
-                        // 1. Dedicated "Live Progress" Section (ONLY shown when a live transfer/download/upload exists)
+                        // 1. Dedicated "Live Progress" Section following the exact same OriginOS collapsible stack rules
                         if (transfers.isNotEmpty()) {
                             item(key = "live_progress_header") {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(start = 4.dp, end = 4.dp, top = 2.dp, bottom = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
+                                AnimatedVisibility(
+                                    visible = transfers.size == 1 || isTransferStackExpanded,
+                                    enter = expandVertically(
+                                        expandFrom = Alignment.Top,
+                                        animationSpec = tween(STACK_HEADER_ANIM_MS, easing = TopSheetSlowGlideEasing),
+                                        clip = false
+                                    ) + fadeIn(tween(360)),
+                                    exit = shrinkVertically(
+                                        shrinkTowards = Alignment.Top,
+                                        animationSpec = tween(STACK_HEADER_ANIM_MS, easing = TopSheetSlowGlideEasing),
+                                        clip = false
+                                    ) + fadeOut(tween(280))
                                 ) {
-                                    Text(
-                                        text = "Live Progress",
-                                        fontFamily = GoogleSansRounded,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 15.sp,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                    val ongoingCount = transfers.count { it.isOngoing }
-                                    if (ongoingCount > 0) {
-                                        Surface(
-                                            shape = CircleShape,
-                                            color = MaterialTheme.colorScheme.primaryContainer
+                                    val runningCount = transfers.count { it.isActivelyTransferring }
+                                    val queuedCount = transfers.count { it.stage == TransferStage.QUEUED }
+                                    val pausedCount = transfers.count { it.stage == TransferStage.PAUSED }
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(start = 4.dp, end = 4.dp, top = 2.dp, bottom = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
                                             Text(
-                                                text = "$ongoingCount running",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                                                text = "Live Progress",
+                                                fontFamily = GoogleSansRounded,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 15.sp,
+                                                color = MaterialTheme.colorScheme.primary
                                             )
+                                            val statusBadge = buildList {
+                                                if (runningCount > 0) add("$runningCount active")
+                                                if (queuedCount > 0) add("$queuedCount queued")
+                                                if (pausedCount > 0) add("$pausedCount paused")
+                                            }.joinToString(" • ")
+                                            if (statusBadge.isNotEmpty()) {
+                                                Surface(
+                                                    shape = CircleShape,
+                                                    color = MaterialTheme.colorScheme.primaryContainer
+                                                ) {
+                                                    Text(
+                                                        text = statusBadge,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        if (transfers.size > 1) {
+                                            Surface(
+                                                onClick = {
+                                                    isTransferStackExpanded = false
+                                                    animateSheetToTargetHeight(
+                                                        feedExpanded = isFeedStackExpanded,
+                                                        transferExpanded = false
+                                                    )
+                                                    scope.launch { listState.animateScrollToItem(0) }
+                                                },
+                                                shape = CircleShape,
+                                                color = solidCardColor,
+                                                modifier = Modifier.size(32.dp)
+                                            ) {
+                                                Box(contentAlignment = Alignment.Center) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.KeyboardArrowUp,
+                                                        contentDescription = "Collapse live transfers",
+                                                        tint = MaterialTheme.colorScheme.onSurface,
+                                                        modifier = Modifier.size(20.dp)
+                                                    )
+                                                }
+                                            }
                                         }
                                     }
                                 }
                             }
 
-                            items(
-                                items = transfers,
-                                key = { "transfer_${it.id}" }
-                            ) { transfer ->
-                                val itemKey = "transfer_${transfer.id}"
+                            // Lead transfer card (index 0): always mounted, tucks remaining transfers behind it when collapsed
+                            val leadTransfer = transfers.first()
+                            item(key = "transfer_lead_${leadTransfer.id}") {
+                                val transferCollapsedFactor by animateFloatAsState(
+                                    targetValue = if (!isTransferStackExpanded && transfers.size > 1) 1f else 0f,
+                                    animationSpec = tween(
+                                        durationMillis = STACK_EXPAND_COLLAPSE_MS,
+                                        easing = TopSheetSlowGlideEasing
+                                    ),
+                                    label = "transfer_stack_collapse_factor"
+                                )
                                 Box(
                                     modifier = Modifier
-                                        .animateItem(
-                                            fadeInSpec = tween(240),
-                                            fadeOutSpec = tween(180),
-                                            placementSpec = spring(
-                                                dampingRatio = 0.82f,
-                                                stiffness = Spring.StiffnessMediumLow
-                                            )
-                                        )
+                                        .fillMaxWidth()
                                         .stackScrollEffect(
                                             listState = listState,
-                                            itemKey = itemKey,
-                                            stackZoneHeightPx = stackZonePx
+                                            itemKey = "transfer_lead_${leadTransfer.id}",
+                                            stackZoneHeightPx = stackZonePx,
+                                            effectWeight = scrollEffectWeight
                                         )
-                                        .padding(bottom = 6.dp)
+                                        .padding(bottom = (6f + 16f * transferCollapsedFactor).dp)
                                 ) {
-                                    LiveProgressNotificationCard(
-                                        item = transfer,
-                                        useLiquidGlass = useFrostedGlass,
-                                        cardColor = solidCardColor
-                                    )
+                                    if (transfers.size >= 3 && transferCollapsedFactor > 0.01f) {
+                                        Surface(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(82.dp)
+                                                .graphicsLayer {
+                                                    val s = 1f - 0.10f * transferCollapsedFactor
+                                                    scaleX = s
+                                                    scaleY = s
+                                                    translationY = with(density) { (18.dp * transferCollapsedFactor).toPx() }
+                                                    alpha = 0.72f * transferCollapsedFactor
+                                                },
+                                            shape = AbsoluteSmoothCornerShape(22.dp, 60),
+                                            color = stackedBackCardColor,
+                                            shadowElevation = if (useFrostedGlass) 2.dp else 1.dp
+                                        ) {}
+                                    }
+
+                                    if (transfers.size >= 2 && transferCollapsedFactor > 0.01f) {
+                                        Surface(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(84.dp)
+                                                .graphicsLayer {
+                                                    val s = 1f - 0.05f * transferCollapsedFactor
+                                                    scaleX = s
+                                                    scaleY = s
+                                                    translationY = with(density) { (9.dp * transferCollapsedFactor).toPx() }
+                                                    alpha = 0.92f * transferCollapsedFactor
+                                                },
+                                            shape = AbsoluteSmoothCornerShape(23.dp, 60),
+                                            color = stackedBackCardColor,
+                                            shadowElevation = if (useFrostedGlass) 3.dp else 2.dp
+                                        ) {}
+                                    }
+
+                                    val cardContent: @Composable () -> Unit = {
+                                        LiveProgressNotificationCard(
+                                            item = leadTransfer,
+                                            useLiquidGlass = useFrostedGlass,
+                                            cardColor = solidCardColor,
+                                            stackBadgeCount = if (transfers.size > 1) transfers.size else null,
+                                            stackBadgeAlpha = transferCollapsedFactor,
+                                            onExpandStack = if (transfers.size > 1 && !isTransferStackExpanded) {
+                                                {
+                                                    isTransferStackExpanded = true
+                                                    animateSheetToTargetHeight(
+                                                        feedExpanded = isFeedStackExpanded,
+                                                        transferExpanded = true
+                                                    )
+                                                }
+                                            } else null
+                                        )
+                                    }
+
+                                    if (!leadTransfer.isOngoing) {
+                                        SwipeDismissNotificationWrapper(
+                                            itemId = leadTransfer.id,
+                                            onDismiss = {
+                                                leadTransfer.onDismiss?.invoke()
+                                                NotificationTransferHub.remove(leadTransfer.id)
+                                            },
+                                            content = cardContent
+                                        )
+                                    } else {
+                                        cardContent()
+                                    }
+                                }
+                            }
+
+                            // Remaining transfer cards (index 1..N): smoothly unfold/fold with the same slow glide
+                            if (transfers.size > 1) {
+                                itemsIndexed(
+                                    items = transfers.drop(1),
+                                    key = { _, transfer -> "transfer_${transfer.id}" }
+                                ) { _, transfer ->
+                                    val itemKey = "transfer_${transfer.id}"
+                                    AnimatedVisibility(
+                                        visible = isTransferStackExpanded,
+                                        enter = expandVertically(
+                                            expandFrom = Alignment.Top,
+                                            animationSpec = tween(STACK_EXPAND_COLLAPSE_MS, easing = TopSheetSlowGlideEasing),
+                                            clip = false
+                                        ) + scaleIn(
+                                            initialScale = 0.93f,
+                                            transformOrigin = TransformOrigin(0.5f, 0f),
+                                            animationSpec = tween(STACK_EXPAND_COLLAPSE_MS, easing = TopSheetSlowGlideEasing)
+                                        ) + fadeIn(tween(420, easing = FastOutSlowInEasing)),
+                                        exit = shrinkVertically(
+                                            shrinkTowards = Alignment.Top,
+                                            animationSpec = tween(STACK_EXPAND_COLLAPSE_MS, easing = TopSheetSlowGlideEasing),
+                                            clip = false
+                                        ) + scaleOut(
+                                            targetScale = 0.91f,
+                                            transformOrigin = TransformOrigin(0.5f, 0f),
+                                            animationSpec = tween(STACK_EXPAND_COLLAPSE_MS, easing = TopSheetSlowGlideEasing)
+                                        ) + fadeOut(tween(340, easing = FastOutSlowInEasing))
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .animateItem(
+                                                    fadeInSpec = tween(320),
+                                                    fadeOutSpec = tween(240),
+                                                    placementSpec = spring(
+                                                        dampingRatio = 0.90f,
+                                                        stiffness = 160f
+                                                    )
+                                                )
+                                                .stackScrollEffect(
+                                                    listState = listState,
+                                                    itemKey = itemKey,
+                                                    stackZoneHeightPx = stackZonePx,
+                                                    effectWeight = scrollEffectWeight
+                                                )
+                                                .padding(bottom = 6.dp)
+                                        ) {
+                                            val cardContent: @Composable () -> Unit = {
+                                                LiveProgressNotificationCard(
+                                                    item = transfer,
+                                                    useLiquidGlass = useFrostedGlass,
+                                                    cardColor = solidCardColor
+                                                )
+                                            }
+                                            if (!transfer.isOngoing) {
+                                                SwipeDismissNotificationWrapper(
+                                                    itemId = transfer.id,
+                                                    onDismiss = {
+                                                        transfer.onDismiss?.invoke()
+                                                        NotificationTransferHub.remove(transfer.id)
+                                                    },
+                                                    content = cardContent
+                                                )
+                                            } else {
+                                                cardContent()
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -496,7 +777,8 @@ private fun NotificationTopSheet(
                                             .stackScrollEffect(
                                                 listState = listState,
                                                 itemKey = "top_sheet_update",
-                                                stackZoneHeightPx = stackZonePx
+                                                stackZoneHeightPx = stackZonePx,
+                                                effectWeight = scrollEffectWeight
                                             )
                                             .padding(bottom = 6.dp)
                                     ) {
@@ -525,7 +807,8 @@ private fun NotificationTopSheet(
                                         .stackScrollEffect(
                                             listState = listState,
                                             itemKey = "top_sheet_quota",
-                                            stackZoneHeightPx = stackZonePx
+                                            stackZoneHeightPx = stackZonePx,
+                                            effectWeight = scrollEffectWeight
                                         )
                                         .padding(bottom = 6.dp)
                                 ) {
@@ -553,12 +836,14 @@ private fun NotificationTopSheet(
                                     visible = isFeedStackExpanded && allFeedItems.size > 1,
                                     enter = expandVertically(
                                         expandFrom = Alignment.Top,
-                                        animationSpec = spring(dampingRatio = 0.84f, stiffness = 340f)
-                                    ) + fadeIn(tween(200)),
+                                        animationSpec = tween(STACK_HEADER_ANIM_MS, easing = TopSheetSlowGlideEasing),
+                                        clip = false
+                                    ) + fadeIn(tween(360)),
                                     exit = shrinkVertically(
                                         shrinkTowards = Alignment.Top,
-                                        animationSpec = spring(dampingRatio = 0.88f, stiffness = 360f)
-                                    ) + fadeOut(tween(150))
+                                        animationSpec = tween(STACK_HEADER_ANIM_MS, easing = TopSheetSlowGlideEasing),
+                                        clip = false
+                                    ) + fadeOut(tween(280))
                                 ) {
                                     Row(
                                         modifier = Modifier
@@ -577,6 +862,10 @@ private fun NotificationTopSheet(
                                         Surface(
                                             onClick = {
                                                 isFeedStackExpanded = false
+                                                animateSheetToTargetHeight(
+                                                    feedExpanded = false,
+                                                    transferExpanded = isTransferStackExpanded
+                                                )
                                                 scope.launch {
                                                     listState.animateScrollToItem(0)
                                                 }
@@ -603,9 +892,9 @@ private fun NotificationTopSheet(
                             item(key = "lead_${leadItem.id}") {
                                 val stackCollapsedFactor by animateFloatAsState(
                                     targetValue = if (!isFeedStackExpanded && allFeedItems.size > 1) 1f else 0f,
-                                    animationSpec = spring(
-                                        dampingRatio = 0.82f,
-                                        stiffness = 300f
+                                    animationSpec = tween(
+                                        durationMillis = STACK_EXPAND_COLLAPSE_MS,
+                                        easing = TopSheetSlowGlideEasing
                                     ),
                                     label = "origin_stack_collapse_factor"
                                 )
@@ -633,7 +922,8 @@ private fun NotificationTopSheet(
                                         .stackScrollEffect(
                                             listState = listState,
                                             itemKey = "lead_${leadItem.id}",
-                                            stackZoneHeightPx = stackZonePx
+                                            stackZoneHeightPx = stackZonePx,
+                                            effectWeight = scrollEffectWeight
                                         )
                                         .graphicsLayer {
                                             scaleX = leadCascadeScale
@@ -697,15 +987,10 @@ private fun NotificationTopSheet(
                                             onToggleExpand = {
                                                 if (!isFeedStackExpanded && allFeedItems.size > 1) {
                                                     isFeedStackExpanded = true
-                                                    if (!isExpanded && allFeedItems.size >= 4) {
-                                                        isExpanded = true
-                                                        scope.launch {
-                                                            sheetHeightPx.animateTo(
-                                                                fullHeightPx,
-                                                                spring(dampingRatio = 0.88f, stiffness = 260f)
-                                                            )
-                                                        }
-                                                    }
+                                                    animateSheetToTargetHeight(
+                                                        feedExpanded = true,
+                                                        transferExpanded = isTransferStackExpanded
+                                                    )
                                                 } else {
                                                     expandedCardIds[leadItem.id] = !isLeadCardExpanded
                                                 }
@@ -720,7 +1005,7 @@ private fun NotificationTopSheet(
                                 }
                             }
 
-                            // Remaining cards (index 1..N): smoothly expand down / fold up into the stack!
+                            // Remaining cards (index 1..N): slow, silky unfold / fold into the stack with clip = false
                             if (allFeedItems.size > 1) {
                                 itemsIndexed(
                                     items = allFeedItems.drop(1),
@@ -749,44 +1034,50 @@ private fun NotificationTopSheet(
                                         visible = isFeedStackExpanded,
                                         enter = expandVertically(
                                             expandFrom = Alignment.Top,
-                                            animationSpec = spring(
-                                                dampingRatio = 0.84f,
-                                                stiffness = 320f
-                                            )
+                                            animationSpec = tween(
+                                                durationMillis = STACK_EXPAND_COLLAPSE_MS,
+                                                easing = TopSheetSlowGlideEasing
+                                            ),
+                                            clip = false
                                         ) + scaleIn(
                                             initialScale = 0.93f,
                                             transformOrigin = TransformOrigin(0.5f, 0f),
-                                            animationSpec = spring(
-                                                dampingRatio = 0.84f,
-                                                stiffness = 320f
+                                            animationSpec = tween(
+                                                durationMillis = STACK_EXPAND_COLLAPSE_MS,
+                                                easing = TopSheetSlowGlideEasing
                                             )
-                                        ) + fadeIn(tween(220)),
+                                        ) + fadeIn(tween(420, easing = FastOutSlowInEasing)),
                                         exit = shrinkVertically(
                                             shrinkTowards = Alignment.Top,
-                                            animationSpec = spring(
-                                                dampingRatio = 0.88f,
-                                                stiffness = 340f
-                                            )
+                                            animationSpec = tween(
+                                                durationMillis = STACK_EXPAND_COLLAPSE_MS,
+                                                easing = TopSheetSlowGlideEasing
+                                            ),
+                                            clip = false
                                         ) + scaleOut(
-                                            targetScale = 0.90f,
+                                            targetScale = 0.91f,
                                             transformOrigin = TransformOrigin(0.5f, 0f),
-                                            animationSpec = tween(220, easing = FastOutSlowInEasing)
-                                        ) + fadeOut(tween(180))
+                                            animationSpec = tween(
+                                                durationMillis = STACK_EXPAND_COLLAPSE_MS,
+                                                easing = TopSheetSlowGlideEasing
+                                            )
+                                        ) + fadeOut(tween(340, easing = FastOutSlowInEasing))
                                     ) {
                                         Box(
                                             modifier = Modifier
                                                 .animateItem(
-                                                    fadeInSpec = tween(220),
-                                                    fadeOutSpec = tween(180),
+                                                    fadeInSpec = tween(320),
+                                                    fadeOutSpec = tween(240),
                                                     placementSpec = spring(
-                                                        dampingRatio = 0.84f,
-                                                        stiffness = Spring.StiffnessMediumLow
+                                                        dampingRatio = 0.90f,
+                                                        stiffness = 160f
                                                     )
                                                 )
                                                 .stackScrollEffect(
                                                     listState = listState,
                                                     itemKey = item.id,
-                                                    stackZoneHeightPx = stackZonePx
+                                                    stackZoneHeightPx = stackZonePx,
+                                                    effectWeight = scrollEffectWeight
                                                 )
                                                 .graphicsLayer {
                                                     scaleX = cascadeScale
@@ -877,11 +1168,27 @@ private fun NotificationTopSheet(
                     }
                 }
 
-                // Bottom Fade + Floating Clear All Pill + OriginOS Drag Handle
+                // Bottom Soft Gradient Scrim + Floating Clear All Pill + OriginOS Drag Handle
+                val bottomScrimColor = if (useFrostedGlass) {
+                    sheetContainerColor.copy(alpha = 0.86f)
+                } else {
+                    sheetContainerColor
+                }
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .align(Alignment.BottomCenter),
+                        .align(Alignment.BottomCenter)
+                        .background(
+                            Brush.verticalGradient(
+                                colorStops = arrayOf(
+                                    0.0f to Color.Transparent,
+                                    0.32f to bottomScrimColor.copy(alpha = 0.55f),
+                                    0.68f to bottomScrimColor.copy(alpha = 0.92f),
+                                    1.0f to bottomScrimColor
+                                )
+                            )
+                        )
+                        .padding(top = 18.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     AnimatedVisibility(
@@ -921,7 +1228,7 @@ private fun NotificationTopSheet(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .pointerInput(halfHeightPx, fullHeightPx) {
+                            .pointerInput(compactHeightPx, halfHeightPx, fullHeightPx) {
                                 val velocityTracker = VelocityTracker()
                                 detectVerticalDragGestures(
                                     onDragStart = {
@@ -931,18 +1238,18 @@ private fun NotificationTopSheet(
                                         change.consume()
                                         velocityTracker.addPosition(change.uptimeMillis, change.position)
                                         scope.launch {
-                                            if (dragAmount < 0f && sheetHeightPx.value <= halfHeightPx + 4f) {
-                                                val nextProgress = (openProgress.value + (dragAmount / halfHeightPx))
+                                            if (dragAmount < 0f && sheetHeightPx.value <= compactHeightPx + 4f) {
+                                                val nextProgress = (openProgress.value + (dragAmount / compactHeightPx))
                                                     .coerceIn(0f, 1f)
                                                 openProgress.snapTo(nextProgress)
                                             } else {
                                                 if (openProgress.value < 1f) {
-                                                    val nextProgress = (openProgress.value + (dragAmount / halfHeightPx))
+                                                    val nextProgress = (openProgress.value + (dragAmount / compactHeightPx))
                                                         .coerceIn(0f, 1f)
                                                     openProgress.snapTo(nextProgress)
                                                 } else {
                                                     val nextH = (sheetHeightPx.value + dragAmount)
-                                                        .coerceIn(halfHeightPx, fullHeightPx * 1.03f)
+                                                        .coerceIn(compactHeightPx, fullHeightPx * 1.03f)
                                                     sheetHeightPx.snapTo(nextH)
                                                 }
                                             }
@@ -950,11 +1257,16 @@ private fun NotificationTopSheet(
                                     },
                                     onDragEnd = {
                                         val velocityY = velocityTracker.calculateVelocity().y
+                                        val restHeightPx = if (isFeedStackExpanded || isTransferStackExpanded) {
+                                            halfHeightPx
+                                        } else {
+                                            compactHeightPx
+                                        }
                                         when {
                                             velocityY < -650f || openProgress.value < 0.72f -> {
                                                 closeSheet()
                                             }
-                                            velocityY > 600f || sheetHeightPx.value > (halfHeightPx + fullHeightPx) * 0.5f -> {
+                                            velocityY > 600f || sheetHeightPx.value > (restHeightPx + fullHeightPx) * 0.5f -> {
                                                 isExpanded = true
                                                 scope.launch {
                                                     launch {
@@ -966,7 +1278,7 @@ private fun NotificationTopSheet(
                                                     launch {
                                                         sheetHeightPx.animateTo(
                                                             fullHeightPx,
-                                                            spring(dampingRatio = 0.88f, stiffness = 260f)
+                                                            tween(420, easing = TopSheetSlowGlideEasing)
                                                         )
                                                     }
                                                 }
@@ -982,8 +1294,8 @@ private fun NotificationTopSheet(
                                                     }
                                                     launch {
                                                         sheetHeightPx.animateTo(
-                                                            halfHeightPx,
-                                                            spring(dampingRatio = 0.88f, stiffness = 260f)
+                                                            restHeightPx,
+                                                            tween(420, easing = TopSheetSlowGlideEasing)
                                                         )
                                                     }
                                                 }
@@ -991,11 +1303,16 @@ private fun NotificationTopSheet(
                                         }
                                     },
                                     onDragCancel = {
+                                        val restHeightPx = if (isFeedStackExpanded || isTransferStackExpanded) {
+                                            halfHeightPx
+                                        } else {
+                                            compactHeightPx
+                                        }
                                         scope.launch {
                                             openProgress.animateTo(1f, tween(320, easing = TopSheetSlowGlideEasing))
                                             sheetHeightPx.animateTo(
-                                                if (isExpanded) fullHeightPx else halfHeightPx,
-                                                spring(dampingRatio = 0.88f, stiffness = 260f)
+                                                if (isExpanded) fullHeightPx else restHeightPx,
+                                                tween(420, easing = TopSheetSlowGlideEasing)
                                             )
                                         }
                                     }
@@ -1148,13 +1465,17 @@ private fun CollapsedOriginNotificationDeck(
 }
 
 /**
- * Zero-recomposition OriginOS / OxygenOS bottom stack collapse effect.
+ * Clip-safe, hitch-free edge fade & subtle scale effect for notifications gliding past the top
+ * and bottom sheet edges. Avoids aggressive upward translationY that caused card clipping near
+ * the Clear All pill during stack expansion.
  */
 private fun Modifier.stackScrollEffect(
     listState: LazyListState,
     itemKey: Any,
-    stackZoneHeightPx: Float
+    stackZoneHeightPx: Float,
+    effectWeight: Float = 1f
 ): Modifier = this.graphicsLayer {
+    if (effectWeight <= 0.01f) return@graphicsLayer
     val layoutInfo = listState.layoutInfo
     val itemInfo = layoutInfo.visibleItemsInfo.find { it.key == itemKey } ?: return@graphicsLayer
     val viewportBottom = layoutInfo.viewportEndOffset.toFloat()
@@ -1163,18 +1484,17 @@ private fun Modifier.stackScrollEffect(
     val itemHeight = itemInfo.size.toFloat()
 
     if (itemTop > stackStartY && stackZoneHeightPx > 0f) {
-        val progress = ((itemTop - stackStartY) / stackZoneHeightPx).coerceIn(0f, 1f)
-        val targetScale = 1f - (0.14f * progress)
+        val progress = (((itemTop - stackStartY) / stackZoneHeightPx).coerceIn(0f, 1f)) * effectWeight
+        val targetScale = 1f - (0.04f * progress)
         scaleX = targetScale
         scaleY = targetScale
-        transformOrigin = TransformOrigin(0.5f, 0f)
-        translationY = -(itemHeight * 0.62f * progress)
-        alpha = (1f - (progress * 0.72f)).coerceIn(0f, 1f)
+        transformOrigin = TransformOrigin(0.5f, 0.5f)
+        alpha = (1f - (progress * 0.52f)).coerceIn(0.35f, 1f)
     }
 
     if (itemTop < 0f && itemHeight > 0f) {
-        val topProgress = (-itemTop / itemHeight).coerceIn(0f, 1f)
-        val topScale = 1f - (0.06f * topProgress)
+        val topProgress = ((-itemTop / itemHeight).coerceIn(0f, 1f)) * effectWeight
+        val topScale = 1f - (0.05f * topProgress)
         scaleX = topScale
         scaleY = topScale
         alpha = (1f - (0.45f * topProgress)).coerceIn(0f, 1f)
@@ -1407,9 +1727,12 @@ private fun SolidFeedNotificationCard(
 }
 
 /**
- * Live Progress notification card with pure solid fill and two distinct progress styles:
+ * Live Progress notification card with pure solid fill, queue/pause/resume/cancel controls,
+ * stack badge support, and two distinct progress styles:
  * - Material You Expressive mode: LinearWavyProgressIndicator
- * - Liquid Glass mode: sleek capsule slider track with glowing thumb
+ * - Liquid Glass mode: genuine LiquidSlider with lens thumb (read-only)
+ *
+ * Progress snaps cleanly to 0 on stage transitions so bars never start from the middle and jump back.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -1417,29 +1740,52 @@ private fun LiveProgressNotificationCard(
     item: NotificationTransferItem,
     useLiquidGlass: Boolean,
     cardColor: Color,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    stackBadgeCount: Int? = null,
+    stackBadgeAlpha: Float = 0f,
+    onExpandStack: (() -> Unit)? = null
 ) {
-    val smoothProgress by animateFloatAsState(
-        targetValue = item.progress.coerceIn(0f, 1f),
-        animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
-        label = "transfer_smooth_progress_${item.id}"
-    )
+    // Keyed by (id, stage) so transitioning DOWNLOADING (100%) -> UPLOADING (0%) snaps cleanly to 0
+    val displayProgress = remember(item.id, item.stage) {
+        Animatable(item.progress.coerceIn(0f, 1f))
+    }
+    LaunchedEffect(item.id, item.stage, item.progress) {
+        val target = item.progress.coerceIn(0f, 1f)
+        if (target < displayProgress.value && (displayProgress.value - target) > 0.25f) {
+            displayProgress.snapTo(target)
+        } else {
+            displayProgress.animateTo(
+                targetValue = target,
+                animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing)
+            )
+        }
+    }
 
     val stageLabel = when (item.stage) {
+        TransferStage.QUEUED -> item.statusMessage ?: "Queued • Waiting for slot…"
         TransferStage.PREPARING -> "Preparing ${item.formatBadge}…"
         TransferStage.DOWNLOADING -> "Downloading ${item.formatBadge}…"
         TransferStage.EMBEDDING_LYRICS -> "Embedding best matched lyrics…"
         TransferStage.UPLOADING -> "Uploading to ${item.targetLabel}…"
+        TransferStage.PAUSED -> item.statusMessage ?: if (item.isAutoPaused) {
+            "Network hiccup — auto-resuming…"
+        } else {
+            "Paused"
+        }
         TransferStage.COMPLETED -> "Saved to ${item.targetLabel}"
         TransferStage.FAILED -> item.errorMessage ?: "Transfer failed"
     }
 
-    val percentText = if (item.isOngoing && item.progress > 0f && item.stage != TransferStage.EMBEDDING_LYRICS) {
-        "${(smoothProgress * 100).toInt()}%"
-    } else if (item.stage == TransferStage.COMPLETED) {
-        "100%"
-    } else {
-        null
+    val showDeterminateBar = item.stage == TransferStage.DOWNLOADING ||
+        item.stage == TransferStage.UPLOADING ||
+        item.stage == TransferStage.PAUSED
+    val showIndeterminateBar = item.stage == TransferStage.PREPARING ||
+        item.stage == TransferStage.EMBEDDING_LYRICS
+
+    val percentText = when {
+        showDeterminateBar -> "${(displayProgress.value * 100f).toInt()}%"
+        item.stage == TransferStage.COMPLETED -> "100%"
+        else -> null
     }
 
     val sizeDetail = remember(item.transferredBytes, item.totalBytes, item.speedBytesPerSec, item.stage) {
@@ -1457,7 +1803,7 @@ private fun LiveProgressNotificationCard(
                     append(NotificationTransferHub.formatBytes(item.totalBytes))
                 }
             }
-            if (item.isOngoing && item.speedBytesPerSec > 8_192L) {
+            if (item.isActivelyTransferring && item.speedBytesPerSec > 8_192L) {
                 if (isNotEmpty()) append(" • ")
                 append("${NotificationTransferHub.formatBytes(item.speedBytesPerSec)}/s")
             }
@@ -1470,16 +1816,30 @@ private fun LiveProgressNotificationCard(
         else -> cardColor
     }
 
+    val cardShape = remember { AbsoluteSmoothCornerShape(24.dp, 60) }
+
     Surface(
         modifier = modifier
             .fillMaxWidth()
+            .clip(cardShape)
+            .then(
+                if (onExpandStack != null) {
+                    Modifier.clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = ripple(color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
+                        onClick = onExpandStack
+                    )
+                } else {
+                    Modifier
+                }
+            )
             .animateContentSize(
                 animationSpec = spring(
                     dampingRatio = 0.85f,
                     stiffness = Spring.StiffnessMediumLow
                 )
             ),
-        shape = AbsoluteSmoothCornerShape(24.dp, 60),
+        shape = cardShape,
         color = containerColor
     ) {
         Column(
@@ -1492,31 +1852,77 @@ private fun LiveProgressNotificationCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Surface(
-                    shape = AbsoluteSmoothCornerShape(14.dp, 60),
-                    color = when (item.stage) {
-                        TransferStage.FAILED -> MaterialTheme.colorScheme.error
-                        TransferStage.COMPLETED -> MaterialTheme.colorScheme.primary
-                        else -> MaterialTheme.colorScheme.primaryContainer
-                    },
-                    modifier = Modifier.size(40.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = when (item.stage) {
-                                TransferStage.FAILED -> Icons.Rounded.Warning
-                                TransferStage.COMPLETED -> Icons.Rounded.CheckCircle
-                                TransferStage.EMBEDDING_LYRICS -> Icons.Rounded.Info
-                                else -> Icons.AutoMirrored.Rounded.Send
-                            },
-                            contentDescription = null,
-                            tint = when (item.stage) {
-                                TransferStage.FAILED -> MaterialTheme.colorScheme.onError
-                                TransferStage.COMPLETED -> MaterialTheme.colorScheme.onPrimary
-                                else -> MaterialTheme.colorScheme.onPrimaryContainer
-                            },
-                            modifier = Modifier.size(20.dp)
-                        )
+                Box {
+                    Surface(
+                        shape = AbsoluteSmoothCornerShape(14.dp, 60),
+                        color = when (item.stage) {
+                            TransferStage.FAILED -> MaterialTheme.colorScheme.error
+                            TransferStage.COMPLETED -> MaterialTheme.colorScheme.primary
+                            TransferStage.PAUSED -> MaterialTheme.colorScheme.tertiaryContainer
+                            TransferStage.QUEUED -> MaterialTheme.colorScheme.secondaryContainer
+                            else -> MaterialTheme.colorScheme.primaryContainer
+                        },
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            when (item.stage) {
+                                TransferStage.PAUSED -> Icon(
+                                    painter = painterResource(R.drawable.rounded_pause_filled_24),
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                TransferStage.FAILED -> Icon(
+                                    imageVector = Icons.Rounded.Warning,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onError,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                TransferStage.COMPLETED -> Icon(
+                                    imageVector = Icons.Rounded.CheckCircle,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onPrimary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                TransferStage.EMBEDDING_LYRICS, TransferStage.QUEUED -> Icon(
+                                    imageVector = Icons.Rounded.Info,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                else -> Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.Send,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    if (stackBadgeCount != null && stackBadgeAlpha > 0.02f) {
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .size(20.dp)
+                                .graphicsLayer {
+                                    alpha = stackBadgeAlpha
+                                    scaleX = 0.7f + 0.3f * stackBadgeAlpha
+                                    scaleY = 0.7f + 0.3f * stackBadgeAlpha
+                                }
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = if (stackBadgeCount > 99) "99+" else "$stackBadgeCount",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onPrimary
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -1546,7 +1952,20 @@ private fun LiveProgressNotificationCard(
                                 modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                             )
                         }
-                        if (item.hasLyricsEmbedded) {
+                        if (item.stage == TransferStage.QUEUED) {
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.tertiaryContainer
+                            ) {
+                                Text(
+                                    text = "Queued",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                )
+                            }
+                        } else if (item.hasLyricsEmbedded) {
                             Surface(
                                 shape = CircleShape,
                                 color = MaterialTheme.colorScheme.tertiaryContainer
@@ -1580,9 +1999,36 @@ private fun LiveProgressNotificationCard(
                         text = percentText,
                         fontFamily = GoogleSansRounded,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp,
+                        fontSize = 14.sp,
                         color = MaterialTheme.colorScheme.primary
                     )
+                }
+
+                // Pause / Resume controls
+                if (item.stage == TransferStage.DOWNLOADING && item.onPause != null) {
+                    IconButton(
+                        onClick = { item.onPause.invoke() },
+                        modifier = Modifier.size(30.dp)
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.rounded_pause_filled_24),
+                            contentDescription = "Pause transfer",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                } else if (item.stage == TransferStage.PAUSED && item.onResume != null) {
+                    IconButton(
+                        onClick = { item.onResume.invoke() },
+                        modifier = Modifier.size(30.dp)
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.rounded_play_arrow_filled_24),
+                            contentDescription = "Resume transfer",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
                 }
 
                 if (item.stage == TransferStage.FAILED && item.onRetry != null) {
@@ -1596,7 +2042,26 @@ private fun LiveProgressNotificationCard(
                     }
                 }
 
-                if (!item.isOngoing) {
+                if (onExpandStack != null && stackBadgeAlpha > 0.25f) {
+                    Icon(
+                        imageVector = Icons.Rounded.KeyboardArrowDown,
+                        contentDescription = "Expand live transfers",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(22.dp)
+                    )
+                } else if (item.isOngoing && item.onCancel != null) {
+                    IconButton(
+                        onClick = { item.onCancel.invoke() },
+                        modifier = Modifier.size(28.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Cancel transfer",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                } else if (!item.isOngoing) {
                     IconButton(
                         onClick = {
                             item.onDismiss?.invoke()
@@ -1614,56 +2079,50 @@ private fun LiveProgressNotificationCard(
                 }
             }
 
-            if (item.isOngoing) {
-                val isIndeterminate = item.stage == TransferStage.PREPARING ||
-                    item.stage == TransferStage.EMBEDDING_LYRICS ||
-                    smoothProgress <= 0.01f
-
+            if (showDeterminateBar) {
                 if (useLiquidGlass) {
-                    // Liquid Glass mode: smooth capsule slider bar with glowing pill thumb
-                    Box(
+                    // Genuine Liquid Glass slider with refractive lens thumb (read-only)
+                    val safeBackdrop = rememberCanvasBackdrop(
+                        remember(containerColor) {
+                            { drawRect(containerColor) }
+                        }
+                    )
+                    LiquidSlider(
+                        value = { displayProgress.value.coerceIn(0f, 1f) },
+                        onValueChange = {},
+                        valueRange = 0f..1f,
+                        backdrop = safeBackdrop,
+                        enabled = true,
+                        readOnly = true,
+                        accentColor = MaterialTheme.colorScheme.primary,
+                        trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        isPlaying = item.isActivelyTransferring,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                } else {
+                    // Material You Expressive mode: determinate LinearWavyProgressIndicator starting cleanly at 0
+                    LinearWavyProgressIndicator(
+                        progress = { displayProgress.value.coerceIn(0f, 1f) },
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(10.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.surfaceContainerHighest),
-                        contentAlignment = Alignment.CenterStart
-                    ) {
-                        val fraction = if (isIndeterminate) 0.35f else smoothProgress.coerceIn(0.04f, 1f)
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth(fraction)
-                                .fillMaxHeight()
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primary)
-                        )
-                    }
-                } else {
-                    // Material You Expressive mode: signature LinearWavyProgressIndicator
-                    if (isIndeterminate) {
-                        LinearWavyProgressIndicator(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(10.dp)
-                                .clip(RoundedCornerShape(50)),
-                            color = MaterialTheme.colorScheme.primary,
-                            trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
-                        )
-                    } else {
-                        LinearWavyProgressIndicator(
-                            progress = { smoothProgress },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(10.dp)
-                                .clip(RoundedCornerShape(50)),
-                            color = MaterialTheme.colorScheme.primary,
-                            trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
-                        )
-                    }
+                            .clip(RoundedCornerShape(50)),
+                        color = MaterialTheme.colorScheme.primary,
+                        trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
+                    )
                 }
+            } else if (showIndeterminateBar) {
+                LinearWavyProgressIndicator(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(10.dp)
+                        .clip(RoundedCornerShape(50)),
+                    color = MaterialTheme.colorScheme.primary,
+                    trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
+                )
             }
 
-            if (sizeDetail.isNotEmpty()) {
+            if (sizeDetail.isNotEmpty() || item.artist.isNotBlank()) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -1677,13 +2136,15 @@ private fun LiveProgressNotificationCard(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = sizeDetail,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.primary
-                    )
+                    if (sizeDetail.isNotEmpty()) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = sizeDetail,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
                 }
             }
         }

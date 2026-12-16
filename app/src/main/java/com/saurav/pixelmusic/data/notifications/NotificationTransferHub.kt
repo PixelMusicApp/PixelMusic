@@ -7,10 +7,12 @@ import kotlinx.coroutines.flow.update
 import java.util.Locale
 
 enum class TransferStage {
+    QUEUED,
     PREPARING,
     DOWNLOADING,
     EMBEDDING_LYRICS,
     UPLOADING,
+    PAUSED,
     COMPLETED,
     FAILED
 }
@@ -27,12 +29,25 @@ data class NotificationTransferItem(
     val totalBytes: Long = 0L,
     val speedBytesPerSec: Long = 0L,
     val hasLyricsEmbedded: Boolean = false,
+    val statusMessage: String? = null,
+    val isAutoPaused: Boolean = false,
     val errorMessage: String? = null,
     val updatedAtMs: Long = System.currentTimeMillis(),
+    val onPause: (() -> Unit)? = null,
+    val onResume: (() -> Unit)? = null,
+    val onCancel: (() -> Unit)? = null,
     val onRetry: (() -> Unit)? = null,
     val onDismiss: (() -> Unit)? = null
 ) {
     val isOngoing: Boolean
+        get() = stage == TransferStage.QUEUED ||
+            stage == TransferStage.PREPARING ||
+            stage == TransferStage.DOWNLOADING ||
+            stage == TransferStage.EMBEDDING_LYRICS ||
+            stage == TransferStage.UPLOADING ||
+            stage == TransferStage.PAUSED
+
+    val isActivelyTransferring: Boolean
         get() = stage == TransferStage.PREPARING ||
             stage == TransferStage.DOWNLOADING ||
             stage == TransferStage.EMBEDDING_LYRICS ||
@@ -57,6 +72,7 @@ object NotificationTransferHub {
             _hasActiveTransfers.value = updated.any { it.isOngoing }
             updated
         }
+        FlacTransferNotificationManager.update(item)
     }
 
     fun remove(id: String) {
@@ -65,14 +81,39 @@ object NotificationTransferHub {
             _hasActiveTransfers.value = updated.any { it.isOngoing }
             updated
         }
+        FlacTransferNotificationManager.cancel(id)
     }
 
     fun clearFinished() {
+        val removedIds = mutableListOf<String>()
         _transfers.update { current ->
+            current.forEach { if (!it.isOngoing) removedIds.add(it.id) }
             val updated = current.filter { it.isOngoing }
             _hasActiveTransfers.value = updated.any { it.isOngoing }
             updated
         }
+        removedIds.forEach { FlacTransferNotificationManager.cancel(it) }
+    }
+
+    fun pause(id: String) {
+        _transfers.value.firstOrNull { it.id == id }?.onPause?.invoke()
+    }
+
+    fun resume(id: String) {
+        _transfers.value.firstOrNull { it.id == id }?.onResume?.invoke()
+    }
+
+    fun cancel(id: String) {
+        val item = _transfers.value.firstOrNull { it.id == id }
+        if (item?.onCancel != null) {
+            item.onCancel.invoke()
+        } else {
+            remove(id)
+        }
+    }
+
+    fun retry(id: String) {
+        _transfers.value.firstOrNull { it.id == id }?.onRetry?.invoke()
     }
 
     fun formatBytes(bytes: Long): String {
