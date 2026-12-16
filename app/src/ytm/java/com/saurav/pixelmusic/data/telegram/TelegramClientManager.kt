@@ -8,6 +8,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -17,6 +18,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -62,6 +64,15 @@ class TelegramClientManager @Inject constructor(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val initMutex = Mutex()
+    private val historyMutex = Mutex()
+
+    /** Limits concurrent TDLib chunk downloads (matches PixelPlay's Semaphore(4) throttling). */
+    val downloadSemaphore = Semaphore(4)
+
+    private val audioFileHistory = ArrayDeque<Int>()
+
+    @Volatile
+    private var floodWaitUntilMs: Long = 0L
 
     @Volatile
     private var client: Client? = null
@@ -86,7 +97,6 @@ class TelegramClientManager @Inject constructor(
     private val filesDir: File get() = File(context.filesDir, "tdlib_files")
 
     init {
-        // Auto-resume an existing Telegram session silently if the native engine is already installed.
         if (hasPersistedSession() && nativeLoader.isInstalled() && hasApiCredentials()) {
             scope.launch {
                 runCatching { ensureStarted() }
@@ -103,6 +113,36 @@ class TelegramClientManager @Inject constructor(
     fun isReady(): Boolean = _authState.value is TelegramAuthState.Ready && client != null
 
     fun currentSavedMessagesChatId(): Long = currentUserId
+
+    fun isFloodLimited(): Boolean = System.currentTimeMillis() < floodWaitUntilMs
+
+    fun floodWaitRemainingSec(): Long =
+        ((floodWaitUntilMs - System.currentTimeMillis()) / 1000L).coerceAtLeast(0L)
+
+    /**
+     * Tracks recently streamed audio files and keeps only the last [HISTORY_CACHE_LIMIT] files
+     * on disk (evicting older ones after a 2-second grace delay so disk usage stays bounded).
+     */
+    fun recordStreamedFile(fileId: Int) {
+        if (fileId <= 0) return
+        scope.launch {
+            val evicted = historyMutex.withLock {
+                audioFileHistory.remove(fileId)
+                audioFileHistory.addLast(fileId)
+                buildList {
+                    while (audioFileHistory.size > HISTORY_CACHE_LIMIT) {
+                        add(audioFileHistory.removeFirst())
+                    }
+                }
+            }
+            if (evicted.isNotEmpty()) {
+                delay(2_000L)
+                for (oldId in evicted) {
+                    runCatching { send(TdApi.DeleteFile(oldId), timeoutMs = 5_000L) }
+                }
+            }
+        }
+    }
 
     suspend fun ensureStarted(): Result<Unit> = initMutex.withLock {
         if (client != null && _authState.value !is TelegramAuthState.Idle && _authState.value !is TelegramAuthState.Error) {
@@ -223,8 +263,7 @@ class TelegramClientManager @Inject constructor(
         if (trimmed.isBlank()) return Result.failure(IllegalArgumentException("Enter a phone number with country code"))
         return runCatching {
             send(TdApi.SetAuthenticationPhoneNumber(trimmed, null))
-            Unit
-        }
+        }.map { }
     }
 
     suspend fun submitAuthCode(code: String): Result<Unit> {
@@ -232,16 +271,14 @@ class TelegramClientManager @Inject constructor(
         if (trimmed.isBlank()) return Result.failure(IllegalArgumentException("Enter the verification code"))
         return runCatching {
             send(TdApi.CheckAuthenticationCode(trimmed))
-            Unit
-        }
+        }.map { }
     }
 
     suspend fun submitPassword(password: String): Result<Unit> {
         if (password.isEmpty()) return Result.failure(IllegalArgumentException("Enter your 2FA password"))
         return runCatching {
             send(TdApi.CheckAuthenticationPassword(password))
-            Unit
-        }
+        }.map { }
     }
 
     suspend fun refreshChats(limit: Int = 80): List<TelegramChatItem> = withContext(Dispatchers.IO) {
@@ -283,11 +320,13 @@ class TelegramClientManager @Inject constructor(
                 runCatching { send(TdApi.LogOut(), timeoutMs = 10_000L) }
             }
             prefsStore.clearMatchCache()
+            prefsStore.clearIndexedTracks()
             prefsStore.setSelectedChatIds(emptySet())
             dbDir.deleteRecursively()
             filesDir.deleteRecursively()
             client = null
             currentUserId = 0L
+            floodWaitUntilMs = 0L
             _availableChats.value = emptyList()
             _authState.value = TelegramAuthState.Idle
         }
@@ -307,6 +346,7 @@ class TelegramClientManager @Inject constructor(
             filesDir.listFiles()?.forEach { child ->
                 runCatching { child.deleteRecursively() }
             }
+            historyMutex.withLock { audioFileHistory.clear() }
             prefsStore.clearMatchCache()
         }
     }
@@ -321,12 +361,24 @@ class TelegramClientManager @Inject constructor(
                 activeClient.send(query) { result ->
                     if (!cont.isActive) return@send
                     if (result is TdApi.Error) {
+                        recordFloodWaitIfNeeded(result.code, result.message)
                         cont.resumeWithException(TdlibException(result.code, result.message))
                     } else {
                         cont.resume(result)
                     }
                 }
             }
+        }
+    }
+
+    private fun recordFloodWaitIfNeeded(code: Int, message: String) {
+        if (code != 420 && code != 429 && !message.contains("FLOOD_WAIT", ignoreCase = true)) return
+        val match = FLOOD_SECONDS_RE.find(message)
+        val waitSec = match?.groupValues?.getOrNull(1)?.toLongOrNull()?.coerceIn(5L, 600L) ?: 30L
+        val until = System.currentTimeMillis() + (waitSec * 1000L)
+        if (until > floodWaitUntilMs) {
+            floodWaitUntilMs = until
+            Timber.tag(TAG).w("Telegram FLOOD_WAIT triggered: pausing API searches for %ds", waitSec)
         }
     }
 
@@ -341,6 +393,8 @@ class TelegramClientManager @Inject constructor(
 
     companion object {
         private const val TAG = "TelegramClientManager"
+        private const val HISTORY_CACHE_LIMIT = 5
+        private val FLOOD_SECONDS_RE = Regex("(?:FLOOD_WAIT_|retry after\\s+)(\\d+)", RegexOption.IGNORE_CASE)
     }
 }
 

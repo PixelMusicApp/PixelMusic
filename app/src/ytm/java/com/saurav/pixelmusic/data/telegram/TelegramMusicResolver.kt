@@ -4,6 +4,7 @@ import android.net.Uri
 import android.util.LruCache
 import com.saurav.pixelmusic.edition.AddonStreamQualityInfo
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.drinkless.tdlib.TdApi
 import timber.log.Timber
@@ -41,6 +42,66 @@ class TelegramMusicResolver @Inject constructor(
         qualityByMediaId.evictAll()
     }
 
+    /**
+     * Syncs audio/lossless messages from the user's selected channels (or Saved Messages) in
+     * paginated batches (limit = 100 with pacing delays, matching PixelPlay's anti-FLOOD_WAIT sync)
+     * into a local index so playback matching makes zero Telegram search API calls.
+     */
+    suspend fun syncSelectedChannels(
+        maxPagesPerChat: Int = 5,
+        onProgress: ((Int) -> Unit)? = null
+    ): Result<Int> = withContext(Dispatchers.IO) {
+        if (!clientManager.isReady()) {
+            return@withContext Result.failure(IllegalStateException("Telegram is not connected"))
+        }
+        if (clientManager.isFloodLimited()) {
+            return@withContext Result.failure(
+                IllegalStateException("Rate limited by Telegram. Try again in ${clientManager.floodWaitRemainingSec()}s.")
+            )
+        }
+
+        val targetChats = prefsStore.selectedChatIds.value.toMutableList()
+        if (targetChats.isEmpty()) {
+            val savedId = clientManager.currentSavedMessagesChatId()
+            if (savedId != 0L) targetChats += savedId
+        }
+
+        val collected = mutableListOf<TelegramIndexedTrack>()
+
+        for (chatId in targetChats.take(15)) {
+            if (clientManager.isFloodLimited()) break
+            for (filter in listOf(TdApi.SearchMessagesFilterAudio(), TdApi.SearchMessagesFilterDocument())) {
+                var fromMessageId = 0L
+                repeat(maxPagesPerChat) {
+                    if (clientManager.isFloodLimited()) return@repeat
+                    val res = runCatching {
+                        clientManager.send(
+                            TdApi.SearchChatMessages(chatId, null, "", null, fromMessageId, 0, 100, filter),
+                            timeoutMs = 12_000L
+                        ) as? TdApi.FoundChatMessages
+                    }.getOrNull() ?: return@repeat
+
+                    val msgs = res.messages ?: return@repeat
+                    if (msgs.isEmpty()) return@repeat
+
+                    for (msg in msgs) {
+                        extractIndexedTrack(msg)?.let { collected += it }
+                    }
+                    onProgress?.invoke(collected.size)
+
+                    val nextId = res.nextFromMessageId
+                    if (nextId == 0L || nextId == fromMessageId) return@repeat
+                    fromMessageId = nextId
+                    delay(250L)
+                }
+            }
+        }
+
+        prefsStore.saveIndexedTracks(collected)
+        prefsStore.clearMatchCache()
+        Result.success(prefsStore.indexedTrackCount.value)
+    }
+
     suspend fun resolveTrack(
         youtubeId: String,
         title: String,
@@ -51,14 +112,14 @@ class TelegramMusicResolver @Inject constructor(
         if (!clientManager.isReady()) return@withContext null
         if (title.isBlank()) return@withContext null
 
-        // 1. Check persistent match cache first to skip search quota & FLOOD_WAIT.
+        // 1. Check persistent match cache first.
         val cached = prefsStore.getCachedMatch(youtubeId)
         if (cached != null) {
             val refreshed = refreshMessageFile(cached.chatId, cached.messageId)
             val effectiveFileId = refreshed?.first ?: cached.fileId
             val effectiveSize = refreshed?.second?.takeIf { it > 0L } ?: cached.fileSize
             if (effectiveFileId > 0) {
-                val resolved = buildResolvedStream(
+                return@withContext buildResolvedStream(
                     youtubeId = youtubeId,
                     chatId = cached.chatId,
                     messageId = cached.messageId,
@@ -67,17 +128,48 @@ class TelegramMusicResolver @Inject constructor(
                     mimeType = cached.mimeType,
                     formatLabel = cached.formatLabel
                 )
-                return@withContext resolved
             } else {
                 prefsStore.invalidateMatch(youtubeId)
             }
         }
 
-        if (prefsStore.isRecentlyMissed(youtubeId)) {
+        // 2. Search local synced channel index first (zero Telegram API search calls!).
+        val indexed = prefsStore.getIndexedTracks()
+        if (indexed.isNotEmpty()) {
+            var localBest: ScoredCandidate? = null
+            for (track in indexed) {
+                val scored = scoreFields(
+                    chatId = track.chatId,
+                    messageId = track.messageId,
+                    fileId = track.fileId,
+                    fileSize = track.fileSize,
+                    fileName = track.fileName,
+                    mimeType = track.mimeType,
+                    audioTitle = track.title,
+                    performer = track.performer,
+                    durationSec = track.durationSec,
+                    caption = track.caption,
+                    targetTitle = title,
+                    targetArtist = artist,
+                    targetDurationSec = durationSec
+                ) ?: continue
+                if (localBest == null || scored.score > localBest.score) {
+                    localBest = scored
+                }
+            }
+            if (localBest != null && localBest.score >= 45) {
+                val refreshed = refreshMessageFile(localBest.chatId, localBest.messageId)
+                val finalFileId = refreshed?.first ?: localBest.fileId
+                val finalSize = refreshed?.second?.takeIf { it > 0L } ?: localBest.fileSize
+                return@withContext cacheAndBuild(youtubeId, localBest.copy(fileId = finalFileId, fileSize = finalSize))
+            }
+        }
+
+        // 3. Respect FLOOD_WAIT cooldown & 12h miss cache before issuing live Telegram search.
+        if (clientManager.isFloodLimited() || prefsStore.isRecentlyMissed(youtubeId)) {
             return@withContext null
         }
 
-        // 2. Build scoped chat list (selected chats, or Saved Messages by default).
         val selectedChats = prefsStore.selectedChatIds.value.toMutableList()
         if (selectedChats.isEmpty()) {
             val savedId = clientManager.currentSavedMessagesChatId()
@@ -94,16 +186,16 @@ class TelegramMusicResolver @Inject constructor(
         var bestCandidate: ScoredCandidate? = null
 
         for (query in queries) {
+            if (clientManager.isFloodLimited()) break
             val candidates = mutableListOf<TdApi.Message>()
 
-            // Search each selected chat (audio + document filters)
             for (chatId in selectedChats.take(10)) {
+                if (clientManager.isFloodLimited()) break
                 candidates += searchInChat(chatId, query, TdApi.SearchMessagesFilterAudio())
                 candidates += searchInChat(chatId, query, TdApi.SearchMessagesFilterDocument())
             }
 
-            // Optional global search across all user chats/channels
-            if (prefsStore.globalSearchEnabled.value) {
+            if (prefsStore.globalSearchEnabled.value && !clientManager.isFloodLimited()) {
                 candidates += searchGlobal(query, TdApi.SearchMessagesFilterAudio())
                 candidates += searchGlobal(query, TdApi.SearchMessagesFilterDocument())
             }
@@ -115,7 +207,6 @@ class TelegramMusicResolver @Inject constructor(
                 }
             }
 
-            // Stop early if we already found a strong lossless match
             if (bestCandidate != null && bestCandidate.score >= 85) break
         }
 
@@ -125,6 +216,10 @@ class TelegramMusicResolver @Inject constructor(
             return@withContext null
         }
 
+        cacheAndBuild(youtubeId, winner)
+    }
+
+    private fun cacheAndBuild(youtubeId: String, winner: ScoredCandidate): TelegramResolvedStream {
         prefsStore.putCachedMatch(
             youtubeId,
             TelegramCachedMatch(
@@ -140,13 +235,11 @@ class TelegramMusicResolver @Inject constructor(
                 cachedAtMs = System.currentTimeMillis()
             )
         )
-
         Timber.tag(TAG).i(
             "Matched Telegram track: ytId=%s format=%s score=%d chatId=%d",
             youtubeId, winner.formatLabel, winner.score, winner.chatId
         )
-
-        buildResolvedStream(
+        return buildResolvedStream(
             youtubeId = youtubeId,
             chatId = winner.chatId,
             messageId = winner.messageId,
@@ -155,6 +248,50 @@ class TelegramMusicResolver @Inject constructor(
             mimeType = winner.mimeType,
             formatLabel = winner.formatLabel
         )
+    }
+
+    private fun extractIndexedTrack(msg: TdApi.Message): TelegramIndexedTrack? {
+        return when (val content = msg.content) {
+            is TdApi.MessageAudio -> {
+                val file = content.audio.audio ?: return null
+                val fileName = content.audio.fileName.orEmpty()
+                val mimeType = content.audio.mimeType.orEmpty()
+                val formatLabel = detectAudioFormat(fileName, mimeType) ?: return null
+                TelegramIndexedTrack(
+                    chatId = msg.chatId,
+                    messageId = msg.id,
+                    fileId = file.id,
+                    fileSize = file.size.takeIf { it > 0L } ?: file.expectedSize,
+                    title = content.audio.title.orEmpty(),
+                    performer = content.audio.performer.orEmpty(),
+                    fileName = fileName,
+                    caption = content.caption?.text.orEmpty(),
+                    mimeType = mimeType.ifBlank { mimeForFormat(formatLabel) },
+                    formatLabel = formatLabel,
+                    durationSec = content.audio.duration
+                )
+            }
+            is TdApi.MessageDocument -> {
+                val file = content.document.document ?: return null
+                val fileName = content.document.fileName.orEmpty()
+                val mimeType = content.document.mimeType.orEmpty()
+                val formatLabel = detectAudioFormat(fileName, mimeType) ?: return null
+                TelegramIndexedTrack(
+                    chatId = msg.chatId,
+                    messageId = msg.id,
+                    fileId = file.id,
+                    fileSize = file.size.takeIf { it > 0L } ?: file.expectedSize,
+                    title = fileName.substringBeforeLast('.'),
+                    performer = "",
+                    fileName = fileName,
+                    caption = content.caption?.text.orEmpty(),
+                    mimeType = mimeType.ifBlank { mimeForFormat(formatLabel) },
+                    formatLabel = formatLabel,
+                    durationSec = 0
+                )
+            }
+            else -> null
+        }
     }
 
     private suspend fun refreshMessageFile(chatId: Long, messageId: Long): Pair<Int, Long>? {
@@ -220,39 +357,41 @@ class TelegramMusicResolver @Inject constructor(
         targetArtist: String,
         targetDurationSec: Int?
     ): ScoredCandidate? {
-        val fileName: String
-        val mimeType: String
-        val file: TdApi.File
-        val audioTitle: String
-        val performer: String
-        val durationSec: Int
-        val caption: String
+        val track = extractIndexedTrack(msg) ?: return null
+        return scoreFields(
+            chatId = track.chatId,
+            messageId = track.messageId,
+            fileId = track.fileId,
+            fileSize = track.fileSize,
+            fileName = track.fileName,
+            mimeType = track.mimeType,
+            audioTitle = track.title,
+            performer = track.performer,
+            durationSec = track.durationSec,
+            caption = track.caption,
+            targetTitle = targetTitle,
+            targetArtist = targetArtist,
+            targetDurationSec = targetDurationSec
+        )
+    }
 
-        when (val content = msg.content) {
-            is TdApi.MessageAudio -> {
-                fileName = content.audio.fileName.orEmpty()
-                mimeType = content.audio.mimeType.orEmpty()
-                file = content.audio.audio ?: return null
-                audioTitle = content.audio.title.orEmpty()
-                performer = content.audio.performer.orEmpty()
-                durationSec = content.audio.duration
-                caption = content.caption?.text.orEmpty()
-            }
-            is TdApi.MessageDocument -> {
-                fileName = content.document.fileName.orEmpty()
-                mimeType = content.document.mimeType.orEmpty()
-                file = content.document.document ?: return null
-                audioTitle = fileName.substringBeforeLast('.')
-                performer = ""
-                durationSec = 0
-                caption = content.caption?.text.orEmpty()
-            }
-            else -> return null
-        }
-
+    private fun scoreFields(
+        chatId: Long,
+        messageId: Long,
+        fileId: Int,
+        fileSize: Long,
+        fileName: String,
+        mimeType: String,
+        audioTitle: String,
+        performer: String,
+        durationSec: Int,
+        caption: String,
+        targetTitle: String,
+        targetArtist: String,
+        targetDurationSec: Int?
+    ): ScoredCandidate? {
         val formatLabel = detectAudioFormat(fileName, mimeType) ?: return null
-        val fileSize = file.size.takeIf { it > 0L } ?: file.expectedSize
-        if (file.id <= 0) return null
+        if (fileId <= 0) return null
 
         val haystack = "$audioTitle $performer $fileName $caption".lowercase(Locale.ROOT)
         val titleTokens = tokenize(targetTitle)
@@ -271,14 +410,12 @@ class TelegramMusicResolver @Inject constructor(
             score += (artistRatio * 25f).toInt()
         }
 
-        // Lossless codec preference
         score += when (formatLabel) {
             "FLAC", "ALAC", "WAV", "AIFF" -> 30
             "OPUS", "M4A", "AAC" -> 10
             else -> 5
         }
 
-        // Duration sanity check when available
         if (targetDurationSec != null && targetDurationSec > 0 && durationSec > 0) {
             val diff = abs(durationSec - targetDurationSec)
             when {
@@ -291,9 +428,9 @@ class TelegramMusicResolver @Inject constructor(
         val resolvedMime = mimeType.ifBlank { mimeForFormat(formatLabel) }
 
         return ScoredCandidate(
-            chatId = msg.chatId,
-            messageId = msg.id,
-            fileId = file.id,
+            chatId = chatId,
+            messageId = messageId,
+            fileId = fileId,
             fileSize = fileSize,
             mimeType = resolvedMime,
             formatLabel = formatLabel,
