@@ -7,22 +7,32 @@ import android.util.Log
 import androidx.core.content.FileProvider
 import com.google.gson.annotations.SerializedName
 import com.saurav.pixelmusic.BuildConfig
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import okhttp3.ConnectionPool
+import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.IOException
+import java.io.RandomAccessFile
+import java.nio.ByteBuffer
+import java.util.Collections
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 
 data class GithubRelease(
     @SerializedName("tag_name", alternate = ["version", "versionName", "tagName", "tag"])
@@ -77,7 +87,18 @@ sealed class UpdateState {
 
 object InAppUpdater {
     private const val TAG = "InAppUpdater"
+    private const val CHUNK_SIZE_BYTES = 1024L * 1024L // 1 MB (2 x 512 KB) per parallel chunk
+    private const val PARALLEL_CONNECTIONS = 8
+    private const val MIN_PARALLEL_BYTES = 2L * 1024L * 1024L // 2 MB threshold for segmented download
+    private const val CHUNK_MAX_RETRIES = 4
+    private const val STREAM_BUFFER_SIZE = 64 * 1024
+
     private val client = OkHttpClient.Builder()
+        .dispatcher(Dispatcher().apply {
+            maxRequests = 48
+            maxRequestsPerHost = 16
+        })
+        .connectionPool(ConnectionPool(16, 2, TimeUnit.MINUTES))
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
         .writeTimeout(30, TimeUnit.SECONDS)
@@ -420,6 +441,49 @@ object InAppUpdater {
     private var currentChangelog: String? = null
     private var downloadedBytes = 0L
     private var totalBytes = 0L
+    private var chunkedDownloadUrl: String? = null
+    private var totalChunkCount = 0
+    private val completedChunkIndices = Collections.synchronizedSet(mutableSetOf<Int>())
+    private val completedChunkBytes = AtomicLong(0L)
+
+    private data class ChunkProbeResult(
+        val directUrl: String,
+        val totalBytes: Long
+    )
+
+    private fun resetChunkTracking() {
+        chunkedDownloadUrl = null
+        totalChunkCount = 0
+        completedChunkIndices.clear()
+        completedChunkBytes.set(0L)
+    }
+
+    private fun probeRangeSupport(url: String): ChunkProbeResult? {
+        return try {
+            val probeReq = Request.Builder()
+                .url(url)
+                .header("User-Agent", "PixelMusic (Android)")
+                .header("Accept-Encoding", "identity")
+                .header("Range", "bytes=0-0")
+                .build()
+            client.newCall(probeReq).execute().use { resp ->
+                if (resp.code != 206) return null
+                val total = resp.header("Content-Range")
+                    ?.substringAfter("/", "")
+                    ?.trim()
+                    ?.toLongOrNull()
+                    ?: return null
+                if (total < MIN_PARALLEL_BYTES) return null
+                val directUrl = resp.request.url.toString().ifBlank { url }
+                ChunkProbeResult(directUrl = directUrl, totalBytes = total)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Range probe failed, falling back to single-stream download: ${e.message}")
+            null
+        }
+    }
 
     fun getResolvedDownloadUrl(): String? = when (val state = latestUpdateState.value) {
         is UpdateState.Available -> state.downloadUrl
@@ -541,6 +605,7 @@ object InAppUpdater {
         if (currentDownloadUrl != null && currentDownloadUrl != url) {
             downloadedBytes = 0L
             totalBytes = 0L
+            resetChunkTracking()
         }
 
         currentDownloadUrl = url
@@ -599,6 +664,220 @@ object InAppUpdater {
 
         downloadJob = updaterScope.launch {
             try {
+                val notificationManager = appContext!!.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+                val notifId = 999
+                val pauseIntent = android.app.PendingIntent.getBroadcast(
+                    appContext, 1,
+                    Intent("PIXELMUSIC_PAUSE").setPackage(appContext!!.packageName),
+                    android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
+                )
+                val cancelIntent = android.app.PendingIntent.getBroadcast(
+                    appContext, 3,
+                    Intent("PIXELMUSIC_CANCEL").setPackage(appContext!!.packageName),
+                    android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
+                )
+                val pendingOpenIntent = buildOpenUpdateSheetPendingIntent(appContext!!)
+                val lastEmitTime = AtomicLong(0L)
+                val lastNotifTime = AtomicLong(0L)
+
+                fun emitProgress(currentBytes: Long, force: Boolean = false) {
+                    val clampedBytes = if (totalBytes > 0L) currentBytes.coerceIn(0L, totalBytes) else currentBytes.coerceAtLeast(0L)
+                    downloadedBytes = clampedBytes
+                    val now = System.currentTimeMillis()
+                    val prevEmit = lastEmitTime.get()
+                    if (!force && now - prevEmit <= 150L) return
+                    if (!force && !lastEmitTime.compareAndSet(prevEmit, now)) return
+                    if (force) lastEmitTime.set(now)
+
+                    val progress = if (totalBytes > 0L) (clampedBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f) else 0f
+                    downloadState.value = GlobalDownloadState.Downloading(progress, false, versionName, totalBytes, clampedBytes)
+
+                    val prevNotif = lastNotifTime.get()
+                    if (force || prevNotif == 0L || now - prevNotif >= 750L) {
+                        if (force || lastNotifTime.compareAndSet(prevNotif, now)) {
+                            if (force) lastNotifTime.set(now)
+                            val totalMb = totalBytes / (1024f * 1024f)
+                            val downMb = clampedBytes / (1024f * 1024f)
+                            val mbString = if (totalBytes > 0L) {
+                                String.format(Locale.US, "%.1f / %.1f MB", downMb, totalMb)
+                            } else {
+                                String.format(Locale.US, "%.1f MB downloaded", downMb)
+                            }
+
+                            val notif = androidx.core.app.NotificationCompat.Builder(appContext!!, UPDATE_PROGRESS_CHANNEL_ID)
+                                .setSmallIcon(android.R.drawable.stat_sys_download)
+                                .setContentTitle("Downloading Update $versionName")
+                                .setContentText(mbString)
+                                .setProgress(100, (progress * 100).toInt(), totalBytes <= 0L)
+                                .setContentIntent(pendingOpenIntent)
+                                .addAction(android.R.drawable.ic_media_pause, "Pause", pauseIntent)
+                                .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Cancel", cancelIntent)
+                                .setPriority(androidx.core.app.NotificationCompat.PRIORITY_LOW)
+                                .setCategory(androidx.core.app.NotificationCompat.CATEGORY_PROGRESS)
+                                .setOnlyAlertOnce(true)
+                                .setSilent(true)
+                                .setOngoing(true)
+                                .build()
+                            notificationManager.notify(notifId, notif)
+                        }
+                    }
+                }
+
+                // Try 8-connection parallel 1 MB segmented Range download first
+                val probe = probeRangeSupport(url)
+                if (probe != null && isActive) {
+                    val expectedTotal = probe.totalBytes
+                    val chunkCount = ((expectedTotal + CHUNK_SIZE_BYTES - 1L) / CHUNK_SIZE_BYTES).toInt()
+                    val canResumeChunks = chunkedDownloadUrl == url &&
+                        totalBytes == expectedTotal &&
+                        totalChunkCount == chunkCount &&
+                        file.exists() &&
+                        file.length() == expectedTotal
+
+                    if (!canResumeChunks) {
+                        if (file.exists()) file.delete()
+                        resetChunkTracking()
+                        chunkedDownloadUrl = url
+                        totalBytes = expectedTotal
+                        totalChunkCount = chunkCount
+                        downloadedBytes = 0L
+                    }
+
+                    val pendingChunks = ArrayDeque<Int>()
+                    var resumedBytes = 0L
+                    for (idx in 0 until chunkCount) {
+                        val cStart = idx.toLong() * CHUNK_SIZE_BYTES
+                        val cEnd = minOf(expectedTotal - 1L, cStart + CHUNK_SIZE_BYTES - 1L)
+                        val cLen = cEnd - cStart + 1L
+                        if (completedChunkIndices.contains(idx)) {
+                            resumedBytes += cLen
+                        } else {
+                            pendingChunks.addLast(idx)
+                        }
+                    }
+                    completedChunkBytes.set(resumedBytes)
+                    emitProgress(resumedBytes, force = true)
+
+                    if (pendingChunks.isEmpty() && file.exists() && file.length() == expectedTotal) {
+                        resetChunkTracking()
+                        downloadedBytes = expectedTotal
+                        finishDownload()
+                        return@launch
+                    }
+
+                    val liveBytes = AtomicLong(resumedBytes)
+                    val queueLock = Any()
+
+                    RandomAccessFile(file, "rw").use { raf ->
+                        if (raf.length() != expectedTotal) {
+                            raf.setLength(expectedTotal)
+                        }
+                        val channel = raf.channel
+                        val workerCount = minOf(PARALLEL_CONNECTIONS, pendingChunks.size.coerceAtLeast(1))
+                        Log.i(TAG, "Starting $workerCount-connection parallel APK download ($chunkCount x 1MB chunks, ${expectedTotal / (1024 * 1024)} MB)")
+
+                        coroutineScope {
+                            repeat(workerCount) {
+                                launch(Dispatchers.IO) {
+                                    val buffer = ByteArray(STREAM_BUFFER_SIZE)
+                                    while (isActive) {
+                                        val chunkIndex = synchronized(queueLock) {
+                                            if (pendingChunks.isEmpty()) null else pendingChunks.removeFirst()
+                                        } ?: break
+
+                                        val chunkStart = chunkIndex.toLong() * CHUNK_SIZE_BYTES
+                                        val chunkEnd = minOf(expectedTotal - 1L, chunkStart + CHUNK_SIZE_BYTES - 1L)
+                                        val expectedLen = chunkEnd - chunkStart + 1L
+
+                                        var succeeded = false
+                                        var lastErr: Exception? = null
+
+                                        for (attempt in 1..CHUNK_MAX_RETRIES) {
+                                            if (!isActive) throw CancellationException()
+                                            var chunkWritten = 0L
+                                            try {
+                                                // Hit direct CDN URL first; fall back to original URL on retries in case a signed redirect expired
+                                                val targetUrl = if (attempt == 1) probe.directUrl else url
+                                                val chunkReq = Request.Builder()
+                                                    .url(targetUrl)
+                                                    .header("User-Agent", "PixelMusic (Android)")
+                                                    .header("Accept-Encoding", "identity")
+                                                    .header("Range", "bytes=$chunkStart-$chunkEnd")
+                                                    .build()
+
+                                                client.newCall(chunkReq).execute().use { resp ->
+                                                    if (resp.code != 206) {
+                                                        throw IOException("Expected HTTP 206 for chunk $chunkIndex, got ${resp.code}")
+                                                    }
+                                                    val bodyStream = resp.body.byteStream()
+                                                    var writePos = chunkStart
+                                                    while (isActive) {
+                                                        val read = bodyStream.read(buffer)
+                                                        if (read < 0) break
+                                                        if (read == 0) continue
+                                                        val byteBuf = ByteBuffer.wrap(buffer, 0, read)
+                                                        while (byteBuf.hasRemaining()) {
+                                                            writePos += channel.write(byteBuf, writePos)
+                                                        }
+                                                        chunkWritten += read
+                                                        val totalNow = liveBytes.addAndGet(read.toLong())
+                                                        emitProgress(totalNow)
+                                                    }
+                                                }
+
+                                                if (!isActive) {
+                                                    if (chunkWritten > 0L) liveBytes.addAndGet(-chunkWritten)
+                                                    throw CancellationException()
+                                                }
+
+                                                if (chunkWritten != expectedLen) {
+                                                    if (chunkWritten > 0L) liveBytes.addAndGet(-chunkWritten)
+                                                    throw IOException("Incomplete chunk $chunkIndex: got $chunkWritten / $expectedLen bytes")
+                                                }
+
+                                                completedChunkIndices.add(chunkIndex)
+                                                completedChunkBytes.addAndGet(expectedLen)
+                                                succeeded = true
+                                                break
+                                            } catch (e: CancellationException) {
+                                                if (chunkWritten > 0L) liveBytes.addAndGet(-chunkWritten)
+                                                throw e
+                                            } catch (e: Exception) {
+                                                if (chunkWritten > 0L) liveBytes.addAndGet(-chunkWritten)
+                                                lastErr = e
+                                                if (attempt < CHUNK_MAX_RETRIES) {
+                                                    delay(350L * attempt)
+                                                }
+                                            }
+                                        }
+
+                                        if (!succeeded) {
+                                            throw lastErr ?: IOException("Failed to download update chunk #${chunkIndex + 1}")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        channel.force(false)
+                    }
+
+                    if (isActive) {
+                        val isComplete = file.exists() &&
+                            file.length() == expectedTotal &&
+                            completedChunkIndices.size == chunkCount
+                        if (isComplete) {
+                            downloadedBytes = expectedTotal
+                            resetChunkTracking()
+                            finishDownload()
+                        } else {
+                            downloadState.value = GlobalDownloadState.Error("Download interrupted before finishing. Tap Retry to resume.")
+                        }
+                    }
+                    return@launch
+                }
+
+                // Fallback: single-stream sequential download (when server doesn't support HTTP 206 Range or file < 2 MB)
+                resetChunkTracking()
                 val requestBuilder = Request.Builder()
                     .url(url)
                     .header("User-Agent", "PixelMusic (Android)")
@@ -656,57 +935,21 @@ object InAppUpdater {
 
                     val inputStream = response.body.byteStream()
                     java.io.FileOutputStream(file, isPartial && downloadedBytes > 0).use { outputStream ->
-                        val buffer = ByteArray(16 * 1024)
+                        val buffer = ByteArray(STREAM_BUFFER_SIZE)
                         var bytes = inputStream.read(buffer)
-                        var lastEmitTime = System.currentTimeMillis()
-                        var lastNotifTime = 0L
-
-                        val notificationManager = appContext!!.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
-                        val notifId = 999
-
-                        val pauseIntent = android.app.PendingIntent.getBroadcast(appContext, 1, Intent("PIXELMUSIC_PAUSE").setPackage(appContext!!.packageName), android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE)
-                        val cancelIntent = android.app.PendingIntent.getBroadcast(appContext, 3, Intent("PIXELMUSIC_CANCEL").setPackage(appContext!!.packageName), android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE)
-                        val pendingOpenIntent = buildOpenUpdateSheetPendingIntent(appContext!!)
+                        var written = downloadedBytes
 
                         while (bytes >= 0) {
                             if (!isActive) break
 
                             outputStream.write(buffer, 0, bytes)
-                            downloadedBytes += bytes
+                            written += bytes
+                            emitProgress(written)
 
-                            if (totalBytes > 0L && downloadedBytes >= totalBytes) {
+                            if (totalBytes > 0L && written >= totalBytes) {
                                 break
                             }
 
-                            val currentTime = System.currentTimeMillis()
-                            if (currentTime - lastEmitTime > 150) {
-                                val progress = if (totalBytes > 0L) (downloadedBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f) else 0f
-                                downloadState.value = GlobalDownloadState.Downloading(progress, false, versionName, totalBytes, downloadedBytes)
-                                lastEmitTime = currentTime
-
-                                if (lastNotifTime == 0L || currentTime - lastNotifTime >= 750) {
-                                    val totalMb = totalBytes / (1024f * 1024f)
-                                    val downMb = downloadedBytes / (1024f * 1024f)
-                                    val mbString = if (totalBytes > 0L) String.format(Locale.US, "%.1f / %.1f MB", downMb, totalMb) else String.format(Locale.US, "%.1f MB downloaded", downMb)
-
-                                    val notif = androidx.core.app.NotificationCompat.Builder(appContext!!, UPDATE_PROGRESS_CHANNEL_ID)
-                                        .setSmallIcon(android.R.drawable.stat_sys_download)
-                                        .setContentTitle("Downloading Update $versionName")
-                                        .setContentText(mbString)
-                                        .setProgress(100, (progress * 100).toInt(), totalBytes <= 0L)
-                                        .setContentIntent(pendingOpenIntent)
-                                        .addAction(android.R.drawable.ic_media_pause, "Pause", pauseIntent)
-                                        .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Cancel", cancelIntent)
-                                        .setPriority(androidx.core.app.NotificationCompat.PRIORITY_LOW)
-                                        .setCategory(androidx.core.app.NotificationCompat.CATEGORY_PROGRESS)
-                                        .setOnlyAlertOnce(true)
-                                        .setSilent(true)
-                                        .setOngoing(true)
-                                        .build()
-                                    notificationManager.notify(notifId, notif)
-                                    lastNotifTime = currentTime
-                                }
-                            }
                             bytes = inputStream.read(buffer)
                         }
                         outputStream.flush()
@@ -724,7 +967,7 @@ object InAppUpdater {
                 }
 
             } catch (e: Exception) {
-                if (e !is kotlinx.coroutines.CancellationException) {
+                if (e !is CancellationException) {
                     downloadState.value = GlobalDownloadState.Error(e.message ?: "Download failed")
                 }
             }
@@ -739,8 +982,11 @@ object InAppUpdater {
 
     fun pauseDownload() {
         downloadJob?.cancel() // This safely exits the while loop due to !isActive
+        if (totalChunkCount > 0) {
+            downloadedBytes = completedChunkBytes.get()
+        }
         currentVersionName?.let {
-            val progress = if (totalBytes > 0) downloadedBytes.toFloat() / totalBytes.toFloat() else 0f
+            val progress = if (totalBytes > 0) (downloadedBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f) else 0f
             downloadState.value = GlobalDownloadState.Downloading(progress, isPaused = true, versionName = it, totalBytes = totalBytes, downloadedBytes = downloadedBytes)
             
             if (appContext != null) {
@@ -775,6 +1021,7 @@ object InAppUpdater {
         }
         downloadedBytes = 0L
         totalBytes = 0L
+        resetChunkTracking()
         downloadState.value = GlobalDownloadState.Idle
         
         val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
@@ -788,6 +1035,7 @@ object InAppUpdater {
         }
         downloadedBytes = 0L
         totalBytes = 0L
+        resetChunkTracking()
         downloadState.value = GlobalDownloadState.Idle
     }
 
