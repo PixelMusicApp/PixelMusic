@@ -3512,6 +3512,8 @@ class MusicService : MediaLibraryService() {
                 widgetPlayerInfo.lyricLine,
                 widgetPlayerInfo.nextLyricLine,
                 widgetPlayerInfo.studio,
+                widgetPlayerInfo.totalDurationMs,
+                widgetPlayerInfo.currentPositionMs / 3000L,
             )
             val expressiveChanged = expressiveGlanceIds.isNotEmpty() && expressiveDigest != lastPushedExpressiveDigest
 

@@ -160,18 +160,37 @@ class ExpressiveWidget : GlanceAppWidget() {
         if (ui.config.layout in studioArtStyles) {
             val px = (size.value * ui.context.resources.displayMetrics.density).toInt().coerceIn(64, 400)
             val accentArgb = ui.colors.accent.getColor(ui.context).toArgb()
-            val artKey = when {
-                ui.info.albumArtBitmapData != null -> AlbumArtBitmapCache.getKey(ui.info.albumArtBitmapData)
-                ui.info.albumArtUri != null -> ui.info.albumArtUri
-                else -> "none"
+            val progress = if (ui.info.totalDurationMs > 0L) {
+                (ui.info.currentPositionMs.toFloat() / ui.info.totalDurationMs.toFloat()).coerceIn(0f, 1f)
+            } else {
+                0f
             }
-            val cacheKey = "style:${ui.config.layout}:$artKey:$accentArgb:$px"
-            val bitmap = AlbumArtBitmapCache.getBitmap(cacheKey) ?: studioStyleArt(
-                ui.config.layout,
-                shapedArtwork(ui.context, ui.info, "SQUIRCLE", px),
-                accentArgb,
-                px
-            ).also { AlbumArtBitmapCache.putBitmap(cacheKey, it) }
+            val progressBucket = (progress * 50f).toInt()
+            val rawArt = loadSquareWidgetArtwork(ui.context, ui.info, px)
+            val bitmap = if (rawArt != null) {
+                val artKey = when {
+                    ui.info.albumArtBitmapData != null -> AlbumArtBitmapCache.getKey(ui.info.albumArtBitmapData)
+                    ui.info.albumArtUri != null -> ui.info.albumArtUri
+                    else -> "local_fallback"
+                }
+                val cacheKey = "style:${ui.config.layout}:$artKey:$accentArgb:$px:$progressBucket"
+                AlbumArtBitmapCache.getBitmap(cacheKey) ?: studioStyleArt(
+                    style = ui.config.layout,
+                    art = rawArt,
+                    accent = accentArgb,
+                    px = px,
+                    progress = progress
+                ).also { AlbumArtBitmapCache.putBitmap(cacheKey, it) }
+            } else {
+                // Never cache the missing-art fallback so real artwork appears as soon as it's ready
+                studioStyleArt(
+                    style = ui.config.layout,
+                    art = null,
+                    accent = accentArgb,
+                    px = px,
+                    progress = progress
+                )
+            }
             Image(
                 provider = ImageProvider(bitmap),
                 contentDescription = ui.context.getString(R.string.widget_album_art),
@@ -618,17 +637,27 @@ private fun shapeMask(shape: String, px: Int): Bitmap {
     return output
 }
 
-private fun shapedArtwork(context: Context, info: PlayerInfo, shape: String, px: Int): Bitmap? {
-    val data = info.albumArtBitmapData
-    val key = when {
-        data != null -> "$shape:${AlbumArtBitmapCache.getKey(data)}_$px"
-        info.albumArtUri != null -> "$shape:${info.albumArtUri}_$px"
-        else -> return null
-    }
-    AlbumArtBitmapCache.getBitmap(key)?.let { return it }
+private fun decodeLatestPersistedWidgetArt(context: Context, px: Int): Bitmap? {
+    val latestFile = context.filesDir.listFiles { f ->
+        f.name.startsWith("widget_art_") && f.name.endsWith(".jpg") && f.length() > 0L
+    }?.maxByOrNull { it.lastModified() } ?: return null
+    return runCatching {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(latestFile.absolutePath, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        var sample = 1
+        while (minOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= px) sample *= 2
+        BitmapFactory.decodeFile(
+            latestFile.absolutePath,
+            BitmapFactory.Options().apply { inSampleSize = sample }
+        )
+    }.getOrNull()
+}
 
+private fun loadSquareWidgetArtwork(context: Context, info: PlayerInfo, px: Int): Bitmap? {
+    val data = info.albumArtBitmapData
     val source = runCatching {
-        if (data != null) {
+        if (data != null && data.isNotEmpty()) {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeByteArray(data, 0, data.size, bounds)
             var sample = 1
@@ -636,15 +665,31 @@ private fun shapedArtwork(context: Context, info: PlayerInfo, shape: String, px:
             BitmapFactory.decodeByteArray(data, 0, data.size, BitmapFactory.Options().apply { inSampleSize = sample })
         } else {
             info.albumArtUri?.let { decodeWidgetAlbumArtBitmap(context, it, px, px) }
+                ?: if (info.songTitle.isNotEmpty()) decodeLatestPersistedWidgetArt(context, px) else null
         }
     }.getOrNull() ?: return null
+    return centerCropAndRoundBitmap(source, px, px, 0f)
+}
 
-    val square = centerCropAndRoundBitmap(source, px, px, 0f)
+private fun shapedArtwork(context: Context, info: PlayerInfo, shape: String, px: Int): Bitmap? {
+    val data = info.albumArtBitmapData
+    val key = when {
+        data != null -> "$shape:${AlbumArtBitmapCache.getKey(data)}_$px"
+        info.albumArtUri != null -> "$shape:${info.albumArtUri}_$px"
+        else -> null
+    }
+    if (key != null) {
+        AlbumArtBitmapCache.getBitmap(key)?.let { return it }
+    }
+
+    val square = loadSquareWidgetArtwork(context, info, px) ?: return null
     val output = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
     val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         shader = BitmapShader(square, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
     }
     Canvas(output).drawPath(studioArtPath(shape, px), paint)
-    AlbumArtBitmapCache.putBitmap(key, output)
+    if (key != null) {
+        AlbumArtBitmapCache.putBitmap(key, output)
+    }
     return output
 }
