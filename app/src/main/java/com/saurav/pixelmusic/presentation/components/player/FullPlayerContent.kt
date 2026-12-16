@@ -1837,6 +1837,31 @@ fun FullPlayerContent(
             }
         )
     }
+    // Morphing Material You Expressive Telegram FLAC upload pill in the Now Playing top area (all styles)
+    if (!isLandscape && !aodVisible) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .padding(
+                    start = if (isLyricStage) 16.dp else 68.dp,
+                    end = 16.dp,
+                    top = 10.dp
+                )
+                .graphicsLayer {
+                    val aodFade = (1f - aodTransitionProgressProvider() * 2.2f).coerceIn(0f, 1f)
+                    alpha = artworkMorphTracker.evaluate(expansionFractionProvider()).nonArtAlpha * aodFade
+                },
+            contentAlignment = Alignment.TopStart
+        ) {
+            playerViewModel.editionUiBridge.NowPlayingTelegramUploadPillHost(
+                currentSongId = song.youtubeId ?: song.id,
+                currentLyrics = playerState.lyrics,
+                topBarButtonBg = topBarButtonBg,
+                topBarIconColor = topBarIconColor
+            )
+        }
+    }
     AnimatedVisibility(
         visible = showLyricsSheet,
         enter = slideInVertically(
