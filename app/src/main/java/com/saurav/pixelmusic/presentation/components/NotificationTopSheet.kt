@@ -311,13 +311,7 @@ private fun NotificationTopSheet(
 
     val stackZonePx = with(density) { 165.dp.toPx() }
     val sheetShape = remember {
-        AbsoluteSmoothCornerShape(
-            cornerRadiusTL = 0.dp,
-            cornerRadiusTR = 0.dp,
-            cornerRadiusBL = 32.dp,
-            cornerRadiusBR = 32.dp,
-            smoothnessAsPercent = 60
-        )
+        RoundedCornerShape(bottomStart = 32.dp, bottomEnd = 32.dp)
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
