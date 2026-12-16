@@ -111,6 +111,7 @@ class TelegramAccountViewModel @Inject constructor(
     val uploadTargetChatId: StateFlow<Long> = prefsStore.uploadTargetChatId
     val suggestUploadEnabled: StateFlow<Boolean> = prefsStore.suggestUploadEnabled
     val autoUploadEnabled: StateFlow<Boolean> = prefsStore.autoUploadEnabled
+    val contributeToCommunityChannel: StateFlow<Boolean> = prefsStore.contributeToCommunityChannel
     val indexedTrackCount: StateFlow<Int> = prefsStore.indexedTrackCount
 
     private val _cacheSizeBytes = MutableStateFlow(0L)
@@ -184,6 +185,8 @@ class TelegramAccountViewModel @Inject constructor(
     fun setGlobalSearchEnabled(enabled: Boolean) = prefsStore.setGlobalSearchEnabled(enabled)
     fun setSuggestUploadEnabled(enabled: Boolean) = prefsStore.setSuggestUploadEnabled(enabled)
     fun setAutoUploadEnabled(enabled: Boolean) = prefsStore.setAutoUploadEnabled(enabled)
+    fun setContributeToCommunityChannel(enabled: Boolean) =
+        prefsStore.setContributeToCommunityChannel(enabled)
     fun setUploadTargetChatId(chatId: Long) = prefsStore.setUploadTargetChatId(chatId)
     fun toggleChat(chatId: Long) = prefsStore.toggleChatSelected(chatId)
 
@@ -238,6 +241,7 @@ fun TelegramAccountCard(
     val globalSearchEnabled by viewModel.globalSearchEnabled.collectAsStateWithLifecycle()
     val suggestUploadEnabled by viewModel.suggestUploadEnabled.collectAsStateWithLifecycle()
     val autoUploadEnabled by viewModel.autoUploadEnabled.collectAsStateWithLifecycle()
+    val contributeToCommunityChannel by viewModel.contributeToCommunityChannel.collectAsStateWithLifecycle()
     val selectedChatIds by viewModel.selectedChatIds.collectAsStateWithLifecycle()
     val uploadTargetChatId by viewModel.uploadTargetChatId.collectAsStateWithLifecycle()
     val availableChats by viewModel.availableChats.collectAsStateWithLifecycle()
@@ -470,12 +474,29 @@ fun TelegramAccountCard(
 
                         TelegramToggleRow(
                             title = "Auto-Upload Lossless",
-                            subtitle = "Automatically back up played add-on FLACs",
+                            subtitle = "Automatically back up played add-on lossless tracks",
                             checked = autoUploadEnabled,
                             onCheckedChange = { viewModel.setAutoUploadEnabled(it) }
                         )
 
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
+
+                        TelegramToggleRow(
+                            title = "Contribute to Community Lossless",
+                            subtitle = "Uploads once via @PixelMusicAppBot and mirrors to your chat with 0 extra data. Turn off for owner direct upload.",
+                            checked = contributeToCommunityChannel,
+                            onCheckedChange = { viewModel.setContributeToCommunityChannel(it) }
+                        )
+
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
+
+                        val effectiveUploadTargetLabel = when {
+                            uploadTargetChatId == TelegramPreferencesStore.COMMUNITY_LOSSLESS_CHANNEL_ID ->
+                                "$uploadTargetTitle (Direct)"
+                            contributeToCommunityChannel ->
+                                "Community Lossless + $uploadTargetTitle"
+                            else -> uploadTargetTitle
+                        }
 
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -496,7 +517,7 @@ fun TelegramAccountCard(
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = uploadTargetTitle,
+                                    text = effectiveUploadTargetLabel,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.primary,
                                     maxLines = 1,
