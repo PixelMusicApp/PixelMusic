@@ -565,6 +565,7 @@ class YtmEditionUiBridge @Inject constructor(
     override fun NowPlayingTelegramUploadPillHost(
         currentSongId: String?,
         currentLyrics: com.saurav.pixelmusic.data.model.Lyrics?,
+        currentAlbumArtUri: String?,
         topBarButtonBg: androidx.compose.ui.graphics.Color,
         topBarIconColor: androidx.compose.ui.graphics.Color,
         onCollapse: () -> Unit,
@@ -577,6 +578,7 @@ class YtmEditionUiBridge @Inject constructor(
             uploadManager = telegramUploadManager,
             currentSongId = currentSongId,
             currentLyrics = currentLyrics,
+            currentAlbumArtUri = currentAlbumArtUri,
             topBarButtonBg = topBarButtonBg,
             topBarIconColor = topBarIconColor,
             onCollapse = onCollapse,

@@ -77,6 +77,7 @@ interface EditionUiBridge {
     fun NowPlayingTelegramUploadPillHost(
         currentSongId: String?,
         currentLyrics: Lyrics?,
+        currentAlbumArtUri: String? = null,
         topBarButtonBg: Color,
         topBarIconColor: Color,
         onCollapse: () -> Unit,
