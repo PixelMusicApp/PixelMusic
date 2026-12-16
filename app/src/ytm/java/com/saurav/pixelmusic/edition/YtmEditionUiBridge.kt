@@ -56,6 +56,8 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import com.saurav.pixelmusic.data.addon.AddonSourcesStore
 import com.saurav.pixelmusic.data.addon.PixelAddonClient
+import com.saurav.pixelmusic.data.telegram.TelegramUploadManager
+import com.saurav.pixelmusic.presentation.components.player.TelegramBackupPromptOverlay
 import com.saurav.pixelmusic.presentation.screens.SmartMixScreen
 import com.saurav.pixelmusic.presentation.screens.SourcesSettingsContent
 import com.saurav.pixelmusic.presentation.screens.YtmMixScreen
@@ -74,7 +76,8 @@ import javax.inject.Singleton
 @Singleton
 class YtmEditionUiBridge @Inject constructor(
     private val pixelAddonClient: PixelAddonClient,
-    private val addonSourcesStore: AddonSourcesStore
+    private val addonSourcesStore: AddonSourcesStore,
+    private val telegramUploadManager: TelegramUploadManager
 ) : EditionUiBridge {
     override fun registerYtmRoutes(
         builder: NavGraphBuilder,
@@ -549,6 +552,14 @@ class YtmEditionUiBridge @Inject constructor(
         SourcesSettingsContent(
             addonClient = pixelAddonClient,
             sourcesStore = addonSourcesStore
+        )
+    }
+
+    @Composable
+    override fun TelegramBackupPromptHost(playerViewModel: PlayerViewModel) {
+        TelegramBackupPromptOverlay(
+            uploadManager = telegramUploadManager,
+            playerViewModel = playerViewModel
         )
     }
 

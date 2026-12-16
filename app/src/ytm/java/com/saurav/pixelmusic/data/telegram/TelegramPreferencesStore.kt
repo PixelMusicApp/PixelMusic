@@ -55,6 +55,15 @@ class TelegramPreferencesStore @Inject constructor(
     private val _selectedChatIds = MutableStateFlow(readSelectedChatIds())
     val selectedChatIds: StateFlow<Set<Long>> = _selectedChatIds.asStateFlow()
 
+    private val _uploadTargetChatId = MutableStateFlow(prefs.getLong(KEY_UPLOAD_TARGET_CHAT, 0L))
+    val uploadTargetChatId: StateFlow<Long> = _uploadTargetChatId.asStateFlow()
+
+    private val _suggestUploadEnabled = MutableStateFlow(prefs.getBoolean(KEY_SUGGEST_UPLOAD, true))
+    val suggestUploadEnabled: StateFlow<Boolean> = _suggestUploadEnabled.asStateFlow()
+
+    private val _autoUploadEnabled = MutableStateFlow(prefs.getBoolean(KEY_AUTO_UPLOAD, false))
+    val autoUploadEnabled: StateFlow<Boolean> = _autoUploadEnabled.asStateFlow()
+
     private val _installedTdlibVersion = MutableStateFlow(prefs.getString(KEY_TDLIB_VERSION, "") ?: "")
     val installedTdlibVersion: StateFlow<String> = _installedTdlibVersion.asStateFlow()
 
@@ -87,6 +96,21 @@ class TelegramPreferencesStore @Inject constructor(
         ids.forEach { arr.put(it) }
         prefs.edit().putString(KEY_SELECTED_CHATS, arr.toString()).apply()
         _selectedChatIds.value = ids
+    }
+
+    fun setUploadTargetChatId(chatId: Long) {
+        prefs.edit().putLong(KEY_UPLOAD_TARGET_CHAT, chatId).apply()
+        _uploadTargetChatId.value = chatId
+    }
+
+    fun setSuggestUploadEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_SUGGEST_UPLOAD, enabled).apply()
+        _suggestUploadEnabled.value = enabled
+    }
+
+    fun setAutoUploadEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_AUTO_UPLOAD, enabled).apply()
+        _autoUploadEnabled.value = enabled
     }
 
     fun setInstalledTdlibVersion(version: String) {
@@ -154,6 +178,14 @@ class TelegramPreferencesStore @Inject constructor(
         cachedIndex = deduped
         prefs.edit().putInt(KEY_INDEXED_COUNT, deduped.size).apply()
         _indexedTrackCount.value = deduped.size
+    }
+
+    @Synchronized
+    fun addIndexedTrack(track: TelegramIndexedTrack) {
+        val current = getIndexedTracks().toMutableList()
+        current.removeAll { it.chatId == track.chatId && it.messageId == track.messageId }
+        current.add(0, track)
+        saveIndexedTracks(current)
     }
 
     @Synchronized
@@ -241,6 +273,9 @@ class TelegramPreferencesStore @Inject constructor(
         private const val KEY_STREAMING_ENABLED = "streaming_enabled"
         private const val KEY_GLOBAL_SEARCH = "global_search_enabled"
         private const val KEY_SELECTED_CHATS = "selected_chat_ids"
+        private const val KEY_UPLOAD_TARGET_CHAT = "upload_target_chat_id"
+        private const val KEY_SUGGEST_UPLOAD = "suggest_upload_enabled"
+        private const val KEY_AUTO_UPLOAD = "auto_upload_enabled"
         private const val KEY_TDLIB_VERSION = "tdlib_installed_version"
         private const val KEY_INDEXED_COUNT = "indexed_track_count"
         private const val MISS_TTL_MS = 12L * 60L * 60L * 1000L

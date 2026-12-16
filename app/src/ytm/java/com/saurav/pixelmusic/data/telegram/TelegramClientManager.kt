@@ -56,6 +56,11 @@ sealed class TelegramAuthState {
     data class Error(val message: String) : TelegramAuthState()
 }
 
+sealed class TelegramMessageSendEvent {
+    data class Succeeded(val oldMessageId: Long, val message: TdApi.Message) : TelegramMessageSendEvent()
+    data class Failed(val oldMessageId: Long, val code: Int, val message: String) : TelegramMessageSendEvent()
+}
+
 @Singleton
 class TelegramClientManager @Inject constructor(
     @ApplicationContext private val context: Context,
@@ -89,6 +94,13 @@ class TelegramClientManager @Inject constructor(
         onBufferOverflow = BufferOverflow.DROP_OLDEST
     )
     val fileUpdates: SharedFlow<TdApi.File> = _fileUpdates.asSharedFlow()
+
+    private val _messageSendEvents = MutableSharedFlow<TelegramMessageSendEvent>(
+        replay = 0,
+        extraBufferCapacity = 32,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST
+    )
+    val messageSendEvents: SharedFlow<TelegramMessageSendEvent> = _messageSendEvents.asSharedFlow()
 
     @Volatile
     private var currentUserId: Long = 0L
@@ -185,6 +197,23 @@ class TelegramClientManager @Inject constructor(
             is TdApi.UpdateAuthorizationState -> handleAuthState(obj.authorizationState)
             is TdApi.UpdateFile -> {
                 _fileUpdates.tryEmit(obj.file)
+            }
+            is TdApi.UpdateMessageSendSucceeded -> {
+                _messageSendEvents.tryEmit(
+                    TelegramMessageSendEvent.Succeeded(
+                        oldMessageId = obj.oldMessageId,
+                        message = obj.message
+                    )
+                )
+            }
+            is TdApi.UpdateMessageSendFailed -> {
+                _messageSendEvents.tryEmit(
+                    TelegramMessageSendEvent.Failed(
+                        oldMessageId = obj.oldMessageId,
+                        code = obj.error?.code ?: 0,
+                        message = obj.error?.message ?: "Upload failed"
+                    )
+                )
             }
         }
     }
@@ -322,6 +351,7 @@ class TelegramClientManager @Inject constructor(
             prefsStore.clearMatchCache()
             prefsStore.clearIndexedTracks()
             prefsStore.setSelectedChatIds(emptySet())
+            prefsStore.setUploadTargetChatId(0L)
             dbDir.deleteRecursively()
             filesDir.deleteRecursively()
             client = null

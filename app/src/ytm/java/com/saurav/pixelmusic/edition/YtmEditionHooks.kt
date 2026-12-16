@@ -17,6 +17,7 @@ import com.saurav.pixelmusic.data.telegram.TelegramClientManager
 import com.saurav.pixelmusic.data.telegram.TelegramDataSource
 import com.saurav.pixelmusic.data.telegram.TelegramMusicResolver
 import com.saurav.pixelmusic.data.telegram.TelegramPreferencesStore
+import com.saurav.pixelmusic.data.telegram.TelegramUploadManager
 import com.saurav.pixelmusic.data.lastfm.LastFM
 import com.saurav.pixelmusic.data.lastfm.LastFmWebClient
 import com.saurav.pixelmusic.data.lastfm.LastFmWebSessionStore
@@ -127,6 +128,7 @@ class YtmEditionHooks @Inject constructor(
     private val telegramClientManager: TelegramClientManager,
     private val telegramMusicResolver: TelegramMusicResolver,
     private val telegramPreferencesStore: TelegramPreferencesStore,
+    private val telegramUploadManager: TelegramUploadManager,
     private val thumbnailPrefetcher: com.saurav.pixelmusic.data.image.ThumbnailPrefetcher
 ) : EditionHooks {
 
@@ -884,6 +886,14 @@ class YtmEditionHooks @Inject constructor(
                     }.getOrNull()
                     if (addonStream != null && addonStream.playableUri.isNotBlank()) {
                         Timber.tag("YtmEditionHooks").i("Using add-on stream: source=%s format=%s", addonStream.sourceName, addonStream.format)
+                        telegramUploadManager.onAddonLosslessResolved(
+                            youtubeId = youtubeId,
+                            title = title,
+                            artist = artist,
+                            album = album,
+                            durationMs = durationMs,
+                            addonStream = addonStream
+                        )
                         return@runCatching addonStream.playableUri
                     } else {
                         Timber.tag("YtmEditionHooks").w(
