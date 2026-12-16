@@ -1,11 +1,19 @@
 package com.saurav.pixelmusic.presentation.screens
 
 import android.text.format.Formatter
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -18,33 +26,29 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -54,7 +58,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -64,22 +70,27 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import com.saurav.pixelmusic.R
 import com.saurav.pixelmusic.data.telegram.TdlibDownloadState
 import com.saurav.pixelmusic.data.telegram.TelegramAuthState
 import com.saurav.pixelmusic.data.telegram.TelegramChatItem
 import com.saurav.pixelmusic.data.telegram.TelegramClientManager
+import com.saurav.pixelmusic.data.telegram.TelegramMusicResolver
 import com.saurav.pixelmusic.data.telegram.TelegramPreferencesStore
 import com.saurav.pixelmusic.presentation.components.PixelToast as Toast
+import com.saurav.pixelmusic.presentation.components.SmoothModalBottomSheet
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
 import javax.inject.Inject
 
 @HiltViewModel
 class TelegramAccountViewModel @Inject constructor(
     private val clientManager: TelegramClientManager,
+    private val musicResolver: TelegramMusicResolver,
     private val prefsStore: TelegramPreferencesStore
 ) : ViewModel() {
 
@@ -89,6 +100,7 @@ class TelegramAccountViewModel @Inject constructor(
     val streamingEnabled: StateFlow<Boolean> = prefsStore.streamingEnabled
     val globalSearchEnabled: StateFlow<Boolean> = prefsStore.globalSearchEnabled
     val selectedChatIds: StateFlow<Set<Long>> = prefsStore.selectedChatIds
+    val indexedTrackCount: StateFlow<Int> = prefsStore.indexedTrackCount
 
     private val _cacheSizeBytes = MutableStateFlow(0L)
     val cacheSizeBytes: StateFlow<Long> = _cacheSizeBytes.asStateFlow()
@@ -101,6 +113,9 @@ class TelegramAccountViewModel @Inject constructor(
 
     private val _isRefreshingChats = MutableStateFlow(false)
     val isRefreshingChats: StateFlow<Boolean> = _isRefreshingChats.asStateFlow()
+
+    private val _isSyncingChannels = MutableStateFlow(false)
+    val isSyncingChannels: StateFlow<Boolean> = _isSyncingChannels.asStateFlow()
 
     fun refreshCacheSize() {
         viewModelScope.launch {
@@ -167,6 +182,16 @@ class TelegramAccountViewModel @Inject constructor(
         }
     }
 
+    fun syncChannels(onDone: (Result<Int>) -> Unit) {
+        if (_isSyncingChannels.value) return
+        _isSyncingChannels.value = true
+        viewModelScope.launch {
+            val res = musicResolver.syncSelectedChannels()
+            _isSyncingChannels.value = false
+            onDone(res)
+        }
+    }
+
     fun clearCache(onDone: () -> Unit) {
         viewModelScope.launch {
             clientManager.clearFileCache()
@@ -188,7 +213,6 @@ class TelegramAccountViewModel @Inject constructor(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TelegramAccountCard(
     viewModel: TelegramAccountViewModel = hiltViewModel()
@@ -200,10 +224,12 @@ fun TelegramAccountCard(
     val globalSearchEnabled by viewModel.globalSearchEnabled.collectAsStateWithLifecycle()
     val selectedChatIds by viewModel.selectedChatIds.collectAsStateWithLifecycle()
     val availableChats by viewModel.availableChats.collectAsStateWithLifecycle()
+    val indexedTrackCount by viewModel.indexedTrackCount.collectAsStateWithLifecycle()
     val cacheSizeBytes by viewModel.cacheSizeBytes.collectAsStateWithLifecycle()
     val actionError by viewModel.actionError.collectAsStateWithLifecycle()
     val isSubmitting by viewModel.isSubmitting.collectAsStateWithLifecycle()
     val isRefreshingChats by viewModel.isRefreshingChats.collectAsStateWithLifecycle()
+    val isSyncingChannels by viewModel.isSyncingChannels.collectAsStateWithLifecycle()
 
     var showAuthSheet by remember { mutableStateOf(false) }
     var showChatsSheet by remember { mutableStateOf(false) }
@@ -217,55 +243,57 @@ fun TelegramAccountCard(
         }
     }
 
-    Surface(
-        shape = RoundedCornerShape(24.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
-        modifier = Modifier.fillMaxWidth()
+    val cardShape = AbsoluteSmoothCornerShape(28.dp, 60)
+    val telegramBlue = Color(0xFF229ED9)
+    val iconContainer = MaterialTheme.colorScheme.secondaryContainer
+    val iconTint = MaterialTheme.colorScheme.onSecondaryContainer
+
+    Card(
+        shape = cardShape,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .animateContentSize(
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMediumLow
+                )
+            )
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(18.dp),
+                .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primaryContainer)
+                Surface(
+                    shape = AbsoluteSmoothCornerShape(16.dp, 60),
+                    color = iconContainer
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Send,
+                        imageVector = Icons.AutoMirrored.Rounded.Send,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.size(22.dp)
+                        tint = iconTint,
+                        modifier = Modifier
+                            .padding(10.dp)
+                            .size(20.dp)
                     )
                 }
-                Spacer(modifier = Modifier.width(14.dp))
+
+                Spacer(modifier = Modifier.width(12.dp))
+
                 Column(modifier = Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = "Telegram",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        if (readyState != null) {
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Icon(
-                                imageVector = Icons.Rounded.CheckCircle,
-                                contentDescription = "Connected",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-                    }
+                    Text(
+                        text = "Telegram",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
                     val subtitle = when {
                         readyState != null -> {
                             val handle = readyState.user.username?.let { " • @$it" }.orEmpty()
@@ -274,22 +302,37 @@ fun TelegramAccountCard(
                         downloadState is TdlibDownloadState.Downloading -> {
                             val d = downloadState as TdlibDownloadState.Downloading
                             val pct = (d.progress * 100).toInt()
-                            "Downloading Telegram engine ($pct%)…"
+                            "Downloading engine ($pct%)…"
                         }
                         downloadState is TdlibDownloadState.VerifyingAndExtracting ->
-                            "Verifying & preparing Telegram engine…"
+                            "Preparing Telegram engine…"
                         authState is TelegramAuthState.Initializing ->
                             "Starting Telegram engine…"
                         else ->
-                            "Stream lossless FLAC/ALAC from Saved Messages & channels"
+                            "Lossless FLAC/ALAC from your chats & channels"
                     }
                     Text(
                         text = subtitle,
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
+                }
+
+                if (readyState != null) {
+                    Surface(
+                        shape = AbsoluteSmoothCornerShape(12.dp, 60),
+                        color = telegramBlue.copy(alpha = 0.16f)
+                    ) {
+                        Text(
+                            text = "Connected",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        )
+                    }
                 }
             }
 
@@ -306,24 +349,60 @@ fun TelegramAccountCard(
             }
 
             if (readyState == null) {
-                Button(
+                FilledTonalButton(
                     onClick = {
                         showAuthSheet = true
                         viewModel.startConnectFlow()
                     },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp)
+                    shape = AbsoluteSmoothCornerShape(18.dp, 60),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Send,
+                        imageVector = Icons.AutoMirrored.Rounded.Send,
                         contentDescription = null,
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Connect Telegram Account")
+                    Text("Connect Telegram", fontWeight = FontWeight.SemiBold)
                 }
             } else {
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                // Status pill matching ConnectedAccountCard
+                Surface(
+                    shape = AbsoluteSmoothCornerShape(14.dp, 60),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.rounded_sync_24),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        val scopeText = if (selectedChatIds.isEmpty()) "Saved Messages" else "${selectedChatIds.size} selected chats"
+                        Text(
+                            text = "$indexedTrackCount synced tracks • $scopeText",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f))
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -331,13 +410,13 @@ fun TelegramAccountCard(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Use for Lossless Streaming",
+                            text = "Lossless Streaming",
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "Resolve tracks from Telegram when quality is set to Lossless",
+                            text = "Use Telegram when streaming quality is Lossless",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -354,13 +433,13 @@ fun TelegramAccountCard(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Global Search",
+                            text = "Global Search Fallback",
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "Also search across all joined Telegram chats & channels",
+                            text = "Search all joined chats if not found in synced index",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -369,6 +448,41 @@ fun TelegramAccountCard(
                         checked = globalSearchEnabled,
                         onCheckedChange = { viewModel.setGlobalSearchEnabled(it) }
                     )
+                }
+
+                FilledTonalButton(
+                    onClick = {
+                        viewModel.syncChannels { res ->
+                            val msg = res.fold(
+                                onSuccess = { count -> "Synced $count Telegram audio tracks" },
+                                onFailure = { it.message ?: "Channel sync failed" }
+                            )
+                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    enabled = !isSyncingChannels,
+                    shape = AbsoluteSmoothCornerShape(18.dp, 60),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                ) {
+                    if (isSyncingChannels) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Syncing Channels…", fontWeight = FontWeight.SemiBold)
+                    } else {
+                        Icon(
+                            painter = painterResource(R.drawable.rounded_sync_24),
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Sync Channels Now", fontWeight = FontWeight.SemiBold)
+                    }
                 }
 
                 Row(
@@ -380,8 +494,10 @@ fun TelegramAccountCard(
                             viewModel.refreshChats()
                             showChatsSheet = true
                         },
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(14.dp)
+                        shape = AbsoluteSmoothCornerShape(18.dp, 60),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(46.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Search,
@@ -389,8 +505,7 @@ fun TelegramAccountCard(
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        val countLabel = if (selectedChatIds.isEmpty()) "Saved Msgs" else "${selectedChatIds.size} Chats"
-                        Text(countLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("Chats", fontWeight = FontWeight.SemiBold, maxLines = 1)
                     }
 
                     OutlinedButton(
@@ -399,8 +514,11 @@ fun TelegramAccountCard(
                                 Toast.makeText(context, "Telegram cache cleared", Toast.LENGTH_SHORT).show()
                             }
                         },
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(14.dp)
+                        shape = AbsoluteSmoothCornerShape(18.dp, 60),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(46.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Delete,
@@ -409,23 +527,28 @@ fun TelegramAccountCard(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "Cache ${Formatter.formatShortFileSize(context, cacheSizeBytes)}",
+                            text = Formatter.formatShortFileSize(context, cacheSizeBytes),
+                            fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
 
-                TextButton(
+                OutlinedButton(
                     onClick = {
                         viewModel.logout {
                             Toast.makeText(context, "Logged out from Telegram", Toast.LENGTH_SHORT).show()
                         }
                     },
-                    modifier = Modifier.align(Alignment.End)
+                    shape = AbsoluteSmoothCornerShape(18.dp, 60),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.45f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(46.dp)
                 ) {
                     Text(
-                        text = "Log Out",
+                        text = "Disconnect Account",
                         color = MaterialTheme.colorScheme.error,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -463,7 +586,6 @@ fun TelegramAccountCard(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun TelegramLoginSheet(
     authState: TelegramAuthState,
@@ -476,14 +598,12 @@ private fun TelegramLoginSheet(
     onSubmitPassword: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var phoneInput by remember { mutableStateOf("") }
     var codeInput by remember { mutableStateOf("") }
     var passwordInput by remember { mutableStateOf("") }
 
-    ModalBottomSheet(
+    SmoothModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow
     ) {
         Column(
@@ -500,146 +620,171 @@ private fun TelegramLoginSheet(
                 color = MaterialTheme.colorScheme.onSurface
             )
 
-            when (authState) {
-                is TelegramAuthState.Idle,
-                is TelegramAuthState.Initializing -> {
-                    val statusText = when (downloadState) {
-                        is TdlibDownloadState.CheckingManifest -> "Checking Telegram engine version…"
-                        is TdlibDownloadState.Downloading -> {
-                            val mbRead = downloadState.bytesRead / (1024f * 1024f)
-                            val mbTotal = downloadState.totalBytes / (1024f * 1024f)
-                            if (downloadState.totalBytes > 0L) {
-                                "Downloading Telegram engine (%.1f / %.1f MB)…".format(mbRead, mbTotal)
+            AnimatedContent(
+                targetState = authState,
+                transitionSpec = {
+                    (fadeIn(tween(220)) + slideInVertically(tween(220)) { it / 6 })
+                        .togetherWith(fadeOut(tween(150)) + slideOutVertically(tween(150)) { -it / 8 })
+                },
+                label = "telegram_auth_step"
+            ) { step ->
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    when (step) {
+                        is TelegramAuthState.Idle,
+                        is TelegramAuthState.Initializing -> {
+                            val statusText = when (downloadState) {
+                                is TdlibDownloadState.CheckingManifest -> "Checking Telegram engine version…"
+                                is TdlibDownloadState.Downloading -> {
+                                    val mbRead = downloadState.bytesRead / (1024f * 1024f)
+                                    val mbTotal = downloadState.totalBytes / (1024f * 1024f)
+                                    if (downloadState.totalBytes > 0L) {
+                                        "Downloading Telegram engine (%.1f / %.1f MB)…".format(mbRead, mbTotal)
+                                    } else {
+                                        "Downloading Telegram engine (%.1f MB)…".format(mbRead)
+                                    }
+                                }
+                                is TdlibDownloadState.VerifyingAndExtracting -> "Verifying checksum & unpacking…"
+                                else -> "Initializing Telegram session…"
+                            }
+                            Text(
+                                text = statusText,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            if (downloadState is TdlibDownloadState.Downloading && downloadState.totalBytes > 0L) {
+                                LinearProgressIndicator(
+                                    progress = { downloadState.progress },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
                             } else {
-                                "Downloading Telegram engine (%.1f MB)…".format(mbRead)
+                                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                             }
                         }
-                        is TdlibDownloadState.VerifyingAndExtracting -> "Verifying checksum & unpacking…"
-                        else -> "Initializing Telegram session…"
-                    }
-                    Text(
-                        text = statusText,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    if (downloadState is TdlibDownloadState.Downloading && downloadState.totalBytes > 0L) {
-                        LinearProgressIndicator(
-                            progress = { downloadState.progress },
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    } else {
-                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                    }
-                }
 
-                is TelegramAuthState.WaitPhoneNumber -> {
-                    Text(
-                        text = "Enter your Telegram phone number with country code (e.g., +91 9876543210). Telegram will send an instant in-app code.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    OutlinedTextField(
-                        value = phoneInput,
-                        onValueChange = { phoneInput = it },
-                        label = { Text("Phone number") },
-                        placeholder = { Text("+91...") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Button(
-                        onClick = { onSubmitPhone(phoneInput) },
-                        enabled = !isSubmitting && phoneInput.isNotBlank(),
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp)
-                    ) {
-                        if (isSubmitting) {
-                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                        } else {
-                            Text("Send Code")
+                        is TelegramAuthState.WaitPhoneNumber -> {
+                            Text(
+                                text = "Enter your Telegram phone number with country code (e.g., +91 9876543210). Telegram sends an instant in-app code.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            OutlinedTextField(
+                                value = phoneInput,
+                                onValueChange = { phoneInput = it },
+                                label = { Text("Phone number") },
+                                placeholder = { Text("+91...") },
+                                singleLine = true,
+                                shape = AbsoluteSmoothCornerShape(16.dp, 60),
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Button(
+                                onClick = { onSubmitPhone(phoneInput) },
+                                enabled = !isSubmitting && phoneInput.isNotBlank(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp),
+                                shape = AbsoluteSmoothCornerShape(18.dp, 60)
+                            ) {
+                                if (isSubmitting) {
+                                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                                } else {
+                                    Text("Send Code", fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                        }
+
+                        is TelegramAuthState.WaitCode -> {
+                            Text(
+                                text = "Enter the 5-digit verification code sent to your Telegram app or SMS.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            OutlinedTextField(
+                                value = codeInput,
+                                onValueChange = { codeInput = it.filter { ch -> ch.isDigit() } },
+                                label = { Text("Verification code") },
+                                singleLine = true,
+                                shape = AbsoluteSmoothCornerShape(16.dp, 60),
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Button(
+                                onClick = { onSubmitCode(codeInput) },
+                                enabled = !isSubmitting && codeInput.length >= 4,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp),
+                                shape = AbsoluteSmoothCornerShape(18.dp, 60)
+                            ) {
+                                if (isSubmitting) {
+                                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                                } else {
+                                    Text("Verify Code", fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                        }
+
+                        is TelegramAuthState.WaitPassword -> {
+                            val hintSuffix = step.hint.takeIf { it.isNotBlank() }?.let { " (Hint: $it)" }.orEmpty()
+                            Text(
+                                text = "Your account has 2-Step Verification enabled. Enter your cloud password$hintSuffix.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            OutlinedTextField(
+                                value = passwordInput,
+                                onValueChange = { passwordInput = it },
+                                label = { Text("2FA Password") },
+                                singleLine = true,
+                                shape = AbsoluteSmoothCornerShape(16.dp, 60),
+                                visualTransformation = PasswordVisualTransformation(),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Button(
+                                onClick = { onSubmitPassword(passwordInput) },
+                                enabled = !isSubmitting && passwordInput.isNotEmpty(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp),
+                                shape = AbsoluteSmoothCornerShape(18.dp, 60)
+                            ) {
+                                if (isSubmitting) {
+                                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                                } else {
+                                    Text("Sign In", fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                        }
+
+                        is TelegramAuthState.Error -> {
+                            Text(
+                                text = step.message,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                            Button(
+                                onClick = onRetryInit,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp),
+                                shape = AbsoluteSmoothCornerShape(18.dp, 60)
+                            ) {
+                                Text("Retry", fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+
+                        is TelegramAuthState.Ready,
+                        is TelegramAuthState.LoggingOut -> {
+                            Text(
+                                text = "Connected!",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.primary
+                            )
                         }
                     }
-                }
-
-                is TelegramAuthState.WaitCode -> {
-                    Text(
-                        text = "Enter the 5-digit verification code sent to your Telegram app or SMS.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    OutlinedTextField(
-                        value = codeInput,
-                        onValueChange = { codeInput = it.filter { ch -> ch.isDigit() } },
-                        label = { Text("Verification code") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Button(
-                        onClick = { onSubmitCode(codeInput) },
-                        enabled = !isSubmitting && codeInput.length >= 4,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp)
-                    ) {
-                        if (isSubmitting) {
-                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                        } else {
-                            Text("Verify Code")
-                        }
-                    }
-                }
-
-                is TelegramAuthState.WaitPassword -> {
-                    val hintSuffix = authState.hint.takeIf { it.isNotBlank() }?.let { " (Hint: $it)" }.orEmpty()
-                    Text(
-                        text = "Your account has 2-Step Verification enabled. Enter your cloud password$hintSuffix.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    OutlinedTextField(
-                        value = passwordInput,
-                        onValueChange = { passwordInput = it },
-                        label = { Text("2FA Password") },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Button(
-                        onClick = { onSubmitPassword(passwordInput) },
-                        enabled = !isSubmitting && passwordInput.isNotEmpty(),
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp)
-                    ) {
-                        if (isSubmitting) {
-                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                        } else {
-                            Text("Sign In")
-                        }
-                    }
-                }
-
-                is TelegramAuthState.Error -> {
-                    Text(
-                        text = authState.message,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.error
-                    )
-                    Button(
-                        onClick = onRetryInit,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp)
-                    ) {
-                        Text("Retry")
-                    }
-                }
-
-                is TelegramAuthState.Ready,
-                is TelegramAuthState.LoggingOut -> {
-                    Text(
-                        text = "Connected!",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.primary
-                    )
                 }
             }
 
@@ -656,7 +801,6 @@ private fun TelegramLoginSheet(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun TelegramChatsPickerSheet(
     chats: List<TelegramChatItem>,
@@ -666,11 +810,8 @@ private fun TelegramChatsPickerSheet(
     onRefresh: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-
-    ModalBottomSheet(
+    SmoothModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow
     ) {
         Column(
@@ -691,7 +832,7 @@ private fun TelegramChatsPickerSheet(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "Pick where PixelMusic searches for lossless audio. Leave empty to use Saved Messages.",
+                        text = "Pick where PixelMusic syncs & searches for lossless audio. Leave empty to use Saved Messages.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -717,7 +858,7 @@ private fun TelegramChatsPickerSheet(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
+                            .clip(AbsoluteSmoothCornerShape(14.dp, 60))
                             .clickable { onToggle(chat.chatId) }
                             .padding(horizontal = 8.dp, vertical = 10.dp)
                     ) {
@@ -750,10 +891,12 @@ private fun TelegramChatsPickerSheet(
 
             Button(
                 onClick = onDismiss,
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(14.dp)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp),
+                shape = AbsoluteSmoothCornerShape(18.dp, 60)
             ) {
-                Text("Done")
+                Text("Done", fontWeight = FontWeight.SemiBold)
             }
 
             Spacer(modifier = Modifier.height(6.dp))

@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -23,12 +24,27 @@ data class TelegramCachedMatch(
     val cachedAtMs: Long
 )
 
+data class TelegramIndexedTrack(
+    val chatId: Long,
+    val messageId: Long,
+    val fileId: Int,
+    val fileSize: Long,
+    val title: String,
+    val performer: String,
+    val fileName: String,
+    val caption: String,
+    val mimeType: String,
+    val formatLabel: String,
+    val durationSec: Int
+)
+
 @Singleton
 class TelegramPreferencesStore @Inject constructor(
-    @ApplicationContext context: Context
+    @ApplicationContext private val context: Context
 ) {
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val cachePrefs = context.getSharedPreferences(CACHE_PREFS_NAME, Context.MODE_PRIVATE)
+    private val indexFile: File get() = File(context.filesDir, "tdlib_channel_index.json")
 
     private val _streamingEnabled = MutableStateFlow(prefs.getBoolean(KEY_STREAMING_ENABLED, true))
     val streamingEnabled: StateFlow<Boolean> = _streamingEnabled.asStateFlow()
@@ -41,6 +57,12 @@ class TelegramPreferencesStore @Inject constructor(
 
     private val _installedTdlibVersion = MutableStateFlow(prefs.getString(KEY_TDLIB_VERSION, "") ?: "")
     val installedTdlibVersion: StateFlow<String> = _installedTdlibVersion.asStateFlow()
+
+    @Volatile
+    private var cachedIndex: List<TelegramIndexedTrack>? = null
+
+    private val _indexedTrackCount = MutableStateFlow(prefs.getInt(KEY_INDEXED_COUNT, 0))
+    val indexedTrackCount: StateFlow<Int> = _indexedTrackCount.asStateFlow()
 
     fun setStreamingEnabled(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_STREAMING_ENABLED, enabled).apply()
@@ -70,6 +92,76 @@ class TelegramPreferencesStore @Inject constructor(
     fun setInstalledTdlibVersion(version: String) {
         prefs.edit().putString(KEY_TDLIB_VERSION, version).apply()
         _installedTdlibVersion.value = version
+    }
+
+    @Synchronized
+    fun getIndexedTracks(): List<TelegramIndexedTrack> {
+        cachedIndex?.let { return it }
+        if (!indexFile.isFile) {
+            cachedIndex = emptyList()
+            return emptyList()
+        }
+        val parsed = runCatching {
+            val arr = JSONArray(indexFile.readText(Charsets.UTF_8))
+            buildList(arr.length()) {
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    add(
+                        TelegramIndexedTrack(
+                            chatId = o.getLong("c"),
+                            messageId = o.getLong("m"),
+                            fileId = o.getInt("f"),
+                            fileSize = o.optLong("s", 0L),
+                            title = o.optString("t", ""),
+                            performer = o.optString("p", ""),
+                            fileName = o.optString("n", ""),
+                            caption = o.optString("cap", ""),
+                            mimeType = o.optString("mt", "audio/flac"),
+                            formatLabel = o.optString("fl", "FLAC"),
+                            durationSec = o.optInt("d", 0)
+                        )
+                    )
+                }
+            }
+        }.getOrDefault(emptyList())
+        cachedIndex = parsed
+        _indexedTrackCount.value = parsed.size
+        return parsed
+    }
+
+    @Synchronized
+    fun saveIndexedTracks(tracks: List<TelegramIndexedTrack>) {
+        val deduped = tracks.distinctBy { it.chatId to it.messageId }
+        val arr = JSONArray()
+        for (t in deduped) {
+            arr.put(
+                JSONObject().apply {
+                    put("c", t.chatId)
+                    put("m", t.messageId)
+                    put("f", t.fileId)
+                    put("s", t.fileSize)
+                    put("t", t.title)
+                    put("p", t.performer)
+                    put("n", t.fileName)
+                    put("cap", t.caption)
+                    put("mt", t.mimeType)
+                    put("fl", t.formatLabel)
+                    put("d", t.durationSec)
+                }
+            )
+        }
+        runCatching { indexFile.writeText(arr.toString(), Charsets.UTF_8) }
+        cachedIndex = deduped
+        prefs.edit().putInt(KEY_INDEXED_COUNT, deduped.size).apply()
+        _indexedTrackCount.value = deduped.size
+    }
+
+    @Synchronized
+    fun clearIndexedTracks() {
+        runCatching { if (indexFile.exists()) indexFile.delete() }
+        cachedIndex = emptyList()
+        prefs.edit().putInt(KEY_INDEXED_COUNT, 0).apply()
+        _indexedTrackCount.value = 0
     }
 
     fun getCachedMatch(youtubeId: String): TelegramCachedMatch? {
@@ -150,6 +242,7 @@ class TelegramPreferencesStore @Inject constructor(
         private const val KEY_GLOBAL_SEARCH = "global_search_enabled"
         private const val KEY_SELECTED_CHATS = "selected_chat_ids"
         private const val KEY_TDLIB_VERSION = "tdlib_installed_version"
+        private const val KEY_INDEXED_COUNT = "indexed_track_count"
         private const val MISS_TTL_MS = 12L * 60L * 60L * 1000L
     }
 }

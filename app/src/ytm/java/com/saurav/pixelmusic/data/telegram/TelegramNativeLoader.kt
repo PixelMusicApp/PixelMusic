@@ -113,7 +113,7 @@ class TelegramNativeLoader @Inject constructor(
             if (!resp.isSuccessful) {
                 throw IllegalStateException("TDLib manifest fetch failed (HTTP ${resp.code})")
             }
-            JSONObject(resp.body?.string() ?: throw IllegalStateException("Empty TDLib manifest"))
+            JSONObject(resp.body.string())
         }
 
         val version = manifestJson.optString("version", "")
@@ -146,7 +146,7 @@ class TelegramNativeLoader @Inject constructor(
                 if (!resp.isSuccessful) {
                     throw IllegalStateException("TDLib download failed (HTTP ${resp.code})")
                 }
-                val body = resp.body ?: throw IllegalStateException("Empty TDLib download body")
+                val body = resp.body
                 val total = body.contentLength().takeIf { it > 0L } ?: expectedGzSize
                 var readTotal = 0L
 
@@ -326,6 +326,6 @@ class TelegramNativeLoader @Inject constructor(
         private const val TAG = "TelegramNativeLoader"
         private const val WORKER_BASE_URL = "https://pixelmusic-updater.atappu805.workers.dev"
         private const val MANIFEST_URL = "$WORKER_BASE_URL/tdlib/manifest"
-        private val LOAD_ORDER = listOf("libcryptox.so", "libsslx.so", "libtdjni.so")
+        private val LOAD_ORDER = listOf("libc++_shared.so", "libcryptox.so", "libsslx.so", "libtdjni.so")
     }
 }

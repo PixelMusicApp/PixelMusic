@@ -10,6 +10,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeoutOrNull
 import org.drinkless.tdlib.TdApi
 import timber.log.Timber
@@ -134,6 +135,7 @@ class TelegramDataSource(
     override fun getUri(): Uri? = currentUri
 
     override fun close() {
+        val finishedFileId = fileId
         try {
             raf?.close()
         } catch (_: IOException) {
@@ -144,6 +146,9 @@ class TelegramDataSource(
             if (opened) {
                 opened = false
                 transferEnded()
+                if (finishedFileId > 0) {
+                    clientManager.recordStreamedFile(finishedFileId)
+                }
             }
         }
     }
@@ -218,10 +223,12 @@ class TelegramDataSource(
     private fun requestChunk(offset: Long, limit: Long) {
         try {
             runBlocking(Dispatchers.IO) {
-                clientManager.send(
-                    TdApi.DownloadFile(fileId, 32, offset, limit, false),
-                    timeoutMs = 5_000L
-                )
+                clientManager.downloadSemaphore.withPermit {
+                    clientManager.send(
+                        TdApi.DownloadFile(fileId, 32, offset, limit, false),
+                        timeoutMs = 5_000L
+                    )
+                }
             }
         } catch (t: Throwable) {
             Timber.tag(TAG).w("DownloadFile request failed fileId=%d offset=%d: %s", fileId, offset, t.message)

@@ -41,7 +41,20 @@
 -keep class com.kyant.taglib.** { *; }
 
 # Rules for TDLib JNI (on-demand Telegram native library)
--keep class org.drinkless.tdlib.** { *; }
+# Keep Client, TdApi$Object fields/ctors for JNI deserialization, and allow R8 to strip
+# hundreds of unused TdApi$Function request subclasses and helper methods to minimize DEX size.
+-keep class org.drinkless.tdlib.Client { *; }
+-keep class org.drinkless.tdlib.Client$* { *; }
+-keep class org.drinkless.tdlib.TdApi { *; }
+-keep class * extends org.drinkless.tdlib.TdApi$Object {
+    <fields>;
+    <init>(...);
+    int getConstructor();
+}
+-keepclassmembers class * extends org.drinkless.tdlib.TdApi$Function {
+    <fields>;
+    int getConstructor();
+}
 -dontwarn org.drinkless.tdlib.**
 
 # Rules for JAudioTagger (keep only reflection-instantiated frame bodies & readers/writers)
