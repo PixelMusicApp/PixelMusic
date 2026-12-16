@@ -130,8 +130,8 @@ class ActivityViewModel @Inject constructor(
      */
     fun markUnreactedFeedItemsCleared(feedItemIds: Set<String>, artistIds: Set<String>) {
         if (feedItemIds.isEmpty() && artistIds.isEmpty()) return
-        val updatedFeedCleared = (loadClearedFeedIds() + feedItemIds).takeLast(400).toSet()
-        val updatedArtistCleared = (loadClearedArtistIds() + artistIds).takeLast(120).toSet()
+        val updatedFeedCleared = (loadClearedFeedIds() + feedItemIds).toList().takeLast(400).toSet()
+        val updatedArtistCleared = (loadClearedArtistIds() + artistIds).toList().takeLast(120).toSet()
         prefs.edit()
             .putStringSet(KEY_CLEARED_FEED_IDS, updatedFeedCleared)
             .putStringSet(KEY_CLEARED_ARTIST_IDS, updatedArtistCleared)
