@@ -137,6 +137,15 @@ android {
                 ?: "eb27ad1aca46257cbf18f0f663b0a38d"
             buildConfigField("String", "LASTFM_API_KEY", "\"$lastfmApiKey\"")
             buildConfigField("String", "LASTFM_SECRET", "\"$lastfmSecret\"")
+
+            val telegramApiId = (localProperties.getProperty("TELEGRAM_API_ID")?.takeIf { it.isNotBlank() }
+                ?: System.getenv("TELEGRAM_API_ID")?.takeIf { it.isNotBlank() })
+                ?.toIntOrNull() ?: 0
+            val telegramApiHash = localProperties.getProperty("TELEGRAM_API_HASH")?.takeIf { it.isNotBlank() }
+                ?: System.getenv("TELEGRAM_API_HASH")?.takeIf { it.isNotBlank() }
+                ?: ""
+            buildConfigField("int", "TELEGRAM_API_ID", telegramApiId.toString())
+            buildConfigField("String", "TELEGRAM_API_HASH", "\"$telegramApiHash\"")
         }
 
         create("offline") {
@@ -151,6 +160,8 @@ android {
             buildConfigField("String", "UPDATE_CHANNEL", "\"offline\"")
             buildConfigField("String", "LASTFM_API_KEY", "\"\"")
             buildConfigField("String", "LASTFM_SECRET", "\"\"")
+            buildConfigField("int", "TELEGRAM_API_ID", "0")
+            buildConfigField("String", "TELEGRAM_API_HASH", "\"\"")
         }
     }
 

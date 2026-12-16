@@ -81,6 +81,9 @@ jobs:
           echo "keyPassword=${{ secrets.KEY_PASSWORD }}" >> keystore.properties
 
       - name: Build Signed ${{ matrix.edition }} Release APK
+        env:
+          TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
+          TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
         run: |
           if [ "${{ matrix.edition }}" = "ytm" ]; then
             VERSION_NAME="${{ needs.prepare.outputs.ytm_version }}"
