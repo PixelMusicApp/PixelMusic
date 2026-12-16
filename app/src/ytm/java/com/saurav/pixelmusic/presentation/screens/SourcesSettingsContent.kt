@@ -9,6 +9,7 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -518,15 +519,30 @@ private fun MonochromeChallengeWebView(
                             allowFileAccess = true
                             javaScriptCanOpenWindowsAutomatically = true
                         }
+                        val interceptedMainFrame = java.util.concurrent.atomic.AtomicBoolean(false)
+                        val retriedAfterSwCleanup = java.util.concurrent.atomic.AtomicBoolean(false)
                         webViewClient = object : WebViewClient() {
                             override fun shouldInterceptRequest(
                                 view: WebView?,
                                 request: WebResourceRequest?
                             ): WebResourceResponse? {
                                 if (MonochromeSessionManager.isParentHostRequest(request)) {
+                                    interceptedMainFrame.set(true)
                                     return MonochromeSessionManager.createParentHostResponse()
                                 }
                                 return super.shouldInterceptRequest(view, request)
+                            }
+
+                            override fun onPageFinished(view: WebView?, url: String?) {
+                                super.onPageFinished(view, url)
+                                if (view != null &&
+                                    !interceptedMainFrame.get() &&
+                                    url?.startsWith("https://monochrome.st", ignoreCase = true) == true &&
+                                    retriedAfterSwCleanup.compareAndSet(false, true)
+                                ) {
+                                    Log.w("MonochromeSession", "Monochrome SW intercepted UI /challenge; unregistering SW and reloading")
+                                    view.evaluateJavascript(MonochromeSessionManager.UNREGISTER_SW_JS, null)
+                                }
                             }
                         }
                         addJavascriptInterface(
@@ -534,6 +550,10 @@ private fun MonochromeChallengeWebView(
                                 Log.i("MonochromeSession", "UI bridge event: state=$state hasToken=${token.isNotBlank()}")
                                 post {
                                     when (state) {
+                                        "sw_cleared" -> {
+                                            statusText = "Loading Cloudflare check…"
+                                            runCatching { loadUrl(MonochromeSessionManager.PARENT_HOST_URL) }
+                                        }
                                         "iframe_loaded" -> {
                                             statusText = "Checking automatically…"
                                         }
@@ -577,20 +597,27 @@ private fun MonochromeChallengeWebView(
                 }
             )
             if (isWorking) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                    contentAlignment = Alignment.Center
                 ) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
-                        strokeWidth = 2.dp,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    Text(
-                        text = statusText,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            text = statusText,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
         }

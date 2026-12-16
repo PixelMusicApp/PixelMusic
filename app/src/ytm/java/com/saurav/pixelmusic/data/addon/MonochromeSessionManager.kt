@@ -99,6 +99,44 @@ class MonochromeSessionManager @Inject constructor(
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
         private val serviceWorkerPrepared = AtomicBoolean(false)
 
+        /**
+         * JavaScript executed inside `https://monochrome.st` if a previously cached Workbox
+         * service worker (`sw.js`) hijacked `/challenge` before `shouldInterceptRequest` ran.
+         * Unregisters all service workers and deletes all CacheStorage entries for the origin,
+         * then notifies the host bridge so the WebView can immediately reload `/challenge`.
+         */
+        val UNREGISTER_SW_JS: String = """
+            (function() {
+              var done = function() {
+                try {
+                  if (window.$JS_BRIDGE_NAME && typeof window.$JS_BRIDGE_NAME.onChallengeMessage === 'function') {
+                    window.$JS_BRIDGE_NAME.onChallengeMessage('sw_cleared', '');
+                  }
+                } catch (e) {}
+              };
+              var tasks = [];
+              try {
+                if (navigator.serviceWorker && typeof navigator.serviceWorker.getRegistrations === 'function') {
+                  tasks.push(
+                    navigator.serviceWorker.getRegistrations().then(function(regs) {
+                      return Promise.all(regs.map(function(r) { return r.unregister(); }));
+                    }).catch(function() {})
+                  );
+                }
+              } catch (e) {}
+              try {
+                if (window.caches && typeof window.caches.keys === 'function') {
+                  tasks.push(
+                    window.caches.keys().then(function(keys) {
+                      return Promise.all(keys.map(function(k) { return window.caches.delete(k); }));
+                    }).catch(function() {})
+                  );
+                }
+              } catch (e) {}
+              Promise.all(tasks).then(done, done);
+            })();
+        """.trimIndent()
+
         fun isParentHostRequest(request: WebResourceRequest?): Boolean {
             if (request == null || !request.isForMainFrame) return false
             val uri = request.url ?: return false
@@ -490,10 +528,19 @@ class MonochromeSessionManager @Inject constructor(
                         javaScriptCanOpenWindowsAutomatically = true
                     }
 
+                    val interceptedMainFrame = AtomicBoolean(false)
+                    val retriedAfterSwCleanup = AtomicBoolean(false)
+
                     val bridge = MonochromeChallengeBridge { state, token ->
                         Log.i(TAG, "Silent bridge event: state=$state hasToken=${token.isNotBlank()}")
                         created.post {
                             when (state) {
+                                "sw_cleared" -> {
+                                    if (!finished.get() && webView === created) {
+                                        Log.i(TAG, "Reloading silent challenge after clearing Monochrome service worker")
+                                        created.loadUrl(PARENT_HOST_URL)
+                                    }
+                                }
                                 "done" -> {
                                     if (token.isNotBlank()) {
                                         finish(ChallengeOutcome.Token(token))
@@ -521,9 +568,22 @@ class MonochromeSessionManager @Inject constructor(
                             request: WebResourceRequest?
                         ): WebResourceResponse? {
                             if (isParentHostRequest(request)) {
+                                interceptedMainFrame.set(true)
                                 return createParentHostResponse()
                             }
                             return super.shouldInterceptRequest(view, request)
+                        }
+
+                        override fun onPageFinished(view: WebView?, url: String?) {
+                            super.onPageFinished(view, url)
+                            if (view != null &&
+                                !interceptedMainFrame.get() &&
+                                url?.startsWith(MONOCHROME_ORIGIN, ignoreCase = true) == true &&
+                                retriedAfterSwCleanup.compareAndSet(false, true)
+                            ) {
+                                Log.w(TAG, "Monochrome SW intercepted silent /challenge; unregistering SW and reloading")
+                                view.evaluateJavascript(UNREGISTER_SW_JS, null)
+                            }
                         }
 
                         override fun onReceivedHttpError(
