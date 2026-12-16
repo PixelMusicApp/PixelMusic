@@ -56,8 +56,13 @@ data class TelegramBackupCandidate(
     val formatLabel: String,
     val mimeType: String,
     val sourceName: String,
-    val fileSizeBytes: Long? = null
-)
+    val fileSizeBytes: Long? = null,
+    val telegramSourceChatId: Long = 0L,
+    val telegramSourceMessageId: Long = 0L
+) {
+    val isTelegramRemoteContribute: Boolean
+        get() = telegramSourceChatId != 0L && telegramSourceMessageId != 0L
+}
 
 data class TelegramSuggestedBackup(
     val candidate: TelegramBackupCandidate,
@@ -234,6 +239,89 @@ class TelegramUploadManager @Inject constructor(
         }
     }
 
+    /**
+     * Called when a lossless track streams from the user's own private Telegram chat/group/channel.
+     * When Community Contribution is enabled, offers a 0-MB server-side contribution directly to
+     * PixelMusic Lossless via @PixelMusicAppBot (skipping protected chats and tracks already in
+     * PixelMusic Lossless).
+     */
+    fun onTelegramLosslessResolved(
+        youtubeId: String,
+        title: String,
+        artist: String,
+        album: String,
+        durationMs: Long,
+        tgStream: TelegramResolvedStream,
+        isPrefetch: Boolean = false
+    ) {
+        val cleanId = youtubeId.removePrefix("youtube://").removePrefix("youtube_")
+        if (cleanId.isBlank() || title.isBlank()) return
+        if (!clientManager.isReady()) return
+        if (!prefsStore.contributeToCommunityChannel.value || !prefsStore.suggestUploadEnabled.value) return
+        if (cleanId in uploadedIds || cleanId in inFlightUploadIds || cleanId in dismissedIds) return
+        if (tgStream.sourceChatId == 0L || tgStream.sourceMessageId == 0L) return
+        if (tgStream.sourceChatId == TelegramPreferencesStore.COMMUNITY_LOSSLESS_CHANNEL_ID) return
+        if (cachedCommunityBotChatId != 0L && tgStream.sourceChatId == cachedCommunityBotChatId) return
+
+        val formatLabel = detectLosslessFormat(tgStream.formatLabel, tgStream.mimeType) ?: return
+
+        scope.launch {
+            val botId = resolveCommunityBotChatId()
+            if (botId == 0L || tgStream.sourceChatId == botId) return@launch
+
+            val msg = runCatching {
+                clientManager.send(
+                    TdApi.GetMessage(tgStream.sourceChatId, tgStream.sourceMessageId),
+                    timeoutMs = 8_000L
+                ) as? TdApi.Message
+            }.getOrNull() ?: return@launch
+
+            // Respect Telegram's "Restrict Saving Content" flag
+            if (!msg.canBeSaved) return@launch
+
+            val remoteId = when (val content = msg.content) {
+                is TdApi.MessageAudio -> content.audio.audio?.remote?.id
+                is TdApi.MessageDocument -> content.document.document?.remote?.id
+                else -> null
+            }
+            if (remoteId.isNullOrBlank()) return@launch
+
+            if (cleanId in uploadedIds || cleanId in inFlightUploadIds || cleanId in dismissedIds) return@launch
+
+            val candidate = TelegramBackupCandidate(
+                youtubeId = cleanId,
+                title = title.trim(),
+                artist = artist.trim().ifBlank { "Unknown Artist" },
+                album = album.trim(),
+                durationSec = (durationMs / 1000L).toInt().coerceAtLeast(0),
+                downloadUrl = "",
+                headers = emptyMap(),
+                formatLabel = formatLabel,
+                mimeType = tgStream.mimeType.takeIf { it.isNotBlank() } ?: mimeForFormat(formatLabel),
+                sourceName = "Telegram",
+                fileSizeBytes = tgStream.fileSize.takeIf { it > 0L },
+                telegramSourceChatId = tgStream.sourceChatId,
+                telegramSourceMessageId = tgStream.sourceMessageId
+            )
+
+            val entry = TelegramSuggestedBackup(
+                candidate = candidate,
+                targetChatTitle = "PixelMusic Lossless"
+            )
+            _suggestedBySongId.value = _suggestedBySongId.value + (cleanId to entry)
+
+            if (!isPrefetch) {
+                val current = _uiState.value
+                if (current !is TelegramUploadUiState.Downloading && current !is TelegramUploadUiState.Uploading) {
+                    _uiState.value = TelegramUploadUiState.Suggested(
+                        candidate = candidate,
+                        targetChatTitle = "PixelMusic Lossless"
+                    )
+                }
+            }
+        }
+    }
+
     fun dismissSuggestion(youtubeId: String? = null) {
         val targetId = youtubeId?.removePrefix("youtube://")?.removePrefix("youtube_")
             ?: (_uiState.value as? TelegramUploadUiState.Suggested)?.candidate?.youtubeId
@@ -295,7 +383,11 @@ class TelegramUploadManager @Inject constructor(
         }
 
         val transferId = "tg_$cleanId"
-        val targetTitle = resolveTargetChatTitle()
+        val targetTitle = if (candidate.isTelegramRemoteContribute) {
+            "PixelMusic Lossless"
+        } else {
+            resolveTargetChatTitle()
+        }
         val control = TransferControl(transferId)
         activeControls[transferId] = control
 
@@ -340,7 +432,11 @@ class TelegramUploadManager @Inject constructor(
         control: TransferControl
     ) = withContext(Dispatchers.IO) {
         val transferId = control.transferId
-        val targetTitle = resolveTargetChatTitle()
+        val targetTitle = if (candidate.isTelegramRemoteContribute) {
+            "PixelMusic Lossless"
+        } else {
+            resolveTargetChatTitle()
+        }
 
         fun publishTransfer(
             stage: TransferStage,
@@ -399,6 +495,15 @@ class TelegramUploadManager @Inject constructor(
             val msg = "Rate limited by Telegram (${clientManager.floodWaitRemainingSec()}s)"
             _uiState.value = TelegramUploadUiState.Error(candidate, msg)
             publishTransfer(TransferStage.FAILED, 0f, errorMessage = msg)
+            return@withContext
+        }
+
+        if (candidate.isTelegramRemoteContribute) {
+            performRemoteCommunityContribute(
+                candidate = candidate,
+                control = control,
+                publishTransfer = ::publishTransfer
+            )
             return@withContext
         }
 
@@ -780,6 +885,141 @@ class TelegramUploadManager @Inject constructor(
                 runCatching { if (tempFile.exists()) tempFile.delete() }
                 runCatching { if (songTempDir.exists() && songTempDir.listFiles().isNullOrEmpty()) songTempDir.delete() }
             }
+        }
+    }
+
+    /**
+     * Zero-byte server-side contribution: copies an already-uploaded lossless file from the user's
+     * private Telegram chat/channel straight to @PixelMusicAppBot via InputFileRemote.
+     */
+    private suspend fun performRemoteCommunityContribute(
+        candidate: TelegramBackupCandidate,
+        control: TransferControl,
+        publishTransfer: (
+            stage: TransferStage,
+            progress: Float,
+            transferredBytes: Long,
+            totalBytes: Long,
+            speedBytesPerSec: Long,
+            hasLyricsEmbedded: Boolean,
+            statusMessage: String?,
+            isAutoPaused: Boolean,
+            errorMessage: String?
+        ) -> Unit
+    ) {
+        val totalSize = candidate.fileSizeBytes ?: 0L
+        try {
+            val botChatId = resolveCommunityBotChatId()
+            if (botChatId == 0L) {
+                throw IllegalStateException("Could not reach @${TelegramPreferencesStore.COMMUNITY_BOT_USERNAME}")
+            }
+
+            _uiState.value = TelegramUploadUiState.Uploading(candidate, 0.35f, "PixelMusic Lossless")
+            publishTransfer(
+                TransferStage.UPLOADING,
+                0.35f,
+                0L,
+                totalSize,
+                0L,
+                false,
+                "Contributing to PixelMusic Lossless (0 MB)…",
+                false,
+                null
+            )
+
+            val sourceMsg = clientManager.send(
+                TdApi.GetMessage(candidate.telegramSourceChatId, candidate.telegramSourceMessageId),
+                timeoutMs = 10_000L
+            ) as? TdApi.Message ?: throw IllegalStateException("Source Telegram message unavailable")
+
+            if (!sourceMsg.canBeSaved) {
+                throw IllegalStateException("Source chat restricts saving content")
+            }
+
+            val captionText = "${candidate.artist} - ${candidate.title} [${candidate.formatLabel}]"
+            val inputContent: TdApi.InputMessageContent = when (val content = sourceMsg.content) {
+                is TdApi.MessageAudio -> {
+                    val remoteId = content.audio.audio?.remote?.id?.takeIf { it.isNotBlank() }
+                        ?: throw IllegalStateException("Remote audio ID unavailable")
+                    TdApi.InputMessageAudio(
+                        TdApi.InputAudio(
+                            TdApi.InputFileRemote(remoteId),
+                            null,
+                            content.audio.duration.takeIf { it > 0 } ?: candidate.durationSec,
+                            content.audio.title.takeIf { it.isNotBlank() }?.take(64) ?: candidate.title.take(64),
+                            content.audio.performer.takeIf { it.isNotBlank() }?.take(64) ?: candidate.artist.take(64)
+                        ),
+                        TdApi.FormattedText(captionText, emptyArray())
+                    )
+                }
+                is TdApi.MessageDocument -> {
+                    val remoteId = content.document.document?.remote?.id?.takeIf { it.isNotBlank() }
+                        ?: throw IllegalStateException("Remote document ID unavailable")
+                    TdApi.InputMessageDocument(
+                        TdApi.InputFileRemote(remoteId),
+                        null,
+                        true,
+                        TdApi.FormattedText(captionText, emptyArray())
+                    )
+                }
+                else -> throw IllegalStateException("Unsupported Telegram audio message")
+            }
+
+            val pendingMsg = clientManager.send(
+                TdApi.SendMessage(botChatId, null, null, null, null, inputContent),
+                timeoutMs = 15_000L
+            ) as? TdApi.Message ?: throw IllegalStateException("Telegram did not accept the contribution")
+
+            control.pendingChatId = botChatId
+            control.pendingTempMsgId = pendingMsg.id
+
+            withTimeout(25_000L) {
+                val ev = clientManager.messageSendEvents.first { event ->
+                    when (event) {
+                        is TelegramMessageSendEvent.Succeeded -> event.oldMessageId == pendingMsg.id
+                        is TelegramMessageSendEvent.Failed -> event.oldMessageId == pendingMsg.id
+                    }
+                }
+                if (ev is TelegramMessageSendEvent.Failed) {
+                    throw IllegalStateException(ev.message)
+                }
+            }
+
+            uploadedIds.add(candidate.youtubeId)
+            Timber.tag(TAG).i("Contributed %s (%s) to PixelMusic Lossless (0 MB remote copy)", candidate.title, candidate.formatLabel)
+            publishTransfer(
+                TransferStage.COMPLETED,
+                1f,
+                totalSize,
+                totalSize,
+                0L,
+                false,
+                "Contributed to PixelMusic Lossless",
+                false,
+                null
+            )
+            _uiState.value = TelegramUploadUiState.Completed(candidate, "PixelMusic Lossless")
+            delay(1_200L)
+            if ((_uiState.value as? TelegramUploadUiState.Completed)?.candidate?.youtubeId == candidate.youtubeId) {
+                _uiState.value = TelegramUploadUiState.Idle
+            }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            Timber.tag(TAG).w(e, "Remote contribution to PixelMusic Lossless failed for %s", candidate.title)
+            val errMsg = e.message ?: "Contribution failed"
+            publishTransfer(
+                TransferStage.FAILED,
+                0f,
+                0L,
+                totalSize,
+                0L,
+                false,
+                null,
+                false,
+                errMsg
+            )
+            _uiState.value = TelegramUploadUiState.Error(candidate, errMsg)
         }
     }
 

@@ -570,7 +570,11 @@ fun NowPlayingTelegramUploadPill(
                                         )
                                         Spacer(modifier = Modifier.width(8.dp))
                                         Text(
-                                            text = "Upload to Telegram",
+                                            text = if (suggested.candidate.isTelegramRemoteContribute) {
+                                                "Contribute to PixelMusic Lossless"
+                                            } else {
+                                                "Upload to Telegram"
+                                            },
                                             style = MaterialTheme.typography.labelLarge,
                                             fontWeight = FontWeight.Bold
                                         )
