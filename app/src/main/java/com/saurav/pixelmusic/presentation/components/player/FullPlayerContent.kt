@@ -1841,17 +1841,11 @@ fun FullPlayerContent(
             }
         )
     }
-    // Unified ↓ close circle button that morphs directly into the Telegram FLAC pill/menu (all styles)
+    // Unified top-left ↓ close circle button / Container-Transform Telegram FLAC card (all styles)
     if (!isLandscape && !aodVisible) {
         Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .padding(
-                    start = 16.dp,
-                    end = 16.dp,
-                    top = 10.dp
-                )
+                .fillMaxSize()
                 .graphicsLayer {
                     val aodFade = (1f - aodTransitionProgressProvider() * 2.2f).coerceIn(0f, 1f)
                     alpha = artworkMorphTracker.evaluate(expansionFractionProvider()).nonArtAlpha * aodFade
@@ -1861,6 +1855,7 @@ fun FullPlayerContent(
             playerViewModel.editionUiBridge.NowPlayingTelegramUploadPillHost(
                 currentSongId = song.youtubeId ?: song.id,
                 currentLyrics = playerState.lyrics,
+                currentAlbumArtUri = song.albumArtUriString,
                 topBarButtonBg = topBarButtonBg,
                 topBarIconColor = topBarIconColor,
                 onCollapse = onCollapse,
@@ -1869,6 +1864,8 @@ fun FullPlayerContent(
                 fallbackCollapseButton = {
                     Box(
                         modifier = Modifier
+                            .statusBarsPadding()
+                            .padding(start = 16.dp, top = 10.dp)
                             .size(44.dp)
                             .clip(CircleShape)
                             .background(topBarButtonBg)

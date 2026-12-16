@@ -1,39 +1,43 @@
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalSharedTransitionApi::class)
+
 package com.saurav.pixelmusic.presentation.components.player
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.BoundsTransform
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -44,8 +48,10 @@ import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,8 +61,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -67,23 +73,34 @@ import com.saurav.pixelmusic.R
 import com.saurav.pixelmusic.data.model.Lyrics
 import com.saurav.pixelmusic.data.notifications.NotificationTransferHub
 import com.saurav.pixelmusic.data.telegram.TelegramUploadManager
+import com.saurav.pixelmusic.presentation.components.SmartImage
+import com.saurav.pixelmusic.ui.theme.GoogleSansRounded
 import kotlinx.coroutines.launch
 import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
 
+private val ContainerTransformEasing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+
 /**
- * Unified Now Playing top-left close button (↓) that smoothly morphs itself into a persistent
- * Telegram FLAC upload pill when the currently loaded track has a lossless backup available,
- * and morphs smoothly from its top-left anchor into a Material You Expressive menu when tapped.
+ * Top-left Now Playing control powered by Material 3 Container Transform
+ * (`SharedTransitionLayout` + `Modifier.sharedBounds()`):
  *
- * Strictly gated to the currently loaded song ID so prefetched next tracks never overwrite
- * or prematurely vanish the current song's pill.
+ * - When NO lossless FLAC is available for the current song: renders the standard 44dp circular
+ *   Now Playing close button (↓).
+ * - When a lossless FLAC IS available for the current song: transforms into a Material You
+ *   Expressive rounded-rectangular card showing album art, metadata, file size, lyrics status,
+ *   and Telegram upload action.
+ * - Tapping outside the rounded-rectangular card (or pressing Back) container-transforms it back
+ *   into a 44dp circular Telegram FLAC button (not the ↓ close button) so tapping it anytime
+ *   re-opens the same rounded-rectangular upload card.
+ * - Explicitly dismissing or starting the upload returns the slot to the normal ↓ close button.
  */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun NowPlayingTelegramUploadPill(
     uploadManager: TelegramUploadManager,
     currentSongId: String?,
     currentLyrics: Lyrics?,
+    currentAlbumArtUri: String? = null,
     topBarButtonBg: Color,
     topBarIconColor: Color,
     onCollapse: () -> Unit,
@@ -99,12 +116,27 @@ fun NowPlayingTelegramUploadPill(
         cleanCurrentId?.let { suggestedBySongId[it] }
     }
 
-    // Menu expansion state resets cleanly per song; never auto-dismisses the pill
-    var menuExpanded by remember(cleanCurrentId) { mutableStateOf(false) }
-    val showMorphingPill = suggested != null
-
-    if (!showDefaultCollapseButton && !showMorphingPill) {
+    val isFlacAvailable = suggested != null
+    if (!showDefaultCollapseButton && !isFlacAvailable) {
         return
+    }
+
+    // Track whether the rounded-rectangular FLAC card is currently expanded.
+    // Auto-opens once via container transform when FLAC becomes available for this song.
+    var isCardExpanded by remember(cleanCurrentId) { mutableStateOf(false) }
+    var hasAutoOpened by remember(cleanCurrentId) { mutableStateOf(false) }
+
+    LaunchedEffect(suggested?.candidate?.youtubeId) {
+        if (suggested != null && !hasAutoOpened) {
+            hasAutoOpened = true
+            isCardExpanded = true
+        } else if (suggested == null) {
+            isCardExpanded = false
+        }
+    }
+
+    BackHandler(enabled = isFlacAvailable && isCardExpanded) {
+        isCardExpanded = false
     }
 
     val scope = rememberCoroutineScope()
@@ -130,313 +162,319 @@ fun NowPlayingTelegramUploadPill(
         onCollapse()
     }
 
-    val cookieShape = MaterialShapes.Cookie9Sided.toShape()
-    val cornerRadius by animateDpAsState(
-        targetValue = if (menuExpanded && showMorphingPill) 28.dp else 22.dp,
-        animationSpec = spring(
-            dampingRatio = 0.80f,
-            stiffness = 380f
-        ),
-        label = "tg_circle_morph_corner"
-    )
-    val badgeRotation by animateFloatAsState(
-        targetValue = if (menuExpanded && showMorphingPill) 16f else 0f,
-        animationSpec = spring(
-            dampingRatio = 0.70f,
-            stiffness = Spring.StiffnessLow
-        ),
-        label = "tg_circle_morph_badge_rot"
-    )
-
-    val containerShape = AbsoluteSmoothCornerShape(cornerRadius, 60)
     val sizeText = suggested?.candidate?.fileSizeBytes
         ?.takeIf { it > 0L }
         ?.let { NotificationTransferHub.formatBytes(it) }
 
-    Surface(
-        shape = containerShape,
-        color = if (menuExpanded && showMorphingPill) {
-            MaterialTheme.colorScheme.surfaceContainerHigh
-        } else {
-            topBarButtonBg
-        },
-        tonalElevation = if (menuExpanded && showMorphingPill) 8.dp else 0.dp,
-        shadowElevation = if (menuExpanded && showMorphingPill) 14.dp else 0.dp,
-        modifier = modifier
-            .then(if (menuExpanded && showMorphingPill) Modifier.fillMaxWidth() else Modifier)
-            .animateContentSize(
-                animationSpec = spring(
-                    dampingRatio = 0.80f,
-                    stiffness = 360f
-                ),
-                alignment = Alignment.TopStart
+    val lyricsLabel = remember(currentLyrics) {
+        when {
+            currentLyrics?.synced?.isNotEmpty() == true -> "Synced lyrics"
+            currentLyrics?.plain?.isNotEmpty() == true -> "Lyrics ready"
+            else -> "Auto-embeds lyrics"
+        }
+    }
+
+    val containerBoundsTransform = remember {
+        BoundsTransform { _, _ ->
+            tween(durationMillis = 440, easing = ContainerTransformEasing)
+        }
+    }
+    val cookieShape = MaterialShapes.Cookie9Sided.toShape()
+    val expandedCardShape = remember { AbsoluteSmoothCornerShape(28.dp, 60) }
+
+    Box(modifier = modifier.fillMaxSize()) {
+        // Outside-tap scrim: tapping anywhere outside the expanded card transforms it back to the circle button
+        AnimatedVisibility(
+            visible = isFlacAvailable && isCardExpanded,
+            enter = fadeIn(tween(260)),
+            exit = fadeOut(tween(220))
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.28f))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) {
+                        isCardExpanded = false
+                    }
             )
-    ) {
-        AnimatedContent(
-            targetState = menuExpanded && showMorphingPill,
-            transitionSpec = {
-                (fadeIn(tween(180)) + scaleIn(
-                    initialScale = 0.88f,
-                    transformOrigin = TransformOrigin(0f, 0f),
-                    animationSpec = spring(dampingRatio = 0.82f, stiffness = 380f)
-                )).togetherWith(
-                    fadeOut(tween(130)) + scaleOut(
-                        targetScale = 0.90f,
-                        transformOrigin = TransformOrigin(0f, 0f)
-                    )
-                )
-            },
-            label = "tg_down_button_to_menu_morph"
-        ) { isMenuOpen ->
-            if (!isMenuOpen) {
-                // Single unified container: pure 44dp ↓ circle that smoothly expands into a pill
-                Row(
-                    modifier = Modifier.height(44.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    // Original ↓ player close button on the left (always functional)
-                    if (showDefaultCollapseButton) {
-                        Box(
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clip(CircleShape)
-                                .clickable(enabled = enabled) { triggerCollapse() },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.rounded_keyboard_arrow_down_24),
-                                contentDescription = stringResource(R.string.presentation_batch_g_player_cd_collapse),
-                                tint = topBarIconColor,
-                                modifier = Modifier.graphicsLayer {
-                                    translationY = collapseIconOffsetY.value
-                                    scaleX = collapseIconScale.value
-                                    scaleY = collapseIconScale.value
-                                }
-                            )
-                        }
-                    }
+        }
 
-                    // Smooth horizontal morph extension right out of the ↓ circle
-                    AnimatedVisibility(
-                        visible = showMorphingPill,
-                        enter = expandHorizontally(
-                            expandFrom = Alignment.Start,
-                            animationSpec = spring(dampingRatio = 0.80f, stiffness = 340f)
-                        ) + fadeIn(tween(200)),
-                        exit = shrinkHorizontally(
-                            shrinkTowards = Alignment.Start,
-                            animationSpec = spring(dampingRatio = 0.85f, stiffness = 380f)
-                        ) + fadeOut(tween(150))
-                    ) {
-                        val state = suggested ?: return@AnimatedVisibility
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(end = 6.dp)
-                        ) {
-                            if (showDefaultCollapseButton) {
-                                Box(
-                                    modifier = Modifier
-                                        .width(1.dp)
-                                        .height(18.dp)
-                                        .background(topBarIconColor.copy(alpha = 0.18f))
-                                )
-                            }
+        // Material 3 Container Transform host anchored to the top-left button position
+        SharedTransitionLayout(
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .statusBarsPadding()
+                .padding(start = 16.dp, end = 16.dp, top = 10.dp)
+        ) {
+            val sharedState = rememberSharedContentState(key = "now_playing_flac_container_transform")
 
-                            Row(
-                                modifier = Modifier
-                                    .height(44.dp)
-                                    .clip(CircleShape)
-                                    .clickable(enabled = enabled) { menuExpanded = true }
-                                    .padding(
-                                        start = if (showDefaultCollapseButton) 10.dp else 14.dp,
-                                        end = 6.dp
-                                    ),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.Send,
-                                    contentDescription = "Upload to Telegram",
-                                    tint = topBarIconColor,
-                                    modifier = Modifier.size(15.dp)
-                                )
-                                Text(
-                                    text = if (sizeText != null) {
-                                        "${state.candidate.formatLabel} • $sizeText"
-                                    } else {
-                                        state.candidate.formatLabel
-                                    },
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = topBarIconColor,
-                                    maxLines = 1
-                                )
-                            }
-
-                            // Explicit dismiss (X) button — pill stays until tapped
-                            Box(
-                                modifier = Modifier
-                                    .size(30.dp)
-                                    .clip(CircleShape)
-                                    .clickable(enabled = enabled) {
-                                        menuExpanded = false
-                                        uploadManager.dismissSuggestion(state.candidate.youtubeId)
-                                    },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Close,
-                                    contentDescription = "Dismiss upload suggestion",
-                                    tint = topBarIconColor.copy(alpha = 0.72f),
-                                    modifier = Modifier.size(15.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-            } else {
-                // Anchored Material You Expressive Upload Menu morphing smoothly out of the pill
-                val state = suggested ?: return@AnimatedContent
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Surface(
-                            shape = cookieShape,
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                            modifier = Modifier
-                                .size(46.dp)
-                                .graphicsLayer { rotationZ = badgeRotation }
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.Send,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = Modifier
-                                        .size(20.dp)
-                                        .graphicsLayer { rotationZ = -badgeRotation }
-                                )
-                            }
-                        }
-
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Text(
-                                text = "Upload ${state.candidate.formatLabel} to Telegram",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+            AnimatedContent(
+                targetState = isFlacAvailable && isCardExpanded,
+                transitionSpec = {
+                    fadeIn(tween(280, easing = ContainerTransformEasing))
+                        .togetherWith(fadeOut(tween(180)))
+                },
+                label = "flac_container_transform"
+            ) { expanded ->
+                if (!expanded) {
+                    // Collapsed 44dp circular button:
+                    // - Normal ↓ close button when NO FLAC is available
+                    // - Telegram FLAC trigger button when FLAC IS available (re-opens the rounded-rect card)
+                    Surface(
+                        shape = CircleShape,
+                        color = if (isFlacAvailable) {
+                            MaterialTheme.colorScheme.primaryContainer
+                        } else {
+                            topBarButtonBg
+                        },
+                        tonalElevation = if (isFlacAvailable) 4.dp else 0.dp,
+                        shadowElevation = if (isFlacAvailable) 4.dp else 0.dp,
+                        modifier = Modifier
+                            .sharedBounds(
+                                sharedContentState = sharedState,
+                                animatedVisibilityScope = this@AnimatedContent,
+                                boundsTransform = containerBoundsTransform,
+                                resizeMode = SharedTransitionScope.ResizeMode.RemeasureToBounds,
+                                clipInOverlayDuringTransition = OverlayClip(CircleShape)
                             )
-                            Text(
-                                text = buildString {
-                                    append(state.targetChatTitle)
-                                    if (sizeText != null) {
-                                        append(" • ")
-                                        append(sizeText)
-                                    }
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.primary,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-
-                        IconButton(
-                            onClick = { menuExpanded = false },
-                            modifier = Modifier.size(32.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.KeyboardArrowUp,
-                                contentDescription = "Collapse",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                        IconButton(
-                            onClick = {
-                                menuExpanded = false
-                                uploadManager.dismissSuggestion(state.candidate.youtubeId)
-                            },
-                            modifier = Modifier.size(32.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = "Dismiss",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.weight(1f),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Info,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(15.dp)
-                            )
-                            Text(
-                                text = if (currentLyrics != null) {
-                                    "Best matched lyrics will be embedded"
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .clickable(enabled = enabled) {
+                                if (isFlacAvailable) {
+                                    isCardExpanded = true
                                 } else {
-                                    "Embeds best lyrics • Progress in Notifications"
-                                },
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-
-                        FilledTonalButton(
-                            onClick = {
-                                menuExpanded = false
-                                uploadManager.startUpload(
-                                    candidate = state.candidate,
-                                    preloadedLyrics = currentLyrics
+                                    triggerCollapse()
+                                }
+                            }
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            if (isFlacAvailable) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.Send,
+                                    contentDescription = "Open FLAC upload info",
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.size(19.dp)
                                 )
-                            },
-                            shape = AbsoluteSmoothCornerShape(16.dp, 60),
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                            colors = ButtonDefaults.filledTonalButtonColors(
-                                containerColor = MaterialTheme.colorScheme.primary,
-                                contentColor = MaterialTheme.colorScheme.onPrimary
-                            ),
-                            modifier = Modifier.height(38.dp)
+                            } else {
+                                Icon(
+                                    painter = painterResource(R.drawable.rounded_keyboard_arrow_down_24),
+                                    contentDescription = stringResource(R.string.presentation_batch_g_player_cd_collapse),
+                                    tint = topBarIconColor,
+                                    modifier = Modifier.graphicsLayer {
+                                        translationY = collapseIconOffsetY.value
+                                        scaleX = collapseIconScale.value
+                                        scaleY = collapseIconScale.value
+                                    }
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    // Expanded Material You Expressive rounded-rectangular FLAC info & upload card
+                    val state = suggested ?: return@AnimatedContent
+                    Surface(
+                        shape = expandedCardShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        tonalElevation = 8.dp,
+                        shadowElevation = 16.dp,
+                        modifier = Modifier
+                            .sharedBounds(
+                                sharedContentState = sharedState,
+                                animatedVisibilityScope = this@AnimatedContent,
+                                boundsTransform = containerBoundsTransform,
+                                resizeMode = SharedTransitionScope.ResizeMode.RemeasureToBounds,
+                                clipInOverlayDuringTransition = OverlayClip(expandedCardShape)
+                            )
+                            .fillMaxWidth()
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) { /* consume taps inside card */ }
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.Send,
-                                contentDescription = null,
-                                modifier = Modifier.size(15.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = if (sizeText != null) "Upload ($sizeText)" else "Upload",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold
-                            )
+                            // Top metadata row: Album Art + Track Title / Artist / Album + Collapse button
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                if (!currentAlbumArtUri.isNullOrBlank()) {
+                                    SmartImage(
+                                        model = currentAlbumArtUri,
+                                        contentDescription = state.candidate.title,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .size(56.dp)
+                                            .clip(AbsoluteSmoothCornerShape(16.dp, 60))
+                                    )
+                                } else {
+                                    Surface(
+                                        shape = cookieShape,
+                                        color = MaterialTheme.colorScheme.primaryContainer,
+                                        modifier = Modifier.size(52.dp)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Rounded.Send,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                modifier = Modifier.size(22.dp)
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = state.candidate.title,
+                                        fontFamily = GoogleSansRounded,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = buildString {
+                                            append(state.candidate.artist)
+                                            if (state.candidate.album.isNotBlank()) {
+                                                append(" • ")
+                                                append(state.candidate.album)
+                                            }
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+
+                                IconButton(
+                                    onClick = { isCardExpanded = false },
+                                    modifier = Modifier.size(34.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.KeyboardArrowUp,
+                                        contentDescription = "Minimize to circle button",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
+                            }
+
+                            // Expressive info chips: Format + File Size, Lyrics availability, Telegram target
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.primaryContainer
+                                ) {
+                                    Text(
+                                        text = if (sizeText != null) {
+                                            "${state.candidate.formatLabel} • $sizeText"
+                                        } else {
+                                            state.candidate.formatLabel
+                                        },
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp)
+                                    )
+                                }
+
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.tertiaryContainer
+                                ) {
+                                    Text(
+                                        text = lyricsLabel,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp)
+                                    )
+                                }
+
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.secondaryContainer
+                                ) {
+                                    Text(
+                                        text = state.targetChatTitle,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp)
+                                    )
+                                }
+                            }
+
+                            // Action row: Dismiss (reverts to ↓ close button) + Upload to Telegram
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.End
+                            ) {
+                                TextButton(
+                                    onClick = {
+                                        isCardExpanded = false
+                                        uploadManager.dismissSuggestion(state.candidate.youtubeId)
+                                    }
+                                ) {
+                                    Text(
+                                        text = "Dismiss",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+
+                                Spacer(modifier = Modifier.width(8.dp))
+
+                                FilledTonalButton(
+                                    onClick = {
+                                        isCardExpanded = false
+                                        uploadManager.startUpload(
+                                            candidate = state.candidate,
+                                            preloadedLyrics = currentLyrics
+                                        )
+                                    },
+                                    shape = AbsoluteSmoothCornerShape(18.dp, 60),
+                                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
+                                    colors = ButtonDefaults.filledTonalButtonColors(
+                                        containerColor = MaterialTheme.colorScheme.primary,
+                                        contentColor = MaterialTheme.colorScheme.onPrimary
+                                    ),
+                                    modifier = Modifier.height(40.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.Send,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "Upload to Telegram",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
                         }
                     }
                 }
