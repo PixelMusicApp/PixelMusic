@@ -156,18 +156,22 @@ class LayerBackdrop internal constructor(
     ) {
         val coordinates = coordinates ?: return
         val layerCoordinates = layerCoordinates ?: return
+        if (!coordinates.isAttached || !layerCoordinates.isAttached) return
+        val offset =
+            try {
+                layerCoordinates.localPositionOf(coordinates)
+            } catch (_: Exception) {
+                // Node can detach between layout and draw (e.g. LazyColumn/AnimatedContent exits).
+                if (!coordinates.isAttached || !layerCoordinates.isAttached) return
+                runCatching {
+                    coordinates.positionInWindow() - layerCoordinates.positionInWindow()
+                }.getOrElse { return }
+            }
         val sourceScale = sourceScale
         withTransform({
             if (layerBlock != null) {
                 with(obtainInverseLayerScope()) { inverseTransform(density, layerBlock) }
             }
-            val offset =
-                try {
-                    layerCoordinates.localPositionOf(coordinates)
-                } catch (_: Exception) {
-                    // TODO: Account for outer transforms in this fallback calculation.
-                    coordinates.positionInWindow() - layerCoordinates.positionInWindow()
-                }
             val sampled = Rect(offset, coordinates.size.toSize())
             coverageRequest?.invoke(sampled)
             lensRequest?.let { request ->

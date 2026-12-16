@@ -378,10 +378,14 @@ private class DrawBackdropNode(
         val source = backdrop as? LayerBackdrop ?: return null
         val sourceCoordinates = source.layerCoordinates ?: return null
         val selfCoordinates = layoutCoordinates ?: return null
+        if (!sourceCoordinates.isAttached || !selfCoordinates.isAttached) return null
         return try {
             sourceCoordinates.localPositionOf(selfCoordinates)
         } catch (_: Exception) {
-            selfCoordinates.positionInWindow() - sourceCoordinates.positionInWindow()
+            if (!sourceCoordinates.isAttached || !selfCoordinates.isAttached) return null
+            runCatching {
+                selfCoordinates.positionInWindow() - sourceCoordinates.positionInWindow()
+            }.getOrNull()
         }
     }
 
@@ -540,6 +544,7 @@ private class DrawBackdropNode(
     }
 
     override fun ContentDrawScope.draw() {
+        if (!isAttached) return
         if (effectScope.update(this, backdropScale)) {
             updateEffects()
         }
