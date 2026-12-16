@@ -246,12 +246,13 @@ class TelegramMusicResolver @Inject constructor(
 
                 for (msg in candidates) {
                     val scored = scoreMessage(msg, title, artist, durationSec) ?: continue
-                    if (bestCandidate == null || scored.score > bestCandidate.score) {
+                    val currentBest = bestCandidate
+                    if (currentBest == null || scored.score > currentBest.score) {
                         bestCandidate = scored
                     }
                 }
 
-                if (bestCandidate != null && bestCandidate.score >= 85) break
+                if ((bestCandidate?.score ?: 0) >= 85) break
             }
             searchCompletedNormally = true
         }
