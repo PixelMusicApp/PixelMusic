@@ -415,10 +415,9 @@ private fun NotificationTopSheet(
                         contentPadding = PaddingValues(
                             start = 16.dp,
                             end = 16.dp,
-                            top = statusBarTop + 68.dp,
+                            top = statusBarTop + 66.dp,
                             bottom = 104.dp
-                        ),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                        )
                     ) {
                         // 1. Dedicated "Live Progress" Section (ONLY shown when a live transfer/download/upload exists)
                         if (transfers.isNotEmpty()) {
@@ -426,7 +425,7 @@ private fun NotificationTopSheet(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                                        .padding(start = 4.dp, end = 4.dp, top = 2.dp, bottom = 6.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
@@ -475,6 +474,7 @@ private fun NotificationTopSheet(
                                             itemKey = itemKey,
                                             stackZoneHeightPx = stackZonePx
                                         )
+                                        .padding(bottom = 6.dp)
                                 ) {
                                     LiveProgressNotificationCard(
                                         item = transfer,
@@ -498,6 +498,7 @@ private fun NotificationTopSheet(
                                                 itemKey = "top_sheet_update",
                                                 stackZoneHeightPx = stackZonePx
                                             )
+                                            .padding(bottom = 6.dp)
                                     ) {
                                         TopSheetAlertCard(
                                             title = "PixelMusic ${available.versionName} available",
@@ -526,6 +527,7 @@ private fun NotificationTopSheet(
                                             itemKey = "top_sheet_quota",
                                             stackZoneHeightPx = stackZonePx
                                         )
+                                        .padding(bottom = 6.dp)
                                 ) {
                                     TopSheetAlertCard(
                                         title = if (quota.remainingToday <= 0) "Muzo Data quota reached" else "Muzo Data quota low",
@@ -543,82 +545,185 @@ private fun NotificationTopSheet(
                             }
                         }
 
-                        // 4. OriginOS 5 Collapsible Notification Stack + One-by-One Swipe-to-Dismiss
+                        // 4. Smooth OriginOS 5 Collapsible Notification Stack + Tighter Card Gap
                         if (allFeedItems.isNotEmpty()) {
-                            val showAsCollapsedDeck = !isFeedStackExpanded && allFeedItems.size > 1
-
-                            if (showAsCollapsedDeck) {
-                                item(key = "collapsed_feed_stack") {
-                                    Box(
+                            // Animated group header with circular collapse-stack chevron (^)
+                            item(key = "feed_stack_header") {
+                                AnimatedVisibility(
+                                    visible = isFeedStackExpanded && allFeedItems.size > 1,
+                                    enter = expandVertically(
+                                        expandFrom = Alignment.Top,
+                                        animationSpec = spring(dampingRatio = 0.84f, stiffness = 340f)
+                                    ) + fadeIn(tween(200)),
+                                    exit = shrinkVertically(
+                                        shrinkTowards = Alignment.Top,
+                                        animationSpec = spring(dampingRatio = 0.88f, stiffness = 360f)
+                                    ) + fadeOut(tween(150))
+                                ) {
+                                    Row(
                                         modifier = Modifier
-                                            .animateItem(
-                                                fadeInSpec = tween(240),
-                                                fadeOutSpec = tween(180),
-                                                placementSpec = spring(
-                                                    dampingRatio = 0.82f,
-                                                    stiffness = Spring.StiffnessMediumLow
-                                                )
-                                            )
+                                            .fillMaxWidth()
+                                            .padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
-                                        CollapsedOriginNotificationDeck(
-                                            leadItem = allFeedItems.first(),
-                                            totalCount = allFeedItems.size,
-                                            cardColor = solidCardColor,
-                                            backCardColor = stackedBackCardColor,
-                                            onExpandStack = {
-                                                isFeedStackExpanded = true
-                                                if (!isExpanded && allFeedItems.size >= 4) {
-                                                    isExpanded = true
-                                                    scope.launch {
-                                                        sheetHeightPx.animateTo(
-                                                            fullHeightPx,
-                                                            spring(dampingRatio = 0.88f, stiffness = 260f)
-                                                        )
-                                                    }
-                                                }
-                                            }
+                                        Text(
+                                            text = "PixelMusic",
+                                            fontFamily = GoogleSansRounded,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 15.sp,
+                                            color = MaterialTheme.colorScheme.onSurface
                                         )
-                                    }
-                                }
-                            } else {
-                                // Group header with circular OriginOS collapse-stack chevron button (^)
-                                if (allFeedItems.size > 1) {
-                                    item(key = "feed_stack_header") {
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(horizontal = 4.dp, vertical = 2.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.SpaceBetween
-                                        ) {
-                                            Text(
-                                                text = "PixelMusic",
-                                                fontFamily = GoogleSansRounded,
-                                                fontWeight = FontWeight.Bold,
-                                                fontSize = 15.sp,
-                                                color = MaterialTheme.colorScheme.onSurface
-                                            )
-                                            Surface(
-                                                onClick = { isFeedStackExpanded = false },
-                                                shape = CircleShape,
-                                                color = solidCardColor,
-                                                modifier = Modifier.size(32.dp)
-                                            ) {
-                                                Box(contentAlignment = Alignment.Center) {
-                                                    Icon(
-                                                        imageVector = Icons.Rounded.KeyboardArrowUp,
-                                                        contentDescription = "Collapse stack",
-                                                        tint = MaterialTheme.colorScheme.onSurface,
-                                                        modifier = Modifier.size(20.dp)
-                                                    )
+                                        Surface(
+                                            onClick = {
+                                                isFeedStackExpanded = false
+                                                scope.launch {
+                                                    listState.animateScrollToItem(0)
                                                 }
+                                            },
+                                            shape = CircleShape,
+                                            color = solidCardColor,
+                                            modifier = Modifier.size(32.dp)
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.KeyboardArrowUp,
+                                                    contentDescription = "Collapse stack",
+                                                    tint = MaterialTheme.colorScheme.onSurface,
+                                                    modifier = Modifier.size(20.dp)
+                                                )
                                             }
                                         }
                                     }
                                 }
+                            }
 
+                            // Lead card (index 0) ALWAYS mounted so stack collapses smoothly into it with peeking deck cards
+                            val leadItem = allFeedItems.first()
+                            item(key = "lead_${leadItem.id}") {
+                                val stackCollapsedFactor by animateFloatAsState(
+                                    targetValue = if (!isFeedStackExpanded && allFeedItems.size > 1) 1f else 0f,
+                                    animationSpec = spring(
+                                        dampingRatio = 0.82f,
+                                        stiffness = 300f
+                                    ),
+                                    label = "origin_stack_collapse_factor"
+                                )
+                                val isLeadCardExpanded = isFeedStackExpanded && (expandedCardIds[leadItem.id] == true)
+                                val isLeadCascadingOut = dismissingIds[leadItem.id] == true
+                                val leadCascadeScale by animateFloatAsState(
+                                    targetValue = if (isLeadCascadingOut) 0.78f else 1f,
+                                    animationSpec = tween(220, easing = FastOutSlowInEasing),
+                                    label = "cascadeScale_lead"
+                                )
+                                val leadCascadeAlpha by animateFloatAsState(
+                                    targetValue = if (isLeadCascadingOut) 0f else 1f,
+                                    animationSpec = tween(200),
+                                    label = "cascadeAlpha_lead"
+                                )
+                                val leadCascadeX by animateFloatAsState(
+                                    targetValue = if (isLeadCascadingOut) 340f else 0f,
+                                    animationSpec = tween(220, easing = FastOutSlowInEasing),
+                                    label = "cascadeSlide_lead"
+                                )
+
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .stackScrollEffect(
+                                            listState = listState,
+                                            itemKey = "lead_${leadItem.id}",
+                                            stackZoneHeightPx = stackZonePx
+                                        )
+                                        .graphicsLayer {
+                                            scaleX = leadCascadeScale
+                                            scaleY = leadCascadeScale
+                                            alpha *= leadCascadeAlpha
+                                            translationX = leadCascadeX
+                                        }
+                                        .padding(bottom = (6f + 16f * stackCollapsedFactor).dp)
+                                ) {
+                                    // Peeking deck card #2 (smoothly tucks behind lead card when collapsed)
+                                    if (allFeedItems.size >= 3 && stackCollapsedFactor > 0.01f) {
+                                        Surface(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(72.dp)
+                                                .graphicsLayer {
+                                                    val s = 1f - 0.10f * stackCollapsedFactor
+                                                    scaleX = s
+                                                    scaleY = s
+                                                    translationY = with(density) { (18.dp * stackCollapsedFactor).toPx() }
+                                                    alpha = 0.72f * stackCollapsedFactor
+                                                },
+                                            shape = AbsoluteSmoothCornerShape(22.dp, 60),
+                                            color = stackedBackCardColor,
+                                            shadowElevation = if (useFrostedGlass) 2.dp else 1.dp
+                                        ) {}
+                                    }
+
+                                    // Peeking deck card #1 (smoothly tucks behind lead card when collapsed)
+                                    if (allFeedItems.size >= 2 && stackCollapsedFactor > 0.01f) {
+                                        Surface(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(74.dp)
+                                                .graphicsLayer {
+                                                    val s = 1f - 0.05f * stackCollapsedFactor
+                                                    scaleX = s
+                                                    scaleY = s
+                                                    translationY = with(density) { (9.dp * stackCollapsedFactor).toPx() }
+                                                    alpha = 0.92f * stackCollapsedFactor
+                                                },
+                                            shape = AbsoluteSmoothCornerShape(23.dp, 60),
+                                            color = stackedBackCardColor,
+                                            shadowElevation = if (useFrostedGlass) 3.dp else 2.dp
+                                        ) {}
+                                    }
+
+                                    SwipeDismissNotificationWrapper(
+                                        itemId = leadItem.id,
+                                        onDismiss = {
+                                            expandedCardIds.remove(leadItem.id)
+                                            activityViewModel.dismissFeedNotificationLocally(leadItem)
+                                        }
+                                    ) {
+                                        SolidFeedNotificationCard(
+                                            item = leadItem,
+                                            cardColor = solidCardColor,
+                                            isExpanded = isLeadCardExpanded,
+                                            stackBadgeCount = if (allFeedItems.size > 1) allFeedItems.size else null,
+                                            stackBadgeAlpha = stackCollapsedFactor,
+                                            onToggleExpand = {
+                                                if (!isFeedStackExpanded && allFeedItems.size > 1) {
+                                                    isFeedStackExpanded = true
+                                                    if (!isExpanded && allFeedItems.size >= 4) {
+                                                        isExpanded = true
+                                                        scope.launch {
+                                                            sheetHeightPx.animateTo(
+                                                                fullHeightPx,
+                                                                spring(dampingRatio = 0.88f, stiffness = 260f)
+                                                            )
+                                                        }
+                                                    }
+                                                } else {
+                                                    expandedCardIds[leadItem.id] = !isLeadCardExpanded
+                                                }
+                                            },
+                                            onOpenClick = { handleItemClick(leadItem) },
+                                            onDismissClick = {
+                                                expandedCardIds.remove(leadItem.id)
+                                                activityViewModel.dismissFeedNotificationLocally(leadItem)
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+
+                            // Remaining cards (index 1..N): smoothly expand down / fold up into the stack!
+                            if (allFeedItems.size > 1) {
                                 itemsIndexed(
-                                    items = allFeedItems,
+                                    items = allFeedItems.drop(1),
                                     key = { _, item -> item.id }
                                 ) { _, item ->
                                     val isCardExpanded = expandedCardIds[item.id] == true
@@ -640,48 +745,78 @@ private fun NotificationTopSheet(
                                         label = "cascadeSlide_${item.id}"
                                     )
 
-                                    Box(
-                                        modifier = Modifier
-                                            .animateItem(
-                                                fadeInSpec = tween(220),
-                                                fadeOutSpec = tween(180),
-                                                placementSpec = spring(
-                                                    dampingRatio = 0.84f,
-                                                    stiffness = Spring.StiffnessMediumLow
-                                                )
+                                    AnimatedVisibility(
+                                        visible = isFeedStackExpanded,
+                                        enter = expandVertically(
+                                            expandFrom = Alignment.Top,
+                                            animationSpec = spring(
+                                                dampingRatio = 0.84f,
+                                                stiffness = 320f
                                             )
-                                            .stackScrollEffect(
-                                                listState = listState,
-                                                itemKey = item.id,
-                                                stackZoneHeightPx = stackZonePx
+                                        ) + scaleIn(
+                                            initialScale = 0.93f,
+                                            transformOrigin = TransformOrigin(0.5f, 0f),
+                                            animationSpec = spring(
+                                                dampingRatio = 0.84f,
+                                                stiffness = 320f
                                             )
-                                            .graphicsLayer {
-                                                scaleX = cascadeScale
-                                                scaleY = cascadeScale
-                                                alpha *= cascadeAlpha
-                                                translationX = cascadeTranslationX
-                                            }
+                                        ) + fadeIn(tween(220)),
+                                        exit = shrinkVertically(
+                                            shrinkTowards = Alignment.Top,
+                                            animationSpec = spring(
+                                                dampingRatio = 0.88f,
+                                                stiffness = 340f
+                                            )
+                                        ) + scaleOut(
+                                            targetScale = 0.90f,
+                                            transformOrigin = TransformOrigin(0.5f, 0f),
+                                            animationSpec = tween(220, easing = FastOutSlowInEasing)
+                                        ) + fadeOut(tween(180))
                                     ) {
-                                        SwipeDismissNotificationWrapper(
-                                            itemId = item.id,
-                                            onDismiss = {
-                                                expandedCardIds.remove(item.id)
-                                                activityViewModel.dismissFeedNotificationLocally(item)
-                                            }
+                                        Box(
+                                            modifier = Modifier
+                                                .animateItem(
+                                                    fadeInSpec = tween(220),
+                                                    fadeOutSpec = tween(180),
+                                                    placementSpec = spring(
+                                                        dampingRatio = 0.84f,
+                                                        stiffness = Spring.StiffnessMediumLow
+                                                    )
+                                                )
+                                                .stackScrollEffect(
+                                                    listState = listState,
+                                                    itemKey = item.id,
+                                                    stackZoneHeightPx = stackZonePx
+                                                )
+                                                .graphicsLayer {
+                                                    scaleX = cascadeScale
+                                                    scaleY = cascadeScale
+                                                    alpha *= cascadeAlpha
+                                                    translationX = cascadeTranslationX
+                                                }
+                                                .padding(bottom = 6.dp)
                                         ) {
-                                            SolidFeedNotificationCard(
-                                                item = item,
-                                                cardColor = solidCardColor,
-                                                isExpanded = isCardExpanded,
-                                                onToggleExpand = {
-                                                    expandedCardIds[item.id] = !isCardExpanded
-                                                },
-                                                onOpenClick = { handleItemClick(item) },
-                                                onDismissClick = {
+                                            SwipeDismissNotificationWrapper(
+                                                itemId = item.id,
+                                                onDismiss = {
                                                     expandedCardIds.remove(item.id)
                                                     activityViewModel.dismissFeedNotificationLocally(item)
                                                 }
-                                            )
+                                            ) {
+                                                SolidFeedNotificationCard(
+                                                    item = item,
+                                                    cardColor = solidCardColor,
+                                                    isExpanded = isCardExpanded,
+                                                    onToggleExpand = {
+                                                        expandedCardIds[item.id] = !isCardExpanded
+                                                    },
+                                                    onOpenClick = { handleItemClick(item) },
+                                                    onDismissClick = {
+                                                        expandedCardIds.remove(item.id)
+                                                        activityViewModel.dismissFeedNotificationLocally(item)
+                                                    }
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -1109,7 +1244,9 @@ private fun SolidFeedNotificationCard(
     isExpanded: Boolean,
     onToggleExpand: () -> Unit,
     onOpenClick: () -> Unit,
-    onDismissClick: () -> Unit
+    onDismissClick: () -> Unit,
+    stackBadgeCount: Int? = null,
+    stackBadgeAlpha: Float = 0f
 ) {
     val chevronRotation by animateFloatAsState(
         targetValue = if (isExpanded) 180f else 0f,
@@ -1141,14 +1278,40 @@ private fun SolidFeedNotificationCard(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                SmartImage(
-                    model = item.trailingThumbUrl ?: item.leadingAvatarUrl,
-                    contentDescription = item.title,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(AbsoluteSmoothCornerShape(14.dp, 60))
-                )
+                Box {
+                    SmartImage(
+                        model = item.trailingThumbUrl ?: item.leadingAvatarUrl,
+                        contentDescription = item.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(AbsoluteSmoothCornerShape(14.dp, 60))
+                    )
+                    if (stackBadgeCount != null && stackBadgeAlpha > 0.02f) {
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .size(20.dp)
+                                .graphicsLayer {
+                                    alpha = stackBadgeAlpha
+                                    scaleX = 0.7f + 0.3f * stackBadgeAlpha
+                                    scaleY = 0.7f + 0.3f * stackBadgeAlpha
+                                }
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = if (stackBadgeCount > 99) "99+" else "$stackBadgeCount",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onPrimary
+                                )
+                            }
+                        }
+                    }
+                }
                 Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Row(

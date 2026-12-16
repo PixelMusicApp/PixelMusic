@@ -1685,27 +1685,31 @@ fun FullPlayerContent(
                         .height(48.dp),
                     contentAlignment = Alignment.CenterEnd
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(CircleShape)
-                            .background(topBarButtonBg)
-                            .clickable(enabled = !aodVisible) {
-                                animateCollapseIcon()
-                                onCollapse()
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.rounded_keyboard_arrow_down_24),
-                            contentDescription = stringResource(R.string.presentation_batch_g_player_cd_collapse),
-                            tint = topBarIconColor,
-                            modifier = Modifier.graphicsLayer {
-                                translationY = collapseIconOffsetY.value
-                                scaleX = collapseIconScale.value
-                                scaleY = collapseIconScale.value
-                            }
-                        )
+                    // In portrait non-AOD mode, the unified morphing ↓ button overlay renders here
+                    // so the ↓ circle itself can expand smoothly into the Telegram FLAC pill/menu.
+                    if (isLandscape || aodVisible) {
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(CircleShape)
+                                .background(topBarButtonBg)
+                                .clickable(enabled = !aodVisible) {
+                                    animateCollapseIcon()
+                                    onCollapse()
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.rounded_keyboard_arrow_down_24),
+                                contentDescription = stringResource(R.string.presentation_batch_g_player_cd_collapse),
+                                tint = topBarIconColor,
+                                modifier = Modifier.graphicsLayer {
+                                    translationY = collapseIconOffsetY.value
+                                    scaleX = collapseIconScale.value
+                                    scaleY = collapseIconScale.value
+                                }
+                            )
+                        }
                     }
                 }
             },
@@ -1837,14 +1841,14 @@ fun FullPlayerContent(
             }
         )
     }
-    // Morphing Material You Expressive Telegram FLAC upload pill in the Now Playing top area (all styles)
+    // Unified ↓ close circle button that morphs directly into the Telegram FLAC pill/menu (all styles)
     if (!isLandscape && !aodVisible) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .statusBarsPadding()
                 .padding(
-                    start = if (isLyricStage) 16.dp else 68.dp,
+                    start = 16.dp,
                     end = 16.dp,
                     top = 10.dp
                 )
@@ -1858,7 +1862,26 @@ fun FullPlayerContent(
                 currentSongId = song.youtubeId ?: song.id,
                 currentLyrics = playerState.lyrics,
                 topBarButtonBg = topBarButtonBg,
-                topBarIconColor = topBarIconColor
+                topBarIconColor = topBarIconColor,
+                onCollapse = onCollapse,
+                showDefaultCollapseButton = !isLyricStage,
+                enabled = !aodVisible,
+                fallbackCollapseButton = {
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(topBarButtonBg)
+                            .clickable(enabled = !aodVisible) { onCollapse() },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.rounded_keyboard_arrow_down_24),
+                            contentDescription = stringResource(R.string.presentation_batch_g_player_cd_collapse),
+                            tint = topBarIconColor
+                        )
+                    }
+                }
             )
         }
     }

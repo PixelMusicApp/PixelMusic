@@ -79,8 +79,16 @@ interface EditionUiBridge {
         currentLyrics: Lyrics?,
         topBarButtonBg: Color,
         topBarIconColor: Color,
-        modifier: Modifier = Modifier
-    ) {}
+        onCollapse: () -> Unit,
+        showDefaultCollapseButton: Boolean = true,
+        enabled: Boolean = true,
+        modifier: Modifier = Modifier,
+        fallbackCollapseButton: @Composable () -> Unit = {}
+    ) {
+        if (showDefaultCollapseButton) {
+            fallbackCollapseButton()
+        }
+    }
 
     @Composable
     fun HomeQuickPicksHost(
