@@ -19,6 +19,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -30,6 +31,8 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import okhttp3.ConnectionPool
+import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.drinkless.tdlib.TdApi
@@ -37,8 +40,11 @@ import timber.log.Timber
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.io.RandomAccessFile
+import java.nio.ByteBuffer
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
@@ -125,8 +131,13 @@ class TelegramUploadManager @Inject constructor(
 
     private val httpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
+            .dispatcher(Dispatcher().apply {
+                maxRequests = 48
+                maxRequestsPerHost = 16
+            })
+            .connectionPool(ConnectionPool(16, 2, TimeUnit.MINUTES))
             .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
             .writeTimeout(30, TimeUnit.SECONDS)
             .followRedirects(true)
             .retryOnConnectionFailure(true)
@@ -1037,9 +1048,196 @@ class TelegramUploadManager @Inject constructor(
         if (control.isCancelled.get()) throw CancellationException("Transfer cancelled")
     }
 
+    private class ParallelRangeUnsupportedException(message: String) : IOException(message)
+
+    private fun probeParallelRangeTotal(candidate: TelegramBackupCandidate): Long {
+        return runCatching {
+            val reqBuilder = Request.Builder()
+                .url(candidate.downloadUrl)
+                .header("Range", "bytes=0-0")
+            candidate.headers.forEach { (k, v) -> reqBuilder.header(k, v) }
+            httpClient.newCall(reqBuilder.build()).execute().use { resp ->
+                if (resp.code == 206) {
+                    parseContentRangeTotal(resp.header("Content-Range")) ?: -1L
+                } else {
+                    -1L
+                }
+            }
+        }.getOrDefault(-1L)
+    }
+
     /**
-     * Resumable HTTP download with Range header support, manual pause/resume, and automatic
-     * pause + auto-resume on network hitches or silent drops without restarting from byte 0.
+     * 8-connection parallel 1 MB segmented Range downloader writing directly by offset via
+     * thread-safe FileChannel.write(ByteBuffer, position). Supports pause/resume, cancellation,
+     * per-chunk retries, and automatic fallback to sequential download if the CDN rejects 206.
+     */
+    private suspend fun downloadStreamParallel(
+        candidate: TelegramBackupCandidate,
+        dest: File,
+        totalBytes: Long,
+        control: TransferControl,
+        onProgress: (copiedBytes: Long, totalBytes: Long, speedBytesPerSec: Long) -> Unit,
+        onPaused: (copiedBytes: Long, totalBytes: Long, isAutoPaused: Boolean, message: String) -> Unit
+    ) {
+        val chunkQueue = ConcurrentLinkedQueue<Pair<Long, Long>>()
+        var offset = 0L
+        while (offset < totalBytes) {
+            val end = minOf(offset + PARALLEL_CHUNK_SIZE - 1L, totalBytes - 1L)
+            chunkQueue.add(offset to end)
+            offset = end + 1L
+        }
+
+        val workerCount = minOf(PARALLEL_CONNECTIONS, chunkQueue.size).coerceAtLeast(1)
+        val copiedTotal = AtomicLong(0L)
+        val lastEmitMsRef = AtomicLong(System.currentTimeMillis())
+        val lastEmitBytesRef = AtomicLong(0L)
+        val pausedNotified = AtomicBoolean(false)
+
+        onProgress(0L, totalBytes, 0L)
+
+        RandomAccessFile(dest, "rw").use { raf ->
+            raf.setLength(totalBytes)
+            val channel = raf.channel
+
+            coroutineScope {
+                val workers = List(workerCount) {
+                    launch(Dispatchers.IO) {
+                        val buf = ByteArray(64 * 1024)
+                        while (isActive) {
+                            if (control.isCancelled.get()) throw CancellationException("Transfer cancelled")
+                            if (control.isManuallyPaused.value) {
+                                if (pausedNotified.compareAndSet(false, true)) {
+                                    onPaused(copiedTotal.get(), totalBytes, false, "Paused")
+                                }
+                                while (control.isManuallyPaused.value && !control.isCancelled.get()) {
+                                    delay(200L)
+                                }
+                                pausedNotified.set(false)
+                                if (control.isCancelled.get()) throw CancellationException("Transfer cancelled")
+                            }
+
+                            val range = chunkQueue.poll() ?: break
+                            val chunkStart = range.first
+                            val chunkEnd = range.second
+                            val expectedLen = chunkEnd - chunkStart + 1L
+
+                            var attempt = 0
+                            var chunkDone = false
+                            var lastErr: Exception? = null
+
+                            while (attempt < MAX_PARALLEL_CHUNK_RETRIES && !chunkDone) {
+                                if (control.isCancelled.get()) throw CancellationException("Transfer cancelled")
+                                if (control.isManuallyPaused.value) {
+                                    chunkQueue.add(range)
+                                    chunkDone = true
+                                    break
+                                }
+
+                                var writtenForAttempt = 0L
+                                try {
+                                    val reqBuilder = Request.Builder()
+                                        .url(candidate.downloadUrl)
+                                        .header("Range", "bytes=$chunkStart-$chunkEnd")
+                                    candidate.headers.forEach { (k, v) -> reqBuilder.header(k, v) }
+
+                                    httpClient.newCall(reqBuilder.build()).execute().use { resp ->
+                                        if (resp.code == 200 || resp.code == 429) {
+                                            throw ParallelRangeUnsupportedException("HTTP ${resp.code} on Range chunk")
+                                        }
+                                        if (resp.code != 206) {
+                                            throw IOException("Chunk HTTP ${resp.code}")
+                                        }
+                                        val input = resp.body.byteStream()
+                                        var pos = chunkStart
+                                        var checkedHeader = chunkStart != 0L
+                                        while (true) {
+                                            if (control.isCancelled.get()) throw CancellationException("Transfer cancelled")
+                                            if (control.isManuallyPaused.value) {
+                                                // Undo partial count and re-queue clean chunk so resume is exact
+                                                if (writtenForAttempt > 0L) {
+                                                    copiedTotal.addAndGet(-writtenForAttempt)
+                                                    writtenForAttempt = 0L
+                                                }
+                                                chunkQueue.add(range)
+                                                chunkDone = true
+                                                break
+                                            }
+                                            val n = input.read(buf)
+                                            if (n <= 0) break
+                                            if (!checkedHeader) {
+                                                checkedHeader = true
+                                                if (candidate.formatLabel == "FLAC" && n >= 4) {
+                                                    val isFlac = buf[0] == 'f'.code.toByte() &&
+                                                        buf[1] == 'L'.code.toByte() &&
+                                                        buf[2] == 'a'.code.toByte() &&
+                                                        buf[3] == 'C'.code.toByte()
+                                                    if (!isFlac) {
+                                                        throw IllegalStateException("Stream is not a valid FLAC file")
+                                                    }
+                                                }
+                                            }
+                                            val bb = ByteBuffer.wrap(buf, 0, n)
+                                            while (bb.hasRemaining()) {
+                                                val w = channel.write(bb, pos)
+                                                if (w <= 0) throw IOException("FileChannel wrote 0 bytes")
+                                                pos += w
+                                            }
+                                            writtenForAttempt += n
+                                            val totalNow = copiedTotal.addAndGet(n.toLong())
+
+                                            val now = System.currentTimeMillis()
+                                            val prevMs = lastEmitMsRef.get()
+                                            val elapsed = now - prevMs
+                                            if (elapsed >= PROGRESS_EMIT_INTERVAL_MS && lastEmitMsRef.compareAndSet(prevMs, now)) {
+                                                val prevBytes = lastEmitBytesRef.getAndSet(totalNow)
+                                                val speedBps = ((totalNow - prevBytes).coerceAtLeast(0L) * 1000L) / elapsed.coerceAtLeast(1L)
+                                                onProgress(totalNow.coerceAtMost(totalBytes), totalBytes, speedBps)
+                                            }
+                                        }
+                                    }
+
+                                    if (!chunkDone) {
+                                        if (writtenForAttempt < expectedLen) {
+                                            throw IOException("Short chunk read: $writtenForAttempt / $expectedLen")
+                                        }
+                                        chunkDone = true
+                                    }
+                                } catch (ce: CancellationException) {
+                                    throw ce
+                                } catch (e: ParallelRangeUnsupportedException) {
+                                    throw e
+                                } catch (e: IllegalStateException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    if (writtenForAttempt > 0L) {
+                                        copiedTotal.addAndGet(-writtenForAttempt)
+                                    }
+                                    lastErr = e
+                                    attempt++
+                                    if (attempt < MAX_PARALLEL_CHUNK_RETRIES) {
+                                        delay(400L * attempt)
+                                    }
+                                }
+                            }
+
+                            if (!chunkDone) {
+                                throw lastErr ?: IOException("Parallel chunk failed at $chunkStart-$chunkEnd")
+                            }
+                        }
+                    }
+                }
+                workers.forEach { it.join() }
+            }
+            channel.force(false)
+        }
+
+        val finalCopied = copiedTotal.get().coerceAtLeast(dest.length())
+        onProgress(finalCopied.coerceAtMost(totalBytes), totalBytes, 0L)
+    }
+
+    /**
+     * Resumable HTTP download with 8-connection parallel 1 MB Range acceleration and automatic
+     * fallback to single-stream resumable download on servers without Range support.
      */
     private suspend fun downloadStreamResumable(
         candidate: TelegramBackupCandidate,
@@ -1050,6 +1248,41 @@ class TelegramUploadManager @Inject constructor(
     ) {
         var knownTotalBytes = candidate.fileSizeBytes ?: -1L
         var consecutiveNetworkErrors = 0
+
+        // Try 8-connection parallel 1 MB Range download first when starting fresh
+        if (!dest.isFile || dest.length() == 0L) {
+            val rangeTotal = probeParallelRangeTotal(candidate)
+            if (rangeTotal >= MIN_PARALLEL_SIZE_BYTES) {
+                try {
+                    Timber.tag(TAG).i(
+                        "Starting %d-connection parallel 1MB download for %s (%d bytes)",
+                        PARALLEL_CONNECTIONS,
+                        candidate.title,
+                        rangeTotal
+                    )
+                    downloadStreamParallel(
+                        candidate = candidate,
+                        dest = dest,
+                        totalBytes = rangeTotal,
+                        control = control,
+                        onProgress = onProgress,
+                        onPaused = onPaused
+                    )
+                    return
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (e: ParallelRangeUnsupportedException) {
+                    Timber.tag(TAG).w("Parallel Range rejected (%s); falling back to single-stream download", e.message)
+                    runCatching { dest.delete() }
+                } catch (e: IllegalStateException) {
+                    runCatching { dest.delete() }
+                    throw e
+                } catch (e: Exception) {
+                    Timber.tag(TAG).w(e, "Parallel download interrupted for %s; falling back to single-stream resumable", candidate.title)
+                    runCatching { dest.delete() }
+                }
+            }
+        }
 
         while (true) {
             if (control.isCancelled.get()) throw CancellationException("Transfer cancelled")
@@ -1391,6 +1624,10 @@ class TelegramUploadManager @Inject constructor(
         private const val AUTO_RESUME_DELAY_MS = 1_600L
         private const val MAX_AUTO_RESUME_ATTEMPTS = 12
         private const val UPLOAD_STALL_DETECT_MS = 3_500L
+        private const val PARALLEL_CONNECTIONS = 8
+        private const val PARALLEL_CHUNK_SIZE = 1024L * 1024L // 1 MB (2 x 512 KB)
+        private const val MIN_PARALLEL_SIZE_BYTES = 2L * 1024L * 1024L
+        private const val MAX_PARALLEL_CHUNK_RETRIES = 4
         private val BASE_URL_RE = Regex("<BaseURL>(.*?)</BaseURL>", RegexOption.IGNORE_CASE)
     }
 }
