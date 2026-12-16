@@ -54,8 +54,8 @@ class ActivityViewModel @Inject constructor(
     private companion object {
         const val CACHE_TTL_MS = 5L * 60L * 60L * 1000L // 5 hours
         const val PREFS_NAME = "activity_notifications_state"
-        const val KEY_CLEARED_FEED_IDS = "cleared_feed_ids"
-        const val KEY_CLEARED_ARTIST_IDS = "cleared_artist_ids"
+        const val KEY_CLEARED_FEED_IDS = "user_dismissed_feed_ids_v2"
+        const val KEY_CLEARED_ARTIST_IDS = "user_dismissed_artist_ids_v2"
 
         @Volatile var cachedNewItems: List<ActivityFeedItem> = emptyList()
         @Volatile var cachedEarlierItems: List<ActivityFeedItem> = emptyList()
@@ -153,11 +153,19 @@ class ActivityViewModel @Inject constructor(
         }
     }
 
+    fun dismissFeedNotificationLocally(item: ActivityFeedItem) {
+        markUnreactedFeedItemsCleared(setOf(item.id), emptySet())
+        if (item.deleteToken != null) {
+            viewModelScope.launch {
+                runCatching { editionHooks.deleteActivityNotification(item) }
+            }
+        }
+    }
+
     fun clearAllFeedNotifications() {
         val current = _uiState.value
         val feedIds = (current.newItems + current.earlierItems).map { it.id }.toSet()
-        val artistIds = current.suggestedArtists.map { it.id }.toSet()
-        markUnreactedFeedItemsCleared(feedIds, artistIds)
+        markUnreactedFeedItemsCleared(feedIds, emptySet())
     }
 
     fun refresh(initial: Boolean = false, silent: Boolean = false) {
