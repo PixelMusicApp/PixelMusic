@@ -187,6 +187,9 @@ class DualPlayerEngine @Inject constructor(
     private val _activeDecoderInfo = MutableStateFlow<ActiveDecoderInfo?>(null)
     val activeDecoderInfo: StateFlow<ActiveDecoderInfo?> = _activeDecoderInfo.asStateFlow()
 
+    val losslessUpgradeState: StateFlow<LosslessUpgradeUiState>
+        get() = losslessUpgradeDirector.upgradeState
+
     private val crossmixProcessors = java.util.WeakHashMap<Player, CrossmixTransitionAudioProcessor>()
 
     @Volatile

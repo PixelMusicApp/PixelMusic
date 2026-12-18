@@ -14,6 +14,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -31,6 +34,21 @@ import kotlin.math.cos
  * verifies decoder support & duration match, aligns the two clocks, promotes the lossless
  * player to MediaSession, and runs a 600ms raised-cosine crossfade with zero gap.
  */
+enum class LosslessUpgradeStatus {
+    IDLE,
+    SEARCHING,
+    BUFFERING,
+    UPGRADED,
+    UNAVAILABLE,
+}
+
+data class LosslessUpgradeUiState(
+    val mediaId: String? = null,
+    val status: LosslessUpgradeStatus = LosslessUpgradeStatus.IDLE,
+    val sourceName: String? = null,
+    val formatLabel: String? = null,
+)
+
 @OptIn(UnstableApi::class)
 internal class LosslessUpgradeDirector(
     private val scopeProvider: () -> CoroutineScope,
@@ -67,6 +85,9 @@ internal class LosslessUpgradeDirector(
     var isSwapping: Boolean = false
         private set
 
+    private val _upgradeState = MutableStateFlow(LosslessUpgradeUiState())
+    val upgradeState: StateFlow<LosslessUpgradeUiState> = _upgradeState.asStateFlow()
+
     private var job: Job? = null
     private var targetMediaId: String? = null
     private val missedAt = ConcurrentHashMap<String, Long>()
@@ -101,6 +122,7 @@ internal class LosslessUpgradeDirector(
         job = null
         targetMediaId = null
         isSwapping = false
+        _upgradeState.value = LosslessUpgradeUiState()
     }
 
     fun clearMissMemory() {
@@ -115,6 +137,10 @@ internal class LosslessUpgradeDirector(
         durationMs: Long,
         album: String,
     ) {
+        _upgradeState.value = LosslessUpgradeUiState(
+            mediaId = mediaId,
+            status = LosslessUpgradeStatus.SEARCHING,
+        )
         val candidate = withContext(Dispatchers.IO) {
             runCatching {
                 host.find(youtubeId, title, artist, durationMs, album)
@@ -124,6 +150,10 @@ internal class LosslessUpgradeDirector(
             Log.i(TAG, "No lossless match for $youtubeId")
             if (currentCoroutineContext().isActive) {
                 missedAt[youtubeId] = System.currentTimeMillis()
+                _upgradeState.value = LosslessUpgradeUiState(
+                    mediaId = mediaId,
+                    status = LosslessUpgradeStatus.UNAVAILABLE,
+                )
             }
             return
         }
@@ -134,6 +164,12 @@ internal class LosslessUpgradeDirector(
         var standby: ExoPlayer? = null
         var promoted = false
         try {
+            _upgradeState.value = LosslessUpgradeUiState(
+                mediaId = mediaId,
+                status = LosslessUpgradeStatus.BUFFERING,
+                sourceName = candidate.sourceName,
+                formatLabel = candidate.formatLabel,
+            )
             Log.i(TAG, "Preparing lossless standby for $youtubeId (${candidate.formatLabel} via ${candidate.sourceName})")
             val loadStartMs = SystemClock.elapsedRealtime()
             val loading = host.createStandby(
@@ -184,6 +220,12 @@ internal class LosslessUpgradeDirector(
             val targetVol = outgoing.volume.coerceIn(0.05f, 1f)
             host.promote(loading, outgoing, youtubeId, candidate)
             promoted = true
+            _upgradeState.value = LosslessUpgradeUiState(
+                mediaId = mediaId,
+                status = LosslessUpgradeStatus.UPGRADED,
+                sourceName = candidate.sourceName,
+                formatLabel = candidate.formatLabel,
+            )
             if (crossfade) {
                 fade(loading, outgoing, targetVol)
             } else {
@@ -199,6 +241,10 @@ internal class LosslessUpgradeDirector(
                 standby?.let(host::discard)
                 if (currentCoroutineContext().isActive) {
                     missedAt[youtubeId] = System.currentTimeMillis()
+                    _upgradeState.value = LosslessUpgradeUiState(
+                        mediaId = mediaId,
+                        status = LosslessUpgradeStatus.UNAVAILABLE,
+                    )
                 }
             }
         }

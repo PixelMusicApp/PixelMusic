@@ -362,6 +362,9 @@ fun FullPlayerContent(
     val lyricsSyncOffset = fullPlayerSlice.lyricsSyncOffset
     val albumArtQuality = fullPlayerSlice.albumArtQuality
     val playbackAudioMetadata = fullPlayerSlice.audioMetadata
+    val activeDecoderInfo by playerViewModel.activeDecoderInfo.collectAsStateWithLifecycle()
+    val activeAudioSessionId by playerViewModel.activeAudioSessionId.collectAsStateWithLifecycle()
+    val losslessUpgradeState by playerViewModel.losslessUpgradeState.collectAsStateWithLifecycle()
     val audioQualityDetails = remember(
         song.id,
         song.mimeType,
@@ -369,7 +372,13 @@ fun FullPlayerContent(
         song.sampleRate,
         song.path,
         song.youtubeId,
-        playbackAudioMetadata
+        playbackAudioMetadata,
+        activeDecoderInfo,
+        activeAudioSessionId,
+        losslessUpgradeState,
+        fullPlayerSlice.selectedRouteName,
+        fullPlayerSlice.bluetoothName,
+        fullPlayerSlice.isBluetoothEnabled,
     ) {
         val isMetaForCurrent = playbackAudioMetadata.mediaId == null || playbackAudioMetadata.mediaId == song.id
         val mime = if (isMetaForCurrent) playbackAudioMetadata.mimeType ?: song.mimeType else song.mimeType
@@ -406,7 +415,7 @@ fun FullPlayerContent(
                 song.path.contains("saavncdn.com", ignoreCase = true) ||
                     song.path.contains("jiosaavn.com", ignoreCase = true) -> "JioSaavn"
                 song.youtubeId != null || song.id.startsWith("youtube_") -> {
-                    if (codec == "M4A" && bitrateRaw != null && bitrateRaw in 310_000..330_000) {
+                    if (codec == "M4A" && bitrateRaw != null && bitrateRaw in 310_000..335_000) {
                         "JioSaavn"
                     } else {
                         "YouTube Music"
@@ -419,6 +428,14 @@ fun FullPlayerContent(
             if (raw >= 1000) raw / 1000 else raw
         }
 
+        val upgradeForCurrent = losslessUpgradeState.mediaId == null || losslessUpgradeState.mediaId == song.id
+        val routeLabel = when {
+            fullPlayerSlice.isBluetoothEnabled && !fullPlayerSlice.bluetoothName.isNullOrBlank() ->
+                "Bluetooth · ${fullPlayerSlice.bluetoothName}"
+            !fullPlayerSlice.selectedRouteName.isNullOrBlank() -> fullPlayerSlice.selectedRouteName
+            else -> null
+        }
+
         AudioQualityDetails(
             label = codec ?: "",
             providerName = provider,
@@ -427,6 +444,13 @@ fun FullPlayerContent(
             sampleRateHz = sampleRate?.takeIf { it > 0 },
             bitDepth = bitDepth?.takeIf { it > 0 },
             channelCount = channels?.takeIf { it > 0 },
+            decoderName = activeDecoderInfo?.name,
+            decoderIsHardware = activeDecoderInfo?.isHardware,
+            audioSessionId = activeAudioSessionId,
+            outputRouteName = routeLabel,
+            losslessSearchStatus = if (upgradeForCurrent) losslessUpgradeState.status else com.saurav.pixelmusic.data.service.player.LosslessUpgradeStatus.IDLE,
+            losslessSearchSource = if (upgradeForCurrent) losslessUpgradeState.sourceName else null,
+            losslessSearchFormat = if (upgradeForCurrent) losslessUpgradeState.formatLabel else null,
         )
     }
     val showPlayerFileInfo = fullPlayerSlice.showPlayerFileInfo

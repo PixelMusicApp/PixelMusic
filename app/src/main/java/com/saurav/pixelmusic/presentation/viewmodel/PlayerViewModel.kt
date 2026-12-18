@@ -388,6 +388,10 @@ class PlayerViewModel @Inject constructor(
 
     val stablePlayerState: StateFlow<StablePlayerState> = playbackStateHolder.stablePlayerState
     val activeAudioSessionId: StateFlow<Int> = dualPlayerEngine.activeAudioSessionId
+    val activeDecoderInfo: StateFlow<com.saurav.pixelmusic.data.service.player.ActiveDecoderInfo?> =
+        dualPlayerEngine.activeDecoderInfo
+    val losslessUpgradeState: StateFlow<com.saurav.pixelmusic.data.service.player.LosslessUpgradeUiState> =
+        dualPlayerEngine.losslessUpgradeState
     val albumArtPaletteStyle: StateFlow<AlbumArtPaletteStyle> = themePreferencesRepository
         .albumArtPaletteStyleFlow
         .stateIn(
