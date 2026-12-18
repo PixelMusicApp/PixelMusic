@@ -1,6 +1,7 @@
 package com.saurav.pixelmusic.data.service.player
 
 import android.os.SystemClock
+import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.Player
@@ -120,6 +121,7 @@ internal class LosslessUpgradeDirector(
             }.getOrNull()
         }
         if (candidate == null) {
+            Log.i(TAG, "No lossless match for $youtubeId")
             if (currentCoroutineContext().isActive) {
                 missedAt[youtubeId] = System.currentTimeMillis()
             }
@@ -132,6 +134,7 @@ internal class LosslessUpgradeDirector(
         var standby: ExoPlayer? = null
         var promoted = false
         try {
+            Log.i(TAG, "Preparing lossless standby for $youtubeId (${candidate.formatLabel} via ${candidate.sourceName})")
             val loading = host.createStandby(
                 mediaId = mediaId,
                 youtubeId = youtubeId,
@@ -141,29 +144,32 @@ internal class LosslessUpgradeDirector(
             standby = loading
 
             if (!awaitReady(loading, ReadyTimeoutMs)) {
-                Timber.tag(TAG).w("Standby lossless player did not become ready for %s", youtubeId)
+                Log.i(TAG, "Standby lossless player timed out / errored for $youtubeId (state=${loading.playbackState}, err=${loading.playerError?.errorCodeName})")
                 return
             }
             if (!loading.currentTracks.isTypeSupported(C.TRACK_TYPE_AUDIO, true)) {
-                Timber.tag(TAG).w("Device cannot decode lossless standby track for %s", youtubeId)
+                Log.i(TAG, "Device cannot decode lossless standby track for $youtubeId")
                 return
             }
             if (!durationMatches(outgoing.duration, loading.duration)) {
-                Timber.tag(TAG).w(
-                    "Lossless duration mismatch for %s (yt=%d, addon=%d); keeping YouTube stream",
-                    youtubeId, outgoing.duration, loading.duration
-                )
+                Log.i(TAG, "Lossless duration mismatch for $youtubeId (main=${outgoing.duration}, lossless=${loading.duration})")
                 return
             }
 
-            val crossfade = lineUp(loading, outgoing, mediaId) ?: return
+            val crossfade = lineUp(loading, outgoing, mediaId)
+            if (crossfade == null) {
+                Log.i(TAG, "Could not align lossless standby for $youtubeId")
+                return
+            }
 
+            val drift = abs(loading.currentPosition - outgoing.currentPosition)
             if (host.currentPlayer !== outgoing || !host.canSwap() ||
                 !outgoing.isPlaying || !loading.isPlaying ||
                 outgoing.currentMediaItem?.mediaId != mediaId ||
                 loading.currentMediaItem?.mediaId != mediaId ||
-                abs(loading.currentPosition - outgoing.currentPosition) > MaxPromoteDriftMs
+                drift > MaxPromoteDriftMs
             ) {
+                Log.i(TAG, "Promote gate skipped for $youtubeId (drift=${drift}ms, mainPlaying=${outgoing.isPlaying}, copyPlaying=${loading.isPlaying})")
                 return
             }
 
@@ -177,10 +183,7 @@ internal class LosslessUpgradeDirector(
                 loading.volume = targetVol
                 outgoing.volume = 0f
             }
-            Timber.tag(TAG).i(
-                "Seamlessly upgraded %s to %s (%s)",
-                youtubeId, candidate.formatLabel, candidate.sourceName
-            )
+            Log.i(TAG, "Upgraded $youtubeId to ${candidate.formatLabel} (${candidate.sourceName}, drift=${drift}ms, crossfade=$crossfade)")
         } finally {
             isSwapping = false
             if (promoted) {
@@ -230,8 +233,9 @@ internal class LosslessUpgradeDirector(
         ) return null
 
         copy.pause()
-        val positionMs = main.currentPosition
-        copy.seekTo(positionMs.coerceIn(0L, (copy.duration - 1L).coerceAtLeast(0L)))
+        val targetPos = (main.currentPosition + DirectSwitchLeadMs)
+            .coerceIn(0L, (copy.duration - 1L).coerceAtLeast(0L))
+        copy.seekTo(targetPos)
         if (!awaitReady(copy, DirectSwitchSeekTimeoutMs)) return null
         if (host.currentPlayer !== main || main.currentMediaItem?.mediaId != mediaId ||
             !main.isPlaying || !host.canSwap() || copy.playerError != null ||
@@ -240,7 +244,7 @@ internal class LosslessUpgradeDirector(
 
         copy.play()
         val startPos = copy.currentPosition
-        withTimeoutOrNull(DirectSwitchSeekTimeoutMs) {
+        withTimeoutOrNull(DirectSwitchPlayTimeoutMs) {
             while (!copy.isPlaying || copy.currentPosition <= startPos) {
                 if (copy.playerError != null || !main.isPlaying) return@withTimeoutOrNull null
                 delay(FrameMs)
@@ -365,24 +369,26 @@ internal class LosslessUpgradeDirector(
         const val TAG = "LosslessUpgrade"
         const val MissedMemoryMs = 15 * 60_000L
         const val MaxDurationDiffMs = 5_000L
-        const val LoadLeadMs = 1_500L
+        const val LoadLeadMs = 3_000L
         const val ReadyTimeoutMs = 15_000L
-        const val SeekTimeoutMs = 5_000L
+        const val SeekTimeoutMs = 8_000L
         const val PlayTimeoutMs = 1_500L
-        const val StartLeadMs = 450L
-        const val MaxLeadMs = 4_000L
-        const val FirstStartLatencyMs = 60L
-        const val MaxStartCorrectionMs = 80L
+        const val StartLeadMs = 800L
+        const val MaxLeadMs = 5_000L
+        const val FirstStartLatencyMs = 80L
+        const val MaxStartCorrectionMs = 100L
         const val SettleMs = 1_200L
         const val DriftSamples = 25
         const val MaxTries = 3
-        const val ClockToleranceMs = 15L
-        const val LooseToleranceMs = 40L
-        const val MaxPromoteDriftMs = 80L
-        const val DirectSwitchSeekTimeoutMs = 400L
+        const val ClockToleranceMs = 35L
+        const val LooseToleranceMs = 80L
+        const val MaxPromoteDriftMs = 250L
+        const val DirectSwitchLeadMs = 120L
+        const val DirectSwitchSeekTimeoutMs = 2_500L
+        const val DirectSwitchPlayTimeoutMs = 1_500L
         const val MinRoomMs = 8_000L
         const val FadeMs = 600L
-        const val BrokenAlignmentMs = 150L
+        const val BrokenAlignmentMs = 250L
         const val FrameMs = 16L
         const val WaitPollMs = 50L
     }
