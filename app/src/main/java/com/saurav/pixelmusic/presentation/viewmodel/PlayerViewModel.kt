@@ -2074,6 +2074,13 @@ class PlayerViewModel @Inject constructor(
         dualPlayerEngine.addPlayerSwapListener(dualEngineSwapListener)
         dualPlayerEngine.addTransitionDisplayPlayerListener(dualEngineDisplayListener)
         dualPlayerEngine.addTransitionFinishedListener(dualEngineFinishedListener)
+        viewModelScope.launch(Dispatchers.Main.immediate) {
+            dualPlayerEngine.losslessUpgradeState.collect { upgradeState ->
+                if (upgradeState.status == com.saurav.pixelmusic.data.service.player.LosslessUpgradeStatus.UPGRADED) {
+                    refreshPlaybackAudioMetadata(dualPlayerEngine.masterPlayer)
+                }
+            }
+        }
         startProgressUpdates()
 
         // Defer CastContext / CastDynamiteModule loading past cold-start first frames
@@ -2513,6 +2520,7 @@ class PlayerViewModel @Inject constructor(
             }
             _isMediaControllerReady.value = true
             syncDisplayedMediaItemIfChanged(currentController)
+            refreshPlaybackAudioMetadata(dualPlayerEngine.masterPlayer)
             val currentPos = currentController.currentPosition.coerceAtLeast(0L)
             syncPlaybackPositionFromPlayer(currentController.currentMediaItem?.mediaId, currentPos)
             val isCurrentlyBuffering = currentController.playbackState == Player.STATE_BUFFERING
@@ -3776,7 +3784,19 @@ class PlayerViewModel @Inject constructor(
                 return@runCatching
             }
 
-            val selectedAudioFormat = tracks.groups
+            val masterPlayer = dualPlayerEngine.masterPlayer
+            val effectivePlayer = if (player === masterPlayer) {
+                player
+            } else {
+                masterPlayer.takeIf { it.currentMediaItem?.mediaId == mediaId } ?: player
+            }
+            val effectiveTracks = if (tracks.groups.any { it.type == C.TRACK_TYPE_AUDIO }) {
+                tracks
+            } else {
+                effectivePlayer.currentTracks
+            }
+
+            val selectedAudioFormat = effectiveTracks.groups
                 .asSequence()
                 .filter { it.type == C.TRACK_TYPE_AUDIO }
                 .flatMap { group ->
@@ -3787,9 +3807,11 @@ class PlayerViewModel @Inject constructor(
                 }
                 .firstOrNull()
 
-            val uriString = mediaItem.localConfiguration?.uri?.toString()
             val extraYtId = mediaItem.mediaMetadata.extras
                 ?.getString(com.saurav.pixelmusic.utils.MediaItemBuilder.EXTERNAL_EXTRA_YOUTUBE_ID)
+            val uriString = dualPlayerEngine.getActiveResolvedUriString(mediaId, extraYtId)
+                ?: effectivePlayer.currentMediaItem?.localConfiguration?.uri?.toString()
+                ?: mediaItem.localConfiguration?.uri?.toString()
             val addonQuality = editionHooks.getAddonStreamQuality(mediaId, uriString)
                 ?: extraYtId?.let { editionHooks.getAddonStreamQuality(it, uriString) }
             val current = _playbackAudioMetadata.value.takeIf { it.mediaId == mediaId }
@@ -3811,7 +3833,7 @@ class PlayerViewModel @Inject constructor(
             )
 
             _playbackAudioMetadata.value = metadata
-            maybeProbeMissingPlaybackAudioMetadata(player, metadata)
+            maybeProbeMissingPlaybackAudioMetadata(effectivePlayer, metadata)
         }.onFailure { throwable ->
             Timber.w(throwable, "Failed to refresh playback audio metadata")
         }
