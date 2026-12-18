@@ -175,8 +175,13 @@ object AppModule {
             .addCallback(PixelMusicDatabase.createRuntimeArtifactsCallback())
             .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
 
-        // P2-4: Only allow destructive migration in debug builds.
-        // In release, a migration bug will crash the app (revealing the problem)
+        // Frozen versionCode (33) allows users to downgrade in-place without uninstalling.
+        // Allow destructive fallback on downgrade in all builds so rolling back from a newer
+        // schema version recovers cleanly instead of crash-looping on launch.
+        builder.fallbackToDestructiveMigrationOnDowngrade(dropAllTables = true)
+
+        // P2-4: Only allow destructive upgrade migration in debug builds.
+        // In release, a forward migration bug will crash the app (revealing the problem)
         // rather than silently wiping user data (playlists, favorites, statistics).
         if (BuildConfig.DEBUG) {
             builder.fallbackToDestructiveMigration(dropAllTables = true)
