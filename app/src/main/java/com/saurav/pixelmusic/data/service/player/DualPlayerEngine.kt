@@ -971,6 +971,33 @@ class DualPlayerEngine @Inject constructor(
 
     fun getAudioSessionId(): Int = playerA.audioSessionId
 
+    /**
+     * Returns the actual active playback URI for [mediaId] (from [activePlaybackResolvedUris]
+     * or [masterPlayer]'s live [MediaItem.localConfiguration]), avoiding MediaController's
+     * stripped `localConfiguration` and unresolved `youtube://` canonical URIs.
+     */
+    fun getActiveResolvedUriString(mediaId: String? = null, youtubeId: String? = null): String? {
+        val currentItem = runCatching { playerA.currentMediaItem }.getOrNull()
+        if (mediaId != null && currentItem != null && currentItem.mediaId != mediaId) {
+            return null
+        }
+        val cleanYtId = youtubeId
+            ?.removePrefix("youtube://")
+            ?.removePrefix("youtube_")
+            ?.takeIf { it.isNotBlank() }
+            ?: currentItem?.let { extractYoutubeIdFromMediaItem(it) }
+            ?: mediaId?.takeIf { it.startsWith("youtube_") }?.removePrefix("youtube_")?.takeIf { it.isNotBlank() }
+        if (!cleanYtId.isNullOrBlank()) {
+            activePlaybackResolvedUris["youtube://$cleanYtId"]?.toString()?.let { return it }
+        }
+        val rawUri = currentItem?.localConfiguration?.uri?.toString()
+        if (!rawUri.isNullOrBlank()) {
+            activePlaybackResolvedUris[rawUri]?.toString()?.let { return it }
+            return rawUri
+        }
+        return null
+    }
+
     private var isReleased = false
     private val playerErrorRetryCounts = java.util.concurrent.ConcurrentHashMap<String, Int>()
     internal val resolvedUriCache = LruCache<String, Uri>(100)
