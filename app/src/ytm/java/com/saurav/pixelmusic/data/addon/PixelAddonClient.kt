@@ -7,6 +7,8 @@ import android.util.LruCache
 import androidx.media3.common.MimeTypes
 import com.saurav.pixelmusic.edition.AddonStreamQualityInfo
 import com.saurav.pixelmusic.edition.MuzoQuotaStatus
+import com.saurav.pixelmusic.utils.extractArtistsFromTitle
+import com.saurav.pixelmusic.utils.splitArtistsByDelimiters
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -15,6 +17,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -2190,8 +2193,7 @@ class PixelAddonClient @Inject constructor(
     }
 
     private fun cleanTitleForSearch(raw: String): String {
-        val (extractedTitle, _) = com.saurav.pixelmusic.utils.extractArtistsFromTitle(
-            raw,
+        val (extractedTitle, _) = raw.extractArtistsFromTitle(
             activeCharDelimiters,
             activeWordDelimiters
         )
@@ -2207,8 +2209,7 @@ class PixelAddonClient @Inject constructor(
             .replace("VEVO", "", ignoreCase = true)
             .replace(MULTISPACE_REGEX, " ")
             .trim()
-        val split = com.saurav.pixelmusic.utils.splitArtistsByDelimiters(
-            cleaned,
+        val split = cleaned.splitArtistsByDelimiters(
             activeCharDelimiters,
             activeWordDelimiters
         )
@@ -2225,8 +2226,7 @@ class PixelAddonClient @Inject constructor(
     }
 
     private fun splitArtistTokens(artist: String): List<String> =
-        com.saurav.pixelmusic.utils.splitArtistsByDelimiters(
-            artist,
+        artist.splitArtistsByDelimiters(
             activeCharDelimiters,
             activeWordDelimiters
         )

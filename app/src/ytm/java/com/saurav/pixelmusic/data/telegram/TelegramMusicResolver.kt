@@ -3,11 +3,14 @@ package com.saurav.pixelmusic.data.telegram
 import android.net.Uri
 import android.util.LruCache
 import com.saurav.pixelmusic.edition.AddonStreamQualityInfo
+import com.saurav.pixelmusic.utils.extractArtistsFromTitle
+import com.saurav.pixelmusic.utils.splitArtistsByDelimiters
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.drinkless.tdlib.TdApi
@@ -233,13 +236,11 @@ class TelegramMusicResolver @Inject constructor(
         }
 
         refreshActiveDelimiters()
-        val (delimTitle, _) = com.saurav.pixelmusic.utils.extractArtistsFromTitle(
-            title,
+        val (delimTitle, _) = title.extractArtistsFromTitle(
             activeCharDelimiters,
             activeWordDelimiters
         )
-        val primaryArtist = com.saurav.pixelmusic.utils.splitArtistsByDelimiters(
-            artist,
+        val primaryArtist = artist.splitArtistsByDelimiters(
             activeCharDelimiters,
             activeWordDelimiters
         ).firstOrNull()?.takeIf { it.isNotBlank() } ?: artist
@@ -470,14 +471,12 @@ class TelegramMusicResolver @Inject constructor(
         if (fileId <= 0) return null
 
         val haystack = "$audioTitle $performer $fileName $caption".lowercase(Locale.ROOT)
-        val (cleanedTargetTitle, _) = com.saurav.pixelmusic.utils.extractArtistsFromTitle(
-            targetTitle,
+        val (cleanedTargetTitle, _) = targetTitle.extractArtistsFromTitle(
             activeCharDelimiters,
             activeWordDelimiters
         )
         val titleTokens = tokenize(cleanedTargetTitle.ifBlank { targetTitle })
-        val splitArtists = com.saurav.pixelmusic.utils.splitArtistsByDelimiters(
-            targetArtist,
+        val splitArtists = targetArtist.splitArtistsByDelimiters(
             activeCharDelimiters,
             activeWordDelimiters
         )
