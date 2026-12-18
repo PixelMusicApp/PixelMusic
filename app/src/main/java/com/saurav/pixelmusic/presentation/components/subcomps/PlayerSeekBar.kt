@@ -35,7 +35,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.saurav.pixelmusic.presentation.components.WavySliderExpressive
 import com.saurav.pixelmusic.ui.liquidglass.LiquidSlider
-import com.saurav.pixelmusic.ui.liquidglass.LocalAppBackdrop
 import com.saurav.pixelmusic.ui.liquidglass.LocalGlassEffectConfig
 import com.saurav.pixelmusic.ui.liquidglass.backdrop.backdrops.rememberCanvasBackdrop
 import com.saurav.pixelmusic.ui.liquidglass.isGlassAllowed
@@ -122,7 +121,11 @@ fun PlayerSeekBar(
         val useLiquidSlider = LocalGlassEffectConfig.current.globalEnabled && isGlassAllowed()
         androidx.compose.runtime.key(songId) {
             if (useLiquidSlider) {
-                val sliderBackdrop = LocalAppBackdrop.current
+                val sliderBackdrop = rememberCanvasBackdrop(
+                    remember(backgroundColor) {
+                        { drawRect(backgroundColor) }
+                    }
+                )
 
                 LiquidSlider(
                     value = { seekFraction.coerceIn(0f, 1f) },
