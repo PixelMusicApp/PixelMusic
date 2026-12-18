@@ -359,14 +359,14 @@ internal class LosslessUpgradeDirector(
 
     private fun durationMatches(playingMs: Long, copyMs: Long): Boolean =
         playingMs > 0L && copyMs > 0L &&
-            abs(playingMs - copyMs) <= (playingMs / 75).coerceIn(400L, MaxDurationDiffMs)
+            abs(playingMs - copyMs) <= (playingMs / 40).coerceIn(1_500L, MaxDurationDiffMs)
 
     private companion object {
         const val TAG = "LosslessUpgrade"
         const val MissedMemoryMs = 15 * 60_000L
-        const val MaxDurationDiffMs = 2_000L
+        const val MaxDurationDiffMs = 5_000L
         const val LoadLeadMs = 1_500L
-        const val ReadyTimeoutMs = 10_000L
+        const val ReadyTimeoutMs = 15_000L
         const val SeekTimeoutMs = 5_000L
         const val PlayTimeoutMs = 1_500L
         const val StartLeadMs = 450L

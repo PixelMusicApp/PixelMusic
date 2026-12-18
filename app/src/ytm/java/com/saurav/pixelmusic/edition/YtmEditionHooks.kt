@@ -129,7 +129,8 @@ class YtmEditionHooks @Inject constructor(
     private val telegramMusicResolver: TelegramMusicResolver,
     private val telegramPreferencesStore: TelegramPreferencesStore,
     private val telegramUploadManager: TelegramUploadManager,
-    private val thumbnailPrefetcher: com.saurav.pixelmusic.data.image.ThumbnailPrefetcher
+    private val thumbnailPrefetcher: com.saurav.pixelmusic.data.image.ThumbnailPrefetcher,
+    private val connectivityStateHolder: com.saurav.pixelmusic.presentation.viewmodel.ConnectivityStateHolder
 ) : EditionHooks {
 
     companion object {
@@ -209,12 +210,17 @@ class YtmEditionHooks @Inject constructor(
         userPreferencesRepository.streamingAudioQualityMobileFlow
             .stateIn(hooksScope, SharingStarted.Eagerly, com.saurav.pixelmusic.data.preferences.StreamingAudioQuality.AUTO)
 
+    private fun currentActiveStreamingQuality(): com.saurav.pixelmusic.data.preferences.StreamingAudioQuality {
+        val isMobileOrMetered = runCatching {
+            connectivityStateHolder.initialize()
+            connectivityStateHolder.isCurrentlyMobileOrMetered()
+        }.getOrDefault(false)
+        return if (isMobileOrMetered) mobileStreamingQuality.value else wifiStreamingQuality.value
+    }
+
     private fun isLosslessStreamingActive(): Boolean {
         if (!addonSourcesEnabled.value) return false
-        val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
-        val isMetered = runCatching { cm?.isActiveNetworkMetered == true }.getOrDefault(false)
-        val activeQuality = if (isMetered) mobileStreamingQuality.value else wifiStreamingQuality.value
-        return activeQuality == com.saurav.pixelmusic.data.preferences.StreamingAudioQuality.LOSSLESS
+        return currentActiveStreamingQuality() == com.saurav.pixelmusic.data.preferences.StreamingAudioQuality.LOSSLESS
     }
 
     override val isPixelJamInRoom: StateFlow<Boolean> = pixelJamManager.uiState
@@ -882,9 +888,7 @@ class YtmEditionHooks @Inject constructor(
     }
 
     override fun shouldFastStartLosslessUpgrade(context: Context, youtubeId: String): Boolean {
-        val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
-        val isMetered = runCatching { cm?.isActiveNetworkMetered == true }.getOrDefault(false)
-        val activeQuality = if (isMetered) mobileStreamingQuality.value else wifiStreamingQuality.value
+        val activeQuality = currentActiveStreamingQuality()
         if (activeQuality != com.saurav.pixelmusic.data.preferences.StreamingAudioQuality.LOSSLESS) {
             return false
         }

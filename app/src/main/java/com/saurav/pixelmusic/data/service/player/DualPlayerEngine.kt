@@ -269,6 +269,12 @@ class DualPlayerEngine @Inject constructor(
                         outgoing.clearMediaItems()
                         outgoing.release()
                     }
+                    scope.launch {
+                        kotlinx.coroutines.delay(50L)
+                        if (::playerA.isInitialized && playerA.isPlaying) {
+                            maybeStartLosslessUpgrade(playerA.currentMediaItem)
+                        }
+                    }
                 }
 
                 override fun discard(incoming: ExoPlayer) {
@@ -661,6 +667,9 @@ class DualPlayerEngine @Inject constructor(
             if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
                 cancelNext()
             }
+            if (::playerA.isInitialized && playerA.isPlaying && playerA.playbackState == Player.STATE_READY) {
+                maybeStartLosslessUpgrade(mediaItem)
+            }
             crossmixDirector.onItemChanged()
             if (crossmixMode == CrossmixMode.CROSSMIX) {
                 crossmixDirector.schedule()
@@ -982,6 +991,12 @@ class DualPlayerEngine @Inject constructor(
 
     private fun extractYoutubeIdFromMediaItem(item: MediaItem): String? {
         val extras = item.mediaMetadata.extras
+        val extraYtId = extras?.getString(com.saurav.pixelmusic.utils.MediaItemBuilder.EXTERNAL_EXTRA_YOUTUBE_ID)
+            ?.removePrefix("youtube://")
+            ?.removePrefix("youtube_")
+            ?.takeIf { it.isNotBlank() && !it.startsWith("-15") }
+        if (extraYtId != null) return extraYtId
+
         val contentUri = extras?.getString(com.saurav.pixelmusic.utils.MediaItemBuilder.EXTERNAL_EXTRA_CONTENT_URI)
         val localUri = item.localConfiguration?.uri?.toString()
         val mediaId = item.mediaId
@@ -1195,9 +1210,13 @@ class DualPlayerEngine @Inject constructor(
                         resolvedUriCache.evictAll()
                         activePlaybackResolvedUris.clear()
                         editionHooks.clearAllYoutubeStreamCaches()
+                        losslessUpgradeDirector.clearMissMemory()
                         kotlinx.coroutines.withContext(Dispatchers.Main) {
                             if (!transitionRunning) {
                                 cancelNext()
+                                if (::playerA.isInitialized && playerA.isPlaying) {
+                                    maybeStartLosslessUpgrade(playerA.currentMediaItem)
+                                }
                             }
                         }
                     }
@@ -2476,6 +2495,9 @@ private val inFlightResolutions = java.util.concurrent.ConcurrentHashMap<String,
                 transitionRunning = false
                 activeTransitionTargetIndex = C.INDEX_UNSET
                 onTransitionFinishedListeners.forEach { it() }
+                if (::playerA.isInitialized && playerA.isPlaying) {
+                    maybeStartLosslessUpgrade(playerA.currentMediaItem)
+                }
             }
         }
     }
