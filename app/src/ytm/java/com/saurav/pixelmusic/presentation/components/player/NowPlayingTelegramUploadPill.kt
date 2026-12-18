@@ -7,7 +7,6 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutLinearInEasing
@@ -249,23 +248,28 @@ fun NowPlayingTelegramUploadPill(
                 .align(Alignment.TopStart)
                 .statusBarsPadding()
                 .padding(start = 16.dp, end = 16.dp, top = 10.dp)
-                .animateContentSize(
-                    animationSpec = tween(durationMillis = 340, easing = EmphasizedDecelerateEasing),
-                    alignment = Alignment.TopStart
-                )
                 .clip(containerShape)
         ) {
             AnimatedContent(
                 targetState = expanded,
+                contentAlignment = Alignment.TopStart,
                 transitionSpec = {
                     if (targetState) {
                         fadeIn(tween(durationMillis = 200, delayMillis = 90, easing = LinearOutSlowInEasing))
                             .togetherWith(fadeOut(tween(durationMillis = 90, easing = FastOutLinearInEasing)))
-                            .using(SizeTransform(clip = false))
+                            .using(
+                                SizeTransform(clip = false) { _, _ ->
+                                    tween(durationMillis = 340, easing = EmphasizedDecelerateEasing)
+                                }
+                            )
                     } else {
                         fadeIn(tween(durationMillis = 180, delayMillis = 80, easing = LinearOutSlowInEasing))
                             .togetherWith(fadeOut(tween(durationMillis = 90, easing = FastOutLinearInEasing)))
-                            .using(SizeTransform(clip = false))
+                            .using(
+                                SizeTransform(clip = false) { _, _ ->
+                                    tween(durationMillis = 320, easing = EmphasizedDecelerateEasing)
+                                }
+                            )
                     }
                 },
                 label = "lossless_pill_content"

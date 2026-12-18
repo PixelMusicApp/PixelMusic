@@ -282,23 +282,29 @@ fun PlaylistDetailScreen(
     var playlistSheetSongs by remember { mutableStateOf<List<Song>>(emptyList()) }
     var localReorderableSongs by remember(songsInPlaylist) { mutableStateOf(songsInPlaylist) }
 
+    val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val view = LocalView.current
     val appHapticsConfig = LocalAppHapticsConfig.current
     var lastMovedFrom by remember { mutableStateOf<Int?>(null) }
     var lastMovedTo by remember { mutableStateOf<Int?>(null) }
+    val headerItemCount = if (isLandscape) 1 else 2
 
     val reorderableState = rememberReorderableLazyListState(
         lazyListState = listState,
         onMove = { from, to ->
-            localReorderableSongs = localReorderableSongs.toMutableList().apply {
-                add(to.index, removeAt(from.index))
+            val fromIdx = from.index - headerItemCount
+            val toIdx = to.index - headerItemCount
+            if (fromIdx in localReorderableSongs.indices && toIdx in localReorderableSongs.indices) {
+                localReorderableSongs = localReorderableSongs.toMutableList().apply {
+                    add(toIdx, removeAt(fromIdx))
+                }
+                if (lastMovedFrom == null) {
+                    lastMovedFrom = fromIdx
+                }
+                lastMovedTo = toIdx
             }
-            if (lastMovedFrom == null) {
-                lastMovedFrom = from.index
-            }
-            lastMovedTo = to.index
         }
     )
 
@@ -315,16 +321,6 @@ fun PlaylistDetailScreen(
         }
     }
 
-    val isHeaderCollapsed by remember {
-        derivedStateOf {
-            listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 60
-        }
-    }
-    val heroHeight by animateDpAsState(
-        targetValue = if (isHeaderCollapsed) 142.dp else 310.dp,
-        label = "playlistHeroHeight"
-    )
-
     Box(modifier = Modifier.fillMaxSize()) {
         if (uiState.isLoading && currentPlaylist == null) {
             Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
@@ -335,7 +331,6 @@ fun PlaylistDetailScreen(
         } else if (currentPlaylist == null) {
             Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
         } else {
-            val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
             val playlistSubtitleText = stringResource(
                 R.string.presentation_batch_f_status_bullet_step,
                 formatSongCount(songsInPlaylist.size),
@@ -514,8 +509,8 @@ fun PlaylistDetailScreen(
                         title = currentPlaylist.name,
                         subtitle = playlistSubtitleText,
                         songs = songsInPlaylist,
-                        headerHeight = heroHeight,
-                        showCollage = !isHeaderCollapsed
+                        headerHeight = 330.dp,
+                        showCollage = true
                     )
                     playlistActionsSection()
                 }
@@ -612,59 +607,67 @@ fun PlaylistDetailScreen(
                     }
                 }
             } else {
-            Column(modifier = Modifier.fillMaxSize()) {
-                playlistHeaderAndActions(Modifier.fillMaxWidth())
-
                 if (localReorderableSongs.isEmpty()) {
-                    Box(Modifier
-                        .fillMaxSize()
-                        .weight(1f), Alignment.Center) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(painterResource(R.drawable.rounded_music_off_24), null, Modifier.size(48.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Spacer(Modifier.height(8.dp))
-                            Text(playlistEmptyTitle, style = MaterialTheme.typography.titleMedium)
-                            val emptyMessage = if (isFolderPlaylist) {
-                                playlistEmptyFolder
-                            } else {
-                                playlistEmptyAddHint
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        playlistHeaderAndActions(Modifier.fillMaxWidth())
+                        Box(
+                            Modifier
+                                .fillMaxSize()
+                                .weight(1f),
+                            Alignment.Center
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Icon(painterResource(R.drawable.rounded_music_off_24), null, Modifier.size(48.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Spacer(Modifier.height(8.dp))
+                                Text(playlistEmptyTitle, style = MaterialTheme.typography.titleMedium)
+                                val emptyMessage = if (isFolderPlaylist) {
+                                    playlistEmptyFolder
+                                } else {
+                                    playlistEmptyAddHint
+                                }
+                                Text(emptyMessage, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            Text(emptyMessage, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 } else {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .weight(1f)
-                    ) {
+                    Box(modifier = Modifier.fillMaxSize()) {
                         LazyColumn(
                             state = listState,
                             modifier = Modifier
                                 .fillMaxSize()
-                                .scrollMotionBlur(lazyListState = listState)
-                                .clip(
-                                    AbsoluteSmoothCornerShape(
-                                        cornerRadiusTR = 32.dp,
-                                        smoothnessAsPercentTR = 60,
-                                        cornerRadiusTL = 32.dp,
-                                        smoothnessAsPercentTL = 60,
-                                    )
-                                )
-                                .background(color = MaterialTheme.colorScheme.surfaceContainerHigh),
+                                .scrollMotionBlur(lazyListState = listState),
                             verticalArrangement = Arrangement.spacedBy(com.saurav.pixelmusic.presentation.components.ExpressiveGroupedCardSpacing),
                             contentPadding = PaddingValues(
-                                top = 12.dp,
-                                bottom = MiniPlayerHeight + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 16.dp,
-                                end = if (listState.canScrollForward || listState.canScrollBackward) 24.dp else 0.dp
-                            ).let {
-                                PaddingValues(
-                                    top = it.calculateTopPadding(),
-                                    bottom = it.calculateBottomPadding(),
-                                    start = it.calculateLeftPadding(androidx.compose.ui.unit.LayoutDirection.Ltr),
-                                    end = if (listState.canScrollForward || listState.canScrollBackward) 24.dp else 0.dp
+                                top = 0.dp,
+                                bottom = MiniPlayerHeight + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 16.dp
+                            )
+                        ) {
+                            item(key = "playlist_hero_header") {
+                                val parallaxOffset by remember {
+                                    derivedStateOf {
+                                        if (listState.firstVisibleItemIndex == 0) listState.firstVisibleItemScrollOffset * 0.45f else 0f
+                                    }
+                                }
+                                val collageAlpha by remember {
+                                    derivedStateOf {
+                                        (1f - (listState.firstVisibleItemScrollOffset / 520f)).coerceIn(0f, 1f)
+                                    }
+                                }
+                                ExpressiveHeroCollageHeader(
+                                    title = currentPlaylist.name,
+                                    subtitle = playlistSubtitleText,
+                                    songs = songsInPlaylist,
+                                    headerHeight = 330.dp,
+                                    parallaxOffset = parallaxOffset,
+                                    collageAlpha = collageAlpha,
+                                    showCollage = true
                                 )
                             }
-                        ) {
+
+                            item(key = "playlist_actions_row") {
+                                playlistActionsSection()
+                            }
+
                             itemsIndexed(
                                 localReorderableSongs,
                                 key = { index, item -> "${item.id}_$index" },
@@ -682,7 +685,7 @@ fun PlaylistDetailScreen(
                                     QueuePlaylistSongItem(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(horizontal = 0.dp)
+                                            .padding(horizontal = 16.dp)
                                             .expressiveListItemScrollAnimation(listState)
                                             .graphicsLayer {
                                                 scaleX = scale
