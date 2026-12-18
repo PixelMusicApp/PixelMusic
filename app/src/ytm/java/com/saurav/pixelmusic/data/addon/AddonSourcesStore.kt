@@ -26,7 +26,9 @@ class AddonSourcesStore @Inject constructor(
         private const val PREFS_NAME = "addon_sources_secure"
         private const val FALLBACK_PREFS_NAME = "addon_sources_fallback"
         private const val KEY_SOURCES_JSON = "sources_json"
-        private const val BUILTIN_MONOCHROME_STORAGE_KEY = "builtin::monochrome"
+        const val BUILTIN_MONOCHROME_STORAGE_KEY = "builtin::monochrome"
+        const val BUILTIN_TELEGRAM_STORAGE_KEY = "builtin::telegram"
+        const val TELEGRAM_SOURCE_ID = "telegram-cloud"
         const val MUZO_DATA_API_SOURCE_ID = "muzo-data-api"
         const val MUZO_DATA_API_STORAGE_KEY = "direct::muzo-data-api"
         const val MUZO_DATA_API_ROOT_URL = "https://data.kouzu.in"
@@ -41,7 +43,14 @@ class AddonSourcesStore @Inject constructor(
         }
 
         private fun canonicalIdentityKey(source: AddonSource): String {
-            if (source.isBuiltIn || source.storageKey == BUILTIN_MONOCHROME_STORAGE_KEY) {
+            if (source.storageKey == BUILTIN_TELEGRAM_STORAGE_KEY ||
+                source.id.equals(TELEGRAM_SOURCE_ID, ignoreCase = true)
+            ) {
+                return BUILTIN_TELEGRAM_STORAGE_KEY
+            }
+            if (source.storageKey == BUILTIN_MONOCHROME_STORAGE_KEY ||
+                source.id.equals("monochrome-tracks", ignoreCase = true)
+            ) {
                 return BUILTIN_MONOCHROME_STORAGE_KEY
             }
             if (source.id.equals(MUZO_DATA_API_SOURCE_ID, ignoreCase = true)) {
@@ -58,6 +67,17 @@ class AddonSourcesStore @Inject constructor(
             version = "Built-in",
             resources = listOf("FLAC", "CD lossless"),
             rootUrl = "https://tracks.monochrome.st",
+            enabled = enabled,
+            isBuiltIn = true
+        )
+
+        private fun createBuiltInTelegramSource(enabled: Boolean = true) = AddonSource(
+            storageKey = BUILTIN_TELEGRAM_STORAGE_KEY,
+            id = TELEGRAM_SOURCE_ID,
+            name = "Telegram",
+            version = "Built-in",
+            resources = listOf("FLAC", "ALAC", "Cloud Library"),
+            rootUrl = "tg://cloud",
             enabled = enabled,
             isBuiltIn = true
         )
@@ -109,6 +129,10 @@ class AddonSourcesStore @Inject constructor(
 
     @Synchronized
     fun getEnabledSources(): List<AddonSource> = _sourcesFlow.value.filter { it.enabled }
+
+    @Synchronized
+    fun getEnabledAddonSources(): List<AddonSource> =
+        _sourcesFlow.value.filter { it.enabled && it.storageKey != BUILTIN_TELEGRAM_STORAGE_KEY }
 
     @Synchronized
     fun addOrUpdateSource(manifest: AddonManifest, rootUrl: String): AddSourceOutcome {
@@ -228,8 +252,31 @@ class AddonSourcesStore @Inject constructor(
     }
 
     @Synchronized
+    fun reorderSources(orderedStorageKeys: List<String>) {
+        if (orderedStorageKeys.isEmpty()) return
+        val current = _sourcesFlow.value
+        val byKey = current.associateBy { it.storageKey }
+        val orderedSet = orderedStorageKeys.toSet()
+        val reorderedSubset = orderedStorageKeys.mapNotNull { byKey[it] }
+        if (reorderedSubset.size <= 1) return
+
+        val result = ArrayList<AddonSource>(current.size)
+        var subsetIdx = 0
+        for (item in current) {
+            if (item.storageKey in orderedSet) {
+                result.add(reorderedSubset[subsetIdx++])
+            } else {
+                result.add(item)
+            }
+        }
+        persistSources(result)
+    }
+
+    @Synchronized
     fun removeSource(storageKey: String) {
-        if (storageKey == BUILTIN_MONOCHROME_STORAGE_KEY) return
+        if (storageKey == BUILTIN_MONOCHROME_STORAGE_KEY ||
+            storageKey == BUILTIN_TELEGRAM_STORAGE_KEY
+        ) return
         val updated = _sourcesFlow.value.filterNot { it.storageKey == storageKey }
         persistSources(updated)
         matchStore.removeMatchesForSource(storageKey)
@@ -239,7 +286,10 @@ class AddonSourcesStore @Inject constructor(
     fun clear() {
         val existingKeys = _sourcesFlow.value.map { it.storageKey }
         prefs.edit().remove(KEY_SOURCES_JSON).apply()
-        _sourcesFlow.value = listOf(createBuiltInMonochromeSource())
+        _sourcesFlow.value = listOf(
+            createBuiltInTelegramSource(),
+            createBuiltInMonochromeSource()
+        )
         existingKeys.forEach { matchStore.removeMatchesForSource(it) }
         matchStore.clearAll()
     }
@@ -314,17 +364,31 @@ class AddonSourcesStore @Inject constructor(
                 }
             }
         }.getOrDefault(emptyList())
-        val hasSavedBuiltIn = saved.any { it.storageKey == BUILTIN_MONOCHROME_STORAGE_KEY }
+        val hasSavedTelegram = saved.any {
+            it.storageKey == BUILTIN_TELEGRAM_STORAGE_KEY ||
+                it.id.equals(TELEGRAM_SOURCE_ID, ignoreCase = true)
+        }
+        val hasSavedMonochrome = saved.any {
+            it.storageKey == BUILTIN_MONOCHROME_STORAGE_KEY ||
+                it.id.equals("monochrome-tracks", ignoreCase = true)
+        }
         val deduped = LinkedHashMap<String, AddonSource>()
-        if (!hasSavedBuiltIn) {
+        if (!hasSavedTelegram) {
+            deduped[BUILTIN_TELEGRAM_STORAGE_KEY] = createBuiltInTelegramSource(enabled = true)
+        }
+        if (!hasSavedMonochrome) {
             deduped[BUILTIN_MONOCHROME_STORAGE_KEY] = createBuiltInMonochromeSource(enabled = true)
         }
         var removedDuplicates = false
         for (item in saved) {
-            val normalized = if (item.storageKey == BUILTIN_MONOCHROME_STORAGE_KEY) {
-                createBuiltInMonochromeSource(enabled = item.enabled)
-            } else {
-                item
+            val normalized = when {
+                item.storageKey == BUILTIN_TELEGRAM_STORAGE_KEY ||
+                    item.id.equals(TELEGRAM_SOURCE_ID, ignoreCase = true) ->
+                    createBuiltInTelegramSource(enabled = item.enabled)
+                item.storageKey == BUILTIN_MONOCHROME_STORAGE_KEY ||
+                    item.id.equals("monochrome-tracks", ignoreCase = true) ->
+                    createBuiltInMonochromeSource(enabled = item.enabled)
+                else -> item
             }
             val identityKey = canonicalIdentityKey(normalized)
             val prev = deduped[identityKey]

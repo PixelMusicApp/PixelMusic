@@ -77,7 +77,9 @@ import javax.inject.Singleton
 class YtmEditionUiBridge @Inject constructor(
     private val pixelAddonClient: PixelAddonClient,
     private val addonSourcesStore: AddonSourcesStore,
-    private val telegramUploadManager: TelegramUploadManager
+    private val telegramUploadManager: TelegramUploadManager,
+    private val telegramClientManager: com.saurav.pixelmusic.data.telegram.TelegramClientManager,
+    private val telegramPreferencesStore: com.saurav.pixelmusic.data.telegram.TelegramPreferencesStore
 ) : EditionUiBridge {
     override fun registerYtmRoutes(
         builder: NavGraphBuilder,
@@ -551,7 +553,9 @@ class YtmEditionUiBridge @Inject constructor(
     override fun SourcesSettingsHost() {
         SourcesSettingsContent(
             addonClient = pixelAddonClient,
-            sourcesStore = addonSourcesStore
+            sourcesStore = addonSourcesStore,
+            telegramClientManager = telegramClientManager,
+            telegramPreferencesStore = telegramPreferencesStore
         )
     }
 

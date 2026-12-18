@@ -125,6 +125,7 @@ class YtmEditionHooks @Inject constructor(
     private val lastFmWebClient: LastFmWebClient,
     private val lastFmWebSessionStore: LastFmWebSessionStore,
     private val pixelAddonClient: PixelAddonClient,
+    private val addonSourcesStore: com.saurav.pixelmusic.data.addon.AddonSourcesStore,
     private val telegramClientManager: TelegramClientManager,
     private val telegramMusicResolver: TelegramMusicResolver,
     private val telegramPreferencesStore: TelegramPreferencesStore,
@@ -140,6 +141,17 @@ class YtmEditionHooks @Inject constructor(
         private const val PIXELJAM_OUTRO_GUARD_MS = 4_000L
     }
 
+    private data class PendingUpgradeUpload(
+        val youtubeId: String,
+        val title: String,
+        val artist: String,
+        val album: String,
+        val durationMs: Long,
+        val addonStream: com.saurav.pixelmusic.data.addon.AddonStreamResult? = null,
+        val tgStream: com.saurav.pixelmusic.data.telegram.TelegramResolvedStream? = null
+    )
+
+    private val pendingUpgradeUploads = java.util.concurrent.ConcurrentHashMap<String, PendingUpgradeUpload>()
     private val hooksScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var scrobbleManager: com.saurav.pixelmusic.data.lastfm.ScrobbleManager? = null
     private var lastfmPrefsJob: Job? = null
@@ -913,74 +925,115 @@ class YtmEditionHooks @Inject constructor(
                 return@runCatching null
             }
             val durationSec = (durationMs / 1000L).toInt().takeIf { it > 0 }
+            val addonEnabledNow = userPreferencesRepository.addonSourcesEnabledFlow.first()
+            val telegramReady = telegramClientManager.isReady() && telegramPreferencesStore.streamingEnabled.value
 
-            if (telegramClientManager.isReady() && telegramPreferencesStore.streamingEnabled.value) {
-                val tgStream = runCatching {
-                    kotlinx.coroutines.withTimeoutOrNull(5_500L) {
-                        telegramMusicResolver.resolveTrack(
+            // Search Telegram, Monochrome, and custom add-ons one by one in the exact
+            // priority order configured by the user in Saved Sources.
+            val orderedSources = addonSourcesStore.getSources()
+            for (source in orderedSources) {
+                if (source.storageKey == com.saurav.pixelmusic.data.addon.AddonSourcesStore.BUILTIN_TELEGRAM_STORAGE_KEY) {
+                    if (!telegramReady) continue
+                    val tgStream = runCatching {
+                        kotlinx.coroutines.withTimeoutOrNull(6_500L) {
+                            telegramMusicResolver.resolveTrack(
+                                youtubeId = cleanId,
+                                title = title,
+                                artist = artist,
+                                durationSec = durationSec
+                            )
+                        }
+                    }.onFailure {
+                        Timber.tag("YtmEditionHooks").w("Background Telegram lossless resolver failed (%s)", it.javaClass.simpleName)
+                    }.getOrNull()
+                    if (tgStream != null && tgStream.playableUri.isNotBlank()) {
+                        pendingUpgradeUploads[cleanId] = PendingUpgradeUpload(
                             youtubeId = cleanId,
                             title = title,
                             artist = artist,
-                            durationSec = durationSec
+                            album = album,
+                            durationMs = durationMs,
+                            tgStream = tgStream
+                        )
+                        return@runCatching LosslessUpgradeCandidate(
+                            uri = tgStream.playableUri,
+                            mimeType = null,
+                            sourceName = "Telegram",
+                            formatLabel = tgStream.formatLabel.ifBlank { "FLAC" }
                         )
                     }
-                }.onFailure {
-                    Timber.tag("YtmEditionHooks").w("Background Telegram lossless resolver failed (%s)", it.javaClass.simpleName)
-                }.getOrNull()
-                if (tgStream != null && tgStream.playableUri.isNotBlank()) {
-                    telegramUploadManager.onTelegramLosslessResolved(
-                        youtubeId = cleanId,
-                        title = title,
-                        artist = artist,
-                        album = album,
-                        durationMs = durationMs,
-                        tgStream = tgStream
-                    )
-                    return@runCatching LosslessUpgradeCandidate(
-                        uri = tgStream.playableUri,
-                        mimeType = null,
-                        sourceName = "Telegram",
-                        formatLabel = tgStream.formatLabel.ifBlank { "FLAC" }
-                    )
-                }
-            }
-
-            val addonEnabledNow = userPreferencesRepository.addonSourcesEnabledFlow.first()
-            if (addonEnabledNow && pixelAddonClient.hasEnabledSources()) {
-                val addonStream = runCatching {
-                    pixelAddonClient.resolveStreamForTrack(
-                        youtubeId = cleanId,
-                        title = title,
-                        artist = artist,
-                        durationSec = durationSec,
-                        album = album.takeIf { it.isNotBlank() },
-                        sequential = true
-                    )
-                }.onFailure {
-                    Timber.tag("YtmEditionHooks").w(
-                        "Background lossless add-on resolver failed (%s)",
-                        it.javaClass.simpleName
-                    )
-                }.getOrNull()
-                if (addonStream != null && addonStream.playableUri.isNotBlank()) {
-                    telegramUploadManager.onAddonLosslessResolved(
-                        youtubeId = cleanId,
-                        title = title,
-                        artist = artist,
-                        album = album,
-                        durationMs = durationMs,
-                        addonStream = addonStream
-                    )
-                    return@runCatching LosslessUpgradeCandidate(
-                        uri = addonStream.playableUri,
-                        mimeType = addonStream.mimeType,
-                        sourceName = addonStream.sourceName,
-                        formatLabel = addonStream.format ?: "FLAC"
-                    )
+                } else {
+                    if (!addonEnabledNow || !source.enabled) continue
+                    val addonStream = runCatching {
+                        pixelAddonClient.resolveStreamFromSingleSource(
+                            source = source,
+                            youtubeId = cleanId,
+                            title = title,
+                            artist = artist,
+                            durationSec = durationSec,
+                            album = album.takeIf { it.isNotBlank() }
+                        )
+                    }.onFailure {
+                        Timber.tag("YtmEditionHooks").w(
+                            "Background lossless add-on %s failed (%s)",
+                            source.name,
+                            it.javaClass.simpleName
+                        )
+                    }.getOrNull()
+                    if (addonStream != null && addonStream.playableUri.isNotBlank()) {
+                        // Defer Telegram backup upload until AFTER standby promotes so upload
+                        // bandwidth never starves the FLAC standby player on mobile data.
+                        pendingUpgradeUploads[cleanId] = PendingUpgradeUpload(
+                            youtubeId = cleanId,
+                            title = title,
+                            artist = artist,
+                            album = album,
+                            durationMs = durationMs,
+                            addonStream = addonStream
+                        )
+                        return@runCatching LosslessUpgradeCandidate(
+                            uri = addonStream.playableUri,
+                            mimeType = addonStream.mimeType,
+                            sourceName = addonStream.sourceName,
+                            formatLabel = addonStream.format ?: "FLAC"
+                        )
+                    }
                 }
             }
             null
         }.getOrNull()
+    }
+
+    override fun onLosslessUpgradePromoted(
+        youtubeId: String,
+        candidate: LosslessUpgradeCandidate
+    ) {
+        val cleanId = youtubeId.removePrefix("youtube://").removePrefix("youtube_")
+        val pending = pendingUpgradeUploads.remove(cleanId) ?: return
+        hooksScope.launch(Dispatchers.IO) {
+            runCatching {
+                pending.tgStream?.let { tgStream ->
+                    telegramUploadManager.onTelegramLosslessResolved(
+                        youtubeId = pending.youtubeId,
+                        title = pending.title,
+                        artist = pending.artist,
+                        album = pending.album,
+                        durationMs = pending.durationMs,
+                        tgStream = tgStream
+                    )
+                }
+                pending.addonStream?.let { addonStream ->
+                    telegramUploadManager.onAddonLosslessResolved(
+                        youtubeId = pending.youtubeId,
+                        title = pending.title,
+                        artist = pending.artist,
+                        album = pending.album,
+                        durationMs = pending.durationMs,
+                        addonStream = addonStream
+                    )
+                }
+            }
+        }
     }
 
     override suspend fun prefetchNextTrackStream(
@@ -1004,57 +1057,61 @@ class YtmEditionHooks @Inject constructor(
             val activeQuality = YoutubeHelper.getActiveStreamingQuality(context)
             val durationSec = (durationMs / 1000L).toInt().takeIf { it > 0 }
             if (activeQuality == com.saurav.pixelmusic.data.preferences.StreamingAudioQuality.LOSSLESS) {
-                if (telegramClientManager.isReady() && telegramPreferencesStore.streamingEnabled.value) {
-                    val tgStream = runCatching {
-                        telegramMusicResolver.resolveTrack(
-                            youtubeId = cleanId,
-                            title = title,
-                            artist = artist,
-                            durationSec = durationSec
-                        )
-                    }.getOrNull()
-                    if (tgStream != null && tgStream.playableUri.isNotBlank()) {
-                        Timber.tag("YtmEditionHooks").d("Prefetched next Telegram lossless stream: %s", title)
-                        telegramUploadManager.onTelegramLosslessResolved(
-                            youtubeId = cleanId,
-                            title = title,
-                            artist = artist,
-                            album = album,
-                            durationMs = durationMs,
-                            tgStream = tgStream,
-                            isPrefetch = true
-                        )
-                        return@runCatching tgStream.playableUri
-                    }
-                }
                 val addonEnabledNow = userPreferencesRepository.addonSourcesEnabledFlow.first()
-                if (addonEnabledNow) {
-                    val addonStream = runCatching {
-                        pixelAddonClient.resolveStreamForTrack(
-                            youtubeId = cleanId,
-                            title = title,
-                            artist = artist,
-                            durationSec = durationSec,
-                            album = album.takeIf { it.isNotBlank() }
-                        )
-                    }.getOrNull()
-                    if (addonStream != null && addonStream.playableUri.isNotBlank()) {
-                        Timber.tag("YtmEditionHooks").d(
-                            "Prefetched next lossless add-on stream: source=%s format=%s title=%s",
-                            addonStream.sourceName, addonStream.format, title
-                        )
-                        // Register suggestion silently under song B's ID so size is pre-probed
-                        // without touching song A's active Now Playing pill
-                        telegramUploadManager.onAddonLosslessResolved(
-                            youtubeId = cleanId,
-                            title = title,
-                            artist = artist,
-                            album = album,
-                            durationMs = durationMs,
-                            addonStream = addonStream,
-                            isPrefetch = true
-                        )
-                        return@runCatching addonStream.playableUri
+                val telegramReady = telegramClientManager.isReady() && telegramPreferencesStore.streamingEnabled.value
+                val orderedSources = addonSourcesStore.getSources()
+                for (source in orderedSources) {
+                    if (source.storageKey == com.saurav.pixelmusic.data.addon.AddonSourcesStore.BUILTIN_TELEGRAM_STORAGE_KEY) {
+                        if (!telegramReady) continue
+                        val tgStream = runCatching {
+                            telegramMusicResolver.resolveTrack(
+                                youtubeId = cleanId,
+                                title = title,
+                                artist = artist,
+                                durationSec = durationSec
+                            )
+                        }.getOrNull()
+                        if (tgStream != null && tgStream.playableUri.isNotBlank()) {
+                            Timber.tag("YtmEditionHooks").d("Prefetched next Telegram lossless stream: %s", title)
+                            telegramUploadManager.onTelegramLosslessResolved(
+                                youtubeId = cleanId,
+                                title = title,
+                                artist = artist,
+                                album = album,
+                                durationMs = durationMs,
+                                tgStream = tgStream,
+                                isPrefetch = true
+                            )
+                            return@runCatching tgStream.playableUri
+                        }
+                    } else {
+                        if (!addonEnabledNow || !source.enabled) continue
+                        val addonStream = runCatching {
+                            pixelAddonClient.resolveStreamFromSingleSource(
+                                source = source,
+                                youtubeId = cleanId,
+                                title = title,
+                                artist = artist,
+                                durationSec = durationSec,
+                                album = album.takeIf { it.isNotBlank() }
+                            )
+                        }.getOrNull()
+                        if (addonStream != null && addonStream.playableUri.isNotBlank()) {
+                            Timber.tag("YtmEditionHooks").d(
+                                "Prefetched next lossless add-on stream: source=%s format=%s title=%s",
+                                addonStream.sourceName, addonStream.format, title
+                            )
+                            telegramUploadManager.onAddonLosslessResolved(
+                                youtubeId = cleanId,
+                                title = title,
+                                artist = artist,
+                                album = album,
+                                durationMs = durationMs,
+                                addonStream = addonStream,
+                                isPrefetch = true
+                            )
+                            return@runCatching addonStream.playableUri
+                        }
                     }
                 }
             }

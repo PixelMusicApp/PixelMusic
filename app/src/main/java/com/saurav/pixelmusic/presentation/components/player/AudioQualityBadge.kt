@@ -1,7 +1,11 @@
 package com.saurav.pixelmusic.presentation.components.player
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -15,6 +19,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -31,6 +38,9 @@ private fun detectAudioQualityTier(label: String): AudioQualityTier {
         upper.contains("ALAC") ||
         upper.contains("WAV") ||
         upper.contains("AIFF") ||
+        upper.contains("APE") ||
+        upper.contains("DSD") ||
+        upper.contains("PCM") ||
         upper.contains("LOSSLESS")
     val isHiResSpec = upper.contains("24-BIT") ||
         upper.contains("32-BIT") ||
@@ -56,20 +66,50 @@ fun AudioQualityBadge(
     containerColor: Color? = null,
 ) {
     val tier = remember(label) { detectAudioQualityTier(label) }
+
+    if (tier == AudioQualityTier.HI_RES || tier == AudioQualityTier.LOSSLESS) {
+        Surface(
+            modifier = modifier
+                .height(24.dp)
+                .defaultMinSize(minWidth = 84.dp)
+                .semantics { contentDescription = "Lossless" },
+            shape = RoundedCornerShape(4.dp),
+            color = Color.Transparent,
+            contentColor = contentColor,
+            border = BorderStroke(1.5.dp, contentColor),
+            tonalElevation = 0.dp,
+            shadowElevation = 0.dp,
+        ) {
+            Box(
+                modifier = Modifier.padding(horizontal = 10.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "LOSSLESS",
+                    color = contentColor,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = FontFamily.SansSerif,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 10.5.sp,
+                        letterSpacing = 0.84.sp,
+                        lineHeight = 12.sp,
+                    ),
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+        }
+        return
+    }
+
     val colorScheme = MaterialTheme.colorScheme
     val (resolvedBg, resolvedFg) = if (containerColor != null) {
         containerColor to contentColor
     } else {
         when (tier) {
-            AudioQualityTier.HI_RES -> colorScheme.primary to colorScheme.onPrimary
-            AudioQualityTier.LOSSLESS -> colorScheme.tertiaryContainer to colorScheme.onTertiaryContainer
             AudioQualityTier.HIGH -> colorScheme.secondaryContainer to colorScheme.onSecondaryContainer
-            AudioQualityTier.STANDARD -> colorScheme.surfaceContainerHighest to colorScheme.onSurfaceVariant
+            else -> colorScheme.surfaceContainerHighest to colorScheme.onSurfaceVariant
         }
-    }
-    val iconRes = when (tier) {
-        AudioQualityTier.HI_RES -> R.drawable.rounded_auto_awesome_24
-        AudioQualityTier.LOSSLESS, AudioQualityTier.HIGH, AudioQualityTier.STANDARD -> R.drawable.rounded_graphic_eq_24
     }
 
     Surface(
@@ -86,7 +126,7 @@ fun AudioQualityBadge(
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Icon(
-                painter = painterResource(iconRes),
+                painter = painterResource(R.drawable.rounded_graphic_eq_24),
                 contentDescription = null,
                 tint = resolvedFg,
                 modifier = Modifier.size(12.dp),
