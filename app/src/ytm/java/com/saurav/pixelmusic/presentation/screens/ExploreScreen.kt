@@ -73,8 +73,11 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialShapes
+import androidx.compose.material3.toShape
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
@@ -139,8 +142,10 @@ import com.saurav.pixelmusic.data.preferences.AppBackgroundStyle
 import com.saurav.pixelmusic.data.remote.youtube.toNativeSong
 import com.saurav.pixelmusic.data.remote.youtube.upgradeThumbnailUrlToHighQuality
 import com.saurav.pixelmusic.presentation.components.ExploreHeroCarousel
+import com.saurav.pixelmusic.presentation.components.ExpressiveGroupedCardSpacing
 import com.saurav.pixelmusic.presentation.components.PlaylistCover
 import com.saurav.pixelmusic.presentation.components.QuickPicksSection
+import com.saurav.pixelmusic.presentation.components.expressiveGroupedCardShape
 import com.saurav.pixelmusic.presentation.components.SmartImage
 import com.saurav.pixelmusic.presentation.components.PlaylistBottomSheet
 import com.saurav.pixelmusic.presentation.components.SongInfoBottomSheet
@@ -164,6 +169,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.input.pointer.pointerInput
 import kotlin.math.abs
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.lerp
 import com.saurav.pixelmusic.utils.AndroidVersionCompat
 import com.saurav.pixelmusic.presentation.components.subcomps.PlayingEqIcon
 import com.saurav.pixelmusic.presentation.navigation.Screen
@@ -261,6 +267,66 @@ private class ExpressiveHarmonicShape(
         path.close()
         return Outline.Generic(path)
     }
+}
+
+@Composable
+private fun expressiveArtistShape(index: Int): Shape = when (index % 8) {
+    0 -> MaterialShapes.Cookie9Sided.toShape()
+    1 -> MaterialShapes.Clover4Leaf.toShape()
+    2 -> MaterialShapes.SoftBurst.toShape()
+    3 -> MaterialShapes.Sunny.toShape()
+    4 -> MaterialShapes.Clover8Leaf.toShape()
+    5 -> MaterialShapes.Gem.toShape()
+    6 -> MaterialShapes.VerySunny.toShape()
+    else -> MaterialShapes.Arch.toShape()
+}
+
+private fun exploreExpressiveTintPair(seed: String, colorScheme: ColorScheme): Pair<Color, Color> {
+    val isDark = colorScheme.surface.luminance() < 0.5f
+    val darkAccents = listOf(
+        Color(0xFF7D2E3A), // Warm rose-crimson
+        Color(0xFF8C4612), // Burnt amber-copper
+        Color(0xFF6B5D14), // Olive gold
+        Color(0xFF155D82), // Deep ocean blue
+        Color(0xFF5D2F7A), // Rich plum
+        Color(0xFF1E6648)  // Deep emerald
+    )
+    val lightAccents = listOf(
+        Color(0xFFF3C6CD),
+        Color(0xFFF5D4B8),
+        Color(0xFFEBE4B6),
+        Color(0xFFC2E1F4),
+        Color(0xFFE2CCF0),
+        Color(0xFFC4E8D7)
+    )
+    val idx = (abs(seed.hashCode())) % darkAccents.size
+    return if (isDark) {
+        val base = lerp(colorScheme.surfaceContainerHigh, darkAccents[idx], 0.58f)
+        base to Color.White.copy(alpha = 0.96f)
+    } else {
+        val base = lerp(colorScheme.surfaceContainerLow, lightAccents[idx], 0.52f)
+        base to colorScheme.onSurface
+    }
+}
+
+private fun expressiveMoodGridShape(
+    rowIndex: Int,
+    totalRows: Int,
+    colIndex: Int,
+    rowCount: Int
+): Shape {
+    val outer = 24.dp
+    val inner = 4.dp
+    val isTop = rowIndex == 0
+    val isBottom = rowIndex == totalRows - 1
+    val isStart = colIndex == 0
+    val isEnd = colIndex == rowCount - 1
+    return RoundedCornerShape(
+        topStart = if (isTop && isStart) outer else inner,
+        topEnd = if (isTop && isEnd) outer else inner,
+        bottomStart = if (isBottom && isStart) outer else inner,
+        bottomEnd = if (isBottom && isEnd) outer else inner
+    )
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -434,6 +500,20 @@ fun ExploreScreen(
             .orEmpty()
     }
 
+    val suggestedArtistsToShow = remember(uiState.suggestedArtists, uiState.homePageSections, uiState.chartsPage) {
+        buildList {
+            addAll(uiState.suggestedArtists)
+            uiState.homePageSections.forEach { sec ->
+                addAll(sec.items.filterIsInstance<ArtistItem>())
+            }
+            uiState.chartsPage?.sections?.forEach { sec ->
+                addAll(sec.items.filterIsInstance<ArtistItem>())
+            }
+        }.distinctBy { it.id }
+            .sortedByDescending { !it.thumbnail.isNullOrBlank() }
+            .take(18)
+    }
+
     val shelvesToDisplay = remember(homeSectionsFiltered, uiState.selectedFilter) {
         if (uiState.selectedFilter == "New Releases") {
             homeSectionsFiltered.filter {
@@ -538,7 +618,7 @@ fun ExploreScreen(
                                 top = if (hasTopHero) 0.dp else statusBarHeight + 76.dp,
                                 bottom = paddingValuesParent.calculateBottomPadding() + 160.dp
                             ),
-                            verticalArrangement = Arrangement.spacedBy(22.dp)
+                            verticalArrangement = Arrangement.spacedBy(16.dp)
                         ) {
 
                             // ── 2. CHARTS VIEW ─────────────────────────────────────────────
@@ -683,6 +763,21 @@ fun ExploreScreen(
                                     }
                                 }
 
+                                // B2. Suggested Artists Row (Expressive Material 3 Shapes)
+                                if ((uiState.selectedFilter == "All" || uiState.selectedFilter == "For You") &&
+                                    suggestedArtistsToShow.isNotEmpty()
+                                ) {
+                                    item(key = "suggested_artists_header") {
+                                        SectionHeader(title = "Artists for You")
+                                    }
+                                    item(key = "suggested_artists_carousel") {
+                                        SimilarArtistsCarousel(
+                                            artists = suggestedArtistsToShow,
+                                            navController = navController
+                                        )
+                                    }
+                                }
+
                                 // C. New Releases Vinyl Sleeve Carousel
                                 if ((uiState.selectedFilter == "All" || uiState.selectedFilter == "New Releases") &&
                                     uiState.newReleaseAlbums.isNotEmpty()
@@ -818,7 +913,7 @@ fun ExploreScreen(
                                     item(key = "recent_mixes_carousel") {
                                         LazyRow(
                                             contentPadding = PaddingValues(horizontal = 16.dp),
-                                            horizontalArrangement = Arrangement.spacedBy(16.dp)
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
                                             items(
                                                 items = uiState.recentMixes,
@@ -1342,7 +1437,7 @@ private fun SocialTrendingSection(
                 else -> {
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         items(
                             items = itemsList,
@@ -1358,15 +1453,19 @@ private fun SocialTrendingSection(
                                 ),
                                 label = "trendCardScale"
                             )
+                            val (cardBg, cardFg) = remember(track.title, track.artist, colorScheme) {
+                                exploreExpressiveTintPair("${track.title}_${track.artist}", colorScheme)
+                            }
+                            val badgeShape = MaterialShapes.Sunny.toShape()
                             Card(
                                 onClick = { onTrackClick(track) },
                                 interactionSource = interactionSource,
-                                shape = AbsoluteSmoothCornerShape(20.dp, 60),
+                                shape = RoundedCornerShape(24.dp),
                                 colors = CardDefaults.cardColors(
-                                    containerColor = colorScheme.surfaceContainerLow
+                                    containerColor = cardBg
                                 ),
                                 modifier = Modifier
-                                    .width(156.dp)
+                                    .width(174.dp)
                                     .animateItem(
                                         fadeInSpec = tween(240),
                                         fadeOutSpec = tween(160),
@@ -1377,42 +1476,42 @@ private fun SocialTrendingSection(
                                         scaleY = scale
                                     }
                             ) {
-                                Column(modifier = Modifier.padding(10.dp)) {
+                                Column {
                                     Box(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .height(136.dp)
+                                            .height(162.dp)
                                     ) {
                                         SmartImage(
                                             crossfadeDurationMillis = 0,
                                             model = track.artworkUrl.ifBlank { null },
                                             contentDescription = track.title,
                                             contentScale = ContentScale.Crop,
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .clip(AbsoluteSmoothCornerShape(14.dp, 60))
+                                            modifier = Modifier.fillMaxSize()
                                         )
                                         Surface(
-                                            shape = CircleShape,
+                                            shape = badgeShape,
                                             color = colorScheme.primary,
                                             modifier = Modifier
-                                                .padding(6.dp)
+                                                .padding(8.dp)
+                                                .size(36.dp)
                                                 .align(Alignment.TopStart)
                                         ) {
-                                            Text(
-                                                text = "#${track.rank}",
-                                                fontFamily = GoogleSansRounded,
-                                                fontWeight = FontWeight.ExtraBold,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = colorScheme.onPrimary,
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                            )
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Text(
+                                                    text = "#${track.rank}",
+                                                    fontFamily = GoogleSansRounded,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = colorScheme.onPrimary
+                                                )
+                                            }
                                         }
                                         Surface(
                                             shape = CircleShape,
                                             color = colorScheme.surfaceContainerHighest.copy(alpha = 0.92f),
                                             modifier = Modifier
-                                                .padding(6.dp)
+                                                .padding(8.dp)
                                                 .align(Alignment.BottomEnd)
                                         ) {
                                             Text(
@@ -1421,28 +1520,34 @@ private fun SocialTrendingSection(
                                                 fontWeight = FontWeight.SemiBold,
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = colorScheme.onSurface,
-                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                                             )
                                         }
                                     }
-                                    Spacer(modifier = Modifier.height(8.dp))
-                                    Text(
-                                        text = track.title,
-                                        fontFamily = GoogleSansRounded,
-                                        fontWeight = FontWeight.Bold,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        color = colorScheme.onSurface
-                                    )
-                                    Text(
-                                        text = track.artist,
-                                        fontFamily = GoogleSansRounded,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        color = colorScheme.onSurfaceVariant
-                                    )
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                                    ) {
+                                        Text(
+                                            text = track.title,
+                                            fontFamily = GoogleSansRounded,
+                                            fontWeight = FontWeight.Bold,
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            color = cardFg
+                                        )
+                                        Spacer(modifier = Modifier.height(2.dp))
+                                        Text(
+                                            text = track.artist,
+                                            fontFamily = GoogleSansRounded,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            color = cardFg.copy(alpha = 0.78f)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1518,12 +1623,12 @@ private fun ChartsPodiumAndRankedDeck(
 
     Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Top 3 Podium Row (Clean, borderless surfaces)
+        // Top 3 Podium Row (Bigger expressive tinted editorial cards)
         LazyRow(
             contentPadding = PaddingValues(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             itemsIndexed(
                 items = podiumSongs,
@@ -1531,45 +1636,49 @@ private fun ChartsPodiumAndRankedDeck(
             ) { index, song ->
                 val rank = index + 1
                 val isCurrent = currentSongId == song.id
+                val (tintedBg, tintedFg) = remember(song.id, colorScheme) {
+                    exploreExpressiveTintPair(song.id, colorScheme)
+                }
+                val cardBg = if (isCurrent) colorScheme.primaryContainer else tintedBg
+                val cardFg = if (isCurrent) colorScheme.onPrimaryContainer else tintedFg
+                val rankBadgeShape = when (rank) {
+                    1 -> MaterialShapes.VerySunny.toShape()
+                    2 -> MaterialShapes.SoftBurst.toShape()
+                    else -> MaterialShapes.Cookie9Sided.toShape()
+                }
 
                 Card(
                     modifier = Modifier
-                        .width(168.dp)
-                        .clip(AbsoluteSmoothCornerShape(22.dp, 60))
+                        .width(184.dp)
+                        .clip(RoundedCornerShape(24.dp))
                         .combinedClickable(
                             onClick = {
                                 playerViewModel.showAndPlaySong(song, nativeSongs, sectionTitle)
                             },
                             onLongClick = { onMoreOptionsClick(song) }
                         ),
-                    shape = AbsoluteSmoothCornerShape(22.dp, 60),
-                    colors = CardDefaults.cardColors(
-                        containerColor = if (isCurrent) colorScheme.primaryContainer
-                        else colorScheme.surfaceContainerLow
-                    )
+                    shape = RoundedCornerShape(24.dp),
+                    colors = CardDefaults.cardColors(containerColor = cardBg)
                 ) {
-                    Column(modifier = Modifier.padding(10.dp)) {
+                    Column {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(148.dp)
+                                .height(168.dp)
                         ) {
                             SmartImage(
                                 crossfadeDurationMillis = 0,
                                 model = song.albumArtUriString,
                                 contentDescription = song.title,
                                 contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .clip(AbsoluteSmoothCornerShape(16.dp, 60))
+                                modifier = Modifier.fillMaxSize()
                             )
-                            val rankBadgeShape = remember { ExpressiveHarmonicShape(lobes1 = 8, amp1 = 0.08f) }
                             Surface(
                                 shape = rankBadgeShape,
                                 color = colorScheme.primary,
                                 modifier = Modifier
                                     .padding(8.dp)
-                                    .size(34.dp)
+                                    .size(40.dp)
                                     .align(Alignment.TopStart)
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
@@ -1589,12 +1698,12 @@ private fun ChartsPodiumAndRankedDeck(
                                     color = colorScheme.surface.copy(alpha = 0.9f),
                                     modifier = Modifier
                                         .padding(8.dp)
-                                        .size(32.dp)
+                                        .size(34.dp)
                                         .align(Alignment.BottomEnd)
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
                                         PlayingEqIcon(
-                                            modifier = Modifier.size(15.dp),
+                                            modifier = Modifier.size(16.dp),
                                             color = colorScheme.primary,
                                             isPlaying = true
                                         )
@@ -1603,73 +1712,77 @@ private fun ChartsPodiumAndRankedDeck(
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(8.dp))
-
-                        Text(
-                            text = song.title,
-                            fontFamily = GoogleSansRounded,
-                            fontWeight = FontWeight.Bold,
-                            style = MaterialTheme.typography.bodyMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            color = if (isCurrent) colorScheme.onPrimaryContainer else colorScheme.onSurface,
-                            modifier = Modifier.padding(horizontal = 2.dp)
-                        )
-                        Text(
-                            text = song.artist,
-                            fontFamily = GoogleSansRounded,
-                            style = MaterialTheme.typography.labelSmall,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            color = if (isCurrent) colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
-                            else colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 2.dp)
-                        )
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp)
+                        ) {
+                            Text(
+                                text = song.title,
+                                fontFamily = GoogleSansRounded,
+                                fontWeight = FontWeight.Bold,
+                                style = MaterialTheme.typography.bodyLarge,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                color = cardFg
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = song.artist,
+                                fontFamily = GoogleSansRounded,
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                color = cardFg.copy(alpha = 0.78f)
+                            )
+                        }
                     }
                 }
             }
         }
 
-        // Ranked 3-Per-Column Horizontal Track Deck (#4+)
+        // Ranked 3-Per-Column Horizontal Track Deck (#4+) — Material You Expressive grouped cards
         if (deckColumns.isNotEmpty()) {
             LazyRow(
                 contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 itemsIndexed(
                     items = deckColumns,
                     key = { colIdx, _ -> "chart_col_$colIdx" }
                 ) { colIdx, columnSongs ->
                     Column(
-                        modifier = Modifier.width(296.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        modifier = Modifier.width(316.dp),
+                        verticalArrangement = Arrangement.spacedBy(ExpressiveGroupedCardSpacing)
                     ) {
                         columnSongs.forEachIndexed { rowIdx, song ->
                             val rankNum = 4 + colIdx * 3 + rowIdx
                             val isCurrent = currentSongId == song.id
+                            val rowShape = expressiveGroupedCardShape(rowIdx, columnSongs.size)
                             Surface(
                                 onClick = {
                                     playerViewModel.showAndPlaySong(song, nativeSongs, sectionTitle)
                                 },
-                                shape = AbsoluteSmoothCornerShape(16.dp, 60),
+                                shape = rowShape,
                                 color = if (isCurrent) colorScheme.primaryContainer
-                                else colorScheme.surfaceContainerLow
+                                else colorScheme.surfaceContainerHigh
                             ) {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                        .padding(horizontal = 12.dp, vertical = 9.dp),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     Text(
                                         text = rankNum.toString(),
                                         fontFamily = GoogleSansRounded,
-                                        fontWeight = FontWeight.Bold,
+                                        fontWeight = FontWeight.ExtraBold,
                                         style = MaterialTheme.typography.titleMedium,
                                         color = if (isCurrent) colorScheme.onPrimaryContainer
-                                        else colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.width(24.dp)
+                                        else colorScheme.primary,
+                                        modifier = Modifier.width(24.dp),
+                                        textAlign = TextAlign.Center
                                     )
 
                                     SmartImage(
@@ -1677,16 +1790,16 @@ private fun ChartsPodiumAndRankedDeck(
                                         model = song.albumArtUriString,
                                         contentDescription = song.title,
                                         contentScale = ContentScale.Crop,
-                                        shape = RoundedCornerShape(10.dp),
-                                        modifier = Modifier.size(46.dp)
+                                        shape = RoundedCornerShape(14.dp),
+                                        modifier = Modifier.size(56.dp)
                                     )
 
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
                                             text = song.title,
                                             fontFamily = GoogleSansRounded,
-                                            fontWeight = FontWeight.SemiBold,
-                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            style = MaterialTheme.typography.bodyLarge,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                             color = if (isCurrent) colorScheme.onPrimaryContainer
@@ -1695,7 +1808,7 @@ private fun ChartsPodiumAndRankedDeck(
                                         Text(
                                             text = song.artist,
                                             fontFamily = GoogleSansRounded,
-                                            style = MaterialTheme.typography.labelSmall,
+                                            style = MaterialTheme.typography.bodySmall,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                             color = if (isCurrent) colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
@@ -1705,14 +1818,14 @@ private fun ChartsPodiumAndRankedDeck(
 
                                     if (isCurrent && isPlaying) {
                                         PlayingEqIcon(
-                                            modifier = Modifier.size(16.dp),
+                                            modifier = Modifier.size(18.dp),
                                             color = colorScheme.onPrimaryContainer,
                                             isPlaying = true
                                         )
                                     } else {
                                         IconButton(
-                                            onClick = { playerViewModel.selectSongForInfo(song) },
-                                            modifier = Modifier.size(32.dp)
+                                            onClick = { onMoreOptionsClick(song) },
+                                            modifier = Modifier.size(34.dp)
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Rounded.MoreVert,
@@ -1745,81 +1858,89 @@ private fun VinylAlbumShowcaseCarousel(
 
     LazyRow(
         contentPadding = PaddingValues(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(16.dp)
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         itemsIndexed(
             items = albums,
             key = { idx, album -> "vinyl_album_${idx}_${album.browseId}" }
         ) { _, album ->
             val hqThumb = remember(album.thumbnail) { upgradeThumbnailUrlToHighQuality(album.thumbnail) }
+            val (cardBg, cardFg) = remember(album.browseId, colorScheme) {
+                exploreExpressiveTintPair(album.browseId, colorScheme)
+            }
 
-            Column(
-                modifier = Modifier
-                    .width(162.dp)
-                    .clip(AbsoluteSmoothCornerShape(18.dp, 60))
-                    .clickable { onAlbumClick(album) }
+            Card(
+                onClick = { onAlbumClick(album) },
+                shape = RoundedCornerShape(24.dp),
+                colors = CardDefaults.cardColors(containerColor = cardBg),
+                modifier = Modifier.width(214.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .width(162.dp)
-                        .height(142.dp),
-                    contentAlignment = Alignment.CenterStart
-                ) {
-                    val primaryCol = colorScheme.primary
-                    val surfaceCol = colorScheme.surface
-                    Canvas(
+                Column(modifier = Modifier.padding(12.dp)) {
+                    Box(
                         modifier = Modifier
-                            .size(122.dp)
-                            .align(Alignment.CenterEnd)
+                            .fillMaxWidth()
+                            .height(132.dp),
+                        contentAlignment = Alignment.CenterStart
                     ) {
-                        val r = size.minDimension * 0.5f
-                        drawCircle(color = Color(0xFF16161B), radius = r)
-                        drawCircle(
-                            color = Color.White.copy(alpha = 0.10f),
-                            radius = r * 0.82f,
-                            style = Stroke(width = 1.2.dp.toPx())
+                        val labelCol = cardBg
+                        Canvas(
+                            modifier = Modifier
+                                .size(116.dp)
+                                .align(Alignment.CenterEnd)
+                        ) {
+                            val r = size.minDimension * 0.5f
+                            drawCircle(color = Color(0xFF19191E), radius = r)
+                            drawCircle(
+                                color = Color.White.copy(alpha = 0.12f),
+                                radius = r * 0.84f,
+                                style = Stroke(width = 1.2.dp.toPx())
+                            )
+                            drawCircle(
+                                color = Color.White.copy(alpha = 0.08f),
+                                radius = r * 0.66f,
+                                style = Stroke(width = 1.dp.toPx())
+                            )
+                            drawCircle(
+                                color = Color.White.copy(alpha = 0.06f),
+                                radius = r * 0.48f,
+                                style = Stroke(width = 1.dp.toPx())
+                            )
+                            drawCircle(color = labelCol, radius = r * 0.30f)
+                            drawCircle(color = Color(0xFF19191E), radius = r * 0.09f)
+                        }
+
+                        SmartImage(
+                            crossfadeDurationMillis = 0,
+                            model = hqThumb,
+                            contentDescription = album.title,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(128.dp)
+                                .clip(RoundedCornerShape(16.dp))
                         )
-                        drawCircle(
-                            color = Color.White.copy(alpha = 0.07f),
-                            radius = r * 0.64f,
-                            style = Stroke(width = 1.dp.toPx())
-                        )
-                        drawCircle(color = primaryCol.copy(alpha = 0.85f), radius = r * 0.32f)
-                        drawCircle(color = surfaceCol, radius = r * 0.09f)
                     }
 
-                    SmartImage(
-                        crossfadeDurationMillis = 0,
-                        model = hqThumb,
-                        contentDescription = album.title,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .size(140.dp)
-                            .clip(AbsoluteSmoothCornerShape(22.dp, 60))
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    Text(
+                        text = album.title,
+                        fontFamily = GoogleSansRounded,
+                        fontWeight = FontWeight.ExtraBold,
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        color = cardFg
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = album.artists?.joinToString { it.name }.orEmpty().ifBlank { "Album" },
+                        fontFamily = GoogleSansRounded,
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        color = cardFg.copy(alpha = 0.78f)
                     )
                 }
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                Text(
-                    text = album.title,
-                    fontFamily = GoogleSansRounded,
-                    fontWeight = FontWeight.Bold,
-                    style = MaterialTheme.typography.bodyMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    color = colorScheme.onSurface,
-                    modifier = Modifier.padding(horizontal = 4.dp)
-                )
-                Text(
-                    text = album.artists?.joinToString { it.name }.orEmpty().ifBlank { "Album" },
-                    fontFamily = GoogleSansRounded,
-                    style = MaterialTheme.typography.bodySmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    color = colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 4.dp)
-                )
             }
         }
     }
@@ -1840,7 +1961,7 @@ private fun VideoShowcaseCarousel(
 
     LazyRow(
         contentPadding = PaddingValues(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(14.dp)
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         itemsIndexed(
             items = videos,
@@ -1853,11 +1974,11 @@ private fun VideoShowcaseCarousel(
                 onClick = {
                     playerViewModel.showAndPlaySong(nativeSong, nativeVideos, sectionTitle)
                 },
-                shape = AbsoluteSmoothCornerShape(22.dp, 60),
+                shape = RoundedCornerShape(24.dp),
                 colors = CardDefaults.cardColors(containerColor = colorScheme.surfaceContainerHigh),
                 modifier = Modifier
-                    .width(260.dp)
-                    .height(148.dp)
+                    .width(284.dp)
+                    .height(166.dp)
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
                     SmartImage(
@@ -1986,15 +2107,17 @@ private fun ExploreMoodsAndGenresSection(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(ExpressiveGroupedCardSpacing)
                 ) {
                     pairs.forEachIndexed { pIdx, rowItems ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            horizontalArrangement = Arrangement.spacedBy(ExpressiveGroupedCardSpacing)
                         ) {
                             rowItems.forEachIndexed { cIdx, item ->
                                 val stripe = stripeColors[(sIdx + pIdx + cIdx) % stripeColors.size]
+                                val cellShape = expressiveMoodGridShape(pIdx, pairs.size, cIdx, rowItems.size)
+                                val accentShape = expressiveArtistShape(sIdx + pIdx * 2 + cIdx)
 
                                 Surface(
                                     onClick = {
@@ -2006,14 +2129,14 @@ private fun ExploreMoodsAndGenresSection(
                                             )
                                         )
                                     },
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = colorScheme.surfaceContainer,
+                                    shape = cellShape,
+                                    color = colorScheme.surfaceContainerHigh,
                                     modifier = Modifier
                                         .weight(1f)
-                                        .height(54.dp)
+                                        .height(62.dp)
                                         .expressiveTapColorWave(
                                             waveColor = stripe.copy(alpha = 0.28f),
-                                            shape = RoundedCornerShape(14.dp)
+                                            shape = cellShape
                                         )
                                 ) {
                                     Row(
@@ -2024,16 +2147,15 @@ private fun ExploreMoodsAndGenresSection(
                                     ) {
                                         Box(
                                             modifier = Modifier
-                                                .width(4.dp)
-                                                .height(24.dp)
-                                                .clip(RoundedCornerShape(2.dp))
-                                                .background(stripe)
+                                                .size(22.dp)
+                                                .clip(accentShape)
+                                                .background(stripe.copy(alpha = 0.85f))
                                         )
-                                        Spacer(modifier = Modifier.width(12.dp))
+                                        Spacer(modifier = Modifier.width(10.dp))
                                         Text(
                                             text = item.title,
                                             fontFamily = GoogleSansRounded,
-                                            fontWeight = FontWeight.SemiBold,
+                                            fontWeight = FontWeight.Bold,
                                             style = MaterialTheme.typography.titleSmall,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
@@ -2055,25 +2177,27 @@ private fun ExploreMoodsAndGenresSection(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(ExpressiveGroupedCardSpacing)
             ) {
                 pairs.forEachIndexed { pIdx, rowMoods ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(ExpressiveGroupedCardSpacing)
                     ) {
                         rowMoods.forEachIndexed { cIdx, mood ->
                             val stripe = stripeColors[(pIdx + cIdx) % stripeColors.size]
+                            val cellShape = expressiveMoodGridShape(pIdx, pairs.size, cIdx, rowMoods.size)
+                            val accentShape = expressiveArtistShape(pIdx * 2 + cIdx)
                             Surface(
                                 onClick = { onSelectQuickMood(mood) },
-                                shape = RoundedCornerShape(14.dp),
-                                color = colorScheme.surfaceContainer,
+                                shape = cellShape,
+                                color = colorScheme.surfaceContainerHigh,
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(54.dp)
+                                    .height(62.dp)
                                     .expressiveTapColorWave(
                                         waveColor = stripe.copy(alpha = 0.28f),
-                                        shape = RoundedCornerShape(14.dp)
+                                        shape = cellShape
                                     )
                             ) {
                                 Row(
@@ -2084,16 +2208,15 @@ private fun ExploreMoodsAndGenresSection(
                                 ) {
                                     Box(
                                         modifier = Modifier
-                                            .width(4.dp)
-                                            .height(24.dp)
-                                            .clip(RoundedCornerShape(2.dp))
-                                            .background(stripe)
+                                            .size(22.dp)
+                                            .clip(accentShape)
+                                            .background(stripe.copy(alpha = 0.85f))
                                     )
-                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Spacer(modifier = Modifier.width(10.dp))
                                     Text(
                                         text = mood,
                                         fontFamily = GoogleSansRounded,
-                                        fontWeight = FontWeight.SemiBold,
+                                        fontWeight = FontWeight.Bold,
                                         style = MaterialTheme.typography.titleSmall,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
@@ -2136,7 +2259,7 @@ private fun RenderExpressiveExploreShelf(
     val isAllPlaylists = playlistItems.size == section.items.size && playlistItems.isNotEmpty()
 
     when {
-        isAllArtists || titleLower.startsWith("similar to") || titleLower.contains("fans also like") || titleLower.contains("favorite artists") -> {
+        artistItems.isNotEmpty() && (isAllArtists || titleLower.startsWith("similar to") || titleLower.contains("fans also like") || titleLower.contains("favorite artists")) -> {
             SimilarArtistsCarousel(
                 artists = artistItems,
                 navController = navController
@@ -2284,12 +2407,12 @@ fun ExploreTrendingCarousel(
 
     HorizontalMultiBrowseCarousel(
         state = carouselState,
-        preferredItemWidth = 260.dp,
-        itemSpacing = 14.dp,
+        preferredItemWidth = 284.dp,
+        itemSpacing = 8.dp,
         contentPadding = PaddingValues(horizontal = 16.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .height(180.dp)
+            .height(206.dp)
     ) { index ->
         val song = nativeSongs[index]
         val isCurrent = currentSongId == song.id
@@ -2436,7 +2559,7 @@ fun ExploreDiscoverCardsCarousel(
 
     LazyRow(
         contentPadding = PaddingValues(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(14.dp)
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         itemsIndexed(
             items = nativeSongs,
@@ -2444,10 +2567,15 @@ fun ExploreDiscoverCardsCarousel(
         ) { _, song ->
             val isCurrent = currentSongId == song.id
             val isCurrentPlaying = isCurrent && isPlayingNow
+            val (tintedBg, tintedFg) = remember(song.id, colorScheme) {
+                exploreExpressiveTintPair(song.id, colorScheme)
+            }
+            val cardBg = if (isCurrent) colorScheme.primaryContainer else tintedBg
+            val cardFg = if (isCurrent) colorScheme.onPrimaryContainer else tintedFg
 
             Card(
                 modifier = Modifier
-                    .width(172.dp)
+                    .width(184.dp)
                     .clip(RoundedCornerShape(24.dp))
                     .combinedClickable(
                         onClick = {
@@ -2460,17 +2588,13 @@ fun ExploreDiscoverCardsCarousel(
                         onLongClick = { onMoreOptionsClick(song) }
                     ),
                 shape = RoundedCornerShape(24.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = if (isCurrent) colorScheme.primaryContainer else colorScheme.surfaceContainerLow
-                ),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                colors = CardDefaults.cardColors(containerColor = cardBg)
             ) {
-                Column(modifier = Modifier.padding(10.dp)) {
+                Column {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(152.dp)
-                            .clip(RoundedCornerShape(18.dp))
+                            .height(174.dp)
                     ) {
                         SmartImage(
                             crossfadeDurationMillis = 0,
@@ -2480,30 +2604,12 @@ fun ExploreDiscoverCardsCarousel(
                             modifier = Modifier.fillMaxSize()
                         )
 
-                        Surface(
-                            shape = CircleShape,
-                            color = colorScheme.secondaryContainer.copy(alpha = 0.90f),
-                            contentColor = colorScheme.onSecondaryContainer,
-                            modifier = Modifier
-                                .align(Alignment.TopStart)
-                                .padding(6.dp)
-                                .size(28.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    painter = painterResource(R.drawable.rounded_auto_awesome_24),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                        }
-
                         FilledTonalIconButton(
                             onClick = { onMoreOptionsClick(song) },
                             modifier = Modifier
                                 .align(Alignment.TopEnd)
-                                .padding(6.dp)
-                                .size(28.dp),
+                                .padding(8.dp)
+                                .size(30.dp),
                             colors = IconButtonDefaults.filledTonalIconButtonColors(
                                 containerColor = Color.Black.copy(alpha = 0.5f),
                                 contentColor = Color.White
@@ -2543,24 +2649,30 @@ fun ExploreDiscoverCardsCarousel(
                         }
                     }
 
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = song.title,
-                        fontFamily = GoogleSansRounded,
-                        fontWeight = FontWeight.Bold,
-                        style = MaterialTheme.typography.bodyMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        color = if (isCurrent) colorScheme.onPrimaryContainer else colorScheme.onSurface
-                    )
-                    Text(
-                        text = song.artist,
-                        fontFamily = GoogleSansRounded,
-                        style = MaterialTheme.typography.labelSmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        color = if (isCurrent) colorScheme.onPrimaryContainer.copy(alpha = 0.8f) else colorScheme.onSurfaceVariant
-                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                    ) {
+                        Text(
+                            text = song.title,
+                            fontFamily = GoogleSansRounded,
+                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.bodyLarge,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            color = cardFg
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = song.artist,
+                            fontFamily = GoogleSansRounded,
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            color = cardFg.copy(alpha = 0.78f)
+                        )
+                    }
                 }
             }
         }
@@ -2587,7 +2699,7 @@ fun ExploreShortsVerticalCardsCarousel(
 
     LazyRow(
         contentPadding = PaddingValues(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(14.dp)
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         itemsIndexed(
             items = nativeSongs,
@@ -2598,9 +2710,9 @@ fun ExploreShortsVerticalCardsCarousel(
 
             Card(
                 modifier = Modifier
-                    .width(148.dp)
-                    .height(224.dp)
-                    .clip(RoundedCornerShape(22.dp))
+                    .width(164.dp)
+                    .height(246.dp)
+                    .clip(RoundedCornerShape(24.dp))
                     .combinedClickable(
                         onClick = {
                             playerViewModel.showAndPlaySong(
@@ -2724,7 +2836,7 @@ fun ExploreNostalgiaVinylCarousel(
 
     LazyRow(
         contentPadding = PaddingValues(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(16.dp)
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         itemsIndexed(
             items = nativeSongs,
@@ -2732,10 +2844,13 @@ fun ExploreNostalgiaVinylCarousel(
         ) { _, song ->
             val isCurrent = currentSongId == song.id
             val isCurrentPlaying = isCurrent && isPlayingNow
+            val (tintedBg, _) = remember(song.id, colorScheme) {
+                exploreExpressiveTintPair(song.id, colorScheme)
+            }
 
             Card(
                 modifier = Modifier
-                    .width(184.dp)
+                    .width(214.dp)
                     .clip(RoundedCornerShape(24.dp))
                     .combinedClickable(
                         onClick = {
@@ -2749,9 +2864,8 @@ fun ExploreNostalgiaVinylCarousel(
                     ),
                 shape = RoundedCornerShape(24.dp),
                 colors = CardDefaults.cardColors(
-                    containerColor = if (isCurrent) colorScheme.primaryContainer else colorScheme.surfaceContainerLow
-                ),
-                elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
+                    containerColor = if (isCurrent) colorScheme.primaryContainer else tintedBg
+                )
             ) {
                 Column(modifier = Modifier.padding(10.dp)) {
                     Box(
@@ -2898,22 +3012,23 @@ fun ExploreCoversAndRemixesCarousel(
 
     LazyRow(
         contentPadding = PaddingValues(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(14.dp)
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         itemsIndexed(
             items = pairs,
             key = { idx, pair -> "covers_col_${idx}_${pair.firstOrNull()?.id}" }
         ) { _, pair ->
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                pair.forEach { song ->
+            Column(verticalArrangement = Arrangement.spacedBy(ExpressiveGroupedCardSpacing)) {
+                pair.forEachIndexed { rowIdx, song ->
                     val isCurrent = currentSongId == song.id
                     val isCurrentPlaying = isCurrent && isPlayingNow
+                    val rowShape = expressiveGroupedCardShape(rowIdx, pair.size)
 
                     Card(
                         modifier = Modifier
-                            .width(260.dp)
-                            .height(68.dp)
-                            .clip(RoundedCornerShape(22.dp))
+                            .width(296.dp)
+                            .height(76.dp)
+                            .clip(rowShape)
                             .combinedClickable(
                                 onClick = {
                                     playerViewModel.showAndPlaySong(
@@ -2924,22 +3039,21 @@ fun ExploreCoversAndRemixesCarousel(
                                 },
                                 onLongClick = { onMoreOptionsClick(song) }
                             ),
-                        shape = RoundedCornerShape(22.dp),
+                        shape = rowShape,
                         colors = CardDefaults.cardColors(
-                            containerColor = if (isCurrent) colorScheme.primaryContainer else colorScheme.surfaceContainerLow
-                        ),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+                            containerColor = if (isCurrent) colorScheme.primaryContainer else colorScheme.surfaceContainerHigh
+                        )
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(52.dp)
+                                    .size(58.dp)
                                     .clip(RoundedCornerShape(14.dp))
                             ) {
                                 SmartImage(
@@ -3045,7 +3159,7 @@ fun ExploreGeneralSongsCarousel(
 
     LazyRow(
         contentPadding = PaddingValues(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(14.dp)
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         itemsIndexed(
             items = nativeSongs,
@@ -3053,11 +3167,15 @@ fun ExploreGeneralSongsCarousel(
         ) { _, song ->
             val isCurrent = currentSongId == song.id
             val isCurrentPlaying = isCurrent && isPlayingNow
+            val (tintedBg, tintedFg) = remember(song.id, colorScheme) {
+                exploreExpressiveTintPair(song.id, colorScheme)
+            }
+            val cardBg = if (isCurrent) colorScheme.primaryContainer else tintedBg
+            val cardFg = if (isCurrent) colorScheme.onPrimaryContainer else tintedFg
 
             Card(
                 modifier = Modifier
-                    .width(200.dp)
-                    .height(180.dp)
+                    .width(184.dp)
                     .clip(RoundedCornerShape(24.dp))
                     .combinedClickable(
                         onClick = {
@@ -3070,91 +3188,83 @@ fun ExploreGeneralSongsCarousel(
                         onLongClick = { onMoreOptionsClick(song) }
                     ),
                 shape = RoundedCornerShape(24.dp),
-                colors = CardDefaults.cardColors(containerColor = colorScheme.surfaceContainerLow),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                colors = CardDefaults.cardColors(containerColor = cardBg)
             ) {
-                Box(modifier = Modifier.fillMaxSize()) {
-                    SmartImage(
-                        crossfadeDurationMillis = 0,
-                        model = song.albumArtUriString,
-                        contentDescription = song.title,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-
-                    FilledTonalIconButton(
-                        onClick = { onMoreOptionsClick(song) },
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(8.dp)
-                            .size(32.dp),
-                        colors = IconButtonDefaults.filledTonalIconButtonColors(
-                            containerColor = Color.Black.copy(alpha = 0.55f),
-                            contentColor = Color.White
-                        )
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.MoreVert,
-                            contentDescription = "Options",
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-
+                Column {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .align(Alignment.BottomCenter)
-                            .background(
-                                Brush.verticalGradient(
-                                    colors = listOf(
-                                        Color.Transparent,
-                                        Color.Black.copy(alpha = 0.50f),
-                                        Color.Black.copy(alpha = 0.90f)
-                                    )
-                                )
-                            )
-                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                            .height(174.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        SmartImage(
+                            crossfadeDurationMillis = 0,
+                            model = song.albumArtUriString,
+                            contentDescription = song.title,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+
+                        FilledTonalIconButton(
+                            onClick = { onMoreOptionsClick(song) },
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(8.dp)
+                                .size(32.dp),
+                            colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                containerColor = Color.Black.copy(alpha = 0.55f),
+                                contentColor = Color.White
+                            )
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = song.title,
-                                    fontFamily = GoogleSansRounded,
-                                    fontWeight = FontWeight.Bold,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = Color.White,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = song.artist,
-                                    fontFamily = GoogleSansRounded,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = Color.White.copy(alpha = 0.8f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            if (isCurrentPlaying) {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = Color.White,
-                                    modifier = Modifier.size(24.dp)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        PlayingEqIcon(
-                                            modifier = Modifier.size(12.dp),
-                                            color = Color.Black,
-                                            isPlaying = true
-                                        )
-                                    }
+                            Icon(
+                                imageVector = Icons.Rounded.MoreVert,
+                                contentDescription = "Options",
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+
+                        if (isCurrentPlaying) {
+                            Surface(
+                                shape = CircleShape,
+                                color = colorScheme.primary,
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .padding(8.dp)
+                                    .size(30.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    PlayingEqIcon(
+                                        modifier = Modifier.size(14.dp),
+                                        color = colorScheme.onPrimary,
+                                        isPlaying = true
+                                    )
                                 }
                             }
                         }
+                    }
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                    ) {
+                        Text(
+                            text = song.title,
+                            fontFamily = GoogleSansRounded,
+                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = cardFg,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = song.artist,
+                            fontFamily = GoogleSansRounded,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = cardFg.copy(alpha = 0.78f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }
@@ -3196,10 +3306,11 @@ fun SongPillsCarousel(
             .fillMaxWidth()
             .horizontalScroll(scrollState)
             .padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(ExpressiveGroupedCardSpacing)
     ) {
-        rows.forEach { rowSongs ->
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        rows.forEachIndexed { rowIndex, rowSongs ->
+            val pillShape = expressiveGroupedCardShape(rowIndex, rows.size)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 rowSongs.forEach { song ->
                     val isCurrent = currentSongId == song.id
                     Surface(
@@ -3210,11 +3321,11 @@ fun SongPillsCarousel(
                                 queueName = sectionTitle
                             )
                         },
-                        shape = RoundedCornerShape(28.dp),
+                        shape = pillShape,
                         color = if (isCurrent) colorScheme.primaryContainer else colorScheme.surfaceContainerHigh,
                         modifier = Modifier
-                            .width(228.dp)
-                            .height(56.dp)
+                            .width(256.dp)
+                            .height(64.dp)
                     ) {
                         Row(
                             modifier = Modifier
@@ -3228,8 +3339,8 @@ fun SongPillsCarousel(
                                 model = song.albumArtUriString,
                                 contentDescription = null,
                                 contentScale = ContentScale.Crop,
-                                shape = CircleShape,
-                                modifier = Modifier.size(40.dp)
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.size(48.dp)
                             )
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
@@ -3411,7 +3522,7 @@ fun MixedStationCarousel(
 
     LazyRow(
         contentPadding = PaddingValues(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(16.dp)
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         itemsIndexed(
             items = items,
@@ -3443,6 +3554,9 @@ fun MixedStationCarousel(
                 is SongItem -> item.artists.firstOrNull()?.name ?: "Song"
                 else -> ""
             }
+            val (cardBg, cardFg) = remember(item.id, title, colorScheme) {
+                exploreExpressiveTintPair("${item.id}_$title", colorScheme)
+            }
 
             Card(
                 onClick = {
@@ -3454,20 +3568,22 @@ fun MixedStationCarousel(
                     }
                 },
                 shape = RoundedCornerShape(24.dp),
-                colors = CardDefaults.cardColors(containerColor = colorScheme.surfaceContainerHigh),
+                colors = CardDefaults.cardColors(containerColor = cardBg),
                 modifier = Modifier
                     .width(190.dp)
                     .wrapContentHeight()
             ) {
-                Column(modifier = Modifier.padding(10.dp)) {
-                    Box(modifier = Modifier.size(170.dp)) {
+                Column {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(182.dp)
+                    ) {
                         SmartImage(
                             crossfadeDurationMillis = 0,
                             model = hqThumb,
                             contentDescription = title,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .clip(RoundedCornerShape(16.dp)),
+                            modifier = Modifier.fillMaxSize(),
                             contentScale = ContentScale.Crop
                         )
                         val isPlayingThis = when (item) {
@@ -3493,8 +3609,8 @@ fun MixedStationCarousel(
                             shadowElevation = 2.dp,
                             modifier = Modifier
                                 .align(Alignment.BottomEnd)
-                                .padding(8.dp)
-                                .size(36.dp)
+                                .padding(10.dp)
+                                .size(38.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 if (isPlayingThis) {
@@ -3515,23 +3631,29 @@ fun MixedStationCarousel(
                             }
                         }
                     }
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = title,
-                        fontFamily = GoogleSansRounded,
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        color = colorScheme.onSurface
-                    )
-                    Text(
-                        text = subtitle,
-                        fontFamily = GoogleSansRounded,
-                        style = MaterialTheme.typography.bodySmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        color = colorScheme.onSurfaceVariant
-                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                    ) {
+                        Text(
+                            text = title,
+                            fontFamily = GoogleSansRounded,
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            color = cardFg
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = subtitle,
+                            fontFamily = GoogleSansRounded,
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            color = cardFg.copy(alpha = 0.78f)
+                        )
+                    }
                 }
             }
         }
@@ -3551,7 +3673,7 @@ fun YTItemCarousel(
 
     LazyRow(
         contentPadding = PaddingValues(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(16.dp)
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         itemsIndexed(
             items = items,
@@ -3598,40 +3720,50 @@ fun SongCardItem(
     song: Song,
     onClick: () -> Unit
 ) {
-    Column(
-        modifier = Modifier
-            .width(148.dp)
-            .clip(AbsoluteSmoothCornerShape(20.dp, 60))
-            .clickable(onClick = onClick)
+    val colorScheme = MaterialTheme.colorScheme
+    val (cardBg, cardFg) = remember(song.id, colorScheme) {
+        exploreExpressiveTintPair(song.id, colorScheme)
+    }
+    Card(
+        onClick = onClick,
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = cardBg),
+        modifier = Modifier.width(174.dp)
     ) {
-        SmartImage(
-            crossfadeDurationMillis = 0,
-            model = song.albumArtUriString,
-            contentDescription = song.title,
-            modifier = Modifier
-                .size(148.dp)
-                .clip(AbsoluteSmoothCornerShape(22.dp, 60)),
-            contentScale = ContentScale.Crop
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        Text(
-            text = song.title,
-            fontFamily = GoogleSansRounded,
-            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.padding(horizontal = 4.dp)
-        )
-        Text(
-            text = song.artist,
-            fontFamily = GoogleSansRounded,
-            style = MaterialTheme.typography.bodySmall,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 4.dp)
-        )
+        Column {
+            SmartImage(
+                crossfadeDurationMillis = 0,
+                model = song.albumArtUriString,
+                contentDescription = song.title,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(166.dp),
+                contentScale = ContentScale.Crop
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
+            ) {
+                Text(
+                    text = song.title,
+                    fontFamily = GoogleSansRounded,
+                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    color = cardFg
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = song.artist,
+                    fontFamily = GoogleSansRounded,
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    color = cardFg.copy(alpha = 0.78f)
+                )
+            }
+        }
     }
 }
 
@@ -3680,39 +3812,49 @@ fun RecentMixCardItem(
         }
     }
 
-    Column(
-        modifier = Modifier
-            .width(148.dp)
-            .clip(AbsoluteSmoothCornerShape(22.dp, 60))
-            .clickable(onClick = onClick)
+    val colorScheme = MaterialTheme.colorScheme
+    val (cardBg, cardFg) = remember(playlist.id, colorScheme) {
+        exploreExpressiveTintPair(playlist.id, colorScheme)
+    }
+    Card(
+        onClick = onClick,
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = cardBg),
+        modifier = Modifier.width(174.dp)
     ) {
-        PlaylistCover(
-            playlist = playlist,
-            playlistSongs = playlistSongs ?: emptyList(),
-            modifier = Modifier
-                .size(148.dp)
-                .clip(AbsoluteSmoothCornerShape(22.dp, 60)),
-            size = 148.dp
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        Text(
-            text = playlist.name,
-            fontFamily = GoogleSansRounded,
-            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.padding(horizontal = 4.dp)
-        )
-        Text(
-            text = "Smart Mix",
-            fontFamily = GoogleSansRounded,
-            style = MaterialTheme.typography.bodySmall,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 4.dp)
-        )
+        Column {
+            PlaylistCover(
+                playlist = playlist,
+                playlistSongs = playlistSongs ?: emptyList(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(166.dp),
+                size = 174.dp
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
+            ) {
+                Text(
+                    text = playlist.name,
+                    fontFamily = GoogleSansRounded,
+                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    color = cardFg
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "Smart Mix",
+                    fontFamily = GoogleSansRounded,
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    color = cardFg.copy(alpha = 0.78f)
+                )
+            }
+        }
     }
 }
 
@@ -3828,42 +3970,52 @@ fun AlbumCarouselItem(
     album: AlbumItem,
     onClick: () -> Unit
 ) {
+    val colorScheme = MaterialTheme.colorScheme
     val hqThumb = remember(album.thumbnail) { upgradeThumbnailUrlToHighQuality(album.thumbnail) }
+    val (cardBg, cardFg) = remember(album.browseId, colorScheme) {
+        exploreExpressiveTintPair(album.browseId, colorScheme)
+    }
 
-    Column(
-        modifier = Modifier
-            .width(148.dp)
-            .clip(AbsoluteSmoothCornerShape(22.dp, 60))
-            .clickable(onClick = onClick)
+    Card(
+        onClick = onClick,
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = cardBg),
+        modifier = Modifier.width(174.dp)
     ) {
-        SmartImage(
-            crossfadeDurationMillis = 0,
-            model = hqThumb,
-            contentDescription = album.title,
-            modifier = Modifier
-                .size(148.dp)
-                .clip(AbsoluteSmoothCornerShape(22.dp, 60)),
-            contentScale = ContentScale.Crop
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        Text(
-            text = album.title,
-            fontFamily = GoogleSansRounded,
-            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.padding(horizontal = 4.dp)
-        )
-        Text(
-            text = album.artists?.joinToString { it.name } ?: "",
-            fontFamily = GoogleSansRounded,
-            style = MaterialTheme.typography.bodySmall,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 4.dp)
-        )
+        Column {
+            SmartImage(
+                crossfadeDurationMillis = 0,
+                model = hqThumb,
+                contentDescription = album.title,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(166.dp),
+                contentScale = ContentScale.Crop
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
+            ) {
+                Text(
+                    text = album.title,
+                    fontFamily = GoogleSansRounded,
+                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    color = cardFg
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = album.artists?.joinToString { it.name }.orEmpty().ifBlank { "Album" },
+                    fontFamily = GoogleSansRounded,
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    color = cardFg.copy(alpha = 0.78f)
+                )
+            }
+        }
     }
 }
 
@@ -3872,54 +4024,11 @@ fun ArtistCardItem(
     artist: ArtistItem,
     onClick: () -> Unit
 ) {
-    val hqThumb = remember(artist.thumbnail) { upgradeThumbnailUrlToHighQuality(artist.thumbnail) }
-    val scallopShape = remember { ExpressiveHarmonicShape(lobes1 = 8, amp1 = 0.065f) }
-
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier
-            .width(120.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick)
-    ) {
-        SmartImage(
-            crossfadeDurationMillis = 0,
-            model = hqThumb,
-            contentDescription = artist.title,
-            modifier = Modifier
-                .size(104.dp)
-                .clip(scallopShape),
-            contentScale = ContentScale.Crop
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        Text(
-            text = artist.title,
-            style = MaterialTheme.typography.bodyMedium.copy(
-                fontWeight = FontWeight.Bold,
-                fontFamily = GoogleSansRounded
-            ),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 4.dp),
-            textAlign = TextAlign.Center
-        )
-        Spacer(modifier = Modifier.height(2.dp))
-        Text(
-            text = "Artist",
-            fontFamily = GoogleSansRounded,
-            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.8f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 4.dp)
-        )
-    }
+    SimilarArtistCardItem(
+        artist = artist,
+        shapeIndex = abs(artist.id.hashCode()),
+        onClick = onClick
+    )
 }
 
 @Composable
@@ -3927,6 +4036,7 @@ fun PlaylistCardItem(
     playlist: PlaylistItem,
     onClick: () -> Unit
 ) {
+    val colorScheme = MaterialTheme.colorScheme
     val hqThumb = remember(playlist.thumbnail) {
         if (playlist.title.contains("Mix", ignoreCase = true) || playlist.title.contains("for you", ignoreCase = true) || playlist.id.startsWith("RD")) {
             playlist.thumbnail
@@ -3934,41 +4044,50 @@ fun PlaylistCardItem(
             upgradeThumbnailUrlToHighQuality(playlist.thumbnail)
         }
     }
+    val (cardBg, cardFg) = remember(playlist.id, colorScheme) {
+        exploreExpressiveTintPair(playlist.id, colorScheme)
+    }
 
-    Column(
-        modifier = Modifier
-            .width(148.dp)
-            .clip(AbsoluteSmoothCornerShape(20.dp, 60))
-            .clickable(onClick = onClick)
+    Card(
+        onClick = onClick,
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = cardBg),
+        modifier = Modifier.width(174.dp)
     ) {
-        SmartImage(
-            crossfadeDurationMillis = 0,
-            model = hqThumb,
-            contentDescription = playlist.title,
-            modifier = Modifier
-                .size(148.dp)
-                .clip(AbsoluteSmoothCornerShape(20.dp, 60)),
-            contentScale = ContentScale.Crop
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        Text(
-            text = playlist.title,
-            fontFamily = GoogleSansRounded,
-            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.padding(horizontal = 4.dp)
-        )
-        Text(
-            text = playlist.author?.name ?: "",
-            fontFamily = GoogleSansRounded,
-            style = MaterialTheme.typography.bodySmall,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 4.dp)
-        )
+        Column {
+            SmartImage(
+                crossfadeDurationMillis = 0,
+                model = hqThumb,
+                contentDescription = playlist.title,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(166.dp),
+                contentScale = ContentScale.Crop
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
+            ) {
+                Text(
+                    text = playlist.title,
+                    fontFamily = GoogleSansRounded,
+                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    color = cardFg
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = playlist.author?.name.orEmpty().ifBlank { "Playlist" },
+                    fontFamily = GoogleSansRounded,
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    color = cardFg.copy(alpha = 0.78f)
+                )
+            }
+        }
     }
 }
 
@@ -3979,14 +4098,15 @@ fun SimilarArtistsCarousel(
 ) {
     LazyRow(
         contentPadding = PaddingValues(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(16.dp)
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         itemsIndexed(
             items = artists,
             key = { idx, artist -> "sim_artist_${idx}_${artist.id}" }
-        ) { _, artist ->
+        ) { idx, artist ->
             SimilarArtistCardItem(
                 artist = artist,
+                shapeIndex = idx,
                 onClick = { navController.navigateSafely(Screen.ArtistDetail.createRoute(artist.id)) }
             )
         }
@@ -3996,32 +4116,34 @@ fun SimilarArtistsCarousel(
 @Composable
 fun SimilarArtistCardItem(
     artist: ArtistItem,
+    shapeIndex: Int = 0,
     onClick: () -> Unit
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val hqThumb = remember(artist.thumbnail) { upgradeThumbnailUrlToHighQuality(artist.thumbnail) }
-    val scallopShape = remember { ExpressiveHarmonicShape(lobes1 = 8, amp1 = 0.065f) }
+    val expressiveShape = expressiveArtistShape(shapeIndex)
+    val (cardBg, cardFg) = remember(artist.id, colorScheme) {
+        exploreExpressiveTintPair(artist.id, colorScheme)
+    }
 
     Card(
         onClick = onClick,
-        modifier = Modifier.width(144.dp),
-        shape = RoundedCornerShape(22.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = colorScheme.surfaceContainerLow.copy(alpha = 0.5f)
-        )
+        modifier = Modifier.width(160.dp),
+        shape = RoundedCornerShape(26.dp),
+        colors = CardDefaults.cardColors(containerColor = cardBg)
     ) {
         Column(
-            modifier = Modifier.padding(12.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Box(
                 modifier = Modifier
-                    .size(110.dp)
+                    .size(134.dp)
                     .background(
-                        color = colorScheme.primary.copy(alpha = 0.12f),
-                        shape = scallopShape
+                        color = cardFg.copy(alpha = 0.14f),
+                        shape = expressiveShape
                     )
-                    .padding(4.dp),
+                    .padding(3.dp),
                 contentAlignment = Alignment.Center
             ) {
                 SmartImage(
@@ -4030,29 +4152,29 @@ fun SimilarArtistCardItem(
                     contentDescription = artist.title,
                     modifier = Modifier
                         .fillMaxSize()
-                        .clip(scallopShape),
+                        .clip(expressiveShape),
                     contentScale = ContentScale.Crop
                 )
             }
             Spacer(modifier = Modifier.height(10.dp))
             Text(
                 text = artist.title,
-                style = MaterialTheme.typography.bodyMedium.copy(
+                style = MaterialTheme.typography.bodyLarge.copy(
                     fontWeight = FontWeight.Bold,
                     fontFamily = GoogleSansRounded
                 ),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                color = colorScheme.onSurface,
+                color = cardFg,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth()
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
-                text = "Similar Artist",
+                text = "Artist",
                 fontFamily = GoogleSansRounded,
                 style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                color = colorScheme.primary.copy(alpha = 0.8f),
+                color = cardFg.copy(alpha = 0.78f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center,

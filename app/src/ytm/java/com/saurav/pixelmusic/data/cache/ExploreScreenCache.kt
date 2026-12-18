@@ -58,6 +58,9 @@ object ExploreScreenCache {
     var newReleaseAlbums: List<AlbumItem> = emptyList()
 
     @Volatile
+    var suggestedArtists: List<ArtistItem> = emptyList()
+
+    @Volatile
     var chartsPage: ChartsPage? = null
 
     @Volatile
@@ -91,6 +94,7 @@ object ExploreScreenCache {
             homePageSections = homePageSections,
             homePageContinuation = homePageContinuation,
             newReleaseAlbums = newReleaseAlbums,
+            suggestedArtists = suggestedArtists,
             chartsPage = chartsPage,
             selectedMood = defaultMood,
             moodSections = cachedMood,
@@ -123,8 +127,10 @@ object ExploreScreenCache {
                             ?.filter { it.items.isNotEmpty() }
                             .orEmpty()
                         val safeAlbums = parsed.albums?.filterNotNull().orEmpty()
+                        val safeArtists = parsed.suggestedArtists?.filterNotNull().orEmpty()
                         if (safeSections.isNotEmpty()) homePageSections = safeSections
                         if (safeAlbums.isNotEmpty()) newReleaseAlbums = safeAlbums
+                        if (safeArtists.isNotEmpty()) suggestedArtists = safeArtists
                         if (parsed.charts != null) {
                             val safeCharts = parsed.charts.copy(
                                 sections = parsed.charts.sections.map { sec ->
@@ -181,6 +187,7 @@ object ExploreScreenCache {
         if (state.homePageSections.isNotEmpty()) homePageSections = state.homePageSections
         if (state.homePageContinuation != null) homePageContinuation = state.homePageContinuation
         if (state.newReleaseAlbums.isNotEmpty()) newReleaseAlbums = state.newReleaseAlbums
+        if (state.suggestedArtists.isNotEmpty()) suggestedArtists = state.suggestedArtists
         if (state.chartsPage != null) chartsPage = state.chartsPage
         if (state.moodsAndGenresSections.isNotEmpty()) moodsAndGenresSections = state.moodsAndGenresSections
         if (state.videoSpotlightItems.isNotEmpty()) videoSpotlightItems = state.videoSpotlightItems
@@ -194,6 +201,7 @@ object ExploreScreenCache {
                 val cache = ExploreCacheModel(
                     sections = state.homePageSections,
                     albums = state.newReleaseAlbums,
+                    suggestedArtists = state.suggestedArtists,
                     charts = state.chartsPage,
                     continuation = state.homePageContinuation,
                     timestamp = System.currentTimeMillis(),
@@ -228,6 +236,7 @@ object ExploreScreenCache {
             section.items.take(8).forEach { add(it.thumbnail) }
         }
         newReleaseAlbums.take(10).forEach { add(it.thumbnail) }
+        suggestedArtists.take(10).forEach { add(it.thumbnail) }
         chartsPage?.sections?.take(2)?.forEach { section ->
             section.items.take(8).forEach { add(it.thumbnail) }
         }
