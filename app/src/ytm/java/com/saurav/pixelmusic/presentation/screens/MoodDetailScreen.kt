@@ -347,7 +347,7 @@ fun MoodDetailScreen(
                                         subtitle = subtitleText,
                                         songs = emptyList(),
                                         artworkUriOverride = heroArtwork,
-                                        headerHeight = 310.dp,
+                                        headerHeight = 380.dp,
                                         parallaxOffset = parallaxOffset,
                                         collageAlpha = collageAlpha,
                                         trailingAction = {
@@ -551,7 +551,7 @@ fun MoodDetailScreen(
 
         ProgressiveStatusBarHeaderBackdrop(
             extraHeight = 64.dp,
-            alpha = com.saurav.pixelmusic.presentation.components.rememberHeroTopScrimAlpha(listState),
+            alpha = com.saurav.pixelmusic.presentation.components.rememberHeroTopScrimAlpha(listState, heroHeight = 380.dp),
             scrimColor = MaterialTheme.colorScheme.surface,
             modifier = Modifier.align(Alignment.TopCenter)
         )

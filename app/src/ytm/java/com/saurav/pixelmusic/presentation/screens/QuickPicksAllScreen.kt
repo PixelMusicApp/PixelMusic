@@ -185,6 +185,25 @@ fun QuickPicksAllScreen(
                             modifier = Modifier.size(20.dp)
                         )
                     }
+                },
+                actionsContent = if (songs.isNotEmpty()) {
+                    {
+                        QuickPicksActions(
+                            onPlay = {
+                                val first = songs.firstOrNull() ?: return@QuickPicksActions
+                                playerViewModel.playSongs(songs, first, "Quick Picks")
+                            },
+                            onShuffle = {
+                                playerViewModel.playSongsShuffled(
+                                    songsToPlay = songs,
+                                    queueName = "Quick Picks",
+                                    startAtZero = true
+                                )
+                            }
+                        )
+                    }
+                } else {
+                    null
                 }
             )
         }
@@ -258,17 +277,24 @@ fun QuickPicksAllScreen(
                                 (1f - (listState.firstVisibleItemScrollOffset / 520f)).coerceIn(0f, 1f)
                             }
                         }
-                        qpHeaderContent(330.dp, parallaxOffset, collageAlpha)
+                        qpHeaderContent(420.dp, parallaxOffset, collageAlpha)
                     }
                 }
 
-                // Master action pill (at top of right-side song list in landscape, below hero in portrait)
-                if (songs.isNotEmpty()) {
+                // Master action pills (at top of right-side song list in landscape)
+                if (isLandscape && songs.isNotEmpty()) {
                     item(key = "qp_actions") {
                         QuickPicksActions(
                             onPlay = {
                                 val first = songs.firstOrNull() ?: return@QuickPicksActions
                                 playerViewModel.playSongs(songs, first, "Quick Picks")
+                            },
+                            onShuffle = {
+                                playerViewModel.playSongsShuffled(
+                                    songsToPlay = songs,
+                                    queueName = "Quick Picks",
+                                    startAtZero = true
+                                )
                             },
                             modifier = Modifier.padding(horizontal = 16.dp)
                         )
@@ -378,7 +404,7 @@ fun QuickPicksAllScreen(
 
         ProgressiveStatusBarHeaderBackdrop(
             extraHeight = 64.dp,
-            alpha = com.saurav.pixelmusic.presentation.components.rememberHeroTopScrimAlpha(listState),
+            alpha = com.saurav.pixelmusic.presentation.components.rememberHeroTopScrimAlpha(listState, heroHeight = 420.dp),
             scrimColor = MaterialTheme.colorScheme.surface,
             glassState = quickPicksGlassState,
             modifier = Modifier.align(Alignment.TopCenter)
@@ -546,37 +572,28 @@ private fun QuickPicksAllHeader(songCount: Int, isLoading: Boolean, onRefresh: (
 @Composable
 private fun QuickPicksActions(
     onPlay: () -> Unit,
+    onShuffle: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val playShape = CircleShape
-
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(52.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Button(
-            onClick = onPlay,
-            modifier = Modifier
-                .fillMaxSize()
-                .expressiveTapColorWave(
-                    waveColor = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.28f),
-                    shape = playShape
-                ),
-            shape = playShape,
-            colors = ButtonDefaults.buttonColors(
-                containerColor = MaterialTheme.colorScheme.primary
-            ),
-            elevation = ButtonDefaults.buttonElevation()
-        ) {
+    com.saurav.pixelmusic.presentation.components.ExpressiveHeroActionButtons(
+        primaryLabel = "Play All",
+        primaryIcon = {
             Icon(
                 painter = painterResource(R.drawable.rounded_play_arrow_filled_24),
                 contentDescription = null,
-                modifier = Modifier.size(ButtonDefaults.IconSize)
+                modifier = Modifier.size(20.dp)
             )
-            Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-            Text("Play All")
-        }
-    }
+        },
+        onPrimaryClick = onPlay,
+        secondaryLabel = "Shuffle",
+        secondaryIcon = {
+            Icon(
+                painter = painterResource(R.drawable.rounded_shuffle_24),
+                contentDescription = null,
+                modifier = Modifier.size(20.dp)
+            )
+        },
+        onSecondaryClick = onShuffle,
+        modifier = modifier
+    )
 }

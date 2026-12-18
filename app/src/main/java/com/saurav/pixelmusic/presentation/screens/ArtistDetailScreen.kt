@@ -300,30 +300,48 @@ fun ArtistDetailScreen(
                                         subtitle = artistSubtitle,
                                         songs = songs,
                                         artworkUriOverride = uiState.effectiveImageUrl,
-                                        headerHeight = 330.dp,
+                                        headerHeight = 420.dp,
                                         parallaxOffset = parallaxOffset,
-                                        collageAlpha = collageAlpha
+                                        collageAlpha = collageAlpha,
+                                        actionsContent = {
+                                            ArtistDetailActionsRow(
+                                                canPlay = songs.isNotEmpty() || popularSongs.isNotEmpty() || isOnlineArtist,
+                                                isSubscribed = isSubscribed,
+                                                onShufflePlay = {
+                                                    val seedSongs = if (popularSongs.isNotEmpty()) popularSongs else songs
+                                                    playerViewModel.playArtistSongsShuffledWithRelated(
+                                                        artistName = artist.name,
+                                                        initialArtistSongs = seedSongs,
+                                                        songsMoreEndpoint = if (isOnlineArtist) uiState.songsMoreEndpoint else null,
+                                                        isOnline = isOnlineArtist
+                                                    )
+                                                },
+                                                onToggleSubscribe = { viewModel.toggleSubscription() }
+                                            )
+                                        }
                                     )
                                 }
                             }
 
-                            // Expressive Play / Shuffle & Subscribe action pills
-                            item(key = "artist_actions_row") {
-                                ArtistDetailActionsRow(
-                                    canPlay = songs.isNotEmpty() || popularSongs.isNotEmpty() || isOnlineArtist,
-                                    isSubscribed = isSubscribed,
-                                    onShufflePlay = {
-                                        val seedSongs = if (popularSongs.isNotEmpty()) popularSongs else songs
-                                        playerViewModel.playArtistSongsShuffledWithRelated(
-                                            artistName = artist.name,
-                                            initialArtistSongs = seedSongs,
-                                            songsMoreEndpoint = if (isOnlineArtist) uiState.songsMoreEndpoint else null,
-                                            isOnline = isOnlineArtist
-                                        )
-                                    },
-                                    onToggleSubscribe = { viewModel.toggleSubscription() },
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-                                )
+                            if (isLandscape) {
+                                // Expressive Play / Shuffle & Subscribe action pills (right-side list in landscape)
+                                item(key = "artist_actions_row") {
+                                    ArtistDetailActionsRow(
+                                        canPlay = songs.isNotEmpty() || popularSongs.isNotEmpty() || isOnlineArtist,
+                                        isSubscribed = isSubscribed,
+                                        onShufflePlay = {
+                                            val seedSongs = if (popularSongs.isNotEmpty()) popularSongs else songs
+                                            playerViewModel.playArtistSongsShuffledWithRelated(
+                                                artistName = artist.name,
+                                                initialArtistSongs = seedSongs,
+                                                songsMoreEndpoint = if (isOnlineArtist) uiState.songsMoreEndpoint else null,
+                                                isOnline = isOnlineArtist
+                                            )
+                                        },
+                                        onToggleSubscribe = { viewModel.toggleSubscription() },
+                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                                    )
+                                }
                             }
 
                             // Popular Songs (Online Artist)
@@ -569,7 +587,7 @@ fun ArtistDetailScreen(
                     // Progressive status bar scrim (appears smoothly once hero scrolls off top)
                     ProgressiveStatusBarHeaderBackdrop(
                         extraHeight = 64.dp,
-                        alpha = com.saurav.pixelmusic.presentation.components.rememberHeroTopScrimAlpha(lazyListState),
+                        alpha = com.saurav.pixelmusic.presentation.components.rememberHeroTopScrimAlpha(lazyListState, heroHeight = 420.dp),
                         scrimColor = MaterialTheme.colorScheme.surface,
                         modifier = Modifier.align(Alignment.TopCenter)
                     )
@@ -747,82 +765,38 @@ private fun ArtistDetailActionsRow(
     onToggleSubscribe: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Row(
-        modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Button(
-            onClick = onShufflePlay,
-            enabled = canPlay,
-            shape = CircleShape,
-            colors = ButtonDefaults.buttonColors(
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary
-            ),
-            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
-            modifier = Modifier
-                .weight(1f)
-                .height(52.dp)
-                .expressiveTapColorWave(
-                    waveColor = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.28f),
-                    shape = CircleShape
-                )
-        ) {
+    com.saurav.pixelmusic.presentation.components.ExpressiveHeroActionButtons(
+        primaryLabel = stringResource(R.string.shortcut_shuffle_short),
+        primaryIcon = {
             Icon(
                 painter = painterResource(R.drawable.rounded_shuffle_24),
                 contentDescription = null,
                 modifier = Modifier.size(20.dp)
             )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = stringResource(R.string.shortcut_shuffle_short),
-                fontFamily = GoogleSansRounded,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1
-            )
-        }
-
-        FilledTonalButton(
-            onClick = onToggleSubscribe,
-            shape = CircleShape,
-            colors = ButtonDefaults.filledTonalButtonColors(
-                containerColor = if (isSubscribed) {
-                    MaterialTheme.colorScheme.secondaryContainer
-                } else {
-                    MaterialTheme.colorScheme.surfaceContainerHigh
-                },
-                contentColor = if (isSubscribed) {
-                    MaterialTheme.colorScheme.onSecondaryContainer
-                } else {
-                    MaterialTheme.colorScheme.onSurface
-                }
-            ),
-            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
-            modifier = Modifier
-                .weight(1f)
-                .height(52.dp)
-                .expressiveTapColorWave(
-                    waveColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f),
-                    shape = CircleShape
-                )
-        ) {
+        },
+        onPrimaryClick = onShufflePlay,
+        primaryEnabled = canPlay,
+        secondaryLabel = if (isSubscribed) "Subscribed" else "Subscribe",
+        secondaryIcon = {
             Icon(
                 imageVector = if (isSubscribed) Icons.Rounded.Check else Icons.Rounded.Add,
                 contentDescription = null,
                 modifier = Modifier.size(20.dp)
             )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = if (isSubscribed) "Subscribed" else "Subscribe",
-                fontFamily = GoogleSansRounded,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1
-            )
-        }
-    }
+        },
+        onSecondaryClick = onToggleSubscribe,
+        secondaryContainerColor = if (isSubscribed) {
+            MaterialTheme.colorScheme.secondaryContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerHigh
+        },
+        secondaryContentColor = if (isSubscribed) {
+            MaterialTheme.colorScheme.onSecondaryContainer
+        } else {
+            MaterialTheme.colorScheme.onSurface
+        },
+        modifier = modifier
+    )
 }
 
 @Composable

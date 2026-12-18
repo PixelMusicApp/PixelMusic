@@ -297,6 +297,44 @@ fun DailyMixScreen(
             } else {
                 ""
             }
+            val dmActionsRow: @Composable (Modifier) -> Unit = { actionsModifier ->
+                com.saurav.pixelmusic.presentation.components.ExpressiveHeroActionButtons(
+                    primaryLabel = playItLabel,
+                    primaryIcon = {
+                        Icon(
+                            painter = painterResource(R.drawable.rounded_play_arrow_filled_24),
+                            contentDescription = stringResource(R.string.cd_play),
+                            modifier = Modifier.size(20.dp)
+                        )
+                    },
+                    onPrimaryClick = {
+                        if (dailyMixSongs.isNotEmpty()) {
+                            playerViewModel.playSongs(dailyMixSongs, dailyMixSongs.first(), dailyMixTitle)
+                            if (isShuffleEnabled) playerViewModel.toggleShuffle()
+                        }
+                    },
+                    primaryEnabled = dailyMixSongs.isNotEmpty(),
+                    secondaryLabel = shuffleLabel,
+                    secondaryIcon = {
+                        Icon(
+                            painter = painterResource(R.drawable.rounded_shuffle_24),
+                            contentDescription = shuffleLabel,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    },
+                    onSecondaryClick = {
+                        if (dailyMixSongs.isNotEmpty()) {
+                            playerViewModel.playSongsShuffled(
+                                songsToPlay = dailyMixSongs,
+                                queueName = dailyMixTitle,
+                                startAtZero = true
+                            )
+                        }
+                    },
+                    secondaryEnabled = dailyMixSongs.isNotEmpty(),
+                    modifier = actionsModifier
+                )
+            }
             val dmHeaderContent: @Composable (Dp, Float, Float) -> Unit = { headerH, pOffset, cAlpha ->
                 ExpressiveHeroCollageHeader(
                     title = dailyMixTitle,
@@ -330,87 +368,9 @@ fun DailyMixScreen(
                                 modifier = Modifier.size(24.dp)
                             )
                         }
-                    }
+                    },
+                    actionsContent = { dmActionsRow(Modifier) }
                 )
-            }
-            val dmActionsRow: @Composable () -> Unit = {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(76.dp)
-                        .padding(horizontal = 20.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    val playShape = RoundedCornerShape(
-                        topStart = 60.dp,
-                        topEnd = 14.dp,
-                        bottomStart = 60.dp,
-                        bottomEnd = 14.dp
-                    )
-                    val shuffleShape = RoundedCornerShape(
-                        topStart = 14.dp,
-                        topEnd = 60.dp,
-                        bottomStart = 14.dp,
-                        bottomEnd = 60.dp
-                    )
-                    Button(
-                        onClick = {
-                            if (dailyMixSongs.isNotEmpty()) {
-                                playerViewModel.playSongs(dailyMixSongs, dailyMixSongs.first(), dailyMixTitle)
-                                if (isShuffleEnabled) playerViewModel.toggleShuffle()
-                            }
-                        },
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(76.dp)
-                            .expressiveTapColorWave(
-                                waveColor = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.28f),
-                                shape = playShape,
-                                enabled = dailyMixSongs.isNotEmpty()
-                            ),
-                        enabled = dailyMixSongs.isNotEmpty(),
-                        shape = playShape,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.primary
-                        ),
-                        elevation = ButtonDefaults.buttonElevation()
-                    ) {
-                        Icon(painterResource(R.drawable.rounded_play_arrow_filled_24), contentDescription = stringResource(R.string.cd_play), modifier = Modifier.size(
-                            ButtonDefaults.IconSize))
-                        Spacer(Modifier.size(ButtonDefaults.IconSpacing))
-                        Text(playItLabel)
-                    }
-                    FilledTonalButton(
-                        onClick = {
-                            if (dailyMixSongs.isNotEmpty()) {
-                                playerViewModel.playSongsShuffled(
-                                    songsToPlay = dailyMixSongs,
-                                    queueName = dailyMixTitle,
-                                    startAtZero = true
-                                )
-                            }
-                        },
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(76.dp)
-                            .expressiveTapColorWave(
-                                waveColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.26f),
-                                shape = shuffleShape,
-                                enabled = dailyMixSongs.isNotEmpty()
-                            ),
-                        enabled = dailyMixSongs.isNotEmpty(),
-                        shape = shuffleShape,
-                        colors = ButtonDefaults.filledTonalButtonColors(
-                            containerColor = MaterialTheme.colorScheme.secondaryContainer
-                        ),
-                        elevation = ButtonDefaults.filledTonalButtonElevation()
-                    ) {
-                        Icon(painterResource(R.drawable.rounded_shuffle_24), contentDescription = shuffleLabel, modifier = Modifier.size(
-                            ButtonDefaults.IconSize))
-                        Spacer(Modifier.size(ButtonDefaults.IconSpacing))
-                        Text(shuffleLabel)
-                    }
-                }
             }
 
             PullToRefreshBox(
@@ -490,7 +450,7 @@ fun DailyMixScreen(
                 ) {
                     if (isLandscape) {
                         item(key = "daily_mix_actions_landscape") {
-                            dmActionsRow()
+                            dmActionsRow(Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
                         }
                     } else {
                         item(key = "daily_mix_header") {
@@ -504,11 +464,7 @@ fun DailyMixScreen(
                                     (1f - (lazyListState.firstVisibleItemScrollOffset / 520f)).coerceIn(0f, 1f)
                                 }
                             }
-                            dmHeaderContent(330.dp, parallaxOffset, collageAlpha)
-                        }
-
-                        item(key = "play_shuffle_buttons") {
-                            dmActionsRow()
+                            dmHeaderContent(420.dp, parallaxOffset, collageAlpha)
                         }
                     }
 
@@ -589,7 +545,7 @@ fun DailyMixScreen(
 
         ProgressiveStatusBarHeaderBackdrop(
             extraHeight = 60.dp,
-            alpha = com.saurav.pixelmusic.presentation.components.rememberHeroTopScrimAlpha(lazyListState),
+            alpha = com.saurav.pixelmusic.presentation.components.rememberHeroTopScrimAlpha(lazyListState, heroHeight = 420.dp),
             scrimColor = MaterialTheme.colorScheme.surfaceContainerLowest,
             glassState = dailyMixGlassState,
             modifier = Modifier.align(Alignment.TopCenter)

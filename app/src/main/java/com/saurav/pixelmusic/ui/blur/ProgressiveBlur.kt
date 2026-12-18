@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -787,9 +788,9 @@ fun ProgressiveHeaderBackdrop(
             .graphicsLayer { this.alpha = clamped }
             .drawWithCache {
                 val gradient = Brush.verticalGradient(
-                    0f to scrimColor.copy(alpha = 0.96f * scrimFactor),
-                    0.40f to scrimColor.copy(alpha = 0.78f * scrimFactor),
-                    0.75f to scrimColor.copy(alpha = 0.34f * scrimFactor),
+                    0f to scrimColor.copy(alpha = 0.92f * scrimFactor),
+                    0.38f to scrimColor.copy(alpha = 0.68f * scrimFactor),
+                    0.72f to scrimColor.copy(alpha = 0.24f * scrimFactor),
                     1f to Color.Transparent,
                 )
                 onDrawBehind { drawRect(brush = gradient) }
@@ -814,6 +815,7 @@ fun ProgressiveStatusBarHeaderBackdrop(
         maxBlurRadius = maxBlurRadius,
         modifier = modifier
             .fillMaxWidth()
-            .height(statusBarHeight + extraHeight),
+            .height(statusBarHeight + extraHeight)
+            .clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp)),
     )
 }
