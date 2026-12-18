@@ -21,7 +21,8 @@ data class TelegramCachedMatch(
     val title: String,
     val performer: String,
     val durationSec: Int,
-    val cachedAtMs: Long
+    val cachedAtMs: Long,
+    val remoteId: String = ""
 )
 
 data class TelegramIndexedTrack(
@@ -35,7 +36,8 @@ data class TelegramIndexedTrack(
     val caption: String,
     val mimeType: String,
     val formatLabel: String,
-    val durationSec: Int
+    val durationSec: Int,
+    val remoteId: String = ""
 )
 
 @Singleton
@@ -152,7 +154,8 @@ class TelegramPreferencesStore @Inject constructor(
                             caption = o.optString("cap", ""),
                             mimeType = o.optString("mt", "audio/flac"),
                             formatLabel = o.optString("fl", "FLAC"),
-                            durationSec = o.optInt("d", 0)
+                            durationSec = o.optInt("d", 0),
+                            remoteId = o.optString("rid", "")
                         )
                     )
                 }
@@ -181,6 +184,7 @@ class TelegramPreferencesStore @Inject constructor(
                     put("mt", t.mimeType)
                     put("fl", t.formatLabel)
                     put("d", t.durationSec)
+                    if (t.remoteId.isNotBlank()) put("rid", t.remoteId)
                 }
             )
         }
@@ -220,7 +224,8 @@ class TelegramPreferencesStore @Inject constructor(
                 title = obj.optString("title", ""),
                 performer = obj.optString("performer", ""),
                 durationSec = obj.optInt("durationSec", 0),
-                cachedAtMs = obj.optLong("cachedAtMs", 0L)
+                cachedAtMs = obj.optLong("cachedAtMs", 0L),
+                remoteId = obj.optString("remoteId", "")
             )
         }.getOrNull()
     }
@@ -237,6 +242,7 @@ class TelegramPreferencesStore @Inject constructor(
             put("performer", match.performer)
             put("durationSec", match.durationSec)
             put("cachedAtMs", match.cachedAtMs)
+            if (match.remoteId.isNotBlank()) put("remoteId", match.remoteId)
         }
         cachePrefs.edit()
             .putString("m_$youtubeId", obj.toString())

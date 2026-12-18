@@ -126,6 +126,30 @@ class TelegramClientManager @Inject constructor(
 
     fun currentSavedMessagesChatId(): Long = currentUserId
 
+    /**
+     * Ensures TDLib has loaded [chatId] into the current session before calling chat-scoped APIs
+     * like [TdApi.GetMessage]. For supergroups/channels (`-100<id>`), falls back to
+     * [TdApi.CreateSupergroupChat] when [TdApi.GetChat] reports Chat not found.
+     */
+    suspend fun ensureChatLoaded(chatId: Long): Boolean {
+        if (!isReady() || chatId == 0L) return false
+        val existing = runCatching {
+            send(TdApi.GetChat(chatId), timeoutMs = 4_000L) as? TdApi.Chat
+        }.getOrNull()
+        if (existing != null) return true
+
+        if (chatId < -1_000_000_000_000L) {
+            val supergroupId = -chatId - 1_000_000_000_000L
+            if (supergroupId > 0L) {
+                val created = runCatching {
+                    send(TdApi.CreateSupergroupChat(supergroupId, false), timeoutMs = 5_000L) as? TdApi.Chat
+                }.getOrNull()
+                if (created != null) return true
+            }
+        }
+        return false
+    }
+
     fun isFloodLimited(): Boolean = System.currentTimeMillis() < floodWaitUntilMs
 
     fun floodWaitRemainingSec(): Long =

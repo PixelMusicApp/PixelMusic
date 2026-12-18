@@ -171,23 +171,43 @@ class TelegramMusicResolver @Inject constructor(
         if (!clientManager.isReady()) return@withContext null
         if (title.isBlank()) return@withContext null
 
-        // 1. Check persistent match cache first.
+        // 1. Check persistent match cache first, verifying the TDLib file is actually reachable.
         val cached = prefsStore.getCachedMatch(youtubeId)
         if (cached != null) {
-            val refreshed = refreshMessageFile(cached.chatId, cached.messageId)
-            val effectiveFileId = refreshed?.first ?: cached.fileId
-            val effectiveSize = refreshed?.second?.takeIf { it > 0L } ?: cached.fileSize
-            if (effectiveFileId > 0) {
+            val verified = verifyOrResolveFile(
+                chatId = cached.chatId,
+                messageId = cached.messageId,
+                fileId = cached.fileId,
+                remoteId = cached.remoteId
+            )
+            if (verified != null && verified.fileId > 0) {
+                val effectiveSize = verified.fileSize.takeIf { it > 0L } ?: cached.fileSize
+                val effectiveRemoteId = verified.remoteId.ifBlank { cached.remoteId }
+                if (verified.fileId != cached.fileId || effectiveRemoteId != cached.remoteId) {
+                    prefsStore.putCachedMatch(
+                        youtubeId,
+                        cached.copy(
+                            fileId = verified.fileId,
+                            fileSize = effectiveSize,
+                            remoteId = effectiveRemoteId
+                        )
+                    )
+                }
                 return@withContext buildResolvedStream(
                     youtubeId = youtubeId,
                     chatId = cached.chatId,
                     messageId = cached.messageId,
-                    fileId = effectiveFileId,
+                    fileId = verified.fileId,
                     fileSize = effectiveSize,
                     mimeType = cached.mimeType,
-                    formatLabel = cached.formatLabel
+                    formatLabel = cached.formatLabel,
+                    remoteId = effectiveRemoteId
                 )
             } else {
+                Timber.tag(TAG).w(
+                    "Invalidating unreachable cached Telegram match for %s (chatId=%d msgId=%d fileId=%d)",
+                    youtubeId, cached.chatId, cached.messageId, cached.fileId
+                )
                 prefsStore.invalidateMatch(youtubeId)
             }
         }
@@ -210,17 +230,37 @@ class TelegramMusicResolver @Inject constructor(
                     caption = track.caption,
                     targetTitle = title,
                     targetArtist = artist,
-                    targetDurationSec = durationSec
+                    targetDurationSec = durationSec,
+                    remoteId = track.remoteId
                 ) ?: continue
                 if (localBest == null || scored.score > localBest.score) {
                     localBest = scored
                 }
             }
             if (localBest != null && localBest.score >= 45) {
-                val refreshed = refreshMessageFile(localBest.chatId, localBest.messageId)
-                val finalFileId = refreshed?.first ?: localBest.fileId
-                val finalSize = refreshed?.second?.takeIf { it > 0L } ?: localBest.fileSize
-                return@withContext cacheAndBuild(youtubeId, localBest.copy(fileId = finalFileId, fileSize = finalSize))
+                val verified = verifyOrResolveFile(
+                    chatId = localBest.chatId,
+                    messageId = localBest.messageId,
+                    fileId = localBest.fileId,
+                    remoteId = localBest.remoteId
+                )
+                if (verified != null && verified.fileId > 0) {
+                    val finalSize = verified.fileSize.takeIf { it > 0L } ?: localBest.fileSize
+                    val finalRemoteId = verified.remoteId.ifBlank { localBest.remoteId }
+                    return@withContext cacheAndBuild(
+                        youtubeId,
+                        localBest.copy(
+                            fileId = verified.fileId,
+                            fileSize = finalSize,
+                            remoteId = finalRemoteId
+                        )
+                    )
+                } else {
+                    Timber.tag(TAG).w(
+                        "Skipping unreachable indexed Telegram track for %s (chatId=%d msgId=%d fileId=%d)",
+                        youtubeId, localBest.chatId, localBest.messageId, localBest.fileId
+                    )
+                }
             }
         }
 
@@ -309,7 +349,8 @@ class TelegramMusicResolver @Inject constructor(
                 title = winner.trackTitle,
                 performer = winner.performer,
                 durationSec = winner.durationSec,
-                cachedAtMs = System.currentTimeMillis()
+                cachedAtMs = System.currentTimeMillis(),
+                remoteId = winner.remoteId
             )
         )
         Timber.tag(TAG).i(
@@ -323,7 +364,8 @@ class TelegramMusicResolver @Inject constructor(
             fileId = winner.fileId,
             fileSize = winner.fileSize,
             mimeType = winner.mimeType,
-            formatLabel = winner.formatLabel
+            formatLabel = winner.formatLabel,
+            remoteId = winner.remoteId
         )
     }
 
@@ -345,7 +387,8 @@ class TelegramMusicResolver @Inject constructor(
                     caption = content.caption?.text.orEmpty(),
                     mimeType = mimeType.ifBlank { mimeForFormat(formatLabel) },
                     formatLabel = formatLabel,
-                    durationSec = content.audio.duration
+                    durationSec = content.audio.duration,
+                    remoteId = file.remote?.id.orEmpty()
                 )
             }
             is TdApi.MessageDocument -> {
@@ -364,24 +407,77 @@ class TelegramMusicResolver @Inject constructor(
                     caption = content.caption?.text.orEmpty(),
                     mimeType = mimeType.ifBlank { mimeForFormat(formatLabel) },
                     formatLabel = formatLabel,
-                    durationSec = 0
+                    durationSec = 0,
+                    remoteId = file.remote?.id.orEmpty()
                 )
             }
             else -> null
         }
     }
 
-    private suspend fun refreshMessageFile(chatId: Long, messageId: Long): Pair<Int, Long>? {
-        val msg = runCatching {
+    private data class VerifiedTdFile(
+        val fileId: Int,
+        val fileSize: Long,
+        val remoteId: String
+    )
+
+    private suspend fun refreshMessageFile(chatId: Long, messageId: Long): VerifiedTdFile? {
+        if (chatId == 0L || messageId == 0L) return null
+        var msg = runCatching {
             clientManager.send(TdApi.GetMessage(chatId, messageId), timeoutMs = 2_500L) as? TdApi.Message
-        }.getOrNull() ?: return null
-        val file = when (val c = msg.content) {
+        }.getOrNull()
+        if (msg == null && clientManager.ensureChatLoaded(chatId)) {
+            msg = runCatching {
+                clientManager.send(TdApi.GetMessage(chatId, messageId), timeoutMs = 3_500L) as? TdApi.Message
+            }.getOrNull()
+        }
+        val file = when (val c = msg?.content) {
             is TdApi.MessageAudio -> c.audio.audio
             is TdApi.MessageDocument -> c.document.document
             else -> null
         } ?: return null
         val size = file.size.takeIf { it > 0L } ?: file.expectedSize
-        return file.id to size
+        return VerifiedTdFile(file.id, size, file.remote?.id.orEmpty())
+    }
+
+    private suspend fun verifyOrResolveFile(
+        chatId: Long,
+        messageId: Long,
+        fileId: Int,
+        remoteId: String
+    ): VerifiedTdFile? {
+        refreshMessageFile(chatId, messageId)?.let { return it }
+
+        if (fileId > 0) {
+            val tdFile = runCatching {
+                clientManager.send(TdApi.GetFile(fileId), timeoutMs = 2_500L) as? TdApi.File
+            }.getOrNull()
+            if (tdFile != null && tdFile.id > 0 && isTdFilePlayable(tdFile)) {
+                val size = tdFile.size.takeIf { it > 0L } ?: tdFile.expectedSize
+                return VerifiedTdFile(tdFile.id, size, tdFile.remote?.id.orEmpty())
+            }
+        }
+
+        if (remoteId.isNotBlank()) {
+            val remoteFile = runCatching {
+                clientManager.send(TdApi.GetRemoteFile(remoteId, null), timeoutMs = 3_000L) as? TdApi.File
+            }.getOrNull()
+            if (remoteFile != null && remoteFile.id > 0 && isTdFilePlayable(remoteFile)) {
+                val size = remoteFile.size.takeIf { it > 0L } ?: remoteFile.expectedSize
+                return VerifiedTdFile(remoteFile.id, size, remoteFile.remote?.id.orEmpty())
+            }
+        }
+
+        return null
+    }
+
+    private fun isTdFilePlayable(file: TdApi.File): Boolean {
+        val local = file.local
+        if (local != null) {
+            if (local.isDownloadingCompleted && local.path.isNotBlank()) return true
+            if (local.canBeDownloaded) return true
+        }
+        return !file.remote?.id.isNullOrBlank()
     }
 
     private suspend fun searchInChat(
@@ -425,7 +521,8 @@ class TelegramMusicResolver @Inject constructor(
         val trackTitle: String,
         val performer: String,
         val durationSec: Int,
-        val score: Int
+        val score: Int,
+        val remoteId: String = ""
     )
 
     private fun scoreMessage(
@@ -448,7 +545,8 @@ class TelegramMusicResolver @Inject constructor(
             caption = track.caption,
             targetTitle = targetTitle,
             targetArtist = targetArtist,
-            targetDurationSec = targetDurationSec
+            targetDurationSec = targetDurationSec,
+            remoteId = track.remoteId
         )
     }
 
@@ -465,7 +563,8 @@ class TelegramMusicResolver @Inject constructor(
         caption: String,
         targetTitle: String,
         targetArtist: String,
-        targetDurationSec: Int?
+        targetDurationSec: Int?,
+        remoteId: String = ""
     ): ScoredCandidate? {
         val formatLabel = detectAudioFormat(fileName, mimeType) ?: return null
         if (fileId <= 0) return null
@@ -526,7 +625,8 @@ class TelegramMusicResolver @Inject constructor(
             trackTitle = audioTitle.ifBlank { fileName },
             performer = performer,
             durationSec = durationSec,
-            score = score
+            score = score,
+            remoteId = remoteId
         )
     }
 
@@ -537,9 +637,10 @@ class TelegramMusicResolver @Inject constructor(
         fileId: Int,
         fileSize: Long,
         mimeType: String,
-        formatLabel: String
+        formatLabel: String,
+        remoteId: String = ""
     ): TelegramResolvedStream {
-        val uri = Uri.Builder()
+        val uriBuilder = Uri.Builder()
             .scheme("tg")
             .authority("stream")
             .appendQueryParameter("chatId", chatId.toString())
@@ -547,8 +648,10 @@ class TelegramMusicResolver @Inject constructor(
             .appendQueryParameter("fileId", fileId.toString())
             .appendQueryParameter("size", fileSize.toString())
             .appendQueryParameter("mime", mimeType)
-            .build()
-            .toString()
+        if (remoteId.isNotBlank()) {
+            uriBuilder.appendQueryParameter("remoteId", remoteId)
+        }
+        val uri = uriBuilder.build().toString()
 
         val qualityInfo = AddonStreamQualityInfo(
             format = formatLabel,

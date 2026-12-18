@@ -64,6 +64,7 @@ internal class LosslessUpgradeDirector(
             artist: String,
             durationMs: Long,
             album: String,
+            excludedSourceKeys: Set<String> = emptySet(),
         ): LosslessUpgradeCandidate?
         fun createStandby(
             mediaId: String,
@@ -74,6 +75,10 @@ internal class LosslessUpgradeDirector(
         fun promote(
             standby: ExoPlayer,
             outgoing: ExoPlayer,
+            youtubeId: String,
+            candidate: LosslessUpgradeCandidate,
+        )
+        fun onCandidateFailed(
             youtubeId: String,
             candidate: LosslessUpgradeCandidate,
         )
@@ -137,115 +142,137 @@ internal class LosslessUpgradeDirector(
         durationMs: Long,
         album: String,
     ) {
-        _upgradeState.value = LosslessUpgradeUiState(
-            mediaId = mediaId,
-            status = LosslessUpgradeStatus.SEARCHING,
-        )
-        val candidate = withContext(Dispatchers.IO) {
-            runCatching {
-                host.find(youtubeId, title, artist, durationMs, album)
-            }.getOrNull()
-        }
-        if (candidate == null) {
-            Log.i(TAG, "No lossless match for $youtubeId")
-            if (currentCoroutineContext().isActive) {
+        val failedSourceKeys = LinkedHashSet<String>()
+        var promoted = false
+        var attempt = 0
+
+        try {
+            while (currentCoroutineContext().isActive && attempt < MaxProviderAttempts) {
+                attempt++
+                _upgradeState.value = LosslessUpgradeUiState(
+                    mediaId = mediaId,
+                    status = LosslessUpgradeStatus.SEARCHING,
+                )
+                val candidate = withContext(Dispatchers.IO) {
+                    runCatching {
+                        host.find(youtubeId, title, artist, durationMs, album, failedSourceKeys.toSet())
+                    }.getOrNull()
+                }
+                if (candidate == null) {
+                    Log.i(TAG, "No lossless match for $youtubeId (tried=${failedSourceKeys.size})")
+                    break
+                }
+
+                val outgoing = host.currentPlayer
+                if (outgoing.currentMediaItem?.mediaId != mediaId) return
+
+                val candidateKey = candidate.sourceKey.ifBlank { candidate.sourceName }
+                var standby: ExoPlayer? = null
+                var tryNextProvider = false
+
+                try {
+                    _upgradeState.value = LosslessUpgradeUiState(
+                        mediaId = mediaId,
+                        status = LosslessUpgradeStatus.BUFFERING,
+                        sourceName = candidate.sourceName,
+                        formatLabel = candidate.formatLabel,
+                    )
+                    Log.i(TAG, "Preparing lossless standby for $youtubeId (${candidate.formatLabel} via ${candidate.sourceName})")
+                    val loadStartMs = SystemClock.elapsedRealtime()
+                    val loading = host.createStandby(
+                        mediaId = mediaId,
+                        youtubeId = youtubeId,
+                        candidate = candidate,
+                        positionMs = (outgoing.currentPosition + LoadLeadMs).coerceAtLeast(0L),
+                    )
+                    if (loading == null) {
+                        if (host.currentPlayer.currentMediaItem?.mediaId != mediaId) return
+                        tryNextProvider = true
+                        continue
+                    }
+                    standby = loading
+
+                    if (!awaitReady(loading, ReadyTimeoutMs)) {
+                        Log.i(TAG, "Standby lossless player timed out / errored for $youtubeId via ${candidate.sourceName} (state=${loading.playbackState}, err=${loading.playerError?.errorCodeName}); falling back")
+                        tryNextProvider = true
+                        continue
+                    }
+                    val bufferElapsedMs = SystemClock.elapsedRealtime() - loadStartMs
+                    if (!loading.currentTracks.isTypeSupported(C.TRACK_TYPE_AUDIO, true)) {
+                        Log.i(TAG, "Device cannot decode lossless standby track for $youtubeId via ${candidate.sourceName}; falling back")
+                        tryNextProvider = true
+                        continue
+                    }
+                    if (!durationMatches(outgoing.duration, loading.duration)) {
+                        Log.i(TAG, "Lossless duration mismatch for $youtubeId via ${candidate.sourceName} (main=${outgoing.duration}, lossless=${loading.duration}); falling back")
+                        tryNextProvider = true
+                        continue
+                    }
+
+                    val crossfade = if (bufferElapsedMs > SlowStreamThresholdMs) {
+                        Log.i(TAG, "Slow lossless stream (${bufferElapsedMs}ms); using fast direct switch for $youtubeId")
+                        seekForDirectSwitch(loading, outgoing, mediaId)
+                    } else {
+                        lineUp(loading, outgoing, mediaId)
+                    }
+                    if (crossfade == null) {
+                        Log.i(TAG, "Could not align lossless standby for $youtubeId via ${candidate.sourceName}")
+                        if (loading.playerError != null) {
+                            tryNextProvider = true
+                            continue
+                        }
+                        break
+                    }
+
+                    val drift = abs(loading.currentPosition - outgoing.currentPosition)
+                    if (host.currentPlayer !== outgoing || !host.canSwap() ||
+                        !outgoing.isPlaying || !loading.isPlaying ||
+                        outgoing.currentMediaItem?.mediaId != mediaId ||
+                        loading.currentMediaItem?.mediaId != mediaId ||
+                        drift > MaxPromoteDriftMs
+                    ) {
+                        Log.i(TAG, "Promote gate skipped for $youtubeId (drift=${drift}ms, mainPlaying=${outgoing.isPlaying}, copyPlaying=${loading.isPlaying})")
+                        break
+                    }
+
+                    isSwapping = true
+                    val targetVol = outgoing.volume.coerceIn(0.05f, 1f)
+                    host.promote(loading, outgoing, youtubeId, candidate)
+                    promoted = true
+                    _upgradeState.value = LosslessUpgradeUiState(
+                        mediaId = mediaId,
+                        status = LosslessUpgradeStatus.UPGRADED,
+                        sourceName = candidate.sourceName,
+                        formatLabel = candidate.formatLabel,
+                    )
+                    if (crossfade) {
+                        fade(loading, outgoing, targetVol)
+                    } else {
+                        loading.volume = targetVol
+                        outgoing.volume = 0f
+                    }
+                    Log.i(TAG, "Upgraded $youtubeId to ${candidate.formatLabel} (${candidate.sourceName}, drift=${drift}ms, crossfade=$crossfade)")
+                    host.finish(outgoing)
+                    return
+                } finally {
+                    isSwapping = false
+                    if (!promoted) {
+                        standby?.let(host::discard)
+                        if (tryNextProvider) {
+                            if (candidateKey.isNotBlank()) failedSourceKeys.add(candidateKey)
+                            host.onCandidateFailed(youtubeId, candidate)
+                        }
+                    }
+                }
+            }
+        } finally {
+            isSwapping = false
+            if (!promoted && currentCoroutineContext().isActive) {
                 missedAt[youtubeId] = System.currentTimeMillis()
                 _upgradeState.value = LosslessUpgradeUiState(
                     mediaId = mediaId,
                     status = LosslessUpgradeStatus.UNAVAILABLE,
                 )
-            }
-            return
-        }
-
-        val outgoing = host.currentPlayer
-        if (outgoing.currentMediaItem?.mediaId != mediaId) return
-
-        var standby: ExoPlayer? = null
-        var promoted = false
-        try {
-            _upgradeState.value = LosslessUpgradeUiState(
-                mediaId = mediaId,
-                status = LosslessUpgradeStatus.BUFFERING,
-                sourceName = candidate.sourceName,
-                formatLabel = candidate.formatLabel,
-            )
-            Log.i(TAG, "Preparing lossless standby for $youtubeId (${candidate.formatLabel} via ${candidate.sourceName})")
-            val loadStartMs = SystemClock.elapsedRealtime()
-            val loading = host.createStandby(
-                mediaId = mediaId,
-                youtubeId = youtubeId,
-                candidate = candidate,
-                positionMs = (outgoing.currentPosition + LoadLeadMs).coerceAtLeast(0L),
-            ) ?: return
-            standby = loading
-
-            if (!awaitReady(loading, ReadyTimeoutMs)) {
-                Log.i(TAG, "Standby lossless player timed out / errored for $youtubeId (state=${loading.playbackState}, err=${loading.playerError?.errorCodeName})")
-                return
-            }
-            val bufferElapsedMs = SystemClock.elapsedRealtime() - loadStartMs
-            if (!loading.currentTracks.isTypeSupported(C.TRACK_TYPE_AUDIO, true)) {
-                Log.i(TAG, "Device cannot decode lossless standby track for $youtubeId")
-                return
-            }
-            if (!durationMatches(outgoing.duration, loading.duration)) {
-                Log.i(TAG, "Lossless duration mismatch for $youtubeId (main=${outgoing.duration}, lossless=${loading.duration})")
-                return
-            }
-
-            val crossfade = if (bufferElapsedMs > SlowStreamThresholdMs) {
-                Log.i(TAG, "Slow lossless stream (${bufferElapsedMs}ms); using fast direct switch for $youtubeId")
-                seekForDirectSwitch(loading, outgoing, mediaId)
-            } else {
-                lineUp(loading, outgoing, mediaId)
-            }
-            if (crossfade == null) {
-                Log.i(TAG, "Could not align lossless standby for $youtubeId")
-                return
-            }
-
-            val drift = abs(loading.currentPosition - outgoing.currentPosition)
-            if (host.currentPlayer !== outgoing || !host.canSwap() ||
-                !outgoing.isPlaying || !loading.isPlaying ||
-                outgoing.currentMediaItem?.mediaId != mediaId ||
-                loading.currentMediaItem?.mediaId != mediaId ||
-                drift > MaxPromoteDriftMs
-            ) {
-                Log.i(TAG, "Promote gate skipped for $youtubeId (drift=${drift}ms, mainPlaying=${outgoing.isPlaying}, copyPlaying=${loading.isPlaying})")
-                return
-            }
-
-            isSwapping = true
-            val targetVol = outgoing.volume.coerceIn(0.05f, 1f)
-            host.promote(loading, outgoing, youtubeId, candidate)
-            promoted = true
-            _upgradeState.value = LosslessUpgradeUiState(
-                mediaId = mediaId,
-                status = LosslessUpgradeStatus.UPGRADED,
-                sourceName = candidate.sourceName,
-                formatLabel = candidate.formatLabel,
-            )
-            if (crossfade) {
-                fade(loading, outgoing, targetVol)
-            } else {
-                loading.volume = targetVol
-                outgoing.volume = 0f
-            }
-            Log.i(TAG, "Upgraded $youtubeId to ${candidate.formatLabel} (${candidate.sourceName}, drift=${drift}ms, crossfade=$crossfade)")
-        } finally {
-            isSwapping = false
-            if (promoted) {
-                host.finish(outgoing)
-            } else {
-                standby?.let(host::discard)
-                if (currentCoroutineContext().isActive) {
-                    missedAt[youtubeId] = System.currentTimeMillis()
-                    _upgradeState.value = LosslessUpgradeUiState(
-                        mediaId = mediaId,
-                        status = LosslessUpgradeStatus.UNAVAILABLE,
-                    )
-                }
             }
         }
     }
@@ -433,6 +460,7 @@ internal class LosslessUpgradeDirector(
         const val MaxStartCorrectionMs = 100L
         const val SettleMs = 1_200L
         const val DriftSamples = 25
+        const val MaxProviderAttempts = 8
         const val MaxTries = 3
         const val ClockToleranceMs = 35L
         const val LooseToleranceMs = 80L

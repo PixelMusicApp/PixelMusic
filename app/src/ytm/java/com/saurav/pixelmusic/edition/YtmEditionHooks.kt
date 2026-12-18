@@ -915,7 +915,8 @@ class YtmEditionHooks @Inject constructor(
         title: String,
         artist: String,
         durationMs: Long,
-        album: String
+        album: String,
+        excludedSourceKeys: Set<String>
     ): LosslessUpgradeCandidate? = withContext(Dispatchers.IO) {
         runCatching {
             val cleanId = youtubeId.removePrefix("youtube://").removePrefix("youtube_")
@@ -932,6 +933,7 @@ class YtmEditionHooks @Inject constructor(
             // priority order configured by the user in Saved Sources.
             val orderedSources = addonSourcesStore.getSources()
             for (source in orderedSources) {
+                if (source.storageKey in excludedSourceKeys) continue
                 if (source.storageKey == com.saurav.pixelmusic.data.addon.AddonSourcesStore.BUILTIN_TELEGRAM_STORAGE_KEY) {
                     if (!telegramReady) continue
                     val tgStream = runCatching {
@@ -957,9 +959,10 @@ class YtmEditionHooks @Inject constructor(
                         )
                         return@runCatching LosslessUpgradeCandidate(
                             uri = tgStream.playableUri,
-                            mimeType = null,
+                            mimeType = tgStream.mimeType.takeIf { it.isNotBlank() },
                             sourceName = "Telegram",
-                            formatLabel = tgStream.formatLabel.ifBlank { "FLAC" }
+                            formatLabel = tgStream.formatLabel.ifBlank { "FLAC" },
+                            sourceKey = com.saurav.pixelmusic.data.addon.AddonSourcesStore.BUILTIN_TELEGRAM_STORAGE_KEY
                         )
                     }
                 } else {
@@ -995,13 +998,29 @@ class YtmEditionHooks @Inject constructor(
                             uri = addonStream.playableUri,
                             mimeType = addonStream.mimeType,
                             sourceName = addonStream.sourceName,
-                            formatLabel = addonStream.format ?: "FLAC"
+                            formatLabel = addonStream.format ?: "FLAC",
+                            sourceKey = source.storageKey
                         )
                     }
                 }
             }
             null
         }.getOrNull()
+    }
+
+    override fun onLosslessUpgradeCandidateFailed(
+        youtubeId: String,
+        candidate: LosslessUpgradeCandidate
+    ) {
+        val cleanId = youtubeId.removePrefix("youtube://").removePrefix("youtube_")
+        pendingUpgradeUploads.remove(cleanId)
+        if (candidate.sourceKey == com.saurav.pixelmusic.data.addon.AddonSourcesStore.BUILTIN_TELEGRAM_STORAGE_KEY ||
+            telegramMusicResolver.isTelegramStreamUri(candidate.uri)
+        ) {
+            telegramPreferencesStore.invalidateMatch(cleanId)
+        } else {
+            pixelAddonClient.evictCachedStream(cleanId)
+        }
     }
 
     override fun onLosslessUpgradePromoted(

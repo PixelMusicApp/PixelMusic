@@ -611,6 +611,11 @@ class PixelAddonClient @Inject constructor(
 
     fun hasEnabledSources(): Boolean = sourcesStore.getEnabledAddonSources().isNotEmpty()
 
+    fun evictCachedStream(youtubeId: String) {
+        val cleanId = youtubeId.removePrefix("youtube://").removePrefix("youtube_")
+        streamCache.remove(cleanId)
+    }
+
     suspend fun resolveStreamFromSingleSource(
         source: AddonSource,
         youtubeId: String,
@@ -1760,6 +1765,37 @@ class PixelAddonClient @Inject constructor(
 
         if (directUrl != null && (directUrl.startsWith("http://", ignoreCase = true) || directUrl.startsWith("https://", ignoreCase = true))) {
             val effectiveMime = inferMimeType(rawFormat, btsMimeType ?: rawMime, directUrl)
+            val isManifestStream = effectiveMime == MimeTypes.APPLICATION_MPD ||
+                effectiveMime == MimeTypes.APPLICATION_M3U8 ||
+                directUrl.substringBefore('?').endsWith(".mpd", ignoreCase = true) ||
+                directUrl.substringBefore('?').endsWith(".m3u8", ignoreCase = true)
+
+            if (!isManifestStream) {
+                // Verify genuine lossless container headers (FLAC, ALAC, WAV, AIFF) so Lossless mode
+                // rejects silent lossy AAC/MP3 fallbacks and continues to the next lossless provider.
+                val losslessProbe = probeLosslessStream(directUrl, headers)
+                if (losslessProbe is LosslessProbeResult.Success) {
+                    return AddonStreamResult(
+                        playableUri = directUrl,
+                        mimeType = losslessProbe.info.mimeType,
+                        format = losslessProbe.info.format,
+                        bitDepth = bitDepth ?: losslessProbe.info.bitDepth,
+                        sampleRate = sampleRate ?: losslessProbe.info.sampleRate,
+                        bitrate = bitrate,
+                        headers = headers,
+                        sourceId = source.id,
+                        sourceName = source.name,
+                        isDashManifest = false
+                    )
+                }
+                Timber.tag(TAG).d(
+                    "Rejected non-lossless or unplayable stream from add-on %s (declared=%s)",
+                    source.name,
+                    rawFormat
+                )
+                return null
+            }
+
             if (!probePlayableAudioUrl(
                     directUrl,
                     headers,
