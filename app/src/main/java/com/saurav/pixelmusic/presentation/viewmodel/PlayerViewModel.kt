@@ -3804,10 +3804,10 @@ class PlayerViewModel @Inject constructor(
                     ?: current?.sampleRate,
                 channelCount = selectedAudioFormat?.channelCount?.takeIf { it > 0 } ?: current?.channelCount,
                 bitDepth = selectedAudioFormat?.pcmEncoding?.let(::extractBitDepthFromPcmEncoding) ?: current?.bitDepth,
-                addonFormat = addonQuality?.format ?: current?.addonFormat,
-                addonBitDepth = addonQuality?.bitDepth ?: current?.addonBitDepth,
-                addonSampleRate = addonQuality?.sampleRate ?: current?.addonSampleRate,
-                addonSourceName = addonQuality?.sourceName ?: current?.addonSourceName
+                addonFormat = addonQuality?.format,
+                addonBitDepth = addonQuality?.bitDepth,
+                addonSampleRate = addonQuality?.sampleRate,
+                addonSourceName = addonQuality?.sourceName
             )
 
             _playbackAudioMetadata.value = metadata

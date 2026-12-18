@@ -62,6 +62,14 @@ class TelegramMusicResolver @Inject constructor(
         return qualityByUri.get(key) ?: qualityByMediaId.get(key)
     }
 
+    fun evictCachedQuality(key: String?) {
+        if (key.isNullOrBlank()) return
+        val cleanId = key.removePrefix("youtube://").removePrefix("youtube_")
+        qualityByMediaId.remove(key)
+        qualityByMediaId.remove(cleanId)
+        qualityByUri.remove(key)
+    }
+
     fun clearRuntimeCaches() {
         qualityByUri.evictAll()
         qualityByMediaId.evictAll()
@@ -325,7 +333,7 @@ class TelegramMusicResolver @Inject constructor(
         }
 
         val winner = bestCandidate
-        if (winner == null || winner.score < 35) {
+        if (winner == null || winner.score < 65) {
             // Only cache a 12h miss when search actually finished (not on cold-start timeout)
             if (searchCompletedNormally) {
                 prefsStore.markMissed(youtubeId)
@@ -569,7 +577,14 @@ class TelegramMusicResolver @Inject constructor(
         val formatLabel = detectAudioFormat(fileName, mimeType) ?: return null
         if (fileId <= 0) return null
 
-        val haystack = "$audioTitle $performer $fileName $caption".lowercase(Locale.ROOT)
+        // Reject clear duration mismatches upfront so unrelated songs sharing a common word
+        // (e.g. "Mere Jeevan Saathi" vs "Mere Mehboob") are never selected as matches.
+        if (targetDurationSec != null && targetDurationSec > 0 && durationSec > 0) {
+            val diff = abs(durationSec - targetDurationSec)
+            if (diff > 8) return null
+        }
+
+        val haystackTokens = tokenize("$audioTitle $performer $fileName $caption").toSet()
         val (cleanedTargetTitle, _) = targetTitle.extractArtistsFromTitle(
             activeCharDelimiters,
             activeWordDelimiters
@@ -586,15 +601,20 @@ class TelegramMusicResolver @Inject constructor(
         }
 
         if (titleTokens.isEmpty()) return null
-        val matchedTitleTokens = titleTokens.count { haystack.contains(it) }
+        val matchedTitleTokens = titleTokens.count { haystackTokens.contains(it) }
         val titleRatio = matchedTitleTokens.toFloat() / titleTokens.size.toFloat()
-        if (titleRatio < 0.5f) return null
+        val minTitleRatio = if (titleTokens.size <= 1) 1.0f else 0.75f
+        if (titleRatio < minTitleRatio) return null
+
+        var artistRatio = 0f
+        if (artistTokens.isNotEmpty()) {
+            val matchedArtistTokens = artistTokens.count { haystackTokens.contains(it) }
+            artistRatio = matchedArtistTokens.toFloat() / artistTokens.size.toFloat()
+        }
+        if (artistTokens.isNotEmpty() && artistRatio <= 0f && titleRatio < 1.0f) return null
 
         var score = (titleRatio * 45f).toInt()
-
         if (artistTokens.isNotEmpty()) {
-            val matchedArtistTokens = artistTokens.count { haystack.contains(it) }
-            val artistRatio = matchedArtistTokens.toFloat() / artistTokens.size.toFloat()
             score += (artistRatio * 25f).toInt()
         }
 
@@ -607,9 +627,8 @@ class TelegramMusicResolver @Inject constructor(
         if (targetDurationSec != null && targetDurationSec > 0 && durationSec > 0) {
             val diff = abs(durationSec - targetDurationSec)
             when {
-                diff <= 5 -> score += 15
-                diff <= 10 -> score += 8
-                diff > 30 -> score -= 30
+                diff <= 3 -> score += 15
+                diff <= 8 -> score += 8
             }
         }
 
