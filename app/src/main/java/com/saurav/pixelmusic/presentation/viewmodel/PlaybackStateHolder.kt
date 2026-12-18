@@ -516,7 +516,9 @@ class PlaybackStateHolder @Inject constructor(
         //   - The last entry is the CURRENT song (added when it started playing).
         //   - The second-to-last is the PREVIOUS song we want to return to.
         //   - Pop the current song, then seek to the new last entry.
-        if (playHistoryStack.size >= 2) {
+        // Respect standard 3-second restart threshold before popping history:
+        // pressing Previous past 3s restarts the current song via TransitionController.
+        if (activePlayer.currentPosition <= 3_000L && playHistoryStack.size >= 2) {
             // Remove the current song from the history tail
             playHistoryStack.removeLast()
             val targetMediaId = playHistoryStack.lastOrNull()

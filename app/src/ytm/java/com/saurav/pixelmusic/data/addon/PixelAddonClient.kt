@@ -8,10 +8,14 @@ import androidx.media3.common.MimeTypes
 import com.saurav.pixelmusic.edition.AddonStreamQualityInfo
 import com.saurav.pixelmusic.edition.MuzoQuotaStatus
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.time.LocalDate
@@ -65,6 +69,7 @@ class PixelAddonClient @Inject constructor(
         private const val FAILED_COOLDOWN_MS = 10 * 60 * 1000L
         private const val PLAYBACK_RESOLUTION_BUDGET_MS = 12_000L
         private const val PER_SOURCE_TIMEOUT_MS = 5_500L
+        private const val HIGHER_PRIORITY_GRACE_MS = 1_200L
         private const val CIRCUIT_BREAKER_THRESHOLD = 3
         private const val CIRCUIT_BREAKER_COOLDOWN_MS = 5 * 60 * 1000L
         private const val MONOCHROME_PLAYBACK_SESSION_WAIT_MS = 3_500L
@@ -95,11 +100,37 @@ class PixelAddonClient @Inject constructor(
         }
 
         internal fun hasFlacSignature(bytes: ByteArray, length: Int): Boolean {
-            return length >= 4 &&
+            if (length >= 4 &&
                 bytes[0] == 'f'.code.toByte() &&
                 bytes[1] == 'L'.code.toByte() &&
                 bytes[2] == 'a'.code.toByte() &&
                 bytes[3] == 'C'.code.toByte()
+            ) {
+                return true
+            }
+            // Accept ISO BMFF / MP4-wrapped FLAC ("ftyp" container carrying "fLaC" or "dfLa" box),
+            // while still rejecting lossy "mp4a"/AAC streams mislabeled as FLAC.
+            if (length >= 16 &&
+                bytes[4] == 'f'.code.toByte() &&
+                bytes[5] == 't'.code.toByte() &&
+                bytes[6] == 'y'.code.toByte() &&
+                bytes[7] == 'p'.code.toByte()
+            ) {
+                var i = 8
+                while (i + 4 <= length) {
+                    val isFlacAtom = bytes[i] == 'f'.code.toByte() &&
+                        bytes[i + 1] == 'L'.code.toByte() &&
+                        bytes[i + 2] == 'a'.code.toByte() &&
+                        bytes[i + 3] == 'C'.code.toByte()
+                    val isDflaAtom = bytes[i] == 'd'.code.toByte() &&
+                        bytes[i + 1] == 'f'.code.toByte() &&
+                        bytes[i + 2] == 'L'.code.toByte() &&
+                        bytes[i + 3] == 'a'.code.toByte()
+                    if (isFlacAtom || isDflaAtom) return true
+                    i++
+                }
+            }
+            return false
         }
 
         private val TITLE_NOISE_REGEX = Regex(
@@ -589,39 +620,84 @@ class PixelAddonClient @Inject constructor(
             .joinToString(" ")
             .trim()
 
-        withTimeoutOrNull(PLAYBACK_RESOLUTION_BUDGET_MS) {
-            for (source in enabledSources) {
-                val result = runCatching {
-                    resolveFromSource(
-                        source = source,
-                        youtubeId = cleanId,
-                        searchQuery = searchQuery,
-                        cleanTitle = cleanTitle,
-                        cleanArtist = cleanArtist,
-                        targetDurationSec = durationSec,
-                        targetAlbum = album
-                    )
-                }.onFailure { err ->
-                    // Exception messages can contain the private addon URL or signed media URL.
-                    Timber.tag(TAG).w(
-                        "Add-on %s resolution failed (%s); continuing fallback",
-                        source.name,
-                        err.javaClass.simpleName
-                    )
-                }.getOrNull()
-
-                if (result != null) {
-                    Timber.tag(TAG).i(
-                        "Lossless resolved: source=%s format=%s host=%s",
-                        result.sourceName,
-                        result.format,
-                        safeHost(result.playableUri)
-                    )
-                    streamCache.put(cleanId, CachedStreamEntry(result, System.currentTimeMillis()))
-                    registerActiveMetadata(cleanId, result)
-                    return@withTimeoutOrNull result
+        // Priority-aware parallel provider race (matching Mochy's ProviderRace):
+        // Launch all enabled sources concurrently; if a lower-priority source succeeds first,
+        // wait at most HIGHER_PRIORITY_GRACE_MS for any higher-ranked source before accepting it
+        // and cancelling the rest.
+        val winner: AddonStreamResult? = coroutineScope {
+            val jobs: List<Pair<AddonSource, Deferred<AddonStreamResult?>>> = enabledSources.map { source ->
+                source to async(Dispatchers.IO) {
+                    runCatching {
+                        withTimeoutOrNull(PER_SOURCE_TIMEOUT_MS) {
+                            resolveFromSource(
+                                source = source,
+                                youtubeId = cleanId,
+                                searchQuery = searchQuery,
+                                cleanTitle = cleanTitle,
+                                cleanArtist = cleanArtist,
+                                targetDurationSec = durationSec,
+                                targetAlbum = album
+                            )
+                        }
+                    }.onFailure { err ->
+                        if (err is kotlinx.coroutines.CancellationException) throw err
+                        Timber.tag(TAG).w(
+                            "Add-on %s resolution failed (%s); continuing fallback",
+                            source.name,
+                            err.javaClass.simpleName
+                        )
+                    }.getOrNull()
                 }
             }
+
+            try {
+                val pending = jobs.toMutableList()
+                var best: AddonStreamResult? = null
+                val startedNs = System.nanoTime()
+                fun elapsedMs(): Long = (System.nanoTime() - startedNs) / 1_000_000L
+                var deadlineMs = PLAYBACK_RESOLUTION_BUDGET_MS
+
+                while (pending.isNotEmpty()) {
+                    val remaining = deadlineMs - elapsedMs()
+                    if (remaining <= 0L) break
+                    val completed = withTimeoutOrNull(remaining) {
+                        select<Pair<Int, AddonStreamResult?>> {
+                            pending.forEachIndexed { idx, (_, deferred) ->
+                                deferred.onAwait { idx to it }
+                            }
+                        }
+                    } ?: break
+
+                    val (idx, result) = completed
+                    pending.removeAt(idx)
+                    if (result != null) {
+                        best = result
+                        // Cancel and drop all lower-priority sources; give higher-priority sources a short grace window.
+                        if (idx < pending.size) {
+                            pending.subList(idx, pending.size).forEach { it.second.cancel() }
+                            pending.subList(idx, pending.size).clear()
+                        }
+                        if (pending.isEmpty()) break
+                        deadlineMs = minOf(deadlineMs, elapsedMs() + HIGHER_PRIORITY_GRACE_MS)
+                    }
+                }
+                best
+            } finally {
+                jobs.forEach { it.second.cancel() }
+            }
+        }
+
+        if (winner != null) {
+            Timber.tag(TAG).i(
+                "Lossless resolved: source=%s format=%s host=%s",
+                winner.sourceName,
+                winner.format,
+                safeHost(winner.playableUri)
+            )
+            streamCache.put(cleanId, CachedStreamEntry(winner, System.currentTimeMillis()))
+            registerActiveMetadata(cleanId, winner)
+            winner
+        } else {
             Timber.tag(TAG).w("Lossless resolution failed for title=%s across %d enabled source(s)", title, enabledSources.size)
             null
         }
@@ -1380,16 +1456,36 @@ class PixelAddonClient @Inject constructor(
             )
         }
 
-        // 4) ALAC inside MP4/M4A ("....ftyp" with explicit "alac" codec box; rejects lossy "mp4a"/AAC)
+        // 4) ALAC or FLAC inside MP4/M4A ("....ftyp" with explicit "alac", "fLaC", or "dfLa" box; rejects lossy "mp4a"/AAC)
         if (bytes[4] == 'f'.code.toByte() && bytes[5] == 't'.code.toByte() &&
             bytes[6] == 'y'.code.toByte() && bytes[7] == 'p'.code.toByte()
         ) {
             var foundAlac = false
+            var foundMp4Flac = false
             var bitDepth: Int? = null
             var sampleRate: Int? = null
             var i = 8
             while (i + 4 <= length) {
-                if (bytes[i] == 'a'.code.toByte() && bytes[i + 1] == 'l'.code.toByte() &&
+                if (bytes[i] == 'd'.code.toByte() && bytes[i + 1] == 'f'.code.toByte() &&
+                    bytes[i + 2] == 'L'.code.toByte() && bytes[i + 3] == 'a'.code.toByte()
+                ) {
+                    foundMp4Flac = true
+                    // dfLa fullbox: 4-byte version/flags + 4-byte METADATA_BLOCK_HEADER + 34-byte STREAMINFO
+                    val si = i + 12
+                    if (si + 18 <= length) {
+                        val packed = ByteBuffer.wrap(bytes, si + 10, 8).long
+                        val sr = ((packed ushr 44) and 0xFFFFF).toInt()
+                        val bd = (((packed ushr 36) and 0x1F).toInt()) + 1
+                        if (sr in 8_000..384_000 && bd in 4..32) {
+                            sampleRate = sr
+                            bitDepth = bd
+                        }
+                    }
+                } else if (bytes[i] == 'f'.code.toByte() && bytes[i + 1] == 'L'.code.toByte() &&
+                    bytes[i + 2] == 'a'.code.toByte() && bytes[i + 3] == 'C'.code.toByte()
+                ) {
+                    foundMp4Flac = true
+                } else if (bytes[i] == 'a'.code.toByte() && bytes[i + 1] == 'l'.code.toByte() &&
                     bytes[i + 2] == 'a'.code.toByte() && bytes[i + 3] == 'c'.code.toByte()
                 ) {
                     foundAlac = true
@@ -1408,6 +1504,14 @@ class PixelAddonClient @Inject constructor(
                     }
                 }
                 i++
+            }
+            if (foundMp4Flac) {
+                return LosslessStreamInfo(
+                    format = "FLAC",
+                    mimeType = MimeTypes.AUDIO_MP4,
+                    sampleRate = sampleRate,
+                    bitDepth = bitDepth
+                )
             }
             if (foundAlac) {
                 return LosslessStreamInfo(
@@ -1630,7 +1734,7 @@ class PixelAddonClient @Inject constructor(
         return runCatching {
             val reqBuilder = Request.Builder()
                 .url(url)
-                .header("Range", "bytes=0-127")
+                .header("Range", "bytes=0-8191")
                 .header("User-Agent", headers["User-Agent"] ?: PIXELMUSIC_USER_AGENT)
                 .get()
             headers.forEach { (k, v) -> reqBuilder.header(k, v) }
@@ -1645,7 +1749,7 @@ class PixelAddonClient @Inject constructor(
                     return@use false
                 }
 
-                val bytes = ByteArray(128)
+                val bytes = ByteArray(8192)
                 val stream = resp.body.byteStream()
                 var read = 0
                 while (read < bytes.size) {

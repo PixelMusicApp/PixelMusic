@@ -32,7 +32,17 @@ import androidx.media3.exoplayer.audio.AudioRendererEventListener
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
+import android.os.Handler
+import android.os.Looper
+import androidx.media3.common.MimeTypes
+import androidx.media3.datasource.TransferListener
+import androidx.media3.exoplayer.drm.DrmSessionManagerProvider
+import androidx.media3.exoplayer.source.CompositeMediaSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.MediaPeriod
+import androidx.media3.exoplayer.source.MediaSource
+import androidx.media3.exoplayer.upstream.Allocator
+import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.mp4.Mp4Extractor
 import androidx.datastore.preferences.core.edit
@@ -336,6 +346,12 @@ class DualPlayerEngine @Inject constructor(
     }
 
     fun isCrossmixModeActive(): Boolean = crossmixMode == CrossmixMode.CROSSMIX
+
+    fun cachedBeatMs(mediaId: String?): Double? {
+        if (mediaId.isNullOrBlank()) return null
+        val bpm = crossmixAnalyses.cachedReliableBpm(mediaId) ?: return null
+        return if (bpm > 0) 60_000.0 / bpm.toDouble() else null
+    }
 
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private var audioFocusRequest: AudioFocusRequest? = null
@@ -1377,8 +1393,11 @@ class DualPlayerEngine @Inject constructor(
             .setBackBuffer(backBufferMs, true)
             .build()
 
+        val baseMediaSourceFactory = DefaultMediaSourceFactory(resolvingFactory, extractorsFactory)
+        val dynamicMediaSourceFactory = DynamicResolvingMediaSourceFactory(baseMediaSourceFactory)
+
         return ExoPlayer.Builder(context, renderersFactory)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(resolvingFactory, extractorsFactory))
+            .setMediaSourceFactory(dynamicMediaSourceFactory)
             .setLoadControl(loadControl)
             .build().apply {
                 setAudioAttributes(audioAttributes, false)
@@ -1635,6 +1654,161 @@ class DualPlayerEngine @Inject constructor(
         }
 
         return ResolvingDataSource.Factory(upstreamDataSourceFactory, resolver)
+    }
+
+    /**
+     * Wraps [DefaultMediaSourceFactory] so `youtube://` items resolve their stream URI and MIME
+     * type (including DASH `.mpd` and HLS `.m3u8` manifests from lossless add-ons) BEFORE
+     * Media3 picks Progressive vs Dash vs Hls MediaSource.
+     */
+    private inner class DynamicResolvingMediaSourceFactory(
+        private val delegate: DefaultMediaSourceFactory
+    ) : MediaSource.Factory {
+        override fun setDrmSessionManagerProvider(drmSessionManagerProvider: DrmSessionManagerProvider): MediaSource.Factory {
+            delegate.setDrmSessionManagerProvider(drmSessionManagerProvider)
+            return this
+        }
+
+        override fun setLoadErrorHandlingPolicy(loadErrorHandlingPolicy: LoadErrorHandlingPolicy): MediaSource.Factory {
+            delegate.setLoadErrorHandlingPolicy(loadErrorHandlingPolicy)
+            return this
+        }
+
+        override fun getSupportedTypes(): IntArray = delegate.supportedTypes
+
+        override fun createMediaSource(mediaItem: MediaItem): MediaSource {
+            val uri = mediaItem.localConfiguration?.uri
+            val uriStr = uri?.toString().orEmpty()
+            val needsDynamicResolve = uri != null &&
+                (uri.scheme.equals("youtube", ignoreCase = true) || uriStr.startsWith("youtube://", ignoreCase = true))
+            if (!needsDynamicResolve) {
+                return delegate.createMediaSource(mediaItem)
+            }
+            return DynamicResolvingMediaSource(mediaItem, delegate)
+        }
+    }
+
+    private inner class DynamicResolvingMediaSource(
+        private val originalMediaItem: MediaItem,
+        private val delegateFactory: DefaultMediaSourceFactory
+    ) : CompositeMediaSource<Void>() {
+        private var innerMediaSource: MediaSource? = null
+        private var timeline: Timeline? = null
+        @Volatile private var fetchError: IOException? = null
+        private var fetchScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+        @Volatile private var playbackHandler: Handler? = null
+        @Volatile private var generation = 0
+
+        override fun prepareSourceInternal(mediaTransferListener: TransferListener?) {
+            super.prepareSourceInternal(mediaTransferListener)
+            playbackHandler = Handler(Looper.myLooper() ?: Looper.getMainLooper())
+            val gen = ++generation
+
+            fetchScope.cancel()
+            fetchScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+            fetchError = null
+
+            fetchScope.launch {
+                val resolvedItem = try {
+                    kotlinx.coroutines.withTimeoutOrNull(14_000L) {
+                        resolveMediaItemForDynamicSource(originalMediaItem)
+                    } ?: throw IOException("Stream resolution timed out for ${originalMediaItem.mediaId}")
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    reportFailure(gen, e)
+                    return@launch
+                }
+                if (gen != generation) return@launch
+                playbackHandler?.post {
+                    if (gen != generation) return@post
+                    try {
+                        val source = delegateFactory.createMediaSource(resolvedItem)
+                        innerMediaSource = source
+                        prepareChildSource(null, source)
+                    } catch (e: Exception) {
+                        Timber.tag("DualPlayerEngine").e(e, "Failed to prepare dynamic child source for %s", originalMediaItem.mediaId)
+                        if (innerMediaSource != null) runCatching { releaseChildSource(null) }
+                        innerMediaSource = null
+                        fetchError = e as? IOException ?: IOException(e)
+                    }
+                }
+            }
+        }
+
+        private fun reportFailure(gen: Int, error: Exception) {
+            playbackHandler?.post {
+                if (gen == generation) {
+                    fetchError = error as? IOException ?: IOException(error)
+                }
+            }
+        }
+
+        override fun getMediaItem(): MediaItem = originalMediaItem
+
+        override fun maybeThrowSourceInfoRefreshError() {
+            super.maybeThrowSourceInfoRefreshError()
+            fetchError?.let { throw it }
+        }
+
+        override fun createPeriod(
+            id: MediaSource.MediaPeriodId,
+            allocator: Allocator,
+            startPositionUs: Long
+        ): MediaPeriod {
+            val child = innerMediaSource
+                ?: throw IllegalStateException("createPeriod called before dynamic child source was prepared")
+            return child.createPeriod(id, allocator, startPositionUs)
+        }
+
+        override fun releasePeriod(mediaPeriod: MediaPeriod) {
+            innerMediaSource?.releasePeriod(mediaPeriod)
+        }
+
+        override fun onChildSourceInfoRefreshed(id: Void?, mediaSource: MediaSource, timeline: Timeline) {
+            this.timeline = timeline
+            refreshSourceInfo(timeline)
+        }
+
+        override fun releaseSourceInternal() {
+            super.releaseSourceInternal()
+            generation++
+            playbackHandler = null
+            fetchScope.cancel()
+            innerMediaSource = null
+            timeline = null
+        }
+    }
+
+    private suspend fun resolveMediaItemForDynamicSource(mediaItem: MediaItem): MediaItem {
+        val uri = mediaItem.localConfiguration?.uri ?: return mediaItem
+        val uriStr = uri.toString()
+        val title = mediaItem.mediaMetadata.title?.toString()
+        val artist = mediaItem.mediaMetadata.artist?.toString()
+        val resolvedUri = resolveCloudUri(uri, title, artist)
+        if (resolvedUri == uri) {
+            throw IOException("Stream resolution failed for $uriStr")
+        }
+
+        val resolvedStr = resolvedUri.toString()
+        val cleanResolved = resolvedStr.substringBefore('?')
+        val ytId = extractYoutubeIdFromMediaItem(mediaItem)
+            ?: uriStr.removePrefix("youtube://").removePrefix("youtube_").takeIf { it.isNotBlank() && !it.startsWith("-15") }
+        val cachedMime = ytId?.let { editionHooks.getCachedStreamMimeType(it) }
+
+        val builder = mediaItem.buildUpon().setUri(resolvedUri)
+        if (!ytId.isNullOrBlank() && mediaItem.localConfiguration?.customCacheKey.isNullOrBlank()) {
+            builder.setCustomCacheKey(ytId)
+        }
+        when {
+            cachedMime == MimeTypes.APPLICATION_MPD || cleanResolved.endsWith(".mpd", ignoreCase = true) ->
+                builder.setMimeType(MimeTypes.APPLICATION_MPD)
+            cachedMime == MimeTypes.APPLICATION_M3U8 || cleanResolved.endsWith(".m3u8", ignoreCase = true) ->
+                builder.setMimeType(MimeTypes.APPLICATION_M3U8)
+            cachedMime != null ->
+                builder.setMimeType(cachedMime)
+        }
+        return builder.build()
     }
 
     private class SchemeRoutingDataSource(
