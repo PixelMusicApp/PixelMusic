@@ -2051,19 +2051,23 @@ fun QueuePlaylistSongItem(
     val albumShape = remember(albumCornerRadius) { RoundedCornerShape(albumCornerRadius) }
 
     val elevation by animateDpAsState(
-        targetValue = if (isDragging) 4.dp else 1.dp,
+        targetValue = if (isDragging) 4.dp else 0.dp,
         label = "elevationAnimation"
     )
 
     val selectionAnim = rememberCardSelectionAnimState(isSelected = isSelected, targetScale = 0.98f)
-    val baseBackgroundColor = if (isCurrentSong) {
-        lerpColor(colors.surfaceContainerLowest, colors.primaryContainer.copy(alpha = 0.35f), highlightProgress)
-    } else {
-        colors.surfaceContainerLowest
-    }
+    val baseBackgroundColor = lerpColor(
+        colors.surfaceContainerLow,
+        colors.primaryContainer,
+        highlightProgress
+    )
     val backgroundColor = lerpColor(baseBackgroundColor, colors.secondaryContainer, selectionAnim.visualProgress)
-    val mvContainerColor = if (isCurrentSong) colors.tertiaryContainer else colors.surfaceContainerHigh
-    val mvContentColor = if (isCurrentSong) colors.onTertiaryContainer else colors.onSurface
+    val mvContainerColor = if (isCurrentSong) {
+        colors.onPrimaryContainer.copy(alpha = 0.12f)
+    } else {
+        colors.surfaceContainerHigh
+    }
+    val mvContentColor = if (isCurrentSong) colors.onPrimaryContainer else colors.onSurface
     val hapticView = LocalView.current
     val appHapticsConfig = LocalAppHapticsConfig.current
     val dismissScope = rememberCoroutineScope()
@@ -2250,14 +2254,14 @@ fun QueuePlaylistSongItem(
                     Column(Modifier.weight(1f)) {
                         Text(
                             song.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            color = if (isCurrentSong) colors.primary else colors.onSurface,
+                            color = if (isCurrentSong) colors.onPrimaryContainer else colors.onSurface,
                             fontWeight = if (isCurrentSong) FontWeight.Bold else FontWeight.Normal,
                             style = MaterialTheme.typography.bodyLarge
                         )
                         Text(
                             song.displayArtist, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.bodyMedium,
-                            color = if (isCurrentSong) colors.primary.copy(alpha = 0.8f) else colors.onSurfaceVariant
+                            color = if (isCurrentSong) colors.onPrimaryContainer.copy(alpha = 0.8f) else colors.onSurfaceVariant
                         )
                     }
 
@@ -2267,7 +2271,7 @@ fun QueuePlaylistSongItem(
                                 modifier = Modifier
                                     .padding(start = 8.dp)
                                     .size(width = 18.dp, height = 16.dp),
-                                color = colors.secondary,
+                                color = colors.onPrimaryContainer,
                                 isPlaying = isPlaying
                             )
                             Spacer(Modifier.width(4.dp))
