@@ -1,11 +1,7 @@
 package com.saurav.pixelmusic.presentation.components.player
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -68,36 +64,30 @@ fun AudioQualityBadge(
     val tier = remember(label) { detectAudioQualityTier(label) }
 
     if (tier == AudioQualityTier.HI_RES || tier == AudioQualityTier.LOSSLESS) {
-        Surface(
+        Row(
             modifier = modifier
-                .height(24.dp)
-                .defaultMinSize(minWidth = 84.dp)
                 .semantics { contentDescription = "Lossless" },
-            shape = RoundedCornerShape(4.dp),
-            color = Color.Transparent,
-            contentColor = contentColor,
-            border = BorderStroke(1.5.dp, contentColor),
-            tonalElevation = 0.dp,
-            shadowElevation = 0.dp,
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
-            Box(
-                modifier = Modifier.padding(horizontal = 10.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = "LOSSLESS",
-                    color = contentColor,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontFamily = FontFamily.SansSerif,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 10.5.sp,
-                        letterSpacing = 0.84.sp,
-                        lineHeight = 12.sp,
-                    ),
-                    maxLines = 1,
-                    softWrap = false,
-                )
-            }
+            Icon(
+                painter = painterResource(R.drawable.ic_lossless_wave),
+                contentDescription = null,
+                tint = contentColor,
+                modifier = Modifier.size(width = 18.dp, height = 14.dp),
+            )
+            Text(
+                text = "Lossless",
+                color = contentColor,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = FontFamily.SansSerif,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 11.5.sp,
+                    letterSpacing = 0.1.sp,
+                ),
+                maxLines = 1,
+                softWrap = false,
+            )
         }
         return
     }
