@@ -882,7 +882,9 @@ class YtmEditionHooks @Inject constructor(
     }
 
     override fun shouldFastStartLosslessUpgrade(context: Context, youtubeId: String): Boolean {
-        val activeQuality = YoutubeHelper.getActiveStreamingQuality(context)
+        val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
+        val isMetered = runCatching { cm?.isActiveNetworkMetered == true }.getOrDefault(false)
+        val activeQuality = if (isMetered) mobileStreamingQuality.value else wifiStreamingQuality.value
         if (activeQuality != com.saurav.pixelmusic.data.preferences.StreamingAudioQuality.LOSSLESS) {
             return false
         }
