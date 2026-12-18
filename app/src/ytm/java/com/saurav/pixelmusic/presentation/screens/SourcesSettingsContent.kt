@@ -9,6 +9,12 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
@@ -39,7 +45,9 @@ import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,6 +61,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.zIndex
@@ -105,13 +114,36 @@ fun SourcesSettingsContent(
 
     var localOrder by remember { mutableStateOf(displayedSources) }
     var draggingKey by remember { mutableStateOf<String?>(null) }
+    var draggingFromIndex by remember { mutableIntStateOf(-1) }
+    var targetIndex by remember { mutableIntStateOf(-1) }
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
     val itemHeights = remember { mutableStateMapOf<String, Int>() }
+    val density = LocalDensity.current
+    val itemSpacingPx = with(density) { 2.dp.toPx() }
 
     LaunchedEffect(displayedSources, draggingKey) {
         if (draggingKey == null) {
             localOrder = displayedSources
         }
+    }
+
+    fun itemHeightPx(index: Int): Float =
+        (itemHeights[localOrder.getOrNull(index)?.storageKey] ?: 160).toFloat()
+
+    fun itemTopPx(index: Int): Float {
+        var top = 0f
+        for (i in 0 until index) {
+            top += itemHeightPx(i) + itemSpacingPx
+        }
+        return top
+    }
+
+    fun computeTargetIndex(fromIdx: Int, offsetY: Float): Int {
+        if (fromIdx !in localOrder.indices) return fromIdx
+        val draggedCenterY = itemTopPx(fromIdx) + itemHeightPx(fromIdx) / 2f + offsetY
+        return localOrder.indices.count { i ->
+            i != fromIdx && (itemTopPx(i) + itemHeightPx(i) / 2f) < draggedCenterY
+        }.coerceIn(0, localOrder.lastIndex)
     }
 
     var urlInput by remember { mutableStateOf("") }
@@ -293,113 +325,164 @@ fun SourcesSettingsContent(
             }
         } else {
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .then(if (draggingKey == null) Modifier.clip(RoundedCornerShape(24.dp)) else Modifier),
+                modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
-                localOrder.forEachIndexed { index, source ->
-                    val isDragging = draggingKey == source.storageKey
-                    val isTelegram = source.storageKey == AddonSourcesStore.BUILTIN_TELEGRAM_STORAGE_KEY
-                    val isMonochrome = source.storageKey == AddonSourcesStore.BUILTIN_MONOCHROME_STORAGE_KEY
-                    val itemShape = when {
-                        isDragging || localOrder.size == 1 -> RoundedCornerShape(24.dp)
-                        index == 0 -> RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp, bottomStart = 4.dp, bottomEnd = 4.dp)
-                        index == localOrder.lastIndex -> RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp, bottomStart = 24.dp, bottomEnd = 24.dp)
-                        else -> RoundedCornerShape(4.dp)
-                    }
-                    AddonSourceRow(
-                        source = source,
-                        shape = itemShape,
-                        isDragging = isDragging,
-                        isTelegram = isTelegram,
-                        monochromeSessionState = if (isMonochrome) monochromeSessionState else null,
-                        modifier = Modifier
-                            .zIndex(if (isDragging) 10f else 0f)
-                            .graphicsLayer {
-                                translationY = if (isDragging) dragOffsetY else 0f
-                                scaleX = if (isDragging) 1.02f else 1f
-                                scaleY = if (isDragging) 1.02f else 1f
-                                shadowElevation = if (isDragging) 16f else 0f
-                            }
-                            .onGloballyPositioned { coords ->
-                                itemHeights[source.storageKey] = coords.size.height
-                            }
-                            .pointerInput(source.storageKey) {
-                                detectDragGesturesAfterLongPress(
-                                    onDragStart = {
-                                        draggingKey = source.storageKey
-                                        dragOffsetY = 0f
-                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    },
-                                    onDrag = { change, dragAmount ->
-                                        change.consume()
-                                        if (draggingKey != source.storageKey) return@detectDragGesturesAfterLongPress
-                                        dragOffsetY += dragAmount.y
-                                        val currentIdx = localOrder.indexOfFirst { it.storageKey == source.storageKey }
-                                        if (currentIdx == -1) return@detectDragGesturesAfterLongPress
+                val draggedSpanPx = if (draggingFromIndex in localOrder.indices) {
+                    itemHeightPx(draggingFromIndex) + itemSpacingPx
+                } else {
+                    0f
+                }
 
-                                        if (dragOffsetY > 0f && currentIdx < localOrder.lastIndex) {
-                                            val nextKey = localOrder[currentIdx + 1].storageKey
-                                            val nextHeight = (itemHeights[nextKey] ?: 160).toFloat()
-                                            if (dragOffsetY > nextHeight / 2f) {
-                                                val mutable = localOrder.toMutableList()
-                                                val moved = mutable.removeAt(currentIdx)
-                                                mutable.add(currentIdx + 1, moved)
-                                                localOrder = mutable
-                                                dragOffsetY -= nextHeight
-                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            }
-                                        } else if (dragOffsetY < 0f && currentIdx > 0) {
-                                            val prevKey = localOrder[currentIdx - 1].storageKey
-                                            val prevHeight = (itemHeights[prevKey] ?: 160).toFloat()
-                                            if (dragOffsetY < -prevHeight / 2f) {
-                                                val mutable = localOrder.toMutableList()
-                                                val moved = mutable.removeAt(currentIdx)
-                                                mutable.add(currentIdx - 1, moved)
-                                                localOrder = mutable
-                                                dragOffsetY += prevHeight
-                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            }
-                                        }
-                                    },
-                                    onDragEnd = {
-                                        if (draggingKey == source.storageKey) {
-                                            sourcesStore.reorderSources(localOrder.map { it.storageKey })
-                                            addonClient.clearCaches()
-                                            draggingKey = null
-                                            dragOffsetY = 0f
-                                        }
-                                    },
-                                    onDragCancel = {
-                                        if (draggingKey == source.storageKey) {
-                                            sourcesStore.reorderSources(localOrder.map { it.storageKey })
-                                            draggingKey = null
-                                            dragOffsetY = 0f
-                                        }
-                                    }
-                                )
-                            },
-                        onRequestVerify = { showMonochromeVerification = true },
-                        onToggle = { enabled ->
-                            if (isTelegram) {
-                                telegramPreferencesStore.setStreamingEnabled(enabled)
-                                sourcesStore.setSourceEnabled(source.storageKey, enabled)
-                            } else {
-                                sourcesStore.setSourceEnabled(source.storageKey, enabled)
-                                addonClient.clearCaches()
-                                if (isMonochrome && enabled) {
-                                    addonClient.prewarmMonochromeSessionIfNeeded()
-                                } else if (isMonochrome) {
-                                    showMonochromeVerification = false
-                                }
-                            }
-                        },
-                        onRemove = {
-                            sourcesStore.removeSource(source.storageKey)
-                            addonClient.clearCaches()
+                localOrder.forEachIndexed { index, source ->
+                    key(source.storageKey) {
+                        val isDragging = draggingKey == source.storageKey
+                        val isTelegram = source.storageKey == AddonSourcesStore.BUILTIN_TELEGRAM_STORAGE_KEY
+                        val isMonochrome = source.storageKey == AddonSourcesStore.BUILTIN_MONOCHROME_STORAGE_KEY
+
+                        val targetDisplacement = when {
+                            draggingKey == null || isDragging -> 0f
+                            draggingFromIndex < targetIndex && index in (draggingFromIndex + 1)..targetIndex -> -draggedSpanPx
+                            draggingFromIndex > targetIndex && index in targetIndex until draggingFromIndex -> draggedSpanPx
+                            else -> 0f
                         }
-                    )
+
+                        val animatedDisplacement by animateFloatAsState(
+                            targetValue = targetDisplacement,
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioNoBouncy,
+                                stiffness = 180f
+                            ),
+                            label = "source_reorder_shift"
+                        )
+                        val animatedScale by animateFloatAsState(
+                            targetValue = if (isDragging) 1.015f else 1f,
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioNoBouncy,
+                                stiffness = 200f
+                            ),
+                            label = "source_reorder_scale"
+                        )
+
+                        val effectiveIndex = when {
+                            draggingKey == null -> index
+                            isDragging -> targetIndex.coerceIn(0, localOrder.lastIndex)
+                            draggingFromIndex < targetIndex && index in (draggingFromIndex + 1)..targetIndex -> index - 1
+                            draggingFromIndex > targetIndex && index in targetIndex until draggingFromIndex -> index + 1
+                            else -> index
+                        }
+
+                        val topCorner by animateDpAsState(
+                            targetValue = if (isDragging || localOrder.size == 1 || effectiveIndex == 0) 24.dp else 4.dp,
+                            animationSpec = tween(durationMillis = 280),
+                            label = "source_top_corner"
+                        )
+                        val bottomCorner by animateDpAsState(
+                            targetValue = if (isDragging || localOrder.size == 1 || effectiveIndex == localOrder.lastIndex) 24.dp else 4.dp,
+                            animationSpec = tween(durationMillis = 280),
+                            label = "source_bottom_corner"
+                        )
+                        val itemShape = RoundedCornerShape(
+                            topStart = topCorner,
+                            topEnd = topCorner,
+                            bottomStart = bottomCorner,
+                            bottomEnd = bottomCorner
+                        )
+
+                        AddonSourceRow(
+                            source = source,
+                            shape = itemShape,
+                            isDragging = isDragging,
+                            isTelegram = isTelegram,
+                            monochromeSessionState = if (isMonochrome) monochromeSessionState else null,
+                            modifier = Modifier
+                                .zIndex(if (isDragging) 10f else 0f)
+                                .graphicsLayer {
+                                    translationY = if (isDragging) dragOffsetY else animatedDisplacement
+                                    scaleX = animatedScale
+                                    scaleY = animatedScale
+                                    shadowElevation = 0f
+                                }
+                                .onGloballyPositioned { coords ->
+                                    itemHeights[source.storageKey] = coords.size.height
+                                }
+                                .pointerInput(source.storageKey, localOrder.size) {
+                                    if (localOrder.size <= 1) return@pointerInput
+                                    detectDragGesturesAfterLongPress(
+                                        onDragStart = {
+                                            val startIdx = localOrder.indexOfFirst { it.storageKey == source.storageKey }
+                                            if (startIdx == -1) return@detectDragGesturesAfterLongPress
+                                            draggingKey = source.storageKey
+                                            draggingFromIndex = startIdx
+                                            targetIndex = startIdx
+                                            dragOffsetY = 0f
+                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        },
+                                        onDrag = { change, dragAmount ->
+                                            change.consume()
+                                            if (draggingKey != source.storageKey || draggingFromIndex !in localOrder.indices) {
+                                                return@detectDragGesturesAfterLongPress
+                                            }
+                                            val minOffset = -itemTopPx(draggingFromIndex) - 24f
+                                            val totalBottom = itemTopPx(localOrder.lastIndex) + itemHeightPx(localOrder.lastIndex)
+                                            val maxOffset = (totalBottom - (itemTopPx(draggingFromIndex) + itemHeightPx(draggingFromIndex))) + 24f
+                                            dragOffsetY = (dragOffsetY + dragAmount.y).coerceIn(minOffset, maxOffset)
+
+                                            val newTarget = computeTargetIndex(draggingFromIndex, dragOffsetY)
+                                            if (newTarget != targetIndex) {
+                                                targetIndex = newTarget
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            }
+                                        },
+                                        onDragEnd = {
+                                            if (draggingKey == source.storageKey) {
+                                                val from = draggingFromIndex
+                                                val to = targetIndex
+                                                if (from in localOrder.indices && to in localOrder.indices && from != to) {
+                                                    val mutable = localOrder.toMutableList()
+                                                    val moved = mutable.removeAt(from)
+                                                    mutable.add(to, moved)
+                                                    localOrder = mutable
+                                                    sourcesStore.reorderSources(mutable.map { it.storageKey })
+                                                    addonClient.clearCaches()
+                                                }
+                                                draggingKey = null
+                                                draggingFromIndex = -1
+                                                targetIndex = -1
+                                                dragOffsetY = 0f
+                                            }
+                                        },
+                                        onDragCancel = {
+                                            if (draggingKey == source.storageKey) {
+                                                draggingKey = null
+                                                draggingFromIndex = -1
+                                                targetIndex = -1
+                                                dragOffsetY = 0f
+                                            }
+                                        }
+                                    )
+                                },
+                            onRequestVerify = { showMonochromeVerification = true },
+                            onToggle = { enabled ->
+                                if (isTelegram) {
+                                    telegramPreferencesStore.setStreamingEnabled(enabled)
+                                    sourcesStore.setSourceEnabled(source.storageKey, enabled)
+                                } else {
+                                    sourcesStore.setSourceEnabled(source.storageKey, enabled)
+                                    addonClient.clearCaches()
+                                    if (isMonochrome && enabled) {
+                                        addonClient.prewarmMonochromeSessionIfNeeded()
+                                    } else if (isMonochrome) {
+                                        showMonochromeVerification = false
+                                    }
+                                }
+                            },
+                            onRemove = {
+                                sourcesStore.removeSource(source.storageKey)
+                                addonClient.clearCaches()
+                            }
+                        )
+                    }
                 }
             }
         }
@@ -432,15 +515,21 @@ private fun AddonSourceRow(
     onRemove: () -> Unit
 ) {
     val isMonochrome = source.isBuiltIn && !isTelegram
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = shape,
-        color = if (isDragging) {
+    val cardColor by animateColorAsState(
+        targetValue = if (isDragging) {
             MaterialTheme.colorScheme.surfaceContainerHighest
         } else {
             MaterialTheme.colorScheme.surfaceContainerHigh
         },
-        tonalElevation = if (isDragging) 6.dp else 0.dp
+        animationSpec = tween(durationMillis = 260),
+        label = "source_card_color"
+    )
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = shape,
+        color = cardColor,
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp
     ) {
         Column(
             modifier = Modifier
