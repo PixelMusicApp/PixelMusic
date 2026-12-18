@@ -5768,6 +5768,35 @@ class PlayerViewModel @Inject constructor(
         return musicRepository.searchSongs(query)
     }
 
+    suspend fun searchYoutubeSongsForPicker(query: String, limit: Int = 20): List<Song> {
+        if (com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION || query.isBlank()) {
+            return emptyList()
+        }
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                editionHooks.searchYoutube(
+                    query = query.trim(),
+                    filter = com.saurav.pixelmusic.data.model.SearchFilterType.SONGS,
+                    limit = limit
+                ).mapNotNull { item ->
+                    (item as? com.saurav.pixelmusic.data.model.SearchResultItem.SongItem)?.song
+                }
+            }.getOrDefault(emptyList())
+        }
+    }
+
+    fun cachePickerSongIfNeeded(song: Song) {
+        if (com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) return
+        val ytId = song.youtubeId?.takeIf { it.isNotBlank() }
+            ?: song.id.removePrefix("youtube_").takeIf { song.id.startsWith("youtube_") && it.isNotBlank() }
+        if (ytId.isNullOrBlank()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                musicRepository.insertYoutubeSongs(listOf(song))
+            }
+        }
+    }
+
     suspend fun getSongs(songIds: List<String>) : List<Song>{
         return musicRepository.getSongsByIdsOnce(songIds)
     }

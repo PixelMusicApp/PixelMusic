@@ -526,7 +526,9 @@ interface MusicDao {
         WHERE (:applyDirectoryFilter = 0 OR songs.id < 0 OR songs.parent_directory_path IN (:allowedParentDirs))
         AND (
             songs.source_type = 0
+            OR songs.in_library = 1
             OR songs.is_favorite = 1
+            OR songs.album_id IN (SELECT id FROM albums WHERE in_library = 1)
             OR (songs.file_path IS NOT NULL AND songs.file_path != '')
             OR CAST(songs.id AS TEXT) IN (SELECT song_id FROM playlist_songs)
             OR songs.content_uri_string IN (SELECT REPLACE(song_id, 'youtube_', 'youtube://') FROM playlist_songs)
@@ -553,7 +555,9 @@ interface MusicDao {
         WHERE (:applyDirectoryFilter = 0 OR id < 0 OR parent_directory_path IN (:allowedParentDirs))
         AND (
             source_type = 0
+            OR in_library = 1
             OR is_favorite = 1
+            OR album_id IN (SELECT id FROM albums WHERE in_library = 1)
             OR (file_path IS NOT NULL AND file_path != '')
             OR CAST(id AS TEXT) IN (SELECT song_id FROM playlist_songs)
             OR content_uri_string IN (SELECT REPLACE(song_id, 'youtube_', 'youtube://') FROM playlist_songs)
@@ -837,6 +841,11 @@ interface MusicDao {
                 AND (
                     in_library = 1
                     OR id IN (SELECT songId FROM favorites WHERE isFavorite = 1)
+                    OR album_id IN (SELECT id FROM albums WHERE in_library = 1)
+                    OR CAST(id AS TEXT) IN (SELECT song_id FROM song_engagements WHERE play_count > 0)
+                    OR content_uri_string IN (SELECT REPLACE(song_id, 'youtube_', 'youtube://') FROM song_engagements WHERE play_count > 0)
+                    OR CAST(id AS TEXT) IN (SELECT song_id FROM playlist_songs)
+                    OR content_uri_string IN (SELECT REPLACE(song_id, 'youtube_', 'youtube://') FROM playlist_songs)
                 )
             )
             OR (
@@ -845,6 +854,11 @@ interface MusicDao {
                     source_type = 0
                     OR in_library = 1
                     OR id IN (SELECT songId FROM favorites WHERE isFavorite = 1)
+                    OR album_id IN (SELECT id FROM albums WHERE in_library = 1)
+                    OR CAST(id AS TEXT) IN (SELECT song_id FROM song_engagements WHERE play_count > 0)
+                    OR content_uri_string IN (SELECT REPLACE(song_id, 'youtube_', 'youtube://') FROM song_engagements WHERE play_count > 0)
+                    OR CAST(id AS TEXT) IN (SELECT song_id FROM playlist_songs)
+                    OR content_uri_string IN (SELECT REPLACE(song_id, 'youtube_', 'youtube://') FROM playlist_songs)
                     OR (file_path IS NOT NULL AND file_path != '')
                 )
                 AND (
@@ -895,6 +909,11 @@ interface MusicDao {
                 AND (
                     in_library = 1
                     OR id IN (SELECT songId FROM favorites WHERE isFavorite = 1)
+                    OR album_id IN (SELECT id FROM albums WHERE in_library = 1)
+                    OR CAST(id AS TEXT) IN (SELECT song_id FROM song_engagements WHERE play_count > 0)
+                    OR content_uri_string IN (SELECT REPLACE(song_id, 'youtube_', 'youtube://') FROM song_engagements WHERE play_count > 0)
+                    OR CAST(id AS TEXT) IN (SELECT song_id FROM playlist_songs)
+                    OR content_uri_string IN (SELECT REPLACE(song_id, 'youtube_', 'youtube://') FROM playlist_songs)
                 )
             )
             OR (
@@ -903,6 +922,11 @@ interface MusicDao {
                     source_type = 0
                     OR in_library = 1
                     OR id IN (SELECT songId FROM favorites WHERE isFavorite = 1)
+                    OR album_id IN (SELECT id FROM albums WHERE in_library = 1)
+                    OR CAST(id AS TEXT) IN (SELECT song_id FROM song_engagements WHERE play_count > 0)
+                    OR content_uri_string IN (SELECT REPLACE(song_id, 'youtube_', 'youtube://') FROM song_engagements WHERE play_count > 0)
+                    OR CAST(id AS TEXT) IN (SELECT song_id FROM playlist_songs)
+                    OR content_uri_string IN (SELECT REPLACE(song_id, 'youtube_', 'youtube://') FROM playlist_songs)
                     OR (file_path IS NOT NULL AND file_path != '')
                 )
                 AND (
