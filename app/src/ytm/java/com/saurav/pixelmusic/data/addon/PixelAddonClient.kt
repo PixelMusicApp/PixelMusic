@@ -572,12 +572,34 @@ class PixelAddonClient @Inject constructor(
         }
     }
 
+    /**
+     * Instant O(1) lookup of a fresh cached lossless stream for [youtubeId], used so repeated
+     * or prefetched plays start directly in lossless without a YouTube Music fast-start.
+     */
+    fun getCachedStreamForTrack(youtubeId: String): AddonStreamResult? {
+        val enabledSources = sourcesStore.getEnabledSources()
+        if (enabledSources.isEmpty()) return null
+        val cleanId = youtubeId.removePrefix("youtube://").removePrefix("youtube_")
+        val enabledSourceIds = enabledSources.map { it.id }.toSet()
+        val cached = streamCache.get(cleanId) ?: return null
+        if (cached.result.sourceId !in enabledSourceIds) return null
+        if ((System.currentTimeMillis() - cached.cachedAtMs) >= STREAM_CACHE_TTL_MS) return null
+        if (cached.result.isDashManifest && !File(Uri.parse(cached.result.playableUri).path.orEmpty()).exists()) {
+            return null
+        }
+        registerActiveMetadata(cleanId, cached.result)
+        return cached.result
+    }
+
+    fun hasEnabledSources(): Boolean = sourcesStore.getEnabledSources().isNotEmpty()
+
     suspend fun resolveStreamForTrack(
         youtubeId: String,
         title: String,
         artist: String,
         durationSec: Int? = null,
-        album: String? = null
+        album: String? = null,
+        sequential: Boolean = false
     ): AddonStreamResult? = withContext(Dispatchers.IO) {
         val enabledSources = sourcesStore.getEnabledSources()
         // Add-on roots may contain private per-user bearer tokens. Never log full URLs.
@@ -619,6 +641,46 @@ class PixelAddonClient @Inject constructor(
             .filter { it.isNotBlank() }
             .joinToString(" ")
             .trim()
+
+        // Sequential mode (used during background fast-start upgrade so add-ons are checked
+        // one by one in configured priority order without hammering all sources simultaneously).
+        if (sequential) {
+            for (source in enabledSources) {
+                val result = runCatching {
+                    withTimeoutOrNull(PER_SOURCE_TIMEOUT_MS) {
+                        resolveFromSource(
+                            source = source,
+                            youtubeId = cleanId,
+                            searchQuery = searchQuery,
+                            cleanTitle = cleanTitle,
+                            cleanArtist = cleanArtist,
+                            targetDurationSec = durationSec,
+                            targetAlbum = album
+                        )
+                    }
+                }.onFailure { err ->
+                    if (err is kotlinx.coroutines.CancellationException) throw err
+                    Timber.tag(TAG).w(
+                        "Add-on %s resolution failed (%s); trying next add-on",
+                        source.name,
+                        err.javaClass.simpleName
+                    )
+                }.getOrNull()
+                if (result != null) {
+                    Timber.tag(TAG).i(
+                        "Lossless resolved sequentially: source=%s format=%s host=%s",
+                        result.sourceName,
+                        result.format,
+                        safeHost(result.playableUri)
+                    )
+                    streamCache.put(cleanId, CachedStreamEntry(result, System.currentTimeMillis()))
+                    registerActiveMetadata(cleanId, result)
+                    return@withContext result
+                }
+            }
+            Timber.tag(TAG).w("Lossless resolution failed for title=%s across %d enabled source(s)", title, enabledSources.size)
+            return@withContext null
+        }
 
         // Priority-aware parallel provider race (matching Mochy's ProviderRace):
         // Launch all enabled sources concurrently; if a lower-priority source succeeds first,
