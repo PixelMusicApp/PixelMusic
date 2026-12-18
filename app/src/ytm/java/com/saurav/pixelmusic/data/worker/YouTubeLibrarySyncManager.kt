@@ -272,8 +272,15 @@ class YouTubeLibrarySyncManager @Inject constructor(
 
         val likedNumericIds = likedItems.map { ytSongId(it.id) }.distinct()
         val libraryNumericIds = libraryItems.map { ytSongId(it.id) }.distinct()
+        val existingPlaylistSongNumericIds = runCatching {
+            AppDatabase.getInstance(context).playlistRepository().getAll()
+                .flatMap { it.songs }
+                .mapNotNull { it.youtubeId.takeIf { id -> id.isNotBlank() } }
+                .map { ytSongId(it) }
+                .distinct()
+        }.getOrDefault(emptyList())
 
-        val allAccountLibrarySongIds = (likedNumericIds + libraryNumericIds).distinct()
+        val allAccountLibrarySongIds = (likedNumericIds + libraryNumericIds + existingPlaylistSongNumericIds).distinct()
         pixelMusicDatabase.withTransaction {
             // Reconcile favorites (only when LM succeeded)
             if (lmSucceeded) {
@@ -506,7 +513,18 @@ class YouTubeLibrarySyncManager @Inject constructor(
             }
         }
         if (allPlaylistNativeSongs.isNotEmpty()) {
-            musicRepository.insertYoutubeSongs(allPlaylistNativeSongs.distinctBy { it.id })
+            val distinctPlaylistSongs = allPlaylistNativeSongs.distinctBy { it.id }
+            musicRepository.insertYoutubeSongs(distinctPlaylistSongs)
+            val playlistSongNumericIds = distinctPlaylistSongs
+                .mapNotNull { song ->
+                    song.youtubeId?.takeIf { it.isNotBlank() }
+                        ?: song.id.removePrefix("youtube_").takeIf { song.id.startsWith("youtube_") && it.isNotBlank() }
+                }
+                .map { ytSongId(it) }
+                .distinct()
+            playlistSongNumericIds.chunked(SQL_CHUNK_SIZE).forEach { chunk ->
+                musicDao.markSongsInLibrary(chunk)
+            }
         }
 
         Timber.tag(TAG).d("Reconciled & hydrated ${activeCleanIds.size} library playlists & podcasts")
