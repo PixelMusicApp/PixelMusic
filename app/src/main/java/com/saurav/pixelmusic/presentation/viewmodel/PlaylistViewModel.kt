@@ -525,6 +525,7 @@ class PlaylistViewModel @Inject constructor(
             var remotePlaylistId: String? = null
 
             val shouldCreateOnYoutube = !com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION &&
+                privacyStatus != "LOCAL" &&
                 editionHooks.hasYoutubeLoginCookie() &&
                 resolvedSmartRule == null
             if (shouldCreateOnYoutube) {
@@ -532,11 +533,19 @@ class PlaylistViewModel @Inject constructor(
                     songs.mapNotNull { it.extractYoutubeId() }
                 } else {
                     val loadedSongs = musicRepository.getSongsByIdsOnce(songIds)
-                    loadedSongs.mapNotNull { it.extractYoutubeId() }
+                    val loadedById = loadedSongs.associateBy { it.id }
+                    songIds.mapNotNull { id ->
+                        loadedById[id]?.extractYoutubeId()
+                            ?: id.removePrefix("youtube_").takeIf { id.startsWith("youtube_") && it.isNotBlank() }
+                    }
                 }
                 try {
                     val result = withContext(Dispatchers.IO) {
-                        editionHooks.createYoutubePlaylist(name, youtubeVideoIds.takeIf { it.isNotEmpty() })
+                        editionHooks.createYoutubePlaylist(
+                            name = name,
+                            videoIds = youtubeVideoIds.takeIf { it.isNotEmpty() },
+                            privacyStatus = privacyStatus
+                        )
                     }
                     if (result.isSuccess) {
                         val playlistId = result.getOrThrow()

@@ -101,6 +101,7 @@ fun SongPickerBottomSheet(
     initiallySelectedSongIds: Set<String>,
     onDismiss: () -> Unit,
     onConfirm: (Set<String>) -> Unit,
+    lockedStorageFilter: StorageFilter? = null,
     playerViewModel: PlayerViewModel = hiltViewModel()
 ) {
     val sheetState = rememberBottomSheetState(
@@ -122,6 +123,7 @@ fun SongPickerBottomSheet(
         SongPickerContent(
             selectedSongIds = selectedSongIds,
             onConfirm = onConfirm,
+            lockedStorageFilter = lockedStorageFilter,
             playerViewModel = playerViewModel
         )
     }
@@ -132,14 +134,23 @@ fun SongPickerBottomSheet(
 fun SongPickerContent(
     selectedSongIds: MutableMap<String, Boolean>,
     onConfirm: (Set<String>) -> Unit,
+    lockedStorageFilter: StorageFilter? = null,
     playerViewModel: PlayerViewModel = hiltViewModel()
 ) {
     val storageFilter by playerViewModel.playlistPickerStorageFilter.collectAsStateWithLifecycle()
     val hasCloudSongs by playerViewModel.hasCloudSongsFlow.collectAsStateWithLifecycle()
-    val showCloudFilter = hasCloudSongs != false
+    val showCloudFilter = lockedStorageFilter == null &&
+        !com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION &&
+        hasCloudSongs != false
 
-    LaunchedEffect(hasCloudSongs, storageFilter) {
-        if (hasCloudSongs == false && storageFilter != StorageFilter.OFFLINE) {
+    LaunchedEffect(lockedStorageFilter, hasCloudSongs, storageFilter) {
+        if (lockedStorageFilter != null) {
+            if (storageFilter != lockedStorageFilter) {
+                playerViewModel.setPlaylistPickerStorageFilter(lockedStorageFilter)
+            }
+        } else if ((com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION || hasCloudSongs == false) &&
+            storageFilter != StorageFilter.OFFLINE
+        ) {
             playerViewModel.setPlaylistPickerStorageFilter(StorageFilter.OFFLINE)
         }
     }

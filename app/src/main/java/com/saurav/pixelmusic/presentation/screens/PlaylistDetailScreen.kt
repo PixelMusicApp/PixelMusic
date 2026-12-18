@@ -843,13 +843,21 @@ fun PlaylistDetailScreen(
     }
 
     if (showAddSongsSheet && currentPlaylist != null && !isFolderPlaylist && isSavedLocally) {
+        val lockedFilter = if (com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
+            com.saurav.pixelmusic.data.model.StorageFilter.OFFLINE
+        } else if (currentPlaylist.source == "YOUTUBE") {
+            com.saurav.pixelmusic.data.model.StorageFilter.ONLINE
+        } else {
+            com.saurav.pixelmusic.data.model.StorageFilter.OFFLINE
+        }
         SongPickerBottomSheet(
             initiallySelectedSongIds = currentPlaylist.songIds.toSet(),
             onDismiss = { showAddSongsSheet = false },
             onConfirm = { selectedIds ->
                 playlistViewModel.addSongsToPlaylist(currentPlaylist.id, selectedIds.toList())
                 showAddSongsSheet = false
-            }
+            },
+            lockedStorageFilter = lockedFilter
         )
     }
     

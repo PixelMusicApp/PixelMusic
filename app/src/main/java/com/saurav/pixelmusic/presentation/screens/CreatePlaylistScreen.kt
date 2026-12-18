@@ -135,9 +135,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Surface
-import androidx.compose.ui.graphics.TransformOrigin
 import com.saurav.pixelmusic.data.model.StorageFilter
 import com.saurav.pixelmusic.presentation.viewmodel.PlayerViewModel
 import com.saurav.pixelmusic.presentation.viewmodel.PlaylistViewModel
@@ -160,7 +158,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.saurav.pixelmusic.R
 import com.saurav.pixelmusic.presentation.components.AiSmoothMorphEasing
-import com.saurav.pixelmusic.presentation.screens.TabAnimation
 
 data class Quadruple<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
 
@@ -286,9 +283,18 @@ private fun CreatePlaylistContent(
 ) {
     val context = LocalContext.current
 
+    val isOfflineEdition = com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION
     val playlistViewModel: PlaylistViewModel = hiltViewModel()
     val isYoutubeLoggedIn by playlistViewModel.youtubeLoggedInFlow.collectAsStateWithLifecycle(initialValue = false)
-    var privacyStatus by remember { mutableStateOf("LOCAL") }
+    var privacyStatus by remember { mutableStateOf(if (!isOfflineEdition && isYoutubeLoggedIn) "PRIVATE" else "LOCAL") }
+
+    LaunchedEffect(isOfflineEdition, isYoutubeLoggedIn) {
+        if (isOfflineEdition || !isYoutubeLoggedIn) {
+            privacyStatus = "LOCAL"
+        } else if (privacyStatus == "LOCAL") {
+            privacyStatus = "PRIVATE"
+        }
+    }
 
     // Shared State
     var playlistName by remember { mutableStateOf("") }
@@ -301,6 +307,21 @@ private fun CreatePlaylistContent(
     
     // Songs State
     val selectedSongIds = remember { mutableStateMapOf<String, Boolean>() }
+    val targetStorageFilter = if (!isOfflineEdition && isYoutubeLoggedIn && privacyStatus != "LOCAL") {
+        StorageFilter.ONLINE
+    } else {
+        StorageFilter.OFFLINE
+    }
+
+    LaunchedEffect(targetStorageFilter) {
+        selectedSongIds.clear()
+    }
+
+    LaunchedEffect(currentStep, targetStorageFilter) {
+        if (currentStep == 1) {
+            playerViewModel.setPlaylistPickerStorageFilter(targetStorageFilter)
+        }
+    }
     
     // Image State
     var selectedImageUri by remember { mutableStateOf<Uri?>(null) }
@@ -421,7 +442,7 @@ private fun CreatePlaylistContent(
             }
         },
         floatingActionButton = {
-            if (!showCropUi && !(currentStep == 1 && creationMode == PlaylistCreationMode.MANUAL)) {
+            if (!showCropUi) {
                 MediumExtendedFloatingActionButton(
                     text = {
                         Text(
@@ -525,125 +546,7 @@ private fun CreatePlaylistContent(
                 )
             }
         },
-        bottomBar = {
-            if (currentStep == 1 && creationMode == PlaylistCreationMode.MANUAL) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .navigationBarsPadding()
-                        .padding(horizontal = 16.dp, vertical = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    if (!com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
-                        val storageFilter by playerViewModel.playlistPickerStorageFilter.collectAsStateWithLifecycle()
-                        val tabs = listOf(
-                            StorageFilter.OFFLINE to R.string.library_storage_filter_offline,
-                            StorageFilter.ONLINE to R.string.library_storage_filter_online
-                        )
-                        val selectedTabIndex = tabs.indexOfFirst { it.first == storageFilter }.coerceAtLeast(0)
-
-                        PrimaryTabRow(
-                            selectedTabIndex = selectedTabIndex,
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                                .padding(5.dp),
-                            containerColor = Color.Transparent,
-                            divider = {},
-                            indicator = {}
-                        ) {
-                            tabs.forEachIndexed { index, (filter, labelRes) ->
-                                TabAnimation(
-                                    index = index,
-                                    title = stringResource(labelRes),
-                                    selectedIndex = selectedTabIndex,
-                                    onClick = { playerViewModel.setPlaylistPickerStorageFilter(filter) },
-                                    transformOrigin = if (index == 0) TransformOrigin(0f, 0.5f) else TransformOrigin(1f, 0.5f)
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.Center
-                                    ) {
-                                        if (filter == StorageFilter.OFFLINE) {
-                                            Icon(
-                                                painter = painterResource(id = R.drawable.ic_phonef),
-                                                contentDescription = null,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        } else {
-                                            Icon(
-                                                painter = painterResource(R.drawable.rounded_cloud_24),
-                                                contentDescription = null,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        }
-                                        Spacer(Modifier.width(8.dp))
-                                        Text(
-                                            text = stringResource(labelRes),
-                                            fontFamily = GoogleSansRounded,
-                                            fontWeight = FontWeight.Bold,
-                                            modifier = Modifier.padding(end = 4.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    } else {
-                        Spacer(modifier = Modifier.weight(1f))
-                    }
-
-                    FilledIconButton(
-                        onClick = {
-                            val imageUriString = if(selectedTab == 1) selectedImageUri?.toString() else null
-                            val color = if(selectedTab == 2) selectedColor else null
-                            val icon = if(selectedTab == 2) selectedIconName else null
-                            
-                            val scale = if(selectedTab == 1) cropScale else 1f
-                            val panX = if(selectedTab == 1) cropOffset.x else 0f
-                            val panY = if(selectedTab == 1) cropOffset.y else 0f
-                            
-                            val shapeTypeForSave = if (selectedTab == 2) selectedShapeType.name else null
-                            val (d1, d2, d3, d4) = if (selectedTab == 2) {
-                                when (selectedShapeType) {
-                                    PlaylistShapeType.SmoothRect -> Quadruple(smoothRectCornerRadius, smoothRectSmoothness, 0f, 0f)
-                                    PlaylistShapeType.Star -> Quadruple(starCurve.toFloat(), starRotation, starScale, starSides.toFloat())
-                                    else -> Quadruple(0f, 0f, 0f, 0f)
-                                }
-                            } else Quadruple(null, null, null, null)
-
-                            onCreate(
-                                playlistName, 
-                                imageUriString, 
-                                color, 
-                                icon, 
-                                selectedSongIds.filterValues { it }.keys.toList(),
-                                scale,
-                                panX,
-                                panY,
-                                shapeTypeForSave,
-                                d1, d2, d3, d4,
-                                null,
-                                privacyStatus
-                            )
-                        },
-                        modifier = Modifier.size(56.dp),
-                        shape = RoundedCornerShape(16.dp),
-                        colors = IconButtonDefaults.filledIconButtonColors(
-                            containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onTertiaryContainer
-                        )
-                    ) {
-                        Icon(
-                            Icons.Rounded.Check,
-                            contentDescription = stringResource(R.string.presentation_batch_f_create),
-                            modifier = Modifier.size(28.dp)
-                        )
-                    }
-                }
-            }
-        },
+        bottomBar = {},
         containerColor = MaterialTheme.colorScheme.surface
     ) { paddingValues ->
         AnimatedContent(
@@ -1203,54 +1106,36 @@ private fun PlaylistFormContent(
 
             if (showCreationModeSelector) {
                 val haptic = LocalHapticFeedback.current
-                Spacer(modifier = Modifier.height(10.dp))
 
-                Surface(
-                    shape = remember { AbsoluteSmoothCornerShape(24.dp, 60) },
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    shadowElevation = 0.dp,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 22.dp)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                if (!com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION && creationMode == PlaylistCreationMode.MANUAL) {
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    Surface(
+                        shape = remember { AbsoluteSmoothCornerShape(24.dp, 60) },
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        shadowElevation = 0.dp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 22.dp)
                     ) {
-                        Text(
-                            text = "Visibility",
-                            style = MaterialTheme.typography.titleSmall.copy(
-                                fontFamily = GoogleSansRounded,
-                                fontWeight = FontWeight.Bold
-                            ),
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Text(
+                                text = "Visibility",
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontFamily = GoogleSansRounded,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
 
-                        if (isYoutubeLoggedIn) {
-                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            if (isYoutubeLoggedIn) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    CreatePlaylistGlowPill(
-                                        label = "Local",
-                                        selected = privacyStatus == "LOCAL",
-                                        onClick = {
-                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            onPrivacyStatusChange("LOCAL")
-                                        },
-                                        selectedContainerColor = MaterialTheme.colorScheme.primary,
-                                        selectedContentColor = MaterialTheme.colorScheme.onPrimary,
-                                        leadingIcon = { tint ->
-                                            Icon(
-                                                painter = painterResource(id = R.drawable.ic_phonef),
-                                                contentDescription = null,
-                                                tint = tint,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                        },
-                                        modifier = Modifier.weight(1f)
-                                    )
                                     CreatePlaylistGlowPill(
                                         label = "Private",
                                         selected = privacyStatus == "PRIVATE",
@@ -1270,11 +1155,6 @@ private fun PlaylistFormContent(
                                         },
                                         modifier = Modifier.weight(1f)
                                     )
-                                }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
                                     CreatePlaylistGlowPill(
                                         label = "Unlisted",
                                         selected = privacyStatus == "UNLISTED",
@@ -1314,37 +1194,37 @@ private fun PlaylistFormContent(
                                         modifier = Modifier.weight(1f)
                                     )
                                 }
-                            }
-                        } else {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                CreatePlaylistGlowPill(
-                                    label = "Local",
-                                    selected = privacyStatus == "LOCAL",
-                                    onClick = {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        onPrivacyStatusChange("LOCAL")
-                                    },
-                                    selectedContainerColor = MaterialTheme.colorScheme.primary,
-                                    selectedContentColor = MaterialTheme.colorScheme.onPrimary,
-                                    leadingIcon = { tint ->
-                                        Icon(
-                                            painter = painterResource(id = R.drawable.ic_phonef),
-                                            contentDescription = null,
-                                            tint = tint,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    }
-                                )
-                                Text(
-                                    text = "Sign in to YT for Cloud sync",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
-                                    fontFamily = GoogleSansRounded
-                                )
+                            } else {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    CreatePlaylistGlowPill(
+                                        label = "Local",
+                                        selected = privacyStatus == "LOCAL",
+                                        onClick = {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onPrivacyStatusChange("LOCAL")
+                                        },
+                                        selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                        selectedContentColor = MaterialTheme.colorScheme.onPrimary,
+                                        leadingIcon = { tint ->
+                                            Icon(
+                                                painter = painterResource(id = R.drawable.ic_phonef),
+                                                contentDescription = null,
+                                                tint = tint,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                    )
+                                    Text(
+                                        text = "Sign in to YT for Cloud sync",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                                        fontFamily = GoogleSansRounded
+                                    )
+                                }
                             }
                         }
                     }

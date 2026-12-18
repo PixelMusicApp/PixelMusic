@@ -1829,6 +1829,7 @@ class MainActivity : ComponentActivity() {
                                     }
                                 },
                                 onCreate = { name, imageUri, color, icon, songIds, cropScale, cropPanX, cropPanY, shapeType, d1, d2, d3, d4, smartRuleKey, privacyStatus ->
+                                    showFabCreatePlaylistDialog = false
                                     fabPlaylistViewModel.createPlaylist(
                                         name = name,
                                         coverImageUri = imageUri,
@@ -1848,6 +1849,11 @@ class MainActivity : ComponentActivity() {
                                         smartRuleKey = smartRuleKey,
                                         privacyStatus = privacyStatus
                                     )
+                                    com.saurav.pixelmusic.presentation.components.PixelToast.makeText(
+                                        contextForDialog,
+                                        contextForDialog.getString(R.string.toast_playlist_created),
+                                        android.widget.Toast.LENGTH_SHORT
+                                    ).show()
                                 }
                             )
                         }
