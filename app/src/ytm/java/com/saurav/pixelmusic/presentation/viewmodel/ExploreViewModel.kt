@@ -49,6 +49,7 @@ data class ExploreUiState(
     val homePageSections: List<HomePage.Section> = emptyList(),
     val homePageContinuation: String? = null,
     val newReleaseAlbums: List<AlbumItem> = emptyList(),
+    val suggestedArtists: List<ArtistItem> = emptyList(),
     val chartsPage: ChartsPage? = null,
     val error: String? = null,
     val selectedFilter: String = "All",
@@ -231,9 +232,10 @@ class ExploreViewModel @Inject constructor(
             _uiState.update { it.copy(isRefreshing = true, error = null) }
         } else if (hasCachedData) {
             // Keep main Explore cached across navigations & app restarts, while ensuring daily
-            // Moods & Vibes and Trending sections are loaded once per day.
+            // Moods & Vibes, Trending, and Suggested Artists are populated.
             _uiState.update { it.copy(isLoading = false, error = null) }
             ensureDailyMoodAndTrendingLoaded(forceRefresh = false)
+            ensureSuggestedArtistsLoaded(forceRefresh = false)
             return
         } else {
             _uiState.update { it.copy(isLoading = true, error = null) }
@@ -410,6 +412,11 @@ class ExploreViewModel @Inject constructor(
                 // 6. Ensure daily Moods & Vibes + location-aware Trending are loaded & cached
                 launch(Dispatchers.IO) {
                     ensureDailyMoodAndTrendingLoaded(forceRefresh = forceRefresh)
+                }
+
+                // 7. Ensure Suggested Artists row is always populated
+                launch(Dispatchers.IO) {
+                    ensureSuggestedArtistsLoaded(forceRefresh = forceRefresh)
                 }
             }
 
@@ -639,8 +646,17 @@ class ExploreViewModel @Inject constructor(
                                 )
                             }
 
+                            val stage2Artists = buildList {
+                                similarSection?.items?.filterIsInstance<ArtistItem>()?.let { addAll(it) }
+                                addAll(likedArtists)
+                                addAll(currentState.suggestedArtists)
+                            }.distinctBy { it.id }
+                                .sortedByDescending { !it.thumbnail.isNullOrBlank() }
+                                .take(18)
+
                             currentState.copy(
                                 homePageSections = deduplicateSections(updatedSections),
+                                suggestedArtists = if (stage2Artists.isNotEmpty()) stage2Artists else currentState.suggestedArtists,
                                 videoSpotlightItems = if (videoSpotlight.isNotEmpty()) videoSpotlight else currentState.videoSpotlightItems,
                                 podcastPlaylists = if (podcasts.isNotEmpty()) podcasts else currentState.podcastPlaylists
                             )
@@ -668,6 +684,126 @@ class ExploreViewModel @Inject constructor(
                     isRefreshing = false,
                     error = e.localizedMessage ?: "Unknown error occurred"
                 )
+            }
+        }
+    }
+
+    private fun ensureSuggestedArtistsLoaded(forceRefresh: Boolean) {
+        if (!forceRefresh && _uiState.value.suggestedArtists.size >= 6) return
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val collected = LinkedHashMap<String, ArtistItem>()
+                fun addArtists(list: List<ArtistItem>) {
+                    for (artist in list) {
+                        if (artist.id.isNotBlank() && artist.title.isNotBlank()) {
+                            val existing = collected[artist.id]
+                            if (existing == null || (existing.thumbnail.isNullOrBlank() && !artist.thumbnail.isNullOrBlank())) {
+                                collected[artist.id] = artist
+                            }
+                        }
+                    }
+                }
+
+                val snap = _uiState.value
+                addArtists(snap.suggestedArtists)
+                snap.homePageSections.forEach { sec ->
+                    addArtists(sec.items.filterIsInstance<ArtistItem>())
+                }
+                snap.chartsPage?.sections?.forEach { sec ->
+                    addArtists(sec.items.filterIsInstance<ArtistItem>())
+                }
+
+                if (collected.size < 10) {
+                    val history = runCatching { playbackStatsRepository.loadPlaybackHistory(limit = 35) }.getOrDefault(emptyList())
+                    val topArtistNames = history
+                        .mapNotNull { it.artist?.split(",", "&", "feat.", "ft.")?.firstOrNull()?.trim() }
+                        .filter { it.length >= 2 }
+                        .groupingBy { it }
+                        .eachCount()
+                        .entries
+                        .sortedByDescending { it.value }
+                        .map { it.key }
+                        .take(3)
+
+                    val subscribedId = runCatching {
+                        userPreferencesRepository.subscribedArtistIdsFlow.first().firstOrNull()
+                    }.getOrNull()
+
+                    val regionName = _uiState.value.selectedChartCountryName
+                    val hasLogin = YouTube.hasLoginCookie()
+
+                    coroutineScope {
+                        val likedDef = if (hasLogin) {
+                            async {
+                                runCatching {
+                                    YouTube.library("FEmusic_liked_artists").getOrNull()?.items?.filterIsInstance<ArtistItem>().orEmpty()
+                                }.getOrDefault(emptyList())
+                            }
+                        } else null
+
+                        val relatedDef = if (!subscribedId.isNullOrBlank()) {
+                            async {
+                                runCatching {
+                                    YouTube.artist(subscribedId).getOrNull()?.sections
+                                        ?.flatMap { it.items }
+                                        ?.filterIsInstance<ArtistItem>()
+                                        .orEmpty()
+                                }.getOrDefault(emptyList())
+                            }
+                        } else null
+
+                        val historySearchDefs = topArtistNames.map { name ->
+                            async {
+                                runCatching {
+                                    YouTube.search(name, YouTube.SearchFilter.FILTER_ARTIST)
+                                        .getOrNull()?.items?.filterIsInstance<ArtistItem>().orEmpty().take(5)
+                                }.getOrDefault(emptyList())
+                            }
+                        }
+
+                        val fallbackQuery = if (regionName.equals("Global", ignoreCase = true)) {
+                            "Popular music artists"
+                        } else {
+                            "Top $regionName music artists"
+                        }
+                        val fallbackDef = async {
+                            runCatching {
+                                YouTube.search(fallbackQuery, YouTube.SearchFilter.FILTER_ARTIST)
+                                    .getOrNull()?.items?.filterIsInstance<ArtistItem>().orEmpty().take(12)
+                            }.getOrDefault(emptyList())
+                        }
+
+                        relatedDef?.await()?.let { addArtists(it) }
+                        likedDef?.await()?.let { addArtists(it) }
+                        historySearchDefs.forEach { addArtists(it.await()) }
+                        if (collected.size < 10) {
+                            addArtists(fallbackDef.await())
+                        }
+                    }
+
+                    // If we found a seed artist from history, also pull its "Fans might also like" artists
+                    val seedArtistId = collected.values.firstOrNull()?.id
+                    if (collected.size < 12 && !seedArtistId.isNullOrBlank()) {
+                        val related = runCatching {
+                            YouTube.artist(seedArtistId).getOrNull()?.sections
+                                ?.flatMap { it.items }
+                                ?.filterIsInstance<ArtistItem>()
+                                .orEmpty()
+                        }.getOrDefault(emptyList())
+                        addArtists(related)
+                    }
+                }
+
+                val finalArtists = collected.values
+                    .sortedByDescending { !it.thumbnail.isNullOrBlank() }
+                    .take(18)
+
+                if (finalArtists.isNotEmpty()) {
+                    _uiState.update { it.copy(suggestedArtists = finalArtists) }
+                    persistToCache(_uiState.value)
+                }
+            } catch (e: Exception) {
+                Timber.w(e, "Failed to load suggested artists for Explore")
             }
         }
     }
@@ -1188,6 +1324,7 @@ class ExploreViewModel @Inject constructor(
 data class ExploreCacheModel(
     val sections: List<HomePage.Section>? = null,
     val albums: List<AlbumItem>? = null,
+    val suggestedArtists: List<ArtistItem>? = null,
     val charts: ChartsPage? = null,
     val continuation: String? = null,
     val timestamp: Long = 0L,
