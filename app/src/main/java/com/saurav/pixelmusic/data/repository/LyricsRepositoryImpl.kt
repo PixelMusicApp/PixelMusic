@@ -15,6 +15,8 @@ import com.saurav.pixelmusic.data.model.SyncedLine
 import com.saurav.pixelmusic.data.model.LyricsSourcePreference
 import com.saurav.pixelmusic.data.model.Song
 import com.saurav.pixelmusic.data.remote.lyrics_providers.SmartLyricsMatcher
+import com.saurav.pixelmusic.utils.extractArtistsFromTitle
+import com.saurav.pixelmusic.utils.splitArtistsByDelimiters
 import com.saurav.pixelmusic.data.remote.lyrics_providers.ScoredHit
 import com.saurav.pixelmusic.data.remote.lyrics_providers.util.matching.FilenameParser
 import com.saurav.pixelmusic.data.remote.lyrics_providers.util.matching.LocalTrack
@@ -195,7 +197,27 @@ class LyricsRepositoryImpl @Inject constructor(
             val durationSec = if (song.duration > 0) (song.duration / 1000L).toInt() else -1
             val ytVideoId = song.youtubeId?.takeIf { it.length == 11 }
                 ?: song.id.removePrefix("youtube_").takeIf { it.length == 11 }
-            val candidates = FilenameParser.candidates(song.title, song.displayArtist, song.path)
+            val charDelimiters = runCatching { userPreferencesRepository?.artistDelimitersFlow?.first() }.getOrNull()
+                ?: UserPreferencesRepository.DEFAULT_ARTIST_DELIMITERS
+            val wordDelimiters = runCatching { userPreferencesRepository?.artistWordDelimitersFlow?.first() }.getOrNull()
+                ?: UserPreferencesRepository.DEFAULT_ARTIST_WORD_DELIMITERS
+            val (delimCleanedTitle, _) = song.title.extractArtistsFromTitle(charDelimiters, wordDelimiters)
+            val splitArtists = song.displayArtist.splitArtistsByDelimiters(charDelimiters, wordDelimiters)
+            val primaryDelimArtist = splitArtists.firstOrNull()?.takeIf { it.isNotBlank() } ?: song.displayArtist
+            val effectiveDelimTitle = delimCleanedTitle.takeIf { it.isNotBlank() } ?: song.title
+
+            val baseCandidates = FilenameParser.candidates(song.title, song.displayArtist, song.path)
+            val delimCandidates = if (!effectiveDelimTitle.equals(song.title, ignoreCase = true) ||
+                !primaryDelimArtist.equals(song.displayArtist, ignoreCase = true)
+            ) {
+                FilenameParser.candidates(effectiveDelimTitle, primaryDelimArtist, song.path)
+            } else {
+                emptyList()
+            }
+            val candidates = (baseCandidates + delimCandidates).distinctBy {
+                "${it.title.lowercase()}|${it.artist.orEmpty().lowercase()}"
+            }
+
             var pixelmusicResult = com.saurav.pixelmusic.lyrics.PixelMusicLyricsEngine.fetchBestLyrics(
                 context = context,
                 title = song.title,
@@ -215,16 +237,28 @@ class LyricsRepositoryImpl @Inject constructor(
                 }
             }
 
-            // Retry PixelMusicLyricsEngine with cleaned title/artist from FilenameParser when raw tags have noise
-            val cleanedCandidate = candidates.firstOrNull()
-            if (cleanedCandidate != null &&
-                (!cleanedCandidate.title.equals(song.title, ignoreCase = true) ||
-                 !(cleanedCandidate.artist ?: "").equals(song.displayArtist, ignoreCase = true))
-            ) {
+            // Retry PixelMusicLyricsEngine with delimiter-cleaned and FilenameParser-cleaned title/artist
+            val retryPairs = buildList {
+                if (!effectiveDelimTitle.equals(song.title, ignoreCase = true) ||
+                    !primaryDelimArtist.equals(song.displayArtist, ignoreCase = true)
+                ) {
+                    add(effectiveDelimTitle to primaryDelimArtist)
+                }
+                candidates.firstOrNull()?.let { c ->
+                    val pair = c.title to (c.artist ?: song.displayArtist)
+                    if (!pair.first.equals(song.title, ignoreCase = true) ||
+                        !pair.second.equals(song.displayArtist, ignoreCase = true)
+                    ) {
+                        add(pair)
+                    }
+                }
+            }.distinctBy { "${it.first.lowercase()}|${it.second.lowercase()}" }
+
+            for ((retryTitle, retryArtist) in retryPairs) {
                 pixelmusicResult = com.saurav.pixelmusic.lyrics.PixelMusicLyricsEngine.fetchBestLyrics(
                     context = context,
-                    title = cleanedCandidate.title,
-                    artist = cleanedCandidate.artist ?: song.displayArtist,
+                    title = retryTitle,
+                    artist = retryArtist,
                     durationSec = durationSec,
                     album = song.album.takeIf { it.isNotBlank() },
                     youtubeId = ytVideoId,
@@ -242,12 +276,12 @@ class LyricsRepositoryImpl @Inject constructor(
 
             // 2. Secondary fallback: existing SmartLyricsMatcher
             val localTrack = LocalTrack(
-                title = song.title,
-                artist = song.displayArtist,
+                title = effectiveDelimTitle,
+                artist = primaryDelimArtist,
                 durationSec = if (song.duration > 0) song.duration / 1000.0 else null,
-                album = null 
+                album = null
             )
-            
+
             val hits = smartLyricsMatcher.search(localTrack, candidates)
             val eligibleHits = hits.filter { it.tier == MatchTier.AUTO_ACCEPT || it.tier == MatchTier.REVIEW }
             

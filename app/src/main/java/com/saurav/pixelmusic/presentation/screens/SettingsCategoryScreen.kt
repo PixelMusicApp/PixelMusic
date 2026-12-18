@@ -475,19 +475,17 @@ fun SettingsCategoryScreen(
                                             settingsViewModel.openExplorer()
                                         }
                                     )
-                                    if (com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
-                                        SettingsItem(
-                                            title = stringResource(R.string.setcat_artists_title),
-                                            subtitle = stringResource(R.string.setcat_artists_subtitle),
-                                            leadingIcon = {
-                                                Icon(Icons.Outlined.Person, null, tint = MaterialTheme.colorScheme.secondary)
-                                            },
-                                            trailingIcon = {
-                                                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, stringResource(R.string.cd_open), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                                            },
-                                            onClick = { navController.navigateSafely(Screen.ArtistSettings.route) }
-                                        )
-                                    }
+                                    SettingsItem(
+                                        title = stringResource(R.string.setcat_artists_title),
+                                        subtitle = stringResource(R.string.setcat_artists_subtitle),
+                                        leadingIcon = {
+                                            Icon(Icons.Outlined.Person, null, tint = MaterialTheme.colorScheme.secondary)
+                                        },
+                                        trailingIcon = {
+                                            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, stringResource(R.string.cd_open), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        },
+                                        onClick = { navController.navigateSafely(Screen.ArtistSettings.route) }
+                                    )
                                 }
 
                                 if (!com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {

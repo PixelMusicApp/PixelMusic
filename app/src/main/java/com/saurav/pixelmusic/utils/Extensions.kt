@@ -167,9 +167,14 @@ fun String.extractArtistsFromTitle(
 ): Pair<String, List<String>> {
     if (this.isBlank()) return this to emptyList()
 
-    // Match patterns like (feat. ...), [ft. ...], (with ...), etc.
-    val featureKeywords = listOf("featuring", "feat\\.", "feat", "ft\\.", "ft", "with", "prod\\.", "prod")
-    val keywordPattern = featureKeywords.joinToString("|")
+    // Match patterns like (feat. ...), [ft. ...], (with ...), plus user-configured word delimiters
+    val baseKeywords = listOf("featuring", "feat.", "feat", "ft.", "ft", "with", "prod.", "prod")
+    val combinedKeywords = (baseKeywords + wordDelimiters)
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+        .distinctBy { it.lowercase() }
+        .sortedByDescending { it.length }
+    val keywordPattern = combinedKeywords.joinToString("|") { Regex.escape(it) }
     val bracketPattern = Regex(
         """[\(\[]\\?\s*(?:$keywordPattern)\s+(.+?)\s*[\)\]]""",
         RegexOption.IGNORE_CASE

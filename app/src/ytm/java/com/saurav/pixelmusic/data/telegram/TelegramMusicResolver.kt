@@ -31,8 +31,23 @@ data class TelegramResolvedStream(
 @Singleton
 class TelegramMusicResolver @Inject constructor(
     private val clientManager: TelegramClientManager,
-    private val prefsStore: TelegramPreferencesStore
+    private val prefsStore: TelegramPreferencesStore,
+    private val userPreferencesRepository: com.saurav.pixelmusic.data.preferences.UserPreferencesRepository
 ) {
+    @Volatile
+    private var activeCharDelimiters: List<String> =
+        com.saurav.pixelmusic.data.preferences.UserPreferencesRepository.DEFAULT_ARTIST_DELIMITERS
+
+    @Volatile
+    private var activeWordDelimiters: List<String> =
+        com.saurav.pixelmusic.data.preferences.UserPreferencesRepository.DEFAULT_ARTIST_WORD_DELIMITERS
+
+    private suspend fun refreshActiveDelimiters() {
+        runCatching {
+            activeCharDelimiters = userPreferencesRepository.artistDelimitersFlow.first()
+            activeWordDelimiters = userPreferencesRepository.artistWordDelimitersFlow.first()
+        }
+    }
     private val qualityByUri = LruCache<String, AddonStreamQualityInfo>(128)
     private val qualityByMediaId = LruCache<String, AddonStreamQualityInfo>(128)
 
@@ -217,8 +232,19 @@ class TelegramMusicResolver @Inject constructor(
             if (savedId != 0L) selectedChats += savedId
         }
 
-        val cleanTitle = normalizeQueryTerm(title)
-        val cleanArtist = normalizeQueryTerm(artist.substringBefore(",").substringBefore("&").substringBefore("feat."))
+        refreshActiveDelimiters()
+        val (delimTitle, _) = com.saurav.pixelmusic.utils.extractArtistsFromTitle(
+            title,
+            activeCharDelimiters,
+            activeWordDelimiters
+        )
+        val primaryArtist = com.saurav.pixelmusic.utils.splitArtistsByDelimiters(
+            artist,
+            activeCharDelimiters,
+            activeWordDelimiters
+        ).firstOrNull()?.takeIf { it.isNotBlank() } ?: artist
+        val cleanTitle = normalizeQueryTerm(delimTitle.ifBlank { title })
+        val cleanArtist = normalizeQueryTerm(primaryArtist)
         val queries = buildList {
             if (cleanArtist.isNotBlank()) add("$cleanArtist $cleanTitle")
             if (cleanTitle.isNotBlank()) add(cleanTitle)
@@ -444,8 +470,22 @@ class TelegramMusicResolver @Inject constructor(
         if (fileId <= 0) return null
 
         val haystack = "$audioTitle $performer $fileName $caption".lowercase(Locale.ROOT)
-        val titleTokens = tokenize(targetTitle)
-        val artistTokens = tokenize(targetArtist)
+        val (cleanedTargetTitle, _) = com.saurav.pixelmusic.utils.extractArtistsFromTitle(
+            targetTitle,
+            activeCharDelimiters,
+            activeWordDelimiters
+        )
+        val titleTokens = tokenize(cleanedTargetTitle.ifBlank { targetTitle })
+        val splitArtists = com.saurav.pixelmusic.utils.splitArtistsByDelimiters(
+            targetArtist,
+            activeCharDelimiters,
+            activeWordDelimiters
+        )
+        val artistTokens = if (splitArtists.isNotEmpty()) {
+            splitArtists.flatMap { tokenize(it) }.distinct()
+        } else {
+            tokenize(targetArtist)
+        }
 
         if (titleTokens.isEmpty()) return null
         val matchedTitleTokens = titleTokens.count { haystack.contains(it) }
