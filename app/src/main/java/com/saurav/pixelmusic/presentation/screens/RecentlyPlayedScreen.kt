@@ -350,9 +350,31 @@ fun RecentlyPlayedScreen(
                                 title = stringResource(R.string.presentation_batch_b_recently_played_title),
                                 subtitle = "${recentlyPlayedSongs.size} songs • ${selectedRange.displayName}",
                                 songs = queueSongs,
-                                headerHeight = 320.dp,
+                                headerHeight = 420.dp,
                                 parallaxOffset = parallaxOffset,
-                                collageAlpha = collageAlpha
+                                collageAlpha = collageAlpha,
+                                actionsContent = if (recentlyPlayedSongs.isNotEmpty()) {
+                                    {
+                                        RecentlyPlayedActions(
+                                            onPlay = {
+                                                val firstSong = queueSongs.firstOrNull() ?: return@RecentlyPlayedActions
+                                                playerViewModel.playSongs(queueSongs, firstSong, queueRecentlyPlayed)
+                                            },
+                                            onShuffle = {
+                                                if (queueSongs.isNotEmpty()) {
+                                                    playerViewModel.playSongsShuffled(
+                                                        songsToPlay = queueSongs,
+                                                        queueName = queueRecentlyPlayed,
+                                                        startAtZero = true
+                                                    )
+                                                }
+                                            },
+                                            shuffleLabel = shuffleLabel
+                                        )
+                                    }
+                                } else {
+                                    null
+                                }
                             )
                         }
                     }
@@ -365,7 +387,7 @@ fun RecentlyPlayedScreen(
                         )
                     }
 
-                    if (recentlyPlayedSongs.isNotEmpty()) {
+                    if (isLandscape && recentlyPlayedSongs.isNotEmpty()) {
                         item(key = "recently_played_actions") {
                             RecentlyPlayedActions(
                                 onPlay = {
@@ -531,7 +553,7 @@ fun RecentlyPlayedScreen(
 
         ProgressiveStatusBarHeaderBackdrop(
             extraHeight = 64.dp,
-            alpha = com.saurav.pixelmusic.presentation.components.rememberHeroTopScrimAlpha(lazyListState),
+            alpha = com.saurav.pixelmusic.presentation.components.rememberHeroTopScrimAlpha(lazyListState, heroHeight = 420.dp),
             scrimColor = MaterialTheme.colorScheme.surface,
             modifier = Modifier.align(Alignment.TopCenter)
         )
@@ -671,73 +693,27 @@ private fun RecentlyPlayedActions(
     shuffleLabel: String,
     modifier: Modifier = Modifier
 ) {
-    val playShape = RoundedCornerShape(
-        topStart = 52.dp,
-        topEnd = 14.dp,
-        bottomStart = 52.dp,
-        bottomEnd = 14.dp
-    )
-    val shuffleShape = RoundedCornerShape(
-        topStart = 14.dp,
-        topEnd = 52.dp,
-        bottomStart = 14.dp,
-        bottomEnd = 52.dp
-    )
-
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(52.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Button(
-            onClick = onPlay,
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxSize()
-                .expressiveTapColorWave(
-                    waveColor = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.28f),
-                    shape = playShape
-                ),
-            shape = playShape,
-            colors = ButtonDefaults.buttonColors(
-                containerColor = MaterialTheme.colorScheme.primary
-            ),
-            elevation = ButtonDefaults.buttonElevation()
-        ) {
+    com.saurav.pixelmusic.presentation.components.ExpressiveHeroActionButtons(
+        primaryLabel = stringResource(R.string.presentation_batch_b_play_latest),
+        primaryIcon = {
             Icon(
                 painter = painterResource(R.drawable.rounded_play_arrow_filled_24),
                 contentDescription = null,
-                modifier = Modifier.size(ButtonDefaults.IconSize)
+                modifier = Modifier.size(20.dp)
             )
-            Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-            Text(stringResource(R.string.presentation_batch_b_play_latest))
-        }
-
-        FilledTonalButton(
-            onClick = onShuffle,
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxSize()
-                .expressiveTapColorWave(
-                    waveColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.26f),
-                    shape = shuffleShape
-                ),
-            shape = shuffleShape,
-            colors = ButtonDefaults.filledTonalButtonColors(
-                containerColor = MaterialTheme.colorScheme.secondaryContainer
-            ),
-            elevation = ButtonDefaults.filledTonalButtonElevation()
-        ) {
+        },
+        onPrimaryClick = onPlay,
+        secondaryLabel = shuffleLabel,
+        secondaryIcon = {
             Icon(
                 painter = painterResource(R.drawable.rounded_shuffle_24),
                 contentDescription = null,
-                modifier = Modifier.size(ButtonDefaults.IconSize)
+                modifier = Modifier.size(20.dp)
             )
-            Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-            Text(shuffleLabel)
-        }
-    }
+        },
+        onSecondaryClick = onShuffle,
+        modifier = modifier
+    )
 }
 
 @Composable

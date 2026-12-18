@@ -289,7 +289,7 @@ fun PlaylistDetailScreen(
     val appHapticsConfig = LocalAppHapticsConfig.current
     var lastMovedFrom by remember { mutableStateOf<Int?>(null) }
     var lastMovedTo by remember { mutableStateOf<Int?>(null) }
-    val headerItemCount = if (isLandscape) 1 else 2
+    val headerItemCount = 1
 
     val reorderableState = rememberReorderableLazyListState(
         lazyListState = listState,
@@ -338,123 +338,59 @@ fun PlaylistDetailScreen(
             )
             val playlistActionsSection: @Composable () -> Unit = {
                 Column(modifier = Modifier.fillMaxWidth()) {
-                    val playbackControlBottomPadding = if (isFolderPlaylist) 8.dp else 6.dp
-
-                    val playButtonShape = remember {
-                        AbsoluteSmoothCornerShape(
-                            cornerRadiusTL = 60.dp,
-                            smoothnessAsPercentTR = 60,
-                            cornerRadiusTR = 14.dp,
-                            smoothnessAsPercentTL = 60,
-                            cornerRadiusBL = 60.dp,
-                            smoothnessAsPercentBR = 60,
-                            cornerRadiusBR = 14.dp,
-                            smoothnessAsPercentBL = 60
-                        )
-                    }
-                    val shuffleButtonShape = remember {
-                        AbsoluteSmoothCornerShape(
-                            cornerRadiusTL = 14.dp,
-                            smoothnessAsPercentTR = 60,
-                            cornerRadiusTR = 60.dp,
-                            smoothnessAsPercentTL = 60,
-                            cornerRadiusBL = 14.dp,
-                            smoothnessAsPercentBR = 60,
-                            cornerRadiusBR = 60.dp,
-                            smoothnessAsPercentBL = 60
-                        )
-                    }
-
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(62.dp)
-                            .padding(horizontal = 20.dp)
-                            .padding(bottom = playbackControlBottomPadding),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Button(
-                            onClick = {
-                                if (localReorderableSongs.isNotEmpty()) {
-                                    playerViewModel.playSongs(
-                                        localReorderableSongs,
-                                        localReorderableSongs.first(),
-                                        currentPlaylist.name,
-                                        currentPlaylist.id
-                                    )
-                                    if (playlistIsShuffleEnabled) playerViewModel.toggleShuffle()
-                                } else if (currentPlaylist.source == "YOUTUBE") {
-                                    playerViewModel.playRadio(
-                                        playlistId = currentPlaylist.id,
-                                        title = currentPlaylist.name
-                                    )
-                                }
-                            },
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(76.dp)
-                                .expressiveTapColorWave(
-                                    waveColor = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.28f),
-                                    shape = playButtonShape,
-                                    enabled = currentPlaylist.source == "YOUTUBE" || localReorderableSongs.isNotEmpty()
-                                ),
-                            enabled = currentPlaylist.source == "YOUTUBE" || localReorderableSongs.isNotEmpty(),
-                            shape = playButtonShape,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.primary
-                            ),
-                            elevation = ButtonDefaults.buttonElevation()
-                        ) {
+                    com.saurav.pixelmusic.presentation.components.ExpressiveHeroActionButtons(
+                        primaryLabel = playItLabel,
+                        primaryIcon = {
                             Icon(
                                 painter = painterResource(R.drawable.rounded_play_arrow_filled_24),
                                 contentDescription = stringResource(R.string.cd_play),
                                 modifier = Modifier.size(20.dp)
                             )
-                            Spacer(Modifier.size(ButtonDefaults.IconSpacing))
-                            Text(playItLabel)
-                        }
-                        FilledTonalButton(
-                            onClick = {
-                                if (localReorderableSongs.isNotEmpty()) {
-                                    playerViewModel.playSongsShuffled(
-                                        songsToPlay = localReorderableSongs,
-                                        queueName = currentPlaylist.name,
-                                        playlistId = currentPlaylist.id,
-                                        startAtZero = true
-                                    )
-                                }
-                            },
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(76.dp)
-                                .expressiveTapColorWave(
-                                    waveColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.26f),
-                                    shape = shuffleButtonShape,
-                                    enabled = localReorderableSongs.isNotEmpty()
-                                ),
-                            enabled = localReorderableSongs.isNotEmpty(),
-                            shape = shuffleButtonShape,
-                            colors = ButtonDefaults.filledTonalButtonColors(
-                                containerColor = MaterialTheme.colorScheme.secondaryContainer
-                            ),
-                            elevation = ButtonDefaults.filledTonalButtonElevation()
-                        ) {
+                        },
+                        onPrimaryClick = {
+                            if (localReorderableSongs.isNotEmpty()) {
+                                playerViewModel.playSongs(
+                                    localReorderableSongs,
+                                    localReorderableSongs.first(),
+                                    currentPlaylist.name,
+                                    currentPlaylist.id
+                                )
+                                if (playlistIsShuffleEnabled) playerViewModel.toggleShuffle()
+                            } else if (currentPlaylist.source == "YOUTUBE") {
+                                playerViewModel.playRadio(
+                                    playlistId = currentPlaylist.id,
+                                    title = currentPlaylist.name
+                                )
+                            }
+                        },
+                        primaryEnabled = currentPlaylist.source == "YOUTUBE" || localReorderableSongs.isNotEmpty(),
+                        secondaryLabel = shuffleLabel,
+                        secondaryIcon = {
                             Icon(
-                                painterResource(R.drawable.rounded_shuffle_24),
+                                painter = painterResource(R.drawable.rounded_shuffle_24),
                                 contentDescription = shuffleLabel,
-                                modifier = Modifier.size(ButtonDefaults.IconSize)
+                                modifier = Modifier.size(20.dp)
                             )
-                            Spacer(Modifier.size(ButtonDefaults.IconSpacing))
-                            Text(shuffleLabel)
-                        }
-                    }
+                        },
+                        onSecondaryClick = {
+                            if (localReorderableSongs.isNotEmpty()) {
+                                playerViewModel.playSongsShuffled(
+                                    songsToPlay = localReorderableSongs,
+                                    queueName = currentPlaylist.name,
+                                    playlistId = currentPlaylist.id,
+                                    startAtZero = true
+                                )
+                            }
+                        },
+                        secondaryEnabled = localReorderableSongs.isNotEmpty()
+                    )
 
                     // Only show a compact exit pill when Remove or Reorder edit mode is active
                     if (!isFolderPlaylist && isSavedLocally && (isRemoveModeEnabled || isReorderModeEnabled)) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 20.dp, vertical = 4.dp),
+                                .padding(top = 8.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -504,16 +440,15 @@ fun PlaylistDetailScreen(
             }
 
             val playlistHeaderAndActions: @Composable (Modifier) -> Unit = { headerModifier ->
-                Column(modifier = headerModifier) {
-                    ExpressiveHeroCollageHeader(
-                        title = currentPlaylist.name,
-                        subtitle = playlistSubtitleText,
-                        songs = songsInPlaylist,
-                        headerHeight = 330.dp,
-                        showCollage = true
-                    )
-                    playlistActionsSection()
-                }
+                ExpressiveHeroCollageHeader(
+                    title = currentPlaylist.name,
+                    subtitle = playlistSubtitleText,
+                    songs = songsInPlaylist,
+                    headerHeight = 420.dp,
+                    showCollage = true,
+                    modifier = headerModifier,
+                    actionsContent = { playlistActionsSection() }
+                )
             }
 
             if (isLandscape) {
@@ -657,15 +592,12 @@ fun PlaylistDetailScreen(
                                     title = currentPlaylist.name,
                                     subtitle = playlistSubtitleText,
                                     songs = songsInPlaylist,
-                                    headerHeight = 330.dp,
+                                    headerHeight = 420.dp,
                                     parallaxOffset = parallaxOffset,
                                     collageAlpha = collageAlpha,
-                                    showCollage = true
+                                    showCollage = true,
+                                    actionsContent = { playlistActionsSection() }
                                 )
-                            }
-
-                            item(key = "playlist_actions_row") {
-                                playlistActionsSection()
                             }
 
                             itemsIndexed(
@@ -770,7 +702,6 @@ fun PlaylistDetailScreen(
                     }
                 }
             }
-            }
         }
 
         SongMultiSelectionOverlay(
@@ -782,7 +713,7 @@ fun PlaylistDetailScreen(
 
         ProgressiveStatusBarHeaderBackdrop(
             extraHeight = 64.dp,
-            alpha = com.saurav.pixelmusic.presentation.components.rememberHeroTopScrimAlpha(listState),
+            alpha = com.saurav.pixelmusic.presentation.components.rememberHeroTopScrimAlpha(listState, heroHeight = 420.dp),
             scrimColor = MaterialTheme.colorScheme.surface,
             modifier = Modifier.align(Alignment.TopCenter)
         )

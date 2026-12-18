@@ -260,14 +260,37 @@ fun AlbumDetailScreen(
                                         subtitle = albumSubtitle,
                                         songs = songs,
                                         artworkUriOverride = album.albumArtUriString,
-                                        headerHeight = 330.dp,
+                                        headerHeight = 420.dp,
                                         parallaxOffset = parallaxOffset,
-                                        collageAlpha = collageAlpha
+                                        collageAlpha = collageAlpha,
+                                        actionsContent = if (songs.isNotEmpty()) {
+                                            {
+                                                AlbumDetailActionsRow(
+                                                    playLabel = playItLabel,
+                                                    shuffleLabel = shuffleLabel,
+                                                    enabled = songs.isNotEmpty(),
+                                                    onPlay = {
+                                                        val first = songs.firstOrNull() ?: return@AlbumDetailActionsRow
+                                                        playerViewModel.playSongs(songs, first, album.title)
+                                                        if (isShuffleEnabled) playerViewModel.toggleShuffle()
+                                                    },
+                                                    onShuffle = {
+                                                        playerViewModel.playSongsShuffled(
+                                                            songsToPlay = songs,
+                                                            queueName = album.title,
+                                                            startAtZero = true
+                                                        )
+                                                    }
+                                                )
+                                            }
+                                        } else {
+                                            null
+                                        }
                                     )
                                 }
                             }
 
-                            if (songs.isNotEmpty()) {
+                            if (isLandscape && songs.isNotEmpty()) {
                                 item(key = "album_actions_row") {
                                     AlbumDetailActionsRow(
                                         playLabel = playItLabel,
@@ -578,7 +601,7 @@ fun AlbumDetailScreen(
 
                     ProgressiveStatusBarHeaderBackdrop(
                         extraHeight = 64.dp,
-                        alpha = com.saurav.pixelmusic.presentation.components.rememberHeroTopScrimAlpha(lazyListState),
+                        alpha = com.saurav.pixelmusic.presentation.components.rememberHeroTopScrimAlpha(lazyListState, heroHeight = 420.dp),
                         scrimColor = MaterialTheme.colorScheme.surface,
                         modifier = Modifier.align(Alignment.TopCenter)
                     )
@@ -738,72 +761,27 @@ private fun AlbumDetailActionsRow(
     onShuffle: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val playShape = RoundedCornerShape(
-        topStart = 60.dp,
-        topEnd = 14.dp,
-        bottomStart = 60.dp,
-        bottomEnd = 14.dp
-    )
-    val shuffleShape = RoundedCornerShape(
-        topStart = 14.dp,
-        topEnd = 60.dp,
-        bottomStart = 14.dp,
-        bottomEnd = 60.dp
-    )
-
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(60.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Button(
-            onClick = onPlay,
-            enabled = enabled,
-            shape = playShape,
-            colors = ButtonDefaults.buttonColors(
-                containerColor = MaterialTheme.colorScheme.primary
-            ),
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxHeight()
-                .expressiveTapColorWave(
-                    waveColor = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.28f),
-                    shape = playShape,
-                    enabled = enabled
-                )
-        ) {
+    com.saurav.pixelmusic.presentation.components.ExpressiveHeroActionButtons(
+        primaryLabel = playLabel,
+        primaryIcon = {
             Icon(
                 painter = painterResource(R.drawable.rounded_play_arrow_filled_24),
                 contentDescription = stringResource(R.string.cd_play),
-                modifier = Modifier.size(ButtonDefaults.IconSize)
+                modifier = Modifier.size(20.dp)
             )
-            Spacer(Modifier.size(ButtonDefaults.IconSpacing))
-            Text(playLabel)
-        }
-        FilledTonalButton(
-            onClick = onShuffle,
-            enabled = enabled,
-            shape = shuffleShape,
-            colors = ButtonDefaults.filledTonalButtonColors(
-                containerColor = MaterialTheme.colorScheme.secondaryContainer
-            ),
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxHeight()
-                .expressiveTapColorWave(
-                    waveColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.26f),
-                    shape = shuffleShape,
-                    enabled = enabled
-                )
-        ) {
+        },
+        onPrimaryClick = onPlay,
+        primaryEnabled = enabled,
+        secondaryLabel = shuffleLabel,
+        secondaryIcon = {
             Icon(
                 painter = painterResource(R.drawable.rounded_shuffle_24),
                 contentDescription = shuffleLabel,
-                modifier = Modifier.size(ButtonDefaults.IconSize)
+                modifier = Modifier.size(20.dp)
             )
-            Spacer(Modifier.size(ButtonDefaults.IconSpacing))
-            Text(shuffleLabel)
-        }
-    }
+        },
+        onSecondaryClick = onShuffle,
+        secondaryEnabled = enabled,
+        modifier = modifier
+    )
 }

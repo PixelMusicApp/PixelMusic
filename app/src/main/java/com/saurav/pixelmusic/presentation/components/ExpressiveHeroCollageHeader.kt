@@ -2,15 +2,20 @@ package com.saurav.pixelmusic.presentation.components
 
 import android.os.Build
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -19,10 +24,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -35,6 +45,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
@@ -50,6 +61,9 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.HapticFeedbackConstantsCompat
+import androidx.core.view.ViewCompat
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -91,7 +105,7 @@ private val HeroFeatherEase = floatArrayOf(0f, 0.104f, 0.352f, 0.648f, 0.896f, 1
 @Composable
 fun rememberHeroTopScrimAlpha(
     listState: LazyListState,
-    heroHeight: Dp = 340.dp,
+    heroHeight: Dp = 420.dp,
 ): Float {
     val density = LocalDensity.current
     val rawAlpha by remember(listState, heroHeight, density) {
@@ -122,14 +136,15 @@ fun ExpressiveHeroCollageHeader(
     subtitle: String,
     songs: List<Song>,
     modifier: Modifier = Modifier,
-    headerHeight: Dp = 340.dp,
+    headerHeight: Dp = 420.dp,
     parallaxOffset: Float = 0f,
     collageAlpha: Float = 1f,
     showCollage: Boolean = true,
     isLandscapeFullHeight: Boolean = false,
-    bottomContentPadding: Dp = 14.dp,
+    bottomContentPadding: Dp = 18.dp,
     artworkUriOverride: String? = null,
-    trailingAction: (@Composable () -> Unit)? = null
+    trailingAction: (@Composable () -> Unit)? = null,
+    actionsContent: (@Composable () -> Unit)? = null
 ) {
     val heroArtUrls = remember(artworkUriOverride, songs) {
         buildList {
@@ -152,11 +167,24 @@ fun ExpressiveHeroCollageHeader(
     val isHeroActive = lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
     val blurSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
+    val portraitHeroShape = remember {
+        RoundedCornerShape(bottomStart = 32.dp, bottomEnd = 32.dp)
+    }
+
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .then(if (isLandscapeFullHeight) Modifier.fillMaxHeight() else Modifier.height(headerHeight))
-            .clipToBounds()
+            .then(
+                if (isLandscapeFullHeight) {
+                    Modifier
+                        .fillMaxHeight()
+                        .clipToBounds()
+                } else {
+                    Modifier
+                        .height(headerHeight)
+                        .clip(portraitHeroShape)
+                }
+            )
     ) {
         // Subtle fallback ambient gradient
         Box(
@@ -306,27 +334,38 @@ fun ExpressiveHeroCollageHeader(
                     .fillMaxSize()
                     .background(
                         Brush.verticalGradient(
-                            colorStops = arrayOf(
-                                0.0f to Color.Transparent,
-                                0.48f to Color.Transparent,
-                                0.68f to surfaceColor.copy(alpha = 0.45f),
-                                0.84f to surfaceColor.copy(alpha = 0.88f),
-                                0.94f to surfaceColor,
-                                1.0f to surfaceColor
-                            )
+                            colorStops = if (actionsContent != null) {
+                                arrayOf(
+                                    0.0f to Color.Transparent,
+                                    0.38f to Color.Transparent,
+                                    0.58f to surfaceColor.copy(alpha = 0.42f),
+                                    0.78f to surfaceColor.copy(alpha = 0.82f),
+                                    0.94f to surfaceColor.copy(alpha = 0.95f),
+                                    1.0f to surfaceColor.copy(alpha = 0.98f)
+                                )
+                            } else {
+                                arrayOf(
+                                    0.0f to Color.Transparent,
+                                    0.46f to Color.Transparent,
+                                    0.68f to surfaceColor.copy(alpha = 0.45f),
+                                    0.85f to surfaceColor.copy(alpha = 0.86f),
+                                    0.96f to surfaceColor.copy(alpha = 0.96f),
+                                    1.0f to surfaceColor.copy(alpha = 0.98f)
+                                )
+                            }
                         )
                     )
             )
         }
 
-        // Centered Title + Subtitle anchored cleanly at the bottom of the hero (above mini player in landscape)
+        // Centered Title + Subtitle + optional floating action buttons anchored over the hero art
         Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .padding(
-                    start = 24.dp,
-                    end = 24.dp,
+                    start = 20.dp,
+                    end = 20.dp,
                     top = 14.dp,
                     bottom = bottomContentPadding
                 ),
@@ -334,7 +373,8 @@ fun ExpressiveHeroCollageHeader(
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center
+                horizontalArrangement = Arrangement.Center,
+                modifier = Modifier.padding(horizontal = 4.dp)
             ) {
                 Text(
                     text = title,
@@ -363,9 +403,158 @@ fun ExpressiveHeroCollageHeader(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 4.dp)
                 )
             }
+            if (actionsContent != null) {
+                Spacer(modifier = Modifier.height(16.dp))
+                actionsContent()
+            }
+        }
+    }
+}
+
+/**
+ * Material 3 Expressive dual hero action buttons featuring:
+ * - Pill (fully rounded) resting shape that morphs into a rounded-rectangle on press and springs back to pill.
+ * - Connected expressive neighbor-push physics: pressing one button expands its width and pushes the neighbor,
+ *   then bounces back smoothly on release.
+ * - Tactile haptic feedback on press.
+ */
+@Composable
+fun ExpressiveHeroActionButtons(
+    primaryLabel: String,
+    primaryIcon: @Composable () -> Unit,
+    onPrimaryClick: () -> Unit,
+    secondaryLabel: String,
+    secondaryIcon: @Composable () -> Unit,
+    onSecondaryClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    primaryEnabled: Boolean = true,
+    secondaryEnabled: Boolean = true,
+    secondaryContainerColor: Color = MaterialTheme.colorScheme.secondaryContainer,
+    secondaryContentColor: Color = MaterialTheme.colorScheme.onSecondaryContainer,
+    buttonHeight: Dp = 56.dp,
+) {
+    val view = LocalView.current
+    val primaryInteraction = remember { MutableInteractionSource() }
+    val secondaryInteraction = remember { MutableInteractionSource() }
+    val primaryPressed by primaryInteraction.collectIsPressedAsState()
+    val secondaryPressed by secondaryInteraction.collectIsPressedAsState()
+
+    LaunchedEffect(primaryPressed) {
+        if (primaryPressed && primaryEnabled) {
+            ViewCompat.performHapticFeedback(view, HapticFeedbackConstantsCompat.KEYBOARD_TAP)
+        }
+    }
+    LaunchedEffect(secondaryPressed) {
+        if (secondaryPressed && secondaryEnabled) {
+            ViewCompat.performHapticFeedback(view, HapticFeedbackConstantsCompat.KEYBOARD_TAP)
+        }
+    }
+
+    val weightSpring = spring<Float>(
+        dampingRatio = 0.56f,
+        stiffness = 380f
+    )
+    val cornerSpring = spring<Dp>(
+        dampingRatio = 0.60f,
+        stiffness = 440f
+    )
+
+    val primaryWeight by animateFloatAsState(
+        targetValue = when {
+            primaryPressed && primaryEnabled -> 1.18f
+            secondaryPressed && secondaryEnabled -> 0.84f
+            else -> 1f
+        },
+        animationSpec = weightSpring,
+        label = "expressivePrimaryWeight"
+    )
+    val secondaryWeight by animateFloatAsState(
+        targetValue = when {
+            secondaryPressed && secondaryEnabled -> 1.18f
+            primaryPressed && primaryEnabled -> 0.84f
+            else -> 1f
+        },
+        animationSpec = weightSpring,
+        label = "expressiveSecondaryWeight"
+    )
+
+    val restingCorner = buttonHeight / 2
+    val pressedCorner = 14.dp
+    val primaryCorner by animateDpAsState(
+        targetValue = if (primaryPressed && primaryEnabled) pressedCorner else restingCorner,
+        animationSpec = cornerSpring,
+        label = "expressivePrimaryCorner"
+    )
+    val secondaryCorner by animateDpAsState(
+        targetValue = if (secondaryPressed && secondaryEnabled) pressedCorner else restingCorner,
+        animationSpec = cornerSpring,
+        label = "expressiveSecondaryCorner"
+    )
+
+    val primaryShape = RoundedCornerShape(primaryCorner)
+    val secondaryShape = RoundedCornerShape(secondaryCorner)
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(buttonHeight),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Button(
+            onClick = onPrimaryClick,
+            enabled = primaryEnabled,
+            interactionSource = primaryInteraction,
+            shape = primaryShape,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary
+            ),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
+            modifier = Modifier
+                .weight(primaryWeight.coerceAtLeast(0.5f))
+                .fillMaxHeight()
+        ) {
+            primaryIcon()
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = primaryLabel,
+                fontFamily = GoogleSansRounded,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        FilledTonalButton(
+            onClick = onSecondaryClick,
+            enabled = secondaryEnabled,
+            interactionSource = secondaryInteraction,
+            shape = secondaryShape,
+            colors = ButtonDefaults.filledTonalButtonColors(
+                containerColor = secondaryContainerColor,
+                contentColor = secondaryContentColor
+            ),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
+            modifier = Modifier
+                .weight(secondaryWeight.coerceAtLeast(0.5f))
+                .fillMaxHeight()
+        ) {
+            secondaryIcon()
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = secondaryLabel,
+                fontFamily = GoogleSansRounded,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }

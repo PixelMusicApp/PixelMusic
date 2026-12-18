@@ -281,7 +281,7 @@ fun NewReleasesScreen(
                                         subtitle = subtitleText,
                                         songs = emptyList(),
                                         artworkUriOverride = heroArt,
-                                        headerHeight = 310.dp,
+                                        headerHeight = 380.dp,
                                         parallaxOffset = parallaxOffset,
                                         collageAlpha = collageAlpha,
                                         trailingAction = {
@@ -565,7 +565,7 @@ fun NewReleasesScreen(
 
         ProgressiveStatusBarHeaderBackdrop(
             extraHeight = 64.dp,
-            alpha = com.saurav.pixelmusic.presentation.components.rememberHeroTopScrimAlpha(listState),
+            alpha = com.saurav.pixelmusic.presentation.components.rememberHeroTopScrimAlpha(listState, heroHeight = 380.dp),
             scrimColor = MaterialTheme.colorScheme.surface,
             modifier = Modifier.align(Alignment.TopCenter)
         )
