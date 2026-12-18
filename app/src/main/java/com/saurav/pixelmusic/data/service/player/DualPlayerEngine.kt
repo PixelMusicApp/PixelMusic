@@ -418,7 +418,7 @@ class DualPlayerEngine @Inject constructor(
                         items.add(if (i == currentIndex) upgradedItem else playerA.getMediaItemAt(i))
                     }
 
-                    val standby = buildPlayer(enableOffload = false)
+                    val standby = buildPlayer(enableOffload = false, fastStartLoadControl = true)
                     if (currentWakeMode != C.WAKE_MODE_NONE) {
                         runCatching { standby.setWakeMode(currentWakeMode) }
                     }
@@ -456,6 +456,7 @@ class DualPlayerEngine @Inject constructor(
 
                     onPlayerSwappedListeners.forEach { it(playerA) }
                     _activeAudioSessionId.value = playerA.audioSessionId
+                    editionHooks.onLosslessUpgradePromoted(youtubeId, candidate)
                 }
 
                 override fun finish(outgoing: ExoPlayer) {
@@ -1436,7 +1437,10 @@ class DualPlayerEngine @Inject constructor(
         Timber.tag("DualPlayerEngine").d(logMessage)
     }
 
-    private fun buildPlayer(enableOffload: Boolean = audioOffloadEnabled): ExoPlayer {
+    private fun buildPlayer(
+        enableOffload: Boolean = audioOffloadEnabled,
+        fastStartLoadControl: Boolean = false
+    ): ExoPlayer {
         val mediaCodecSelector = MediaCodecSelector { mimeType, requiresSecureDecoder, requiresTunnelingDecoder ->
             val decoderInfos = MediaCodecSelector.DEFAULT.getDecoderInfos(
                 mimeType,
@@ -1573,16 +1577,18 @@ class DualPlayerEngine @Inject constructor(
         val connectivityManager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
         val isMetered = connectivityManager?.isActiveNetworkMetered == true
 
-        val minBufferMs = if (isMetered) 20_000 else 40_000
-        val maxBufferMs = if (isMetered) 35_000 else 75_000
-        val backBufferMs = if (isMetered) 15_000 else 30_000
+        val minBufferMs = if (fastStartLoadControl) 10_000 else if (isMetered) 20_000 else 40_000
+        val maxBufferMs = if (fastStartLoadControl) 25_000 else if (isMetered) 35_000 else 75_000
+        val bufferForPlaybackMs = if (fastStartLoadControl) 500 else 1_500
+        val bufferForPlaybackAfterRebufferMs = if (fastStartLoadControl) 1_000 else 4_000
+        val backBufferMs = if (fastStartLoadControl) 5_000 else if (isMetered) 15_000 else 30_000
 
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
                 minBufferMs,
                 maxBufferMs,
-                1_500,
-                4_000
+                bufferForPlaybackMs,
+                bufferForPlaybackAfterRebufferMs
             )
             .setBackBuffer(backBufferMs, true)
             .build()

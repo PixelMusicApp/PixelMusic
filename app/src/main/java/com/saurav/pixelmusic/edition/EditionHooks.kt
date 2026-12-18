@@ -192,6 +192,11 @@ interface EditionHooks {
         album: String = ""
     ): LosslessUpgradeCandidate? = null
 
+    fun onLosslessUpgradePromoted(
+        youtubeId: String,
+        candidate: LosslessUpgradeCandidate
+    ) {}
+
     suspend fun resolveJioSaavnFallbackUrl(
         youtubeId: String,
         title: String,

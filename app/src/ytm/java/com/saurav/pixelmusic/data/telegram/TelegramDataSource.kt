@@ -42,6 +42,10 @@ class TelegramDataSource(
     private var localPath: String? = null
     private var raf: RandomAccessFile? = null
     private var opened = false
+    private var cachedLocalStart: Long = 0L
+    private var cachedLocalEnd: Long = 0L
+    private var cachedCompleted: Boolean = false
+    private var lastPrefetchOffset: Long = -1L
 
     override fun open(dataSpec: DataSpec): Long {
         transferInitializing(dataSpec)
@@ -87,8 +91,17 @@ class TelegramDataSource(
             else -> C.LENGTH_UNSET.toLong()
         }
 
-        // Kick off initial chunk download at requested seek offset
-        requestChunk(readPosition, CHUNK_WINDOW_BYTES)
+        cachedLocalStart = 0L
+        cachedLocalEnd = 0L
+        cachedCompleted = false
+        lastPrefetchOffset = -1L
+        updateLocalCache(tdFile)
+
+        // Kick off initial chunk download at requested seek offset if not already downloaded
+        if (!cachedCompleted && (readPosition < cachedLocalStart || readPosition >= cachedLocalEnd)) {
+            requestChunk(readPosition, CHUNK_WINDOW_BYTES)
+            lastPrefetchOffset = readPosition
+        }
 
         opened = true
         transferStarted(dataSpec)
@@ -105,7 +118,12 @@ class TelegramDataSource(
             length
         }
 
-        val available = waitForBytesAt(readPosition)
+        val cachedAvailable = if (localPath != null && readPosition in cachedLocalStart until cachedLocalEnd) {
+            cachedLocalEnd - readPosition
+        } else {
+            0L
+        }
+        val available = if (cachedAvailable > 0L) cachedAvailable else waitForBytesAt(readPosition)
         if (available <= 0L) {
             return C.RESULT_END_OF_INPUT
         }
@@ -124,8 +142,12 @@ class TelegramDataSource(
         }
         bytesTransferred(actuallyRead)
 
-        // Proactively keep the sliding window ahead of the read head
-        if (bytesRemaining != 0L && (available - actuallyRead) < PREFETCH_TRIGGER_BYTES) {
+        // Proactively keep the sliding window ahead of the read head without spamming TDLib
+        val remainingCached = cachedLocalEnd - readPosition
+        if (!cachedCompleted && bytesRemaining != 0L && remainingCached < PREFETCH_TRIGGER_BYTES &&
+            (lastPrefetchOffset < 0L || readPosition - lastPrefetchOffset >= PREFETCH_TRIGGER_BYTES)
+        ) {
+            lastPrefetchOffset = readPosition
             requestChunk(readPosition, CHUNK_WINDOW_BYTES)
         }
 
@@ -143,6 +165,10 @@ class TelegramDataSource(
             raf = null
             localPath = null
             currentUri = null
+            cachedLocalStart = 0L
+            cachedLocalEnd = 0L
+            cachedCompleted = false
+            lastPrefetchOffset = -1L
             if (opened) {
                 opened = false
                 transferEnded()
@@ -178,9 +204,9 @@ class TelegramDataSource(
                 return 0L
             }
 
+            updateLocalCache(tdFile)
             val local = tdFile.local
             if (local != null && local.path.isNotBlank()) {
-                localPath = local.path
                 val available = availableBytesFromLocal(local, position, size)
                 if (available > 0L) {
                     return available
@@ -203,6 +229,23 @@ class TelegramDataSource(
         }
 
         throw IOException("Timed out waiting for Telegram stream bytes at offset=$position")
+    }
+
+    private fun updateLocalCache(tdFile: TdApi.File) {
+        val local = tdFile.local ?: return
+        if (local.path.isBlank()) return
+        localPath = local.path
+        val size = tdFile.size.takeIf { it > 0L } ?: tdFile.expectedSize
+        if (local.isDownloadingCompleted) {
+            cachedCompleted = true
+            cachedLocalStart = 0L
+            val f = File(local.path)
+            cachedLocalEnd = if (f.exists()) f.length() else size
+        } else {
+            cachedCompleted = false
+            cachedLocalStart = local.downloadOffset
+            cachedLocalEnd = local.downloadOffset + local.downloadedPrefixSize
+        }
     }
 
     private fun availableBytesFromLocal(local: TdApi.LocalFile, position: Long, totalSize: Long): Long {
@@ -259,8 +302,8 @@ class TelegramDataSource(
 
     companion object {
         private const val TAG = "TelegramDataSource"
-        private const val CHUNK_WINDOW_BYTES = 1024L * 1024L // 1 MB sliding chunk
-        private const val PREFETCH_TRIGGER_BYTES = 256L * 1024L
+        private const val CHUNK_WINDOW_BYTES = 2L * 1024L * 1024L // 2 MB sliding chunk
+        private const val PREFETCH_TRIGGER_BYTES = 768L * 1024L
         private const val READ_TIMEOUT_MS = 20_000L
     }
 }

@@ -172,7 +172,7 @@ class PixelAddonClient @Inject constructor(
     val monochromeSessionState = monochromeSessionManager.sessionState
 
     fun prewarmMonochromeSessionIfNeeded() {
-        val monochromeEnabled = sourcesStore.getEnabledSources().any { it.id == MONOCHROME_SOURCE_ID }
+        val monochromeEnabled = sourcesStore.getEnabledAddonSources().any { it.id == MONOCHROME_SOURCE_ID }
         if (!monochromeEnabled) return
         monochromeSessionManager.triggerBackgroundPrewarm()
     }
@@ -265,7 +265,7 @@ class PixelAddonClient @Inject constructor(
 
     suspend fun fetchMuzoQuotaStatus(): MuzoQuotaStatus? = withContext(Dispatchers.IO) {
         ensureQuotaDateCurrent()
-        val enabledSources = sourcesStore.getEnabledSources()
+        val enabledSources = sourcesStore.getEnabledAddonSources()
         val apiSource = enabledSources.firstOrNull { it.id == MUZO_DATA_API_SOURCE_ID }
         if (apiSource != null) {
             val apiKey = apiSource.defaultSettings["apiKey"]?.trim().orEmpty()
@@ -577,7 +577,7 @@ class PixelAddonClient @Inject constructor(
      * or prefetched plays start directly in lossless without a YouTube Music fast-start.
      */
     fun getCachedStreamForTrack(youtubeId: String): AddonStreamResult? {
-        val enabledSources = sourcesStore.getEnabledSources()
+        val enabledSources = sourcesStore.getEnabledAddonSources()
         if (enabledSources.isEmpty()) return null
         val cleanId = youtubeId.removePrefix("youtube://").removePrefix("youtube_")
         val enabledSourceIds = enabledSources.map { it.id }.toSet()
@@ -591,7 +591,70 @@ class PixelAddonClient @Inject constructor(
         return cached.result
     }
 
-    fun hasEnabledSources(): Boolean = sourcesStore.getEnabledSources().isNotEmpty()
+    fun hasEnabledSources(): Boolean = sourcesStore.getEnabledAddonSources().isNotEmpty()
+
+    suspend fun resolveStreamFromSingleSource(
+        source: AddonSource,
+        youtubeId: String,
+        title: String,
+        artist: String,
+        durationSec: Int? = null,
+        album: String? = null
+    ): AddonStreamResult? = withContext(Dispatchers.IO) {
+        if (!source.enabled || source.storageKey == AddonSourcesStore.BUILTIN_TELEGRAM_STORAGE_KEY) {
+            return@withContext null
+        }
+        val cleanId = youtubeId.removePrefix("youtube://").removePrefix("youtube_")
+        val cached = streamCache.get(cleanId)
+        if (cached != null &&
+            cached.result.sourceId == source.id &&
+            (System.currentTimeMillis() - cached.cachedAtMs) < STREAM_CACHE_TTL_MS &&
+            (!cached.result.isDashManifest || File(Uri.parse(cached.result.playableUri).path.orEmpty()).exists())
+        ) {
+            registerActiveMetadata(cleanId, cached.result)
+            return@withContext cached.result
+        }
+
+        val cleanTitle = cleanTitleForSearch(title)
+        val cleanArtist = cleanArtistForSearch(artist)
+        val searchQuery = listOf(cleanTitle, cleanArtist)
+            .filter { it.isNotBlank() }
+            .joinToString(" ")
+            .trim()
+
+        val result = runCatching {
+            withTimeoutOrNull(PER_SOURCE_TIMEOUT_MS) {
+                resolveFromSource(
+                    source = source,
+                    youtubeId = cleanId,
+                    searchQuery = searchQuery,
+                    cleanTitle = cleanTitle,
+                    cleanArtist = cleanArtist,
+                    targetDurationSec = durationSec,
+                    targetAlbum = album
+                )
+            }
+        }.onFailure { err ->
+            if (err is kotlinx.coroutines.CancellationException) throw err
+            Timber.tag(TAG).w(
+                "Add-on %s resolution failed (%s); continuing order",
+                source.name,
+                err.javaClass.simpleName
+            )
+        }.getOrNull()
+
+        if (result != null) {
+            Timber.tag(TAG).i(
+                "Lossless resolved from %s: format=%s host=%s",
+                result.sourceName,
+                result.format,
+                safeHost(result.playableUri)
+            )
+            streamCache.put(cleanId, CachedStreamEntry(result, System.currentTimeMillis()))
+            registerActiveMetadata(cleanId, result)
+        }
+        result
+    }
 
     suspend fun resolveStreamForTrack(
         youtubeId: String,
@@ -601,7 +664,7 @@ class PixelAddonClient @Inject constructor(
         album: String? = null,
         sequential: Boolean = false
     ): AddonStreamResult? = withContext(Dispatchers.IO) {
-        val enabledSources = sourcesStore.getEnabledSources()
+        val enabledSources = sourcesStore.getEnabledAddonSources()
         // Add-on roots may contain private per-user bearer tokens. Never log full URLs.
         Timber.tag(TAG).i(
             "Lossless resolution requested: title=%s, enabledSources=%s",

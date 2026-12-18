@@ -135,6 +135,7 @@ internal class LosslessUpgradeDirector(
         var promoted = false
         try {
             Log.i(TAG, "Preparing lossless standby for $youtubeId (${candidate.formatLabel} via ${candidate.sourceName})")
+            val loadStartMs = SystemClock.elapsedRealtime()
             val loading = host.createStandby(
                 mediaId = mediaId,
                 youtubeId = youtubeId,
@@ -147,6 +148,7 @@ internal class LosslessUpgradeDirector(
                 Log.i(TAG, "Standby lossless player timed out / errored for $youtubeId (state=${loading.playbackState}, err=${loading.playerError?.errorCodeName})")
                 return
             }
+            val bufferElapsedMs = SystemClock.elapsedRealtime() - loadStartMs
             if (!loading.currentTracks.isTypeSupported(C.TRACK_TYPE_AUDIO, true)) {
                 Log.i(TAG, "Device cannot decode lossless standby track for $youtubeId")
                 return
@@ -156,7 +158,12 @@ internal class LosslessUpgradeDirector(
                 return
             }
 
-            val crossfade = lineUp(loading, outgoing, mediaId)
+            val crossfade = if (bufferElapsedMs > SlowStreamThresholdMs) {
+                Log.i(TAG, "Slow lossless stream (${bufferElapsedMs}ms); using fast direct switch for $youtubeId")
+                seekForDirectSwitch(loading, outgoing, mediaId)
+            } else {
+                lineUp(loading, outgoing, mediaId)
+            }
             if (crossfade == null) {
                 Log.i(TAG, "Could not align lossless standby for $youtubeId")
                 return
@@ -370,7 +377,8 @@ internal class LosslessUpgradeDirector(
         const val MissedMemoryMs = 15 * 60_000L
         const val MaxDurationDiffMs = 5_000L
         const val LoadLeadMs = 3_000L
-        const val ReadyTimeoutMs = 15_000L
+        const val ReadyTimeoutMs = 22_000L
+        const val SlowStreamThresholdMs = 4_000L
         const val SeekTimeoutMs = 8_000L
         const val PlayTimeoutMs = 1_500L
         const val StartLeadMs = 800L
@@ -384,7 +392,7 @@ internal class LosslessUpgradeDirector(
         const val LooseToleranceMs = 80L
         const val MaxPromoteDriftMs = 250L
         const val DirectSwitchLeadMs = 120L
-        const val DirectSwitchSeekTimeoutMs = 2_500L
+        const val DirectSwitchSeekTimeoutMs = 6_000L
         const val DirectSwitchPlayTimeoutMs = 1_500L
         const val MinRoomMs = 8_000L
         const val FadeMs = 600L

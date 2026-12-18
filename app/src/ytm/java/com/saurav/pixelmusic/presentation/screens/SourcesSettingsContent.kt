@@ -10,6 +10,7 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,7 +37,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -45,7 +49,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -62,17 +72,47 @@ import com.saurav.pixelmusic.data.addon.MonochromeChallengeBridge
 import com.saurav.pixelmusic.data.addon.MonochromeSessionManager
 import com.saurav.pixelmusic.data.addon.MonochromeSessionState
 import com.saurav.pixelmusic.data.addon.PixelAddonClient
+import com.saurav.pixelmusic.data.telegram.TelegramAuthState
+import com.saurav.pixelmusic.data.telegram.TelegramClientManager
+import com.saurav.pixelmusic.data.telegram.TelegramPreferencesStore
 import kotlinx.coroutines.launch
 
 @Composable
 fun SourcesSettingsContent(
     addonClient: PixelAddonClient,
-    sourcesStore: AddonSourcesStore
+    sourcesStore: AddonSourcesStore,
+    telegramClientManager: TelegramClientManager,
+    telegramPreferencesStore: TelegramPreferencesStore
 ) {
     val sources by sourcesStore.sourcesFlow.collectAsStateWithLifecycle()
     val monochromeSessionState by addonClient.monochromeSessionState.collectAsStateWithLifecycle()
+    val telegramAuthState by telegramClientManager.authState.collectAsStateWithLifecycle()
+    val telegramStreamingEnabled by telegramPreferencesStore.streamingEnabled.collectAsStateWithLifecycle()
+    val isTelegramLoggedIn = telegramAuthState is TelegramAuthState.Ready
+    val haptics = LocalHapticFeedback.current
     val coroutineScope = rememberCoroutineScope()
     var showMonochromeVerification by remember { mutableStateOf(false) }
+
+    val displayedSources = remember(sources, isTelegramLoggedIn, telegramStreamingEnabled) {
+        sources.mapNotNull { source ->
+            if (source.storageKey == AddonSourcesStore.BUILTIN_TELEGRAM_STORAGE_KEY) {
+                if (isTelegramLoggedIn) source.copy(enabled = telegramStreamingEnabled) else null
+            } else {
+                source
+            }
+        }
+    }
+
+    var localOrder by remember { mutableStateOf(displayedSources) }
+    var draggingKey by remember { mutableStateOf<String?>(null) }
+    var dragOffsetY by remember { mutableFloatStateOf(0f) }
+    val itemHeights = remember { mutableStateMapOf<String, Int>() }
+
+    LaunchedEffect(displayedSources, draggingKey) {
+        if (draggingKey == null) {
+            localOrder = displayedSources
+        }
+    }
 
     var urlInput by remember { mutableStateOf("") }
     var isTesting by remember { mutableStateOf(false) }
@@ -219,15 +259,26 @@ fun SourcesSettingsContent(
             }
         }
 
-        Text(
-            text = "Saved Sources",
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
-        )
+        Column(
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = "Saved Sources",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary
+            )
+            if (localOrder.size > 1) {
+                Text(
+                    text = "Long-press and drag up or down to set search priority",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
 
-        if (sources.isEmpty()) {
+        if (localOrder.isEmpty()) {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(24.dp),
@@ -244,28 +295,104 @@ fun SourcesSettingsContent(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(24.dp)),
+                    .then(if (draggingKey == null) Modifier.clip(RoundedCornerShape(24.dp)) else Modifier),
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
-                sources.forEachIndexed { index, source ->
+                localOrder.forEachIndexed { index, source ->
+                    val isDragging = draggingKey == source.storageKey
+                    val isTelegram = source.storageKey == AddonSourcesStore.BUILTIN_TELEGRAM_STORAGE_KEY
+                    val isMonochrome = source.storageKey == AddonSourcesStore.BUILTIN_MONOCHROME_STORAGE_KEY
                     val itemShape = when {
-                        sources.size == 1 -> RoundedCornerShape(24.dp)
+                        isDragging || localOrder.size == 1 -> RoundedCornerShape(24.dp)
                         index == 0 -> RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp, bottomStart = 4.dp, bottomEnd = 4.dp)
-                        index == sources.lastIndex -> RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp, bottomStart = 24.dp, bottomEnd = 24.dp)
+                        index == localOrder.lastIndex -> RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp, bottomStart = 24.dp, bottomEnd = 24.dp)
                         else -> RoundedCornerShape(4.dp)
                     }
                     AddonSourceRow(
                         source = source,
                         shape = itemShape,
-                        monochromeSessionState = if (source.isBuiltIn) monochromeSessionState else null,
+                        isDragging = isDragging,
+                        isTelegram = isTelegram,
+                        monochromeSessionState = if (isMonochrome) monochromeSessionState else null,
+                        modifier = Modifier
+                            .zIndex(if (isDragging) 10f else 0f)
+                            .graphicsLayer {
+                                translationY = if (isDragging) dragOffsetY else 0f
+                                scaleX = if (isDragging) 1.02f else 1f
+                                scaleY = if (isDragging) 1.02f else 1f
+                                shadowElevation = if (isDragging) 16f else 0f
+                            }
+                            .onGloballyPositioned { coords ->
+                                itemHeights[source.storageKey] = coords.size.height
+                            }
+                            .pointerInput(source.storageKey) {
+                                detectDragGesturesAfterLongPress(
+                                    onDragStart = {
+                                        draggingKey = source.storageKey
+                                        dragOffsetY = 0f
+                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    },
+                                    onDrag = { change, dragAmount ->
+                                        change.consume()
+                                        if (draggingKey != source.storageKey) return@detectDragGesturesAfterLongPress
+                                        dragOffsetY += dragAmount.y
+                                        val currentIdx = localOrder.indexOfFirst { it.storageKey == source.storageKey }
+                                        if (currentIdx == -1) return@detectDragGesturesAfterLongPress
+
+                                        if (dragOffsetY > 0f && currentIdx < localOrder.lastIndex) {
+                                            val nextKey = localOrder[currentIdx + 1].storageKey
+                                            val nextHeight = (itemHeights[nextKey] ?: 160).toFloat()
+                                            if (dragOffsetY > nextHeight / 2f) {
+                                                val mutable = localOrder.toMutableList()
+                                                val moved = mutable.removeAt(currentIdx)
+                                                mutable.add(currentIdx + 1, moved)
+                                                localOrder = mutable
+                                                dragOffsetY -= nextHeight
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            }
+                                        } else if (dragOffsetY < 0f && currentIdx > 0) {
+                                            val prevKey = localOrder[currentIdx - 1].storageKey
+                                            val prevHeight = (itemHeights[prevKey] ?: 160).toFloat()
+                                            if (dragOffsetY < -prevHeight / 2f) {
+                                                val mutable = localOrder.toMutableList()
+                                                val moved = mutable.removeAt(currentIdx)
+                                                mutable.add(currentIdx - 1, moved)
+                                                localOrder = mutable
+                                                dragOffsetY += prevHeight
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            }
+                                        }
+                                    },
+                                    onDragEnd = {
+                                        if (draggingKey == source.storageKey) {
+                                            sourcesStore.reorderSources(localOrder.map { it.storageKey })
+                                            addonClient.clearCaches()
+                                            draggingKey = null
+                                            dragOffsetY = 0f
+                                        }
+                                    },
+                                    onDragCancel = {
+                                        if (draggingKey == source.storageKey) {
+                                            sourcesStore.reorderSources(localOrder.map { it.storageKey })
+                                            draggingKey = null
+                                            dragOffsetY = 0f
+                                        }
+                                    }
+                                )
+                            },
                         onRequestVerify = { showMonochromeVerification = true },
                         onToggle = { enabled ->
-                            sourcesStore.setSourceEnabled(source.storageKey, enabled)
-                            addonClient.clearCaches()
-                            if (source.isBuiltIn && enabled) {
-                                addonClient.prewarmMonochromeSessionIfNeeded()
-                            } else if (source.isBuiltIn) {
-                                showMonochromeVerification = false
+                            if (isTelegram) {
+                                telegramPreferencesStore.setStreamingEnabled(enabled)
+                                sourcesStore.setSourceEnabled(source.storageKey, enabled)
+                            } else {
+                                sourcesStore.setSourceEnabled(source.storageKey, enabled)
+                                addonClient.clearCaches()
+                                if (isMonochrome && enabled) {
+                                    addonClient.prewarmMonochromeSessionIfNeeded()
+                                } else if (isMonochrome) {
+                                    showMonochromeVerification = false
+                                }
                             }
                         },
                         onRemove = {
@@ -296,15 +423,24 @@ fun SourcesSettingsContent(
 private fun AddonSourceRow(
     source: AddonSource,
     shape: RoundedCornerShape,
+    isDragging: Boolean,
+    isTelegram: Boolean,
     monochromeSessionState: MonochromeSessionState?,
+    modifier: Modifier = Modifier,
     onRequestVerify: () -> Unit,
     onToggle: (Boolean) -> Unit,
     onRemove: () -> Unit
 ) {
+    val isMonochrome = source.isBuiltIn && !isTelegram
     Surface(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         shape = shape,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh
+        color = if (isDragging) {
+            MaterialTheme.colorScheme.surfaceContainerHighest
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerHigh
+        },
+        tonalElevation = if (isDragging) 6.dp else 0.dp
     ) {
         Column(
             modifier = Modifier
@@ -350,28 +486,28 @@ private fun AddonSourceRow(
                         }
                     }
                     Text(
-                        text = AddonSourcesStore.maskUrlForDisplay(source.rootUrl),
+                        text = if (isTelegram) "Telegram Cloud" else AddonSourcesStore.maskUrlForDisplay(source.rootUrl),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     if (source.resources.isNotEmpty()) {
-                        val subtitle = if (source.isBuiltIn && source.enabled) {
-                            when (monochromeSessionState) {
+                        val subtitle = when {
+                            isTelegram && source.enabled -> "FLAC / ALAC • Personal cloud library"
+                            isTelegram -> "FLAC / ALAC • Turned off"
+                            isMonochrome && source.enabled -> when (monochromeSessionState) {
                                 is MonochromeSessionState.Active -> "FLAC • 16-bit / 44.1 kHz • Session active"
                                 MonochromeSessionState.Verifying -> "FLAC • Verifying playback session…"
                                 MonochromeSessionState.NeedsVerification -> "Quick check required for FLAC streaming"
                                 is MonochromeSessionState.Failed -> "Session check failed • Tap Verify to retry"
                                 else -> "FLAC • 16-bit / 44.1 kHz CD quality"
                             }
-                        } else if (source.isBuiltIn) {
-                            "FLAC • 16-bit / 44.1 kHz CD quality"
-                        } else {
-                            source.resources.joinToString(" • ")
+                            isMonochrome -> "FLAC • 16-bit / 44.1 kHz CD quality"
+                            else -> source.resources.joinToString(" • ")
                         }
                         val subtitleColor = if (
-                            source.isBuiltIn && source.enabled &&
+                            isMonochrome && source.enabled &&
                             (monochromeSessionState is MonochromeSessionState.NeedsVerification ||
                                 monochromeSessionState is MonochromeSessionState.Failed)
                         ) {
@@ -409,7 +545,7 @@ private fun AddonSourceRow(
                 }
             }
 
-            if (source.isBuiltIn && source.enabled &&
+            if (isMonochrome && source.enabled &&
                 (monochromeSessionState is MonochromeSessionState.NeedsVerification ||
                     monochromeSessionState is MonochromeSessionState.Failed)
             ) {
