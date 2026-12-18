@@ -275,19 +275,29 @@ class MusicService : MediaLibraryService() {
         onTransitionFinished()
     }
 
+    private fun wrapSessionPlayer(player: Player): Player =
+        if (player is androidx.media3.exoplayer.ExoPlayer) {
+            com.saurav.pixelmusic.data.service.player.TransportFadingPlayer(player, controller, engine)
+        } else {
+            player
+        }
+
     private fun publishMediaSessionPlayer(player: Player, logMessage: String) {
         val session = mediaSession ?: return
+        val wrapped = wrapSessionPlayer(player)
         val oldPlayer = session.player
-        if (oldPlayer !== player) {
+        val oldUnderlying = (oldPlayer as? com.saurav.pixelmusic.data.service.player.TransportFadingPlayer)?.wrappedPlayer ?: oldPlayer
+        val newUnderlying = (wrapped as? com.saurav.pixelmusic.data.service.player.TransportFadingPlayer)?.wrappedPlayer ?: wrapped
+        if (oldUnderlying !== newUnderlying || oldPlayer.javaClass != wrapped.javaClass) {
             oldPlayer.removeListener(playerListener)
-            session.player = player
-            player.addListener(playerListener)
-            editionHooks.onServicePlayerChanged(player)
+            session.player = wrapped
+            wrapped.addListener(playerListener)
+            editionHooks.onServicePlayerChanged(newUnderlying)
         }
 
         Timber.tag("MusicService").d(logMessage)
-        syncLocalListeningStatsFromPlayer(player)
-        if (isDynamicIslandEnabled && player.isPlaying) {
+        syncLocalListeningStatsFromPlayer(newUnderlying)
+        if (isDynamicIslandEnabled && newUnderlying.isPlaying) {
             startLiveProgressTracker()
         }
         requestWidgetFullUpdate(force = true)
@@ -560,30 +570,8 @@ class MusicService : MediaLibraryService() {
                 controllerInfo: MediaSession.ControllerInfo,
                 playerCommand: Int
             ): Int {
-                when (playerCommand) {
-                    Player.COMMAND_PLAY_PAUSE -> {
-                        val activePlayer = session.player
-                        if (!activePlayer.isPlaying && !activePlayer.playWhenReady) {
-                            engine.ensureFreshStreamIfStaleForPlay(activePlayer)
-                            if (activePlayer.playbackState == Player.STATE_IDLE) {
-                                activePlayer.prepare()
-                            }
-                        }
-                        if (this@MusicService.controller.handlePlayPause(activePlayer)) {
-                            return SessionResult.RESULT_INFO_SKIPPED
-                        }
-                    }
-                    Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM -> {
-                        if (this@MusicService.controller.skipToNext()) {
-                            return SessionResult.RESULT_INFO_SKIPPED
-                        }
-                    }
-                    Player.COMMAND_SEEK_TO_PREVIOUS, Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM -> {
-                        if (this@MusicService.controller.skipToPrevious()) {
-                            return SessionResult.RESULT_INFO_SKIPPED
-                        }
-                    }
-                }
+                // TransportFadingPlayer wraps the session's ExoPlayer and handles play/pause/skip
+                // fades natively so MediaSession returns RESULT_SUCCESS instead of RESULT_INFO_SKIPPED.
                 return super.onPlayerCommandRequest(session, controllerInfo, playerCommand)
             }
 
@@ -973,7 +961,7 @@ class MusicService : MediaLibraryService() {
             }
         }
 
-        mediaSession = MediaLibrarySession.Builder(this, engine.masterPlayer, callback)
+        mediaSession = MediaLibrarySession.Builder(this, wrapSessionPlayer(engine.masterPlayer), callback)
             .setSessionActivity(getOpenAppPendingIntent())
             .setBitmapLoader(CoilBitmapLoader(this, serviceScope))
             .build()
@@ -1192,12 +1180,14 @@ class MusicService : MediaLibraryService() {
                     } else {
                         val targetPlay = !player.playWhenReady
                         if (targetPlay) {
-                            engine.ensureFreshStreamIfStaleForPlay(player)
-                            if (player.playbackState == Player.STATE_IDLE) {
-                                player.prepare()
+                            engine.ensureFreshStreamIfStaleForPlay(engine.masterPlayer)
+                            if (engine.masterPlayer.playbackState == Player.STATE_IDLE) {
+                                engine.masterPlayer.prepare()
                             }
                         }
-                        player.playWhenReady = targetPlay
+                        if (!controller.handlePlayPause(engine.masterPlayer)) {
+                            player.playWhenReady = targetPlay
+                        }
                         pushOptimisticWidgetState { it.copy(isPlaying = targetPlay) }
                         requestWidgetFullUpdate(force = true)
                     }
@@ -1207,7 +1197,9 @@ class MusicService : MediaLibraryService() {
                         isRestoringForWidgetAction = true
                         restoreAndPlayLastQueueFromWidget(action)
                     } else {
-                        player.seekToNext()
+                        if (!controller.skipToNext()) {
+                            player.seekToNext()
+                        }
                         requestWidgetFullUpdate(force = true)
                     }
                 }
@@ -1216,7 +1208,9 @@ class MusicService : MediaLibraryService() {
                         isRestoringForWidgetAction = true
                         restoreAndPlayLastQueueFromWidget(action)
                     } else {
-                        player.seekToPrevious()
+                        if (!controller.skipToPrevious()) {
+                            player.seekToPrevious()
+                        }
                         requestWidgetFullUpdate(force = true)
                     }
                 }

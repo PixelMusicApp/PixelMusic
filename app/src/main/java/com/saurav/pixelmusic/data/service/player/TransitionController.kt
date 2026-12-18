@@ -99,7 +99,7 @@ class TransitionController @Inject constructor(
 
                 override fun canFade(): Boolean = !engine.isTransitionRunning()
 
-                override fun beatMsFor(mediaId: String?): Double? = null
+                override fun beatMsFor(mediaId: String?): Double? = engine.cachedBeatMs(mediaId)
 
                 override fun blendsSkips(): Boolean = canCrossfadeOnManualSkip()
 
@@ -257,11 +257,38 @@ class TransitionController @Inject constructor(
 
     fun handlePlayPause(player: Player = engine.masterPlayer): Boolean {
         if (!transportFadeEnabled) return false
-        if (player !is ExoPlayer || player.playbackState == Player.STATE_IDLE) return false
+        val target = (player as? TransportFadingPlayer)?.wrappedPlayer ?: player
+        if (target !is ExoPlayer || target.playbackState == Player.STATE_IDLE) return false
         playPauseFadeJob?.cancel()
         playPauseFadeJob = null
         transportTransitions.togglePlayPause()
         return true
+    }
+
+    fun play(player: Player = engine.masterPlayer): Boolean {
+        if (!transportFadeEnabled) return false
+        val target = (player as? TransportFadingPlayer)?.wrappedPlayer ?: player
+        if (target !is ExoPlayer || target.playbackState == Player.STATE_IDLE) return false
+        playPauseFadeJob?.cancel()
+        playPauseFadeJob = null
+        transportTransitions.play()
+        return true
+    }
+
+    fun pause(player: Player = engine.masterPlayer): Boolean {
+        if (!transportFadeEnabled) return false
+        val target = (player as? TransportFadingPlayer)?.wrappedPlayer ?: player
+        if (target !is ExoPlayer || target.playbackState == Player.STATE_IDLE) return false
+        playPauseFadeJob?.cancel()
+        playPauseFadeJob = null
+        transportTransitions.pause()
+        return true
+    }
+
+    fun cancelTransportFade() {
+        playPauseFadeJob?.cancel()
+        playPauseFadeJob = null
+        transportTransitions.cancel()
     }
 
     private fun interruptAndStepActiveTransition(previous: Boolean): Boolean {
@@ -331,6 +358,9 @@ class TransitionController @Inject constructor(
         }
         val player = engine.masterPlayer
         if (!player.isPlaying || player.playbackState != Player.STATE_READY) return false
+        // Match Mochy's 3-second restart threshold: pressing Previous past 3s restarts the
+        // current track instead of crossfading backwards into the previous song.
+        if (previous && player.currentPosition > 3_000L) return false
 
         val currentMediaItem = player.currentMediaItem ?: return false
         val repeatMode = player.repeatMode
