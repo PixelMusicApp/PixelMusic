@@ -10,7 +10,9 @@ import com.saurav.pixelmusic.lyrics.providers.directlyrics.LyricFind
 import com.saurav.pixelmusic.lyrics.providers.directlyrics.Musixmatch
 import com.saurav.pixelmusic.lyrics.providers.directlyrics.NetEase
 import com.saurav.pixelmusic.lyrics.providers.directlyrics.QQMusic
+import com.saurav.pixelmusic.lyrics.providers.genius.GeniusLyrics
 import com.saurav.pixelmusic.lyrics.providers.kugou.KuGou
+import com.saurav.pixelmusic.lyrics.providers.lastwave.LastwaveLyrics
 import com.saurav.pixelmusic.lyrics.providers.lrclib.LrcLib
 import com.saurav.pixelmusic.lyrics.providers.paxsenix.Paxsenix
 import com.saurav.pixelmusic.lyrics.providers.simpmusic.SimpMusicLyrics
@@ -60,6 +62,7 @@ object PixelMusicLyricsEngine {
 
     fun getDisplayName(providerId: String): String = when (providerId) {
         "BetterLyrics" -> "Apple Music"
+        "Lastwave" -> "Lastwave Lyrics"
         "Unison" -> "Unison"
         "YouLyPlus" -> "YouLyPlus"
         "Paxsenix" -> "PaxSenix"
@@ -72,6 +75,7 @@ object PixelMusicLyricsEngine {
         "NetEase" -> "NetEase"
         "QQMusic" -> "QQ Music"
         "Kugou" -> "KuGou"
+        "Genius" -> "Genius"
         else -> providerId
     }
 
@@ -130,6 +134,13 @@ object PixelMusicLyricsEngine {
             runCatching {
                 when (providerId) {
                     "BetterLyrics" -> BetterLyrics.getLyrics(title, artist, durationSec, album).getOrNull()
+                    "Lastwave" -> LastwaveLyrics.getLyrics(
+                        title = title,
+                        artist = artist,
+                        durationSec = durationSec,
+                        album = album,
+                        youtubeId = youtubeId,
+                    ).getOrNull()
                     "Unison" -> UnisonLyricsProvider.getLyrics(
                         id = youtubeId.orEmpty(),
                         title = title,
@@ -158,6 +169,7 @@ object PixelMusicLyricsEngine {
                     "NetEase" -> NetEase.getLyrics(title, artist, durationSec).getOrNull()
                     "QQMusic" -> QQMusic.getLyrics(title, artist, durationSec).getOrNull()
                     "Kugou" -> KuGou.getLyrics(title, artist, durationSec, album).getOrNull()
+                    "Genius" -> GeniusLyrics.getLyrics(title, artist).getOrNull()
                     else -> null
                 }
             }.onFailure { e ->

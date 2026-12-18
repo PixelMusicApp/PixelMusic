@@ -73,6 +73,7 @@ object PixelMusicLyricsPreferences {
 
     val DefaultProviderOrder: List<String> = listOf(
         "BetterLyrics",
+        "Lastwave",
         "Unison",
         "YouLyPlus",
         "Paxsenix",
@@ -85,6 +86,7 @@ object PixelMusicLyricsPreferences {
         "NetEase",
         "QQMusic",
         "Kugou",
+        "Genius",
     )
 
     val SupportedTranslateLanguages: List<Pair<String, String>> = listOf(
