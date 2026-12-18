@@ -798,13 +798,10 @@ class YtmEditionHooks @Inject constructor(
             return pixelAddonClient.getCachedQuality(uri)
                 ?: pixelAddonClient.getCachedQuality(mediaId)
         }
-        if (telegramClientManager.isReady() && telegramPreferencesStore.streamingEnabled.value) {
-            telegramMusicResolver.getCachedQuality(mediaId)?.let { return it }
-        }
-        if (!isLosslessStreamingActive()) {
-            return null
-        }
-        return pixelAddonClient.getCachedQuality(mediaId)
+        // Never report cached Telegram/add-on quality when the active playback URI is unknown
+        // or not playing from Telegram/add-on, otherwise failed standby attempts masquerade as
+        // the active provider (e.g. showing "Telegram FLAC" while decoding JioSaavn/YT AAC).
+        return null
     }
 
     override fun getStreamCacheKeySuffix(url: String): String =
@@ -1018,6 +1015,7 @@ class YtmEditionHooks @Inject constructor(
             telegramMusicResolver.isTelegramStreamUri(candidate.uri)
         ) {
             telegramPreferencesStore.invalidateMatch(cleanId)
+            telegramMusicResolver.evictCachedQuality(cleanId)
         } else {
             pixelAddonClient.evictCachedStream(cleanId)
         }

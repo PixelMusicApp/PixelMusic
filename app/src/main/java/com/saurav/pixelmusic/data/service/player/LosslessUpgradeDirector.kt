@@ -465,9 +465,9 @@ internal class LosslessUpgradeDirector(
         const val ClockToleranceMs = 35L
         const val LooseToleranceMs = 80L
         const val MaxPromoteDriftMs = 250L
-        const val DirectSwitchLeadMs = 120L
-        const val DirectSwitchSeekTimeoutMs = 6_000L
-        const val DirectSwitchPlayTimeoutMs = 1_500L
+        const val DirectSwitchLeadMs = 1_500L
+        const val DirectSwitchSeekTimeoutMs = 12_000L
+        const val DirectSwitchPlayTimeoutMs = 4_000L
         const val MinRoomMs = 8_000L
         const val FadeMs = 600L
         const val BrokenAlignmentMs = 250L
