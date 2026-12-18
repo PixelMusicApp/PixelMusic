@@ -2029,6 +2029,7 @@ class PlayerViewModel @Inject constructor(
             } else {
                 syncDisplayedMediaItemIfChanged(newPlayer)
             }
+            refreshPlaybackAudioMetadata(newPlayer, newPlayer.currentTracks)
             startProgressUpdates()
         }
     }
