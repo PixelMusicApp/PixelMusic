@@ -301,7 +301,11 @@ class OfflineEditionHooks @Inject constructor() : EditionHooks {
 
     override suspend fun setYoutubeAvoidRepetitiveSongs(enabled: Boolean) = Unit
 
-    override suspend fun createYoutubePlaylist(name: String, videoIds: List<String>?): Result<String> =
+    override suspend fun createYoutubePlaylist(
+        name: String,
+        videoIds: List<String>?,
+        privacyStatus: String
+    ): Result<String> =
         Result.failure(UnsupportedOperationException("Not available in offline edition"))
 
     override suspend fun deleteYoutubePlaylist(playlistId: String) = Unit

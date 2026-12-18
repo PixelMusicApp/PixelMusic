@@ -1091,6 +1091,7 @@ class InnerTube {
         client: YouTubeClient,
         title: String,
         videoIds: List<String>? = null,
+        privacyStatus: String = CreatePlaylistBody.PrivacyStatus.PRIVATE,
     ) = withRetry {
         httpClient.post("playlist/create") {
             ytClient(client, true)
@@ -1098,6 +1099,7 @@ class InnerTube {
                 CreatePlaylistBody(
                     context = client.toContext(locale, visitorData, dataSyncId),
                     title = title,
+                    privacyStatus = privacyStatus,
                     videoIds = videoIds
                 )
             )

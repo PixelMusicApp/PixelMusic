@@ -2452,8 +2452,12 @@ suspend fun artist(browseId: String): Result<ArtistPage> = runCatching {
         innerTube.moveSongPlaylist(WEB_REMIX, playlistId, setVideoId, successorSetVideoId, predecessorSetVideoId)
     }
 
-    suspend fun createPlaylist(title: String, videoIds: List<String>? = null) = runCatching {
-        innerTube.createPlaylist(WEB_REMIX, title, videoIds).body<CreatePlaylistResponse>().playlistId
+    suspend fun createPlaylist(
+        title: String,
+        videoIds: List<String>? = null,
+        privacyStatus: String = "PRIVATE"
+    ) = runCatching {
+        innerTube.createPlaylist(WEB_REMIX, title, videoIds, privacyStatus).body<CreatePlaylistResponse>().playlistId
     }
 
     suspend fun renamePlaylist(playlistId: String, name: String) = runCatching {

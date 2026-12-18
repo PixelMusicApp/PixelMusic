@@ -397,7 +397,11 @@ interface EditionHooks {
 
     suspend fun setYoutubeAvoidRepetitiveSongs(enabled: Boolean)
 
-    suspend fun createYoutubePlaylist(name: String, videoIds: List<String>? = null): Result<String>
+    suspend fun createYoutubePlaylist(
+        name: String,
+        videoIds: List<String>? = null,
+        privacyStatus: String = "PRIVATE"
+    ): Result<String>
 
     suspend fun deleteYoutubePlaylist(playlistId: String)
 

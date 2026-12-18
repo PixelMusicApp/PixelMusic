@@ -1650,6 +1650,7 @@ onViewToggleChange = { isChecked ->
             }
         },
         onCreate = { name, imageUri, color, icon, songIds, cropScale, cropPanX, cropPanY, shapeType, d1, d2, d3, d4, smartRuleKey, privacyStatus ->
+            showCreatePlaylistDialog = false
             playlistViewModel.createPlaylist(
                 name = name,
                 coverImageUri = imageUri,

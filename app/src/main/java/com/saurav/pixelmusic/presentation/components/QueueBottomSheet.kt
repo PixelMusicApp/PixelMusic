@@ -1523,9 +1523,18 @@ fun SaveQueueAsPlaylistSheet(
     onDismiss: () -> Unit,
     onConfirm: (String, Set<String>, String) -> Unit,
 ) {
+    val isOfflineEdition = com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION
     val playlistViewModel: PlaylistViewModel = hiltViewModel()
     val isYoutubeLoggedIn by playlistViewModel.youtubeLoggedInFlow.collectAsStateWithLifecycle(initialValue = false)
-    var privacyStatus by remember { mutableStateOf("LOCAL") }
+    var privacyStatus by remember { mutableStateOf(if (!isOfflineEdition && isYoutubeLoggedIn) "PRIVATE" else "LOCAL") }
+
+    LaunchedEffect(isOfflineEdition, isYoutubeLoggedIn) {
+        if (isOfflineEdition || !isYoutubeLoggedIn) {
+            privacyStatus = "LOCAL"
+        } else if (privacyStatus == "LOCAL") {
+            privacyStatus = "PRIVATE"
+        }
+    }
     val focusRequester = remember { FocusRequester() }
     val animatedAlbumCornerRadius = 60.dp
     val albumShape = remember(animatedAlbumCornerRadius) {
@@ -1695,78 +1704,78 @@ fun SaveQueueAsPlaylistSheet(
                                 )
                             )
 
-                            Text(
-                                text = "Visibility",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontFamily = GoogleSansRounded,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 6.dp)
-                            )
-
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 6.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                val isLocalSelected = privacyStatus == "LOCAL"
-                                FilterChip(
-                                    selected = isLocalSelected,
-                                    onClick = { privacyStatus = "LOCAL" },
-                                    label = { Text("Local") },
-                                    leadingIcon = {
-                                        Icon(
-                                            painter = painterResource(id = R.drawable.ic_phonef),
-                                            contentDescription = null,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
-                                    )
+                            if (!isOfflineEdition) {
+                                Text(
+                                    text = "Visibility",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontFamily = GoogleSansRounded,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 6.dp)
                                 )
 
-                                if (isYoutubeLoggedIn) {
-                                    listOf(
-                                        "PRIVATE" to "Private",
-                                        "UNLISTED" to "Unlisted",
-                                        "PUBLIC" to "Public"
-                                    ).forEach { (status, label) ->
-                                        val isSelected = privacyStatus == status
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 6.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    if (isYoutubeLoggedIn) {
+                                        listOf(
+                                            "PRIVATE" to "Private",
+                                            "UNLISTED" to "Unlisted",
+                                            "PUBLIC" to "Public"
+                                        ).forEach { (status, label) ->
+                                            val isSelected = privacyStatus == status
+                                            FilterChip(
+                                                selected = isSelected,
+                                                onClick = { privacyStatus = status },
+                                                label = { Text(label) },
+                                                leadingIcon = {
+                                                    if (status == "PRIVATE") {
+                                                        Icon(
+                                                            imageVector = Icons.Rounded.Lock,
+                                                            contentDescription = null,
+                                                            modifier = Modifier.size(16.dp)
+                                                        )
+                                                    } else {
+                                                        Icon(
+                                                            painter = painterResource(if (status == "UNLISTED") R.drawable.rounded_link_24 else R.drawable.rounded_public_24),
+                                                            contentDescription = null,
+                                                            modifier = Modifier.size(16.dp)
+                                                        )
+                                                    }
+                                                },
+                                                colors = FilterChipDefaults.filterChipColors(
+                                                    selectedContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                                                    selectedLabelColor = MaterialTheme.colorScheme.onTertiaryContainer
+                                                )
+                                            )
+                                        }
+                                    } else {
                                         FilterChip(
-                                            selected = isSelected,
-                                            onClick = { privacyStatus = status },
-                                            label = { Text(label) },
+                                            selected = privacyStatus == "LOCAL",
+                                            onClick = { privacyStatus = "LOCAL" },
+                                            label = { Text("Local") },
                                             leadingIcon = {
-                                                if (status == "PRIVATE") {
-                                                    Icon(
-                                                        imageVector = Icons.Rounded.Lock,
-                                                        contentDescription = null,
-                                                        modifier = Modifier.size(16.dp)
-                                                    )
-                                                } else {
-                                                    Icon(
-                                                        painter = painterResource(if (status == "UNLISTED") R.drawable.rounded_link_24 else R.drawable.rounded_public_24),
-                                                        contentDescription = null,
-                                                        modifier = Modifier.size(16.dp)
-                                                    )
-                                                }
+                                                Icon(
+                                                    painter = painterResource(id = R.drawable.ic_phonef),
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
                                             },
                                             colors = FilterChipDefaults.filterChipColors(
-                                                selectedContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                                                selectedLabelColor = MaterialTheme.colorScheme.onTertiaryContainer
+                                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                                selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
                                             )
                                         )
+                                        Text(
+                                            text = "Sign in to YT for Cloud sync",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                                            modifier = Modifier.align(Alignment.CenterVertically)
+                                        )
                                     }
-                                } else {
-                                    Text(
-                                        text = "Sign in to YT for Cloud sync",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-                                        modifier = Modifier.align(Alignment.CenterVertically)
-                                    )
                                 }
                             }
 

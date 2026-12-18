@@ -2488,9 +2488,13 @@ class YtmEditionHooks @Inject constructor(
         datastoreRepository.save(DatastoreRepository.PreferenceKeys.AVOID_REPETITIVE_SONGS, enabled)
     }
 
-    override suspend fun createYoutubePlaylist(name: String, videoIds: List<String>?): Result<String> =
+    override suspend fun createYoutubePlaylist(
+        name: String,
+        videoIds: List<String>?,
+        privacyStatus: String
+    ): Result<String> =
         withContext(Dispatchers.IO) {
-            YouTube.createPlaylist(name, videoIds).onSuccess { newPlaylistId ->
+            YouTube.createPlaylist(name, videoIds, privacyStatus).onSuccess { newPlaylistId ->
                 SourceSyncBeacon.emit(
                     source = SyncSourceType.YOUTUBE,
                     title = "Created on YouTube",

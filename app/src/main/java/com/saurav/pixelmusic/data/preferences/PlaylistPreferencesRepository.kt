@@ -112,8 +112,8 @@ class PlaylistPreferencesRepository @Inject constructor(
         val ytWithPins = mappedYtPlaylists.map { it.copy(isPinned = pinnedIds.contains(it.id)) }
         if (!com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION && editionHooks.hasYoutubeLoginCookie()) {
             // YTM edition signed-in: YouTube account playlists are the primary source of truth,
-            // while still preserving any local-only AI-generated mixes so they remain visible and openable.
-            (ytWithPins + localWithPins.filter { it.isAiGenerated }).distinctBy { it.id }
+            // while preserving local-only AI mixes and Smart playlists so they remain visible and openable.
+            (ytWithPins + localWithPins.filter { it.isAiGenerated || it.source == "SMART" }).distinctBy { it.id }
         } else {
             (localWithPins + ytWithPins).distinctBy { it.id }
         }
