@@ -78,6 +78,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -1203,6 +1204,7 @@ class DualPlayerEngine @Inject constructor(
                 activeStreamingQuality = if (isMetered) mobile else wifi
                 listOf(wifi, mobile, forceHigh, isMetered, addonEnabled)
             }
+                .distinctUntilChanged()
                 .collect {
                     if (isFirstEmission) {
                         isFirstEmission = false
@@ -2441,7 +2443,6 @@ private val inFlightResolutions = java.util.concurrent.ConcurrentHashMap<String,
     }
 
     fun cancelNext() {
-        losslessUpgradeDirector.cancel()
         val wasTransitionRunning = transitionRunning
         transitionJob?.cancel()
         transitionRunning = false
