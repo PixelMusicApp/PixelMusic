@@ -345,6 +345,173 @@ class DualPlayerEngine @Inject constructor(
         )
     }
 
+    private val losslessUpgradeDirector: LosslessUpgradeDirector by lazy {
+        LosslessUpgradeDirector(
+            scopeProvider = { scope },
+            host = object : LosslessUpgradeDirector.Host {
+                override val currentPlayer: ExoPlayer
+                    get() = playerA
+
+                override fun canSwap(): Boolean =
+                    !isReleased && !transitionRunning && !crossmixDirector.isTransitioning
+
+                override fun tailReservedMs(): Long =
+                    if (crossmixMode != CrossmixMode.OFF) {
+                        (crossfadeDurationSeconds * 1000f).toLong().coerceAtLeast(4_000L)
+                    } else {
+                        0L
+                    }
+
+                override suspend fun find(
+                    youtubeId: String,
+                    title: String,
+                    artist: String,
+                    durationMs: Long,
+                    album: String,
+                ): com.saurav.pixelmusic.edition.LosslessUpgradeCandidate? =
+                    editionHooks.resolveLosslessUpgradeStream(
+                        context = context,
+                        youtubeId = youtubeId,
+                        title = title,
+                        artist = artist,
+                        durationMs = durationMs,
+                        album = album,
+                    )
+
+                override fun createStandby(
+                    mediaId: String,
+                    youtubeId: String,
+                    candidate: com.saurav.pixelmusic.edition.LosslessUpgradeCandidate,
+                    positionMs: Long,
+                ): ExoPlayer? {
+                    val currentIndex = playerA.currentMediaItemIndex
+                    val count = playerA.mediaItemCount
+                    if (currentIndex !in 0 until count) return null
+                    val currentItem = playerA.getMediaItemAt(currentIndex)
+                    if (currentItem.mediaId != mediaId) return null
+
+                    val resolvedUri = runCatching { Uri.parse(candidate.uri) }.getOrNull() ?: return null
+                    val cleanResolved = candidate.uri.substringBefore('?')
+                    val itemBuilder = currentItem.buildUpon()
+                        .setUri(resolvedUri)
+                        .setCustomCacheKey(youtubeId)
+                    when {
+                        candidate.mimeType == MimeTypes.APPLICATION_MPD || cleanResolved.endsWith(".mpd", ignoreCase = true) ->
+                            itemBuilder.setMimeType(MimeTypes.APPLICATION_MPD)
+                        candidate.mimeType == MimeTypes.APPLICATION_M3U8 || cleanResolved.endsWith(".m3u8", ignoreCase = true) ->
+                            itemBuilder.setMimeType(MimeTypes.APPLICATION_M3U8)
+                        !candidate.mimeType.isNullOrBlank() ->
+                            itemBuilder.setMimeType(candidate.mimeType)
+                    }
+                    val upgradedItem = itemBuilder.build()
+
+                    val items = ArrayList<MediaItem>(count)
+                    for (i in 0 until count) {
+                        items.add(if (i == currentIndex) upgradedItem else playerA.getMediaItemAt(i))
+                    }
+
+                    val standby = buildPlayer(enableOffload = false)
+                    if (currentWakeMode != C.WAKE_MODE_NONE) {
+                        runCatching { standby.setWakeMode(currentWakeMode) }
+                    }
+                    standby.repeatMode = playerA.repeatMode
+                    standby.shuffleModeEnabled = playerA.shuffleModeEnabled
+                    standby.playbackParameters = playerA.playbackParameters
+                    standby.volume = 0f
+                    standby.setMediaItems(items, currentIndex, positionMs.coerceAtLeast(0L))
+                    standby.playWhenReady = false
+                    standby.prepare()
+                    return standby
+                }
+
+                override fun promote(
+                    standby: ExoPlayer,
+                    outgoing: ExoPlayer,
+                    youtubeId: String,
+                    candidate: com.saurav.pixelmusic.edition.LosslessUpgradeCandidate,
+                ) {
+                    val canonicalUri = "youtube://$youtubeId"
+                    runCatching { Uri.parse(candidate.uri) }.getOrNull()?.let { parsed ->
+                        resolvedUriCache.put(canonicalUri, parsed)
+                        activePlaybackResolvedUris[canonicalUri] = parsed
+                    }
+
+                    outgoing.removeListener(masterPlayerListener)
+                    outgoing.removeAnalyticsListener(masterPlayerListener)
+
+                    playerA = standby
+                    playerA.pauseAtEndOfMediaItems = false
+                    outgoing.pauseAtEndOfMediaItems = false
+                    playerA.addListener(masterPlayerListener)
+                    playerA.addAnalyticsListener(masterPlayerListener)
+                    if (playerA.playWhenReady) requestAudioFocus()
+
+                    onPlayerSwappedListeners.forEach { it(playerA) }
+                    _activeAudioSessionId.value = playerA.audioSessionId
+                }
+
+                override fun finish(outgoing: ExoPlayer) {
+                    outgoing.removeListener(masterPlayerListener)
+                    outgoing.removeAnalyticsListener(masterPlayerListener)
+                    onPlayerAboutToBeReleasedListener?.invoke(outgoing)
+                    crossmixProcessors.remove(outgoing)
+                    runCatching {
+                        outgoing.pause()
+                        outgoing.stop()
+                        outgoing.clearMediaItems()
+                        outgoing.release()
+                    }
+                }
+
+                override fun discard(standby: ExoPlayer) {
+                    crossmixProcessors.remove(standby)
+                    runCatching {
+                        standby.pause()
+                        standby.stop()
+                        standby.clearMediaItems()
+                        standby.release()
+                    }
+                }
+            },
+        )
+    }
+
+    private fun maybeStartLosslessUpgrade(mediaItem: MediaItem?) {
+        val item = mediaItem ?: return
+        if (isReleased || transitionRunning || crossmixDirector.isTransitioning || losslessUpgradeDirector.isSwapping) return
+        val ytId = extractYoutubeIdFromMediaItem(item) ?: return
+        val canonicalKey = "youtube://$ytId"
+        val currentResolved = activePlaybackResolvedUris[canonicalKey]?.toString()
+            ?: item.localConfiguration?.uri?.toString().orEmpty()
+        // Already playing a local file, Telegram lossless stream, or add-on lossless stream.
+        if (currentResolved.startsWith("file://", ignoreCase = true) ||
+            currentResolved.startsWith("tg://", ignoreCase = true) ||
+            editionHooks.isAddonStreamUri(currentResolved)
+        ) {
+            return
+        }
+        if (!editionHooks.shouldFastStartLosslessUpgrade(context, ytId)) return
+
+        val title = item.mediaMetadata.title?.toString().orEmpty()
+        val artist = item.mediaMetadata.artist?.toString().orEmpty()
+        if (title.isBlank()) return
+        val album = item.mediaMetadata.albumTitle?.toString().orEmpty()
+        val durationMs = playerA.duration.takeIf { it > 0L && it != C.TIME_UNSET }
+            ?: (item.mediaMetadata.extras?.getLong(
+                com.saurav.pixelmusic.utils.MediaItemBuilder.EXTERNAL_EXTRA_DURATION,
+                0L
+            ) ?: 0L)
+
+        losslessUpgradeDirector.start(
+            mediaId = item.mediaId,
+            youtubeId = ytId,
+            title = title,
+            artist = artist,
+            durationMs = durationMs,
+            album = album,
+        )
+    }
+
     fun isCrossmixModeActive(): Boolean = crossmixMode == CrossmixMode.CROSSMIX
 
     fun cachedBeatMs(mediaId: String?): Double? {
@@ -433,6 +600,7 @@ class DualPlayerEngine @Inject constructor(
             if (isPlaying) {
                 lastPlayingAtMs = SystemClock.elapsedRealtime()
                 cancelAudioOffloadFallback()
+                maybeStartLosslessUpgrade(playerA.currentMediaItem)
             }
             crossmixDirector.nudge()
             if (isPlaying && crossmixMode == CrossmixMode.CROSSMIX) {
@@ -488,6 +656,7 @@ class DualPlayerEngine @Inject constructor(
                 .forEach { activePlaybackResolvedUris.remove(it) }
             cancelAudioOffloadFallback()
             
+            losslessUpgradeDirector.cancel()
             if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
                 cancelNext()
             }
@@ -569,6 +738,9 @@ class DualPlayerEngine @Inject constructor(
                         playerA.currentMediaItem?.mediaId,
                         playerA.duration.coerceAtLeast(0L)
                     )
+                    if (playerA.isPlaying) {
+                        maybeStartLosslessUpgrade(playerA.currentMediaItem)
+                    }
                     if (crossmixMode == CrossmixMode.CROSSMIX) {
                         crossmixDirector.schedule()
                     }
@@ -767,7 +939,7 @@ class DualPlayerEngine @Inject constructor(
 
     fun processorFor(player: Player): CrossmixTransitionAudioProcessor? = crossmixProcessors[player]
 
-    fun isTransitionRunning(): Boolean = transitionRunning || crossmixDirector.isTransitioning
+    fun isTransitionRunning(): Boolean = transitionRunning || crossmixDirector.isTransitioning || losslessUpgradeDirector.isSwapping
 
     fun getAudioSessionId(): Int = playerA.audioSessionId
 
@@ -2249,6 +2421,7 @@ private val inFlightResolutions = java.util.concurrent.ConcurrentHashMap<String,
     }
 
     fun cancelNext() {
+        losslessUpgradeDirector.cancel()
         val wasTransitionRunning = transitionRunning
         transitionJob?.cancel()
         transitionRunning = false
@@ -2277,6 +2450,7 @@ private val inFlightResolutions = java.util.concurrent.ConcurrentHashMap<String,
         settings: TransitionSettings,
         fallbackTargetIndex: Int = C.INDEX_UNSET
     ) {
+        losslessUpgradeDirector.cancel()
         transitionJob?.cancel()
         transitionRunning = true
         activeTransitionTargetIndex = fallbackTargetIndex
@@ -2521,6 +2695,7 @@ private val inFlightResolutions = java.util.concurrent.ConcurrentHashMap<String,
             runCatching { context.unregisterReceiver(volumeChangeReceiver) }
             volumeReceiverRegistered = false
         }
+        runCatching { losslessUpgradeDirector.cancel() }
         runCatching { crossmixDirector.release() }
         runCatching { crossmixAnalyses.release() }
         transitionJob?.cancel()

@@ -44,6 +44,13 @@ data class YoutubeAlbumDetailsResult(
 
 data class ArtistBrowseMoreRef(val browseId: String, val params: String? = null)
 
+data class LosslessUpgradeCandidate(
+    val uri: String,
+    val mimeType: String? = null,
+    val sourceName: String = "",
+    val formatLabel: String = "FLAC"
+)
+
 data class ArtistAlbumSectionData(
     val albumId: Long,
     val title: String,
@@ -173,6 +180,17 @@ interface EditionHooks {
         durationMs: Long = 0L,
         album: String = ""
     ): String? = null
+
+    fun shouldFastStartLosslessUpgrade(context: Context, youtubeId: String): Boolean = false
+
+    suspend fun resolveLosslessUpgradeStream(
+        context: Context,
+        youtubeId: String,
+        title: String,
+        artist: String,
+        durationMs: Long = 0L,
+        album: String = ""
+    ): LosslessUpgradeCandidate? = null
 
     suspend fun resolveJioSaavnFallbackUrl(
         youtubeId: String,
