@@ -48,7 +48,8 @@ data class LosslessUpgradeCandidate(
     val uri: String,
     val mimeType: String? = null,
     val sourceName: String = "",
-    val formatLabel: String = "FLAC"
+    val formatLabel: String = "FLAC",
+    val sourceKey: String = ""
 )
 
 data class ArtistAlbumSectionData(
@@ -189,10 +190,16 @@ interface EditionHooks {
         title: String,
         artist: String,
         durationMs: Long = 0L,
-        album: String = ""
+        album: String = "",
+        excludedSourceKeys: Set<String> = emptySet()
     ): LosslessUpgradeCandidate? = null
 
     fun onLosslessUpgradePromoted(
+        youtubeId: String,
+        candidate: LosslessUpgradeCandidate
+    ) {}
+
+    fun onLosslessUpgradeCandidateFailed(
         youtubeId: String,
         candidate: LosslessUpgradeCandidate
     ) {}

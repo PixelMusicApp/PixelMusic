@@ -379,6 +379,7 @@ class DualPlayerEngine @Inject constructor(
                     artist: String,
                     durationMs: Long,
                     album: String,
+                    excludedSourceKeys: Set<String>,
                 ): com.saurav.pixelmusic.edition.LosslessUpgradeCandidate? =
                     editionHooks.resolveLosslessUpgradeStream(
                         context = context,
@@ -387,6 +388,7 @@ class DualPlayerEngine @Inject constructor(
                         artist = artist,
                         durationMs = durationMs,
                         album = album,
+                        excludedSourceKeys = excludedSourceKeys,
                     )
 
                 override fun createStandby(
@@ -405,7 +407,11 @@ class DualPlayerEngine @Inject constructor(
                     val cleanResolved = candidate.uri.substringBefore('?')
                     val itemBuilder = currentItem.buildUpon()
                         .setUri(resolvedUri)
-                        .setCustomCacheKey(youtubeId)
+                    if (!resolvedUri.scheme.equals("tg", ignoreCase = true)) {
+                        itemBuilder.setCustomCacheKey(youtubeId)
+                    } else {
+                        itemBuilder.setCustomCacheKey(null)
+                    }
                     when {
                         candidate.mimeType == MimeTypes.APPLICATION_MPD || cleanResolved.endsWith(".mpd", ignoreCase = true) ->
                             itemBuilder.setMimeType(MimeTypes.APPLICATION_MPD)
@@ -460,6 +466,13 @@ class DualPlayerEngine @Inject constructor(
                     onPlayerSwappedListeners.forEach { it(playerA) }
                     _activeAudioSessionId.value = playerA.audioSessionId
                     editionHooks.onLosslessUpgradePromoted(youtubeId, candidate)
+                }
+
+                override fun onCandidateFailed(
+                    youtubeId: String,
+                    candidate: com.saurav.pixelmusic.edition.LosslessUpgradeCandidate,
+                ) {
+                    editionHooks.onLosslessUpgradeCandidateFailed(youtubeId, candidate)
                 }
 
                 override fun finish(outgoing: ExoPlayer) {
@@ -1694,7 +1707,7 @@ class DualPlayerEngine @Inject constructor(
 
                 // 1. Instant Start: Only return early without resolving URI/headers if the ENTIRE remaining stream is cached in ExoCache.
                 // (If only the 128KB preload span is cached, CacheDataSource will hit upstreamDataSource right after 128KB, so it still needs a resolved URI & YT headers!)
-                if (effectiveCacheKey != null) {
+                if (effectiveCacheKey != null && scheme != "tg") {
                     val lookupKey = streamCacheKeyFor(uri)
                     val exoCache = editionHooks.getExoCacheOrNull()
                     val isFullyCached = if (exoCache != null) runCatching {
@@ -1819,9 +1832,9 @@ class DualPlayerEngine @Inject constructor(
                 }
 
                 if (scheme == "tg") {
-                    return dataSpec.buildUpon()
-                        .setKey(streamCacheKeyFor(uri))
-                        .build()
+                    // TDLib already manages its own local file cache; bypass ExoCache to avoid
+                    // double-caching or serving truncated/corrupt spans from ExoCache.
+                    return dataSpec
                 }
 
                 if (effectiveCacheKey != null && dataSpec.key == null) {
@@ -1836,24 +1849,24 @@ class DualPlayerEngine @Inject constructor(
             
         val defaultDataSourceFactory = DefaultDataSource.Factory(context, httpDataSourceFactory)
         val telegramDataSourceFactory = editionHooks.createTelegramDataSourceFactory()
-        val baseDataSourceFactory: androidx.media3.datasource.DataSource.Factory = if (telegramDataSourceFactory != null) {
-            androidx.media3.datasource.DataSource.Factory {
-                SchemeRoutingDataSource(
-                    telegramFactory = telegramDataSourceFactory,
-                    defaultFactory = defaultDataSourceFactory
-                )
-            }
+        val exoCache = editionHooks.getExoCacheOrNull()
+        val cachedDefaultFactory: androidx.media3.datasource.DataSource.Factory = if (exoCache != null) {
+            CacheDataSource.Factory()
+                .setCache(exoCache)
+                .setUpstreamDataSourceFactory(defaultDataSourceFactory)
+                .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
         } else {
             defaultDataSourceFactory
         }
-        val exoCache = editionHooks.getExoCacheOrNull()
-        val upstreamDataSourceFactory: androidx.media3.datasource.DataSource.Factory = if (exoCache != null) {
-            CacheDataSource.Factory()
-                .setCache(exoCache)
-                .setUpstreamDataSourceFactory(baseDataSourceFactory)
-                .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+        val upstreamDataSourceFactory: androidx.media3.datasource.DataSource.Factory = if (telegramDataSourceFactory != null) {
+            androidx.media3.datasource.DataSource.Factory {
+                SchemeRoutingDataSource(
+                    telegramFactory = telegramDataSourceFactory,
+                    defaultFactory = cachedDefaultFactory
+                )
+            }
         } else {
-            baseDataSourceFactory
+            cachedDefaultFactory
         }
 
         return ResolvingDataSource.Factory(upstreamDataSourceFactory, resolver)
