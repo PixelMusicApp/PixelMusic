@@ -459,7 +459,6 @@ object SettingsSearchCatalog {
             "Live Activity / Dynamic Island", "Island Visualizer Style" -> com.saurav.pixelmusic.utils.AndroidVersionCompat.supportsLiveNotificationOrIsland()
             "Wallpaper Blur", "Blur Strength" -> com.saurav.pixelmusic.utils.AndroidVersionCompat.supportsHardwareBlur
             "Music Live Wallpaper" -> com.saurav.pixelmusic.utils.AndroidVersionCompat.supportsMusicLiveWallpaper
-            "Artists", "Character Delimiters", "Word Delimiters", "Extract Artists from Title", "Group by Album Artist",
             "Rebuild All Local Caches", "Force Daily Mix Regeneration", "Force Stats Regeneration", "Force Album Palette Regeneration" ->
                 com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION
             else -> true

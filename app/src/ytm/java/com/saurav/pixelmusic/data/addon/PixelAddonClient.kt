@@ -44,8 +44,23 @@ class PixelAddonClient @Inject constructor(
     @ApplicationContext private val context: Context,
     private val sourcesStore: AddonSourcesStore,
     private val matchStore: AddonMatchStore,
-    private val monochromeSessionManager: MonochromeSessionManager
+    private val monochromeSessionManager: MonochromeSessionManager,
+    private val userPreferencesRepository: com.saurav.pixelmusic.data.preferences.UserPreferencesRepository
 ) {
+    @Volatile
+    private var activeCharDelimiters: List<String> =
+        com.saurav.pixelmusic.data.preferences.UserPreferencesRepository.DEFAULT_ARTIST_DELIMITERS
+
+    @Volatile
+    private var activeWordDelimiters: List<String> =
+        com.saurav.pixelmusic.data.preferences.UserPreferencesRepository.DEFAULT_ARTIST_WORD_DELIMITERS
+
+    private suspend fun refreshActiveDelimiters() {
+        runCatching {
+            activeCharDelimiters = userPreferencesRepository.artistDelimitersFlow.first()
+            activeWordDelimiters = userPreferencesRepository.artistWordDelimitersFlow.first()
+        }
+    }
     companion object {
         private const val TAG = "PixelAddonClient"
         private const val PIXELMUSIC_USER_AGENT = "PixelMusic/4.5 (Android)"
@@ -615,6 +630,7 @@ class PixelAddonClient @Inject constructor(
             return@withContext cached.result
         }
 
+        refreshActiveDelimiters()
         val cleanTitle = cleanTitleForSearch(title)
         val cleanArtist = cleanArtistForSearch(artist)
         val searchQuery = listOf(cleanTitle, cleanArtist)
@@ -698,6 +714,7 @@ class PixelAddonClient @Inject constructor(
             }
         }
 
+        refreshActiveDelimiters()
         val cleanTitle = cleanTitleForSearch(title)
         val cleanArtist = cleanArtistForSearch(artist)
         val searchQuery = listOf(cleanTitle, cleanArtist)
@@ -2172,17 +2189,31 @@ class PixelAddonClient @Inject constructor(
         return bestCandidate
     }
 
-    private fun cleanTitleForSearch(raw: String): String =
-        raw.replace(TITLE_NOISE_REGEX, " ")
+    private fun cleanTitleForSearch(raw: String): String {
+        val (extractedTitle, _) = com.saurav.pixelmusic.utils.extractArtistsFromTitle(
+            raw,
+            activeCharDelimiters,
+            activeWordDelimiters
+        )
+        return extractedTitle
+            .replace(TITLE_NOISE_REGEX, " ")
             .replace(FEAT_REGEX, " ")
             .replace(MULTISPACE_REGEX, " ")
             .trim()
+    }
 
-    private fun cleanArtistForSearch(raw: String): String =
-        raw.replace(" - Topic", "", ignoreCase = true)
+    private fun cleanArtistForSearch(raw: String): String {
+        val cleaned = raw.replace(" - Topic", "", ignoreCase = true)
             .replace("VEVO", "", ignoreCase = true)
             .replace(MULTISPACE_REGEX, " ")
             .trim()
+        val split = com.saurav.pixelmusic.utils.splitArtistsByDelimiters(
+            cleaned,
+            activeCharDelimiters,
+            activeWordDelimiters
+        )
+        return split.firstOrNull()?.takeIf { it.isNotBlank() } ?: cleaned
+    }
 
     private fun normalizeText(input: String): String {
         val decomposed = Normalizer.normalize(input, Normalizer.Form.NFD)
@@ -2194,9 +2225,15 @@ class PixelAddonClient @Inject constructor(
     }
 
     private fun splitArtistTokens(artist: String): List<String> =
-        artist.split(Regex("""[,&×xX/]|feat\.?|ft\.?|featuring""", RegexOption.IGNORE_CASE))
+        com.saurav.pixelmusic.utils.splitArtistsByDelimiters(
+            artist,
+            activeCharDelimiters,
+            activeWordDelimiters
+        )
+            .flatMap { it.split(Regex("""[,&×xX/]|feat\.?|ft\.?|featuring""", RegexOption.IGNORE_CASE)) }
             .map { normalizeText(it) }
             .filter { it.length >= 2 }
+            .distinct()
 
     private fun parseResources(array: JSONArray?): List<String> {
         if (array == null) return emptyList()
