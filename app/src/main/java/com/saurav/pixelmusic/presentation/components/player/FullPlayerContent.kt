@@ -362,6 +362,73 @@ fun FullPlayerContent(
     val lyricsSyncOffset = fullPlayerSlice.lyricsSyncOffset
     val albumArtQuality = fullPlayerSlice.albumArtQuality
     val playbackAudioMetadata = fullPlayerSlice.audioMetadata
+    val audioQualityDetails = remember(
+        song.id,
+        song.mimeType,
+        song.bitrate,
+        song.sampleRate,
+        song.path,
+        song.youtubeId,
+        playbackAudioMetadata
+    ) {
+        val isMetaForCurrent = playbackAudioMetadata.mediaId == null || playbackAudioMetadata.mediaId == song.id
+        val mime = if (isMetaForCurrent) playbackAudioMetadata.mimeType ?: song.mimeType else song.mimeType
+        val bitrateRaw = if (isMetaForCurrent) playbackAudioMetadata.bitrate ?: song.bitrate else song.bitrate
+        val sampleRate = if (isMetaForCurrent) {
+            playbackAudioMetadata.addonSampleRate ?: playbackAudioMetadata.sampleRate ?: song.sampleRate
+        } else {
+            song.sampleRate
+        }
+        val bitDepth = if (isMetaForCurrent) {
+            playbackAudioMetadata.addonBitDepth ?: playbackAudioMetadata.bitDepth
+        } else {
+            null
+        }
+        val channels = if (isMetaForCurrent) playbackAudioMetadata.channelCount else null
+        val addonFormat = if (isMetaForCurrent) playbackAudioMetadata.addonFormat else null
+        val addonSource = if (isMetaForCurrent) playbackAudioMetadata.addonSourceName else null
+
+        val codec = addonFormat?.takeIf { it.isNotBlank() }?.uppercase(java.util.Locale.US)
+            ?: when {
+                mime.isNullOrBlank() -> null
+                mime.contains("flac", ignoreCase = true) -> "FLAC"
+                mime.contains("alac", ignoreCase = true) -> "ALAC"
+                mime.contains("opus", ignoreCase = true) -> "OPUS"
+                mime.contains("mp4", ignoreCase = true) || mime.contains("aac", ignoreCase = true) -> "M4A"
+                mime.contains("mpeg", ignoreCase = true) || mime.contains("mp3", ignoreCase = true) -> "MP3"
+                mime.contains("wav", ignoreCase = true) -> "WAV"
+                mime.contains("ogg", ignoreCase = true) || mime.contains("vorbis", ignoreCase = true) -> "OGG"
+                else -> mime.substringAfter('/').uppercase(java.util.Locale.US)
+            }
+
+        val provider = addonSource?.takeIf { it.isNotBlank() }
+            ?: when {
+                song.path.contains("saavncdn.com", ignoreCase = true) ||
+                    song.path.contains("jiosaavn.com", ignoreCase = true) -> "JioSaavn"
+                song.youtubeId != null || song.id.startsWith("youtube_") -> {
+                    if (codec == "M4A" && bitrateRaw != null && bitrateRaw in 310_000..330_000) {
+                        "JioSaavn"
+                    } else {
+                        "YouTube Music"
+                    }
+                }
+                else -> "Local Library"
+            }
+
+        val bitrateKbps = bitrateRaw?.takeIf { it > 0 }?.let { raw ->
+            if (raw >= 1000) raw / 1000 else raw
+        }
+
+        AudioQualityDetails(
+            label = codec ?: "",
+            providerName = provider,
+            codec = codec,
+            bitrateKbps = bitrateKbps,
+            sampleRateHz = sampleRate?.takeIf { it > 0 },
+            bitDepth = bitDepth?.takeIf { it > 0 },
+            channelCount = channels?.takeIf { it > 0 },
+        )
+    }
     val showPlayerFileInfo = fullPlayerSlice.showPlayerFileInfo
     val immersiveLyricsEnabled = fullPlayerSlice.immersiveLyricsEnabled
     val immersiveLyricsTimeout = fullPlayerSlice.immersiveLyricsTimeout
@@ -904,6 +971,7 @@ fun FullPlayerContent(
     val latestOnPreviousWithCarousel by rememberUpdatedState(onPreviousWithOptimisticCarousel)
     val fullPlayerHaptics = LocalHapticFeedback.current
 
+    CompositionLocalProvider(LocalAudioQualityDetails provides audioQualityDetails) {
     Scaffold(
         containerColor = Color.Transparent,
         modifier = Modifier.pointerInput(currentSheetState, queueGestureBottomExclusionPx) {
@@ -1881,6 +1949,7 @@ fun FullPlayerContent(
                 }
             )
         }
+    }
     }
     AnimatedVisibility(
         visible = showLyricsSheet,
