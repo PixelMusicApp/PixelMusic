@@ -211,9 +211,9 @@ internal class LosslessUpgradeDirector(
 
                     val crossfade = if (bufferElapsedMs > SlowStreamThresholdMs) {
                         Log.i(TAG, "Slow lossless stream (${bufferElapsedMs}ms); using fast direct switch for $youtubeId")
-                        seekForDirectSwitch(loading, outgoing, mediaId)
+                        seekForDirectSwitch(loading, outgoing, mediaId, bufferElapsedMs)
                     } else {
-                        lineUp(loading, outgoing, mediaId)
+                        lineUp(loading, outgoing, mediaId, bufferElapsedMs)
                     }
                     if (crossfade == null) {
                         Log.i(TAG, "Could not align lossless standby for $youtubeId via ${candidate.sourceName}")
@@ -225,13 +225,14 @@ internal class LosslessUpgradeDirector(
                     }
 
                     val drift = abs(loading.currentPosition - outgoing.currentPosition)
+                    val maxAllowedDrift = if (crossfade) MaxPromoteDriftMs else MaxDirectSwitchDriftMs
                     if (host.currentPlayer !== outgoing || !host.canSwap() ||
                         !outgoing.isPlaying || !loading.isPlaying ||
                         outgoing.currentMediaItem?.mediaId != mediaId ||
                         loading.currentMediaItem?.mediaId != mediaId ||
-                        drift > MaxPromoteDriftMs
+                        drift > maxAllowedDrift
                     ) {
-                        Log.i(TAG, "Promote gate skipped for $youtubeId (drift=${drift}ms, mainPlaying=${outgoing.isPlaying}, copyPlaying=${loading.isPlaying})")
+                        Log.i(TAG, "Promote gate skipped for $youtubeId (drift=${drift}ms, max=${maxAllowedDrift}ms, mainPlaying=${outgoing.isPlaying}, copyPlaying=${loading.isPlaying})")
                         break
                     }
 
@@ -277,7 +278,12 @@ internal class LosslessUpgradeDirector(
         }
     }
 
-    private suspend fun lineUp(copy: ExoPlayer, main: ExoPlayer, mediaId: String): Boolean? {
+    private suspend fun lineUp(
+        copy: ExoPlayer,
+        main: ExoPlayer,
+        mediaId: String,
+        initialBufferMs: Long,
+    ): Boolean? {
         var startLatencyMs = FirstStartLatencyMs
         var leadMs = StartLeadMs
         var lastError = Long.MAX_VALUE
@@ -302,39 +308,115 @@ internal class LosslessUpgradeDirector(
         if (abs(lastError) <= LooseToleranceMs) {
             return true
         }
-        return seekForDirectSwitch(copy, main, mediaId)
+        return seekForDirectSwitch(copy, main, mediaId, initialBufferMs)
     }
 
-    private suspend fun seekForDirectSwitch(copy: ExoPlayer, main: ExoPlayer, mediaId: String): Boolean? {
-        if (host.currentPlayer !== main || main.currentMediaItem?.mediaId != mediaId ||
-            !main.isPlaying || !host.canSwap() || copy.playerError != null ||
-            main.duration <= 0L || copy.duration <= 0L ||
-            !durationMatches(main.duration, copy.duration)
-        ) return null
+    private suspend fun seekForDirectSwitch(
+        copy: ExoPlayer,
+        main: ExoPlayer,
+        mediaId: String,
+        initialBufferMs: Long,
+    ): Boolean? {
+        var leadMs = (initialBufferMs + DirectSwitchLeadMarginMs)
+            .coerceIn(DirectSwitchMinLeadMs, DirectSwitchMaxLeadMs)
 
-        copy.pause()
-        val targetPos = (main.currentPosition + DirectSwitchLeadMs)
-            .coerceIn(0L, (copy.duration - 1L).coerceAtLeast(0L))
-        copy.seekTo(targetPos)
-        if (!awaitReady(copy, DirectSwitchSeekTimeoutMs)) return null
-        if (host.currentPlayer !== main || main.currentMediaItem?.mediaId != mediaId ||
-            !main.isPlaying || !host.canSwap() || copy.playerError != null ||
-            copy.currentMediaItem?.mediaId != mediaId
-        ) return null
+        repeat(DirectSwitchMaxTries) { attempt ->
+            if (!awaitPlayable(copy, main, mediaId)) return null
+            if (copy.playerError != null ||
+                main.duration <= 0L || copy.duration <= 0L ||
+                !durationMatches(main.duration, copy.duration)
+            ) return null
 
-        copy.play()
-        val startPos = copy.currentPosition
-        withTimeoutOrNull(DirectSwitchPlayTimeoutMs) {
-            while (!copy.isPlaying || copy.currentPosition <= startPos) {
-                if (copy.playerError != null || !main.isPlaying) return@withTimeoutOrNull null
-                delay(FrameMs)
+            copy.pause()
+            val mainNow = main.currentPosition
+            val alreadyAhead = attempt == 0 &&
+                copy.playbackState == Player.STATE_READY &&
+                copy.currentPosition in (mainNow + FirstStartLatencyMs)..(mainNow + DirectSwitchMaxLeadMs)
+
+            var actualSeekMs = initialBufferMs
+            if (!alreadyAhead) {
+                val remainingMs = (copy.duration - mainNow).coerceAtLeast(0L)
+                val maxSafeLeadMs = (remainingMs - host.tailReservedMs() - 2_000L)
+                    .coerceAtLeast(DirectSwitchMinLeadMs)
+                val targetPos = (mainNow + leadMs.coerceAtMost(maxSafeLeadMs))
+                    .coerceIn(0L, (copy.duration - 1_000L).coerceAtLeast(0L))
+                val seekStartMs = SystemClock.elapsedRealtime()
+                copy.seekTo(targetPos)
+                if (!awaitReady(copy, DirectSwitchSeekTimeoutMs)) {
+                    Log.i(TAG, "Direct switch seek timed out (attempt=${attempt + 1}, target=${targetPos}ms)")
+                    return null
+                }
+                actualSeekMs = SystemClock.elapsedRealtime() - seekStartMs
             }
-            true
-        } ?: return null
 
-        val drift = abs(copy.currentPosition - main.currentPosition)
-        if (drift > MaxPromoteDriftMs) return null
-        return drift <= LooseToleranceMs
+            if (host.currentPlayer !== main || main.currentMediaItem?.mediaId != mediaId ||
+                !main.isPlaying || !host.canSwap() || copy.playerError != null ||
+                copy.currentMediaItem?.mediaId != mediaId
+            ) return null
+
+            // If standby arrived behind main (seek took longer than leadMs), check if it already
+            // buffered past main for an instant in-buffer seek, otherwise retry with a larger lead.
+            if (copy.currentPosition < main.currentPosition - MaxDirectSwitchDriftMs) {
+                if (copy.bufferedPosition >= main.currentPosition + 500L) {
+                    val catchUpPos = (main.currentPosition + 350L)
+                        .coerceIn(0L, (copy.duration - 1_000L).coerceAtLeast(0L))
+                    copy.seekTo(catchUpPos)
+                    if (!awaitReady(copy, SeekTimeoutMs)) return null
+                } else if (attempt < DirectSwitchMaxTries - 1) {
+                    leadMs = (actualSeekMs + DirectSwitchRetryMarginMs)
+                        .coerceIn(DirectSwitchMinLeadMs, DirectSwitchMaxLeadMs)
+                    Log.i(TAG, "Direct switch seek lagged (${actualSeekMs}ms); retrying with lead=${leadMs}ms")
+                    return@repeat
+                }
+            }
+
+            // If standby arrived ahead of main, wait for main to reach the standby position.
+            val startAt = copy.currentPosition - FirstStartLatencyMs
+            var userScrubbedFar = false
+            while (main.isPlaying && host.currentPlayer === main &&
+                main.currentMediaItem?.mediaId == mediaId && host.canSwap()
+            ) {
+                val left = startAt - main.currentPosition
+                if (left <= 0L) break
+                if (left > DirectSwitchMaxLeadMs + 3_000L) {
+                    userScrubbedFar = true
+                    break
+                }
+                delay(if (left > 24L) (left - 12L).coerceAtMost(WaitPollMs) else 1L)
+            }
+            if (userScrubbedFar) {
+                return@repeat
+            }
+            if (host.currentPlayer !== main || main.currentMediaItem?.mediaId != mediaId ||
+                !main.isPlaying || !host.canSwap() || copy.playerError != null ||
+                copy.currentMediaItem?.mediaId != mediaId
+            ) return null
+
+            copy.play()
+            val startPos = copy.currentPosition
+            val started = withTimeoutOrNull(DirectSwitchPlayTimeoutMs) {
+                while (!copy.isPlaying || copy.currentPosition <= startPos) {
+                    if (copy.playerError != null || !main.isPlaying) return@withTimeoutOrNull null
+                    delay(FrameMs)
+                }
+                true
+            } ?: run {
+                Log.i(TAG, "Direct switch play timed out (attempt=${attempt + 1})")
+                return null
+            }
+            if (!started) return null
+
+            val drift = abs(copy.currentPosition - main.currentPosition)
+            if (drift <= MaxDirectSwitchDriftMs) {
+                return drift <= LooseToleranceMs
+            }
+
+            copy.pause()
+            leadMs = (actualSeekMs + DirectSwitchRetryMarginMs)
+                .coerceIn(DirectSwitchMinLeadMs, DirectSwitchMaxLeadMs)
+            Log.i(TAG, "Direct switch drift too high (${drift}ms, attempt=${attempt + 1}); retrying with lead=${leadMs}ms")
+        }
+        return null
     }
 
     private suspend fun awaitPlayable(copy: ExoPlayer, main: ExoPlayer, mediaId: String): Boolean {
@@ -465,7 +547,12 @@ internal class LosslessUpgradeDirector(
         const val ClockToleranceMs = 35L
         const val LooseToleranceMs = 80L
         const val MaxPromoteDriftMs = 250L
-        const val DirectSwitchLeadMs = 1_500L
+        const val MaxDirectSwitchDriftMs = 600L
+        const val DirectSwitchMinLeadMs = 2_000L
+        const val DirectSwitchMaxLeadMs = 10_000L
+        const val DirectSwitchLeadMarginMs = 1_000L
+        const val DirectSwitchRetryMarginMs = 2_000L
+        const val DirectSwitchMaxTries = 2
         const val DirectSwitchSeekTimeoutMs = 12_000L
         const val DirectSwitchPlayTimeoutMs = 4_000L
         const val MinRoomMs = 8_000L
