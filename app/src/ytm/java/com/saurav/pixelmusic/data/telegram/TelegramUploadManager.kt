@@ -226,6 +226,10 @@ class TelegramUploadManager @Inject constructor(
             return
         }
 
+        // Skip network community check during background prefetches to minimize free-tier Worker calls;
+        // the check runs once the song actually plays in Now Playing.
+        if (isPrefetch) return
+
         scope.launch {
             if (isTrackInCommunityChannel(
                     youtubeId = cleanId,
@@ -238,7 +242,7 @@ class TelegramUploadManager @Inject constructor(
                 return@launch
             }
             if (cleanId in uploadedIds || cleanId in inFlightUploadIds) return@launch
-            publishAddonSuggestionOrAutoUpload(candidate, cleanId, existingSize, isPrefetch)
+            publishAddonSuggestionOrAutoUpload(candidate, cleanId, existingSize, isPrefetch = false)
         }
     }
 
@@ -317,6 +321,8 @@ class TelegramUploadManager @Inject constructor(
         if (cachedCommunityBotChatId != 0L && tgStream.sourceChatId == cachedCommunityBotChatId) return
 
         val formatLabel = detectLosslessFormat(tgStream.formatLabel, tgStream.mimeType) ?: return
+
+        if (isPrefetch) return
 
         scope.launch {
             val botId = resolveCommunityBotChatId()
@@ -1604,15 +1610,18 @@ class TelegramUploadManager @Inject constructor(
 
     private fun markInCommunityCache(artist: String, title: String) {
         val key = communityCacheKey(artist, title)
-        if (key != "|") communityExistsCache[key] = true
+        if (key != "|") {
+            communityExistsCache[key] = true
+            prefsStore.markCommunityTrackKnown(key)
+        }
     }
 
     /**
      * Checks whether a track already exists in the community Lossless channel so users are only
      * prompted to contribute songs that aren't already in the channel.
-     * 1) In-memory session cache
-     * 2) Local synced index for COMMUNITY_LOSSLESS_CHANNEL_ID (zero API calls for subscribers)
-     * 3) Cloudflare Worker `/lossless/exists` check (works for non-subscribers; fails open if unavailable)
+     * 1) In-memory session cache & persistent local cache (0 Worker calls for known tracks)
+     * 2) Local synced index for COMMUNITY_LOSSLESS_CHANNEL_ID (0 API calls for subscribers)
+     * 3) Edge-cached Cloudflare Worker `/lossless/exists` check against D1 FLAC_DB (fails open)
      */
     private suspend fun isTrackInCommunityChannel(
         youtubeId: String,
@@ -1622,6 +1631,10 @@ class TelegramUploadManager @Inject constructor(
     ): Boolean = withContext(Dispatchers.IO) {
         val key = communityCacheKey(artist, title)
         communityExistsCache[key]?.let { return@withContext it }
+        if (key != "|" && prefsStore.isCommunityTrackKnown(key)) {
+            communityExistsCache[key] = true
+            return@withContext true
+        }
 
         if (musicResolver.isTrackInChatLocalIndex(
                 chatId = TelegramPreferencesStore.COMMUNITY_LOSSLESS_CHANNEL_ID,
@@ -1630,7 +1643,7 @@ class TelegramUploadManager @Inject constructor(
                 durationSec = durationSec
             )
         ) {
-            communityExistsCache[key] = true
+            markInCommunityCache(artist, title)
             return@withContext true
         }
 
@@ -1655,7 +1668,11 @@ class TelegramUploadManager @Inject constructor(
         }.getOrNull()
 
         if (exists != null) {
-            communityExistsCache[key] = exists
+            if (exists) {
+                markInCommunityCache(artist, title)
+            } else {
+                communityExistsCache[key] = false
+            }
             return@withContext exists
         }
         false
@@ -1751,7 +1768,7 @@ class TelegramUploadManager @Inject constructor(
         private const val MIN_PARALLEL_SIZE_BYTES = 2L * 1024L * 1024L
         private const val MAX_PARALLEL_CHUNK_RETRIES = 4
         private const val COMMUNITY_EXISTS_URL =
-            "https://pixelmusic-updater.atappu805.workers.dev/lossless/exists"
+            "https://pixelmusic-bot.atappu805.workers.dev/lossless/exists"
         private val BASE_URL_RE = Regex("<BaseURL>(.*?)</BaseURL>", RegexOption.IGNORE_CASE)
     }
 }

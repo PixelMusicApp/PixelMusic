@@ -267,6 +267,16 @@ class TelegramPreferencesStore @Inject constructor(
             .apply()
     }
 
+    fun isCommunityTrackKnown(normalizedKey: String): Boolean {
+        if (normalizedKey.isBlank()) return false
+        return cachePrefs.getBoolean("comm_$normalizedKey", false)
+    }
+
+    fun markCommunityTrackKnown(normalizedKey: String) {
+        if (normalizedKey.isBlank()) return
+        cachePrefs.edit().putBoolean("comm_$normalizedKey", true).apply()
+    }
+
     fun clearMatchCache() {
         cachePrefs.edit().clear().apply()
     }
