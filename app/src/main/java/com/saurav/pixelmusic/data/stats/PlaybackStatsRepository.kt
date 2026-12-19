@@ -322,7 +322,7 @@ class PlaybackStatsRepository @Inject constructor(
         }
 
         val songMap = songs.associateBy { it.id }
-        val enrichedCache = metadataEnricher?.getCachedSnapshot()
+        val enrichedCache = runCatching { metadataEnricher?.getCachedSnapshot() }.getOrNull()
         val normalizedEvents = filteredEvents
         val latestEventBySongId = normalizedEvents
             .groupBy { it.songId }

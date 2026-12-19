@@ -2,7 +2,6 @@ package com.saurav.pixelmusic.data.stats
 
 import android.content.Context
 import android.util.AtomicFile
-import com.google.gson.Gson
 import com.saurav.pixelmusic.BuildConfig
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
@@ -29,16 +28,13 @@ import timber.log.Timber
 /**
  * Lightweight, disk-cached metadata enricher for Listening Stats and PixelWrapped.
  *
- * Online/YouTube streams often lack real ID3 genre and album tags (e.g. `genre = "YouTube"` or
- * `album = "YouTube Music"`). This enricher resolves missing track genre/album via the public
- * iTunes Search API and artist portraits via the public Deezer Search API, caching results on
- * disk so repeat opens of Stats and Wrapped are instant and work offline.
+ * Uses explicit org.json.JSONObject serialization (100% R8/ProGuard-safe with zero reflection)
+ * so release builds can never fail when reading or writing the cache.
  */
 @Singleton
 class StatsMetadataEnricher @Inject constructor(
     @ApplicationContext private val context: Context
 ) {
-    private val gson = Gson()
     private val cacheFile = File(context.filesDir, "stats_metadata_cache.json")
     private val atomicCacheFile = AtomicFile(cacheFile)
     private val cacheLock = Any()
@@ -60,7 +56,7 @@ class StatsMetadataEnricher @Inject constructor(
         val checkedAtMs: Long = 0L
     )
 
-    data class DiskCachePayload(
+    private class DiskCachePayload(
         val bySongId: MutableMap<String, CachedTrackMetadata> = mutableMapOf(),
         val byTrackKey: MutableMap<String, CachedTrackMetadata> = mutableMapOf(),
         val artistGenres: MutableMap<String, String> = mutableMapOf(),
@@ -93,15 +89,19 @@ class StatsMetadataEnricher @Inject constructor(
     )
 
     fun getCachedSnapshot(): EnrichedMetadataSnapshot {
-        val loaded = loadCacheLocked()
-        return synchronized(cacheLock) {
-            EnrichedMetadataSnapshot(
-                bySongId = HashMap(loaded.bySongId),
-                byTrackKey = HashMap(loaded.byTrackKey),
-                artistGenres = HashMap(loaded.artistGenres),
-                artistArtUrls = HashMap(loaded.artistArtUrls)
-            )
-        }
+        return runCatching {
+            val loaded = loadCacheLocked()
+            synchronized(cacheLock) {
+                EnrichedMetadataSnapshot(
+                    bySongId = HashMap(loaded.bySongId),
+                    byTrackKey = HashMap(loaded.byTrackKey),
+                    artistGenres = HashMap(loaded.artistGenres),
+                    artistArtUrls = HashMap(loaded.artistArtUrls)
+                )
+            }
+        }.onFailure {
+            Timber.w(it, "Failed reading stats metadata snapshot; using empty fallback")
+        }.getOrElse { EnrichedMetadataSnapshot() }
     }
 
     suspend fun enrichMissingMetadata(
@@ -320,10 +320,10 @@ class StatsMetadataEnricher @Inject constructor(
             val parsed = runCatching {
                 val raw = atomicCacheFile.openRead().bufferedReader(Charsets.UTF_8).use { it.readText() }
                 if (raw.isBlank()) DiskCachePayload()
-                else gson.fromJson(raw, DiskCachePayload::class.java) ?: DiskCachePayload()
+                else deserializeCache(raw)
             }.onFailure {
                 if (it !is FileNotFoundException) {
-                    Timber.w(it, "Failed reading stats metadata cache")
+                    Timber.w(it, "Failed reading stats metadata cache; resetting")
                 }
             }.getOrElse { DiskCachePayload() }
             memoryCache = parsed
@@ -331,9 +331,83 @@ class StatsMetadataEnricher @Inject constructor(
         }
     }
 
+    private fun deserializeCache(raw: String): DiskCachePayload {
+        val root = JSONObject(raw)
+        if (root.optInt("v", 0) != CACHE_SCHEMA_VERSION) {
+            return DiskCachePayload()
+        }
+        val payload = DiskCachePayload()
+        parseTrackMap(root.optJSONObject("bySongId"), payload.bySongId)
+        parseTrackMap(root.optJSONObject("byTrackKey"), payload.byTrackKey)
+        parseStringMap(root.optJSONObject("artistGenres"), payload.artistGenres)
+        parseStringMap(root.optJSONObject("artistArtUrls"), payload.artistArtUrls)
+        return payload
+    }
+
+    private fun parseTrackMap(obj: JSONObject?, out: MutableMap<String, CachedTrackMetadata>) {
+        if (obj == null) return
+        val keys = obj.keys()
+        while (keys.hasNext()) {
+            val k = keys.next()
+            val item = obj.optJSONObject(k) ?: continue
+            out[k] = CachedTrackMetadata(
+                genre = item.optString("g").takeIf { it.isNotBlank() },
+                album = item.optString("a").takeIf { it.isNotBlank() },
+                artworkUrl = item.optString("u").takeIf { it.isNotBlank() },
+                checkedAtMs = item.optLong("t", 0L)
+            )
+        }
+    }
+
+    private fun parseStringMap(obj: JSONObject?, out: MutableMap<String, String>) {
+        if (obj == null) return
+        val keys = obj.keys()
+        while (keys.hasNext()) {
+            val k = keys.next()
+            val v = obj.optString(k)
+            if (v.isNotBlank()) out[k] = v
+        }
+    }
+
+    private fun serializeCache(cache: DiskCachePayload): ByteArray {
+        val root = JSONObject()
+        root.put("v", CACHE_SCHEMA_VERSION)
+
+        val songObj = JSONObject()
+        cache.bySongId.forEach { (k, v) ->
+            songObj.put(k, JSONObject().apply {
+                v.genre?.let { put("g", it) }
+                v.album?.let { put("a", it) }
+                v.artworkUrl?.let { put("u", it) }
+                put("t", v.checkedAtMs)
+            })
+        }
+        root.put("bySongId", songObj)
+
+        val trackObj = JSONObject()
+        cache.byTrackKey.forEach { (k, v) ->
+            trackObj.put(k, JSONObject().apply {
+                v.genre?.let { put("g", it) }
+                v.album?.let { put("a", it) }
+                v.artworkUrl?.let { put("u", it) }
+                put("t", v.checkedAtMs)
+            })
+        }
+        root.put("byTrackKey", trackObj)
+
+        val genreObj = JSONObject()
+        cache.artistGenres.forEach { (k, v) -> genreObj.put(k, v) }
+        root.put("artistGenres", genreObj)
+
+        val artObj = JSONObject()
+        cache.artistArtUrls.forEach { (k, v) -> artObj.put(k, v) }
+        root.put("artistArtUrls", artObj)
+
+        return root.toString().toByteArray(Charsets.UTF_8)
+    }
+
     private fun persistCacheLocked(cache: DiskCachePayload) {
         val bytes = synchronized(cacheLock) {
-            // Cap cache size gently to avoid unbounded growth
             if (cache.bySongId.size > MAX_CACHED_ENTRIES) {
                 val oldestKeys = cache.bySongId.entries
                     .sortedBy { it.value.checkedAtMs }
@@ -348,7 +422,7 @@ class StatsMetadataEnricher @Inject constructor(
                     .map { it.key }
                 oldestKeys.forEach { cache.byTrackKey.remove(it) }
             }
-            gson.toJson(cache).toByteArray(Charsets.UTF_8)
+            serializeCache(cache)
         }
         synchronized(cacheLock) {
             var stream: FileOutputStream? = null
@@ -390,6 +464,7 @@ class StatsMetadataEnricher @Inject constructor(
     }
 
     companion object {
+        private const val CACHE_SCHEMA_VERSION = 2
         private const val ENRICH_TIMEOUT_MS = 4_500L
         private const val MAX_CACHED_ENTRIES = 1_500
         private val NEGATIVE_CACHE_TTL_MS = TimeUnit.DAYS.toMillis(30)
