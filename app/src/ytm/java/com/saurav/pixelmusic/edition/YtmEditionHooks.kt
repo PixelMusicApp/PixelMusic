@@ -99,7 +99,9 @@ import saurav.shru.pixelmusic.innertube.models.BrowseEndpoint
 import saurav.shru.pixelmusic.innertube.models.PlaylistItem
 import saurav.shru.pixelmusic.innertube.models.SongItem
 import saurav.shru.pixelmusic.innertube.models.WatchEndpoint
+import saurav.shru.pixelmusic.innertube.models.filterAndRankCuratedOriginalMusic
 import saurav.shru.pixelmusic.innertube.models.filterExplicit
+import saurav.shru.pixelmusic.innertube.models.filterOutPodcasts
 import saurav.shru.pixelmusic.innertube.models.filterVideo
 import saurav.shru.pixelmusic.innertube.models.isLikelyPodcast
 import timber.log.Timber
@@ -1650,11 +1652,28 @@ class YtmEditionHooks @Inject constructor(
         runCatching {
             val videoId = seedSong.youtubeId ?: resolveYoutubeVideoIdByQuery("${seedSong.title} ${seedSong.artist}")
                 ?: return@withContext emptyList()
-            val next = YouTube.next(WatchEndpoint(videoId = videoId)).getOrNull() ?: return@withContext emptyList()
-            var items = next.items
-            if (hideExplicit) items = items.filterExplicit()
-            if (hideVideo) items = items.filterVideo()
-            items.map { it.toNativeSong() }
+            val next = YouTube.next(
+                WatchEndpoint(videoId = videoId, playlistId = "RDAMVM$videoId")
+            ).getOrNull() ?: return@withContext emptyList()
+
+            fun curate(raw: List<SongItem>): List<SongItem> {
+                var items = raw.filterOutPodcasts()
+                if (hideExplicit) items = items.filterExplicit()
+                if (hideVideo) items = items.filterVideo()
+                return items.filterAndRankCuratedOriginalMusic()
+            }
+
+            var curated = curate(next.items.filter { it.id != videoId })
+            if (curated.size < limit && next.relatedEndpoint != null) {
+                val relatedSongs = runCatching {
+                    YouTube.related(next.relatedEndpoint).getOrNull()?.songs.orEmpty()
+                }.getOrDefault(emptyList())
+                if (relatedSongs.isNotEmpty()) {
+                    curated = (curated + curate(relatedSongs)).distinctBy { it.id }
+                }
+            }
+
+            curated.map { it.toNativeSong() }
                 .filter { it.id !in existingIds }
                 .take(limit)
         }.getOrDefault(emptyList())

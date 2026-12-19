@@ -11,6 +11,7 @@
 
 package saurav.shru.pixelmusic.innertube.models
 
+import com.saurav.pixelmusic.utils.MusicCuratorFilter
 import saurav.shru.pixelmusic.innertube.models.WatchEndpoint.WatchEndpointMusicSupportedConfigs.WatchEndpointMusicConfig.Companion.MUSIC_VIDEO_TYPE_OMV
 import saurav.shru.pixelmusic.innertube.models.WatchEndpoint.WatchEndpointMusicSupportedConfigs.WatchEndpointMusicConfig.Companion.MUSIC_VIDEO_TYPE_UGC
 import java.util.Locale
@@ -192,3 +193,79 @@ fun <T : YTItem> List<T>.filterDuration(minDurationSec: Int) =
     } else {
         this
     }
+
+/**
+ * Returns true if this [SongItem] is a clean, original music track suitable for
+ * AutoQueue, Quick Picks, and Your Mix — stripping out podcasts, UGC fan uploads,
+ * long multi-song compilations/jukeboxes, remixes, mashups/xmatchups, lofi, covers,
+ * duets, AI-generated tracks, and fan edits.
+ */
+fun SongItem.isCuratedOriginalMusic(): Boolean {
+    if (isLikelyPodcast()) return false
+    val videoType = endpoint?.watchEndpointMusicSupportedConfigs?.watchEndpointMusicConfig?.musicVideoType
+    // Reject User-Generated Content (fan uploads, unofficial remixes, AI covers, 1-hour mixes)
+    if (videoType == MUSIC_VIDEO_TYPE_UGC ||
+        videoType.equals("MUSIC_VIDEO_TYPE_PRIVATELY_OWNED_TRACK", ignoreCase = true)
+    ) {
+        return false
+    }
+    if (MusicCuratorFilter.isTooLongSec(duration) || MusicCuratorFilter.isTooShortSec(duration)) {
+        return false
+    }
+    val artistNames = artists.joinToString(", ") { it.name }
+    return !MusicCuratorFilter.isUnwantedTrack(
+        title = title,
+        artist = artistNames,
+        album = album?.name,
+        durationMs = duration?.times(1000L)
+    )
+}
+
+/**
+ * Quality score prioritizing official studio audio tracks (MUSIC_VIDEO_TYPE_ATV),
+ * official album attribution (MPREb_*), and verified artist channels.
+ */
+fun SongItem.curatedOriginalQualityScore(): Int {
+    var score = 0
+    val videoType = endpoint?.watchEndpointMusicSupportedConfigs?.watchEndpointMusicConfig?.musicVideoType
+    when {
+        videoType.equals("MUSIC_VIDEO_TYPE_ATV", ignoreCase = true) -> score += 50
+        videoType == MUSIC_VIDEO_TYPE_OMV -> score += 10
+        videoType == null -> score += 5
+    }
+    if (album != null) {
+        if (album.id.startsWith("MPREb_", ignoreCase = true)) {
+            score += 30
+        } else if (album.name.isNotBlank() && !album.name.equals("YouTube Music", ignoreCase = true)) {
+            score += 15
+        }
+    }
+    if (artists.any { !it.id.isNullOrBlank() }) {
+        score += 15
+    }
+    val dur = duration
+    if (dur != null) {
+        when {
+            dur in 90..420 -> score += 10
+            dur > 420 -> score -= 10
+        }
+    }
+    score -= MusicCuratorFilter.secondaryTitlePenalty(title)
+    return score
+}
+
+fun List<SongItem>.filterCuratedOriginalMusic(): List<SongItem> =
+    filter { it.isCuratedOriginalMusic() }
+
+/**
+ * Filters to clean original music and gently re-ranks so official studio album tracks
+ * (ATV + official album + verified artist) float to the top while preserving relevance order.
+ */
+fun List<SongItem>.filterAndRankCuratedOriginalMusic(): List<SongItem> {
+    val curated = filterCuratedOriginalMusic()
+    if (curated.size <= 1) return curated
+    return curated
+        .mapIndexed { index, item -> item to (item.curatedOriginalQualityScore() - index * 1.5) }
+        .sortedByDescending { it.second }
+        .map { it.first }
+}

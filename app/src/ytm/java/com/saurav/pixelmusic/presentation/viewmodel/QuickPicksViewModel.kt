@@ -30,10 +30,13 @@ import com.saurav.pixelmusic.data.preferences.QuickPicks
 import com.saurav.pixelmusic.data.repository.MusicRepository
 import com.saurav.pixelmusic.edition.EditionHooks
 import com.saurav.pixelmusic.edition.YtmEditionHooks
+import com.saurav.pixelmusic.utils.MusicCuratorFilter
+import saurav.shru.pixelmusic.innertube.models.filterAndRankCuratedOriginalMusic
 import saurav.shru.pixelmusic.innertube.models.filterDuration
 import saurav.shru.pixelmusic.innertube.models.filterExplicit
 import saurav.shru.pixelmusic.innertube.models.filterOutPodcasts
 import saurav.shru.pixelmusic.innertube.models.filterVideo
+import saurav.shru.pixelmusic.innertube.models.isCuratedOriginalMusic
 import saurav.shru.pixelmusic.innertube.models.SongItem
 import saurav.shru.pixelmusic.innertube.models.AlbumItem
 import saurav.shru.pixelmusic.innertube.models.WatchEndpoint
@@ -332,30 +335,53 @@ class QuickPicksViewModel @Inject constructor(
             }
         }
 
-        // 3. Extract seed songs prioritized by actual listening frequency
-        val seedSongs = mutableListOf<Pair<String, String>>()
+        // 3. Extract seed songs prioritized by actual listening frequency (preferring clean original seeds)
+        val cleanSeedSongs = mutableListOf<Pair<String, String>>()
+        val fallbackSeedSongs = mutableListOf<Pair<String, String>>()
 
         // Priority 1: User's most listened songs
         userTopPlayedSongs.forEach { song ->
             val yId = song.youtubeId ?: extractCleanYoutubeId(song.id) ?: extractCleanYoutubeId(song.contentUriString)
             if (!yId.isNullOrBlank()) {
-                seedSongs.add(yId to song.artist)
+                if (MusicCuratorFilter.isEligibleCuratedSong(song)) {
+                    cleanSeedSongs.add(yId to song.artist)
+                } else {
+                    fallbackSeedSongs.add(yId to song.artist)
+                }
             }
         }
 
         // Priority 2: Local playback history (resolving both direct YouTube IDs and Room-mapped songs)
         localHistoryList.forEach { historyEntry ->
+            val mappedSong = localTopSongsById[historyEntry.songId]
             val cleanId = extractCleanYoutubeId(historyEntry.songId)
-                ?: localTopSongsById[historyEntry.songId]?.let { it.youtubeId ?: extractCleanYoutubeId(it.contentUriString) }
+                ?: mappedSong?.let { it.youtubeId ?: extractCleanYoutubeId(it.contentUriString) }
             if (!cleanId.isNullOrBlank()) {
-                seedSongs.add(cleanId to (historyEntry.artist ?: ""))
+                val isClean = if (mappedSong != null) {
+                    MusicCuratorFilter.isEligibleCuratedSong(mappedSong)
+                } else {
+                    !MusicCuratorFilter.isUnwantedTrack(
+                        title = historyEntry.title.orEmpty(),
+                        artist = historyEntry.artist
+                    )
+                }
+                if (isClean) {
+                    cleanSeedSongs.add(cleanId to (historyEntry.artist ?: ""))
+                } else {
+                    fallbackSeedSongs.add(cleanId to (historyEntry.artist ?: ""))
+                }
             }
         }
 
         // Priority 3: Online YT Music history
         ytHistoryList.forEach { songItem ->
             if (!songItem.id.isNullOrBlank()) {
-                seedSongs.add(songItem.id to (songItem.artists.firstOrNull()?.name ?: ""))
+                val pair = songItem.id to (songItem.artists.firstOrNull()?.name ?: "")
+                if (songItem.isCuratedOriginalMusic()) {
+                    cleanSeedSongs.add(pair)
+                } else {
+                    fallbackSeedSongs.add(pair)
+                }
             }
         }
 
@@ -365,12 +391,16 @@ class QuickPicksViewModel @Inject constructor(
             .forEach { favoriteSong ->
                 val yId = favoriteSong.youtubeId ?: extractCleanYoutubeId(favoriteSong.id) ?: extractCleanYoutubeId(favoriteSong.contentUriString)
                 if (!yId.isNullOrBlank()) {
-                    seedSongs.add(yId to favoriteSong.artist)
+                    if (MusicCuratorFilter.isEligibleCuratedSong(favoriteSong)) {
+                        cleanSeedSongs.add(yId to favoriteSong.artist)
+                    } else {
+                        fallbackSeedSongs.add(yId to favoriteSong.artist)
+                    }
                 }
             }
 
-        // Deduplicate seeds while preserving priority order (top listened tracks first)
-        val prioritizedSeedSongs = seedSongs.distinctBy { it.first }
+        // Deduplicate seeds while preserving priority order (clean original seeds first)
+        val prioritizedSeedSongs = (cleanSeedSongs.ifEmpty { fallbackSeedSongs }).distinctBy { it.first }
         val seedVideoIdSet = prioritizedSeedSongs.map { it.first }.toSet()
 
         // Extract seed artists prioritized by listening frequency
@@ -417,6 +447,7 @@ class QuickPicksViewModel @Inject constructor(
                             ?.filterExplicit(hideExplicit)
                             ?.filterVideo(shouldFilterVideos)
                             ?.filterDuration(minDurationSec)
+                            ?.filterAndRankCuratedOriginalMusic()
                             ?.let { if (isManualRefresh) it.shuffled() else it }
                             ?: emptyList()
 
@@ -428,6 +459,7 @@ class QuickPicksViewModel @Inject constructor(
                                     ?.filterExplicit(hideExplicit)
                                     ?.filterVideo(shouldFilterVideos)
                                     ?.filterDuration(minDurationSec)
+                                    ?.filterAndRankCuratedOriginalMusic()
                                     ?.let { if (isManualRefresh) it.shuffled() else it }
                             } ?: emptyList()
                         } else emptyList()
@@ -453,8 +485,8 @@ class QuickPicksViewModel @Inject constructor(
                     try {
                         val artistPage = YouTube.artist(artistId).getOrNull()
                         val radioEndpoint = artistPage?.artist?.radioEndpoint
-                        if (radioEndpoint != null) {
-                            YouTube.next(radioEndpoint).getOrNull()?.items?.filterIsInstance<SongItem>()?.filterOutPodcasts()?.filterExplicit(hideExplicit)?.filterVideo(shouldFilterVideos)?.filterDuration(minDurationSec) ?: emptyList()
+                        val rawArtistSongs = if (radioEndpoint != null) {
+                            YouTube.next(radioEndpoint).getOrNull()?.items?.filterIsInstance<SongItem>().orEmpty()
                         } else {
                             val songsSection = artistPage?.sections?.find {
                                 it.isSongsSection ||
@@ -463,8 +495,14 @@ class QuickPicksViewModel @Inject constructor(
                             } ?: artistPage?.sections?.firstOrNull { section ->
                                 section.items.any { it is SongItem }
                             }
-                            songsSection?.items?.filterIsInstance<SongItem>()?.filterOutPodcasts()?.filterExplicit(hideExplicit)?.filterVideo(shouldFilterVideos)?.filterDuration(minDurationSec) ?: emptyList()
+                            songsSection?.items?.filterIsInstance<SongItem>().orEmpty()
                         }
+                        rawArtistSongs
+                            .filterOutPodcasts()
+                            .filterExplicit(hideExplicit)
+                            .filterVideo(shouldFilterVideos)
+                            .filterDuration(minDurationSec)
+                            .filterAndRankCuratedOriginalMusic()
                     } catch (e: Exception) {
                         Timber.tag("QuickPicks").w(e, "Artist radio fetch failed for artistId: $artistId")
                         emptyList()
@@ -487,15 +525,14 @@ class QuickPicksViewModel @Inject constructor(
                     }
                     homePage.sections
                         .filterNot { section ->
-                            section.title.contains("podcast", ignoreCase = true) ||
-                                section.title.contains("episode", ignoreCase = true) ||
-                                section.title.contains("shows", ignoreCase = true)
+                            MusicCuratorFilter.isUnwantedSectionTitle(section.title)
                         }
                         .flatMap { section -> section.items.filterIsInstance<SongItem>() }
                         .filterOutPodcasts()
                         .filterExplicit(hideExplicit)
                         .filterVideo(shouldFilterVideos)
                         .filterDuration(minDurationSec)
+                        .filterAndRankCuratedOriginalMusic()
                 } catch (e: Exception) {
                     Timber.tag("QuickPicks").w(e, "Personalized home section fetch failed")
                     emptyList()
@@ -531,7 +568,8 @@ class QuickPicksViewModel @Inject constructor(
 
         val filteredTopPlayed = userTopPlayedSongs
             .filter { song ->
-                if (hideExplicit && song.title.contains("explicit", ignoreCase = true)) false
+                if (!MusicCuratorFilter.isEligibleCuratedSong(song)) false
+                else if (hideExplicit && song.title.contains("explicit", ignoreCase = true)) false
                 else if (minDurationSec > 0 && song.duration > 0 && song.duration < minDurationSec * 1000L) false
                 else true
             }
@@ -605,7 +643,11 @@ class QuickPicksViewModel @Inject constructor(
                         charts?.sections
                             ?.flatMap { it.items }
                             ?.filterIsInstance<SongItem>()
-                            ?.filterVideo(pureYtMusicOnly)
+                            ?.filterOutPodcasts()
+                            ?.filterExplicit(hideExplicit)
+                            ?.filterVideo(shouldFilterVideos)
+                            ?.filterDuration(minDurationSec)
+                            ?.filterAndRankCuratedOriginalMusic()
                             ?.map { it.toNativeSong() } ?: emptyList()
                     } catch (e: Exception) {
                         emptyList()
@@ -629,14 +671,13 @@ class QuickPicksViewModel @Inject constructor(
                                 }
                             }.flatMap { it.await() }
                         }
-                        songsPool.filter { item ->
-                            if (pureYtMusicOnly) {
-                                val mvType = item.endpoint?.watchEndpointMusicSupportedConfigs
-                                    ?.watchEndpointMusicConfig?.musicVideoType
-                                mvType == "MUSIC_VIDEO_TYPE_ATV" || mvType == null
-                            } else true
-                        }
-                        .map { it.toNativeSong() }
+                        songsPool
+                            .filterOutPodcasts()
+                            .filterExplicit(hideExplicit)
+                            .filterVideo(shouldFilterVideos)
+                            .filterDuration(minDurationSec)
+                            .filterAndRankCuratedOriginalMusic()
+                            .map { it.toNativeSong() }
                     } catch (e: Exception) {
                         emptyList()
                     }
@@ -683,15 +724,14 @@ class QuickPicksViewModel @Inject constructor(
                     .filter {
                         !it.title.contains("listen again", ignoreCase = true) &&
                         !it.title.contains("recently played", ignoreCase = true) &&
-                        !it.title.contains("podcast", ignoreCase = true) &&
-                        !it.title.contains("episode", ignoreCase = true) &&
-                        !it.title.contains("shows", ignoreCase = true)
+                        !MusicCuratorFilter.isUnwantedSectionTitle(it.title)
                     }
                     .flatMap { it.items.filterIsInstance<SongItem>() }
                     .filterOutPodcasts()
                     .filterExplicit(hideExplicit)
                     .filterVideo(shouldFilterVideos)
                     .filterDuration(minDurationSec)
+                    .filterAndRankCuratedOriginalMusic()
                     .distinctBy { it.id }
                     .take(25)
                     .map { it.toNativeSong() }

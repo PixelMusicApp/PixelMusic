@@ -1884,8 +1884,13 @@ class PlayerViewModel @Inject constructor(
     fun playRandomSong() {
         viewModelScope.launch {
             val randomSongs = musicRepository.getRandomSongs(limit = 500)
-            if (randomSongs.isNotEmpty()) {
-                playSongsShuffled(randomSongs, "All Songs (Shuffled)", startAtZero = true)
+            val curated = if (com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
+                randomSongs
+            } else {
+                com.saurav.pixelmusic.utils.MusicCuratorFilter.filterCuratedOrFallback(randomSongs)
+            }
+            if (curated.isNotEmpty()) {
+                playSongsShuffled(curated, "All Songs (Shuffled)", startAtZero = true)
             }
         }
     }

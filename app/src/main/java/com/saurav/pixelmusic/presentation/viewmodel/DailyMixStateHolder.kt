@@ -8,6 +8,7 @@ import com.saurav.pixelmusic.data.preferences.UserPreferencesRepository
 import com.saurav.pixelmusic.data.repository.MusicRepository
 import com.saurav.pixelmusic.edition.EditionHooks
 import com.saurav.pixelmusic.data.stats.PlaybackStatsRepository
+import com.saurav.pixelmusic.utils.MusicCuratorFilter
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
@@ -37,6 +38,8 @@ import javax.inject.Singleton
 private const val MIX_CACHE_PREFS = "daily_your_mix_cache"
 private const val KEY_DAILY_MIX_JSON = "daily_mix_json"
 private const val KEY_YOUR_MIX_JSON = "your_mix_json"
+private const val KEY_MIX_CACHE_VERSION = "mix_cache_version"
+private const val CURRENT_MIX_CACHE_VERSION = 2
 
 /**
  * Manages Daily Mix and Your Mix state.
@@ -164,25 +167,62 @@ class DailyMixStateHolder @Inject constructor(
             if (forceRefresh && seeds.size > 1) seeds.take(12).shuffled() else seeds
         }
 
-        val seedSong = historySongs.firstOrNull() ?: localSongs.firstOrNull()
-        val discoveredSongs = if (seedSong != null) {
-            editionHooks.fetchDailyMixYoutubeSupplement(
-                seedSong = seedSong,
-                existingIds = localSongs.map { it.id }.toSet(),
-                limit = 25,
-                hideExplicit = hideExplicit,
-                hideVideo = shouldFilterVideos
-            ).let { if (forceRefresh) it.shuffled() else it }
+        val isOfflineEdition = com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION
+        val curatedHistory = if (isOfflineEdition) {
+            historySongs
+        } else {
+            MusicCuratorFilter.filterCuratedOrFallback(historySongs)
+        }
+        val curatedLocal = if (isOfflineEdition) {
+            localSongs
+        } else {
+            MusicCuratorFilter.filterCuratedOrFallback(localSongs)
+        }
+
+        // Pick up to 3 distinct-artist clean seeds so Your Mix & Shuffle Start stay diverse and original
+        val seedCandidates = (curatedHistory + curatedLocal)
+            .distinctBy { it.artist.lowercase().trim().ifEmpty { it.id } }
+            .let { if (forceRefresh && it.size > 1) it.take(9).shuffled() else it }
+            .take(3)
+
+        val existingIds = localSongs.map { it.id }.toSet()
+        val discoveredSongs = if (!isOfflineEdition && seedCandidates.isNotEmpty()) {
+            val perSeedLimit = if (seedCandidates.size > 1) 14 else 25
+            val buckets = seedCandidates.map { seed ->
+                async(Dispatchers.IO) {
+                    editionHooks.fetchDailyMixYoutubeSupplement(
+                        seedSong = seed,
+                        existingIds = existingIds,
+                        limit = perSeedLimit,
+                        hideExplicit = hideExplicit,
+                        hideVideo = shouldFilterVideos
+                    )
+                }
+            }.map { it.await() }
+            val interleaved = mutableListOf<Song>()
+            val maxLen = buckets.maxOfOrNull { it.size } ?: 0
+            for (i in 0 until maxLen) {
+                for (bucket in buckets) {
+                    bucket.getOrNull(i)?.let { interleaved.add(it) }
+                }
+            }
+            if (forceRefresh) interleaved.shuffled() else interleaved
         } else {
             emptyList()
         }
 
-        (discoveredSongs + historySongs + localSongs)
+        val combined = (discoveredSongs + curatedHistory + curatedLocal)
             .distinctBy { song ->
                 song.youtubeId?.takeIf { it.isNotBlank() }
                     ?: extractCleanYoutubeId(song.contentUriString)
                     ?: "${song.title.lowercase()}|${song.artist.lowercase()}"
             }
+
+        if (isOfflineEdition) {
+            combined
+        } else {
+            MusicCuratorFilter.filterCuratedOrFallback(combined)
+        }
     }
 
     /**
@@ -288,12 +328,20 @@ class DailyMixStateHolder @Inject constructor(
                     put("albumBrowseId", song.albumBrowseId ?: "")
                 })
             }
-            mixCachePrefs.edit().putString(key, arr.toString()).apply()
+            mixCachePrefs.edit()
+                .putString(key, arr.toString())
+                .putInt(KEY_MIX_CACHE_VERSION, CURRENT_MIX_CACHE_VERSION)
+                .apply()
         }
     }
 
     private fun loadSongsFromCache(key: String): List<Song> {
         return runCatching {
+            if (!com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION &&
+                mixCachePrefs.getInt(KEY_MIX_CACHE_VERSION, 1) < CURRENT_MIX_CACHE_VERSION
+            ) {
+                return emptyList()
+            }
             val raw = mixCachePrefs.getString(key, null) ?: return emptyList()
             val arr = JSONArray(raw)
             buildList {

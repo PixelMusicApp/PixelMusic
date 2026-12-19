@@ -414,12 +414,23 @@ fun HomeScreen(
         } else {
             primary
         }
-        resolved
+        val curated = if (com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
+            resolved
+        } else {
+            com.saurav.pixelmusic.utils.MusicCuratorFilter.filterCuratedOrFallback(resolved)
+        }
+        curated
             .sortedByDescending { it.id in interestedSongIds }
             .toImmutableList()
     }
     val filteredDailyMixSongs = remember(dailyMixSongs, notInterestedSongIds, interestedSongIds) {
-        dailyMixSongs.filter { it.id !in notInterestedSongIds }
+        val base = dailyMixSongs.filter { it.id !in notInterestedSongIds }
+        val curated = if (com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
+            base
+        } else {
+            com.saurav.pixelmusic.utils.MusicCuratorFilter.filterCuratedOrFallback(base)
+        }
+        curated
             .sortedByDescending { it.id in interestedSongIds }
             .toImmutableList()
     }
