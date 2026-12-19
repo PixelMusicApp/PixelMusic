@@ -1195,6 +1195,12 @@ private fun AiPlaylistMainTuneView(
                             scaleX = buttonScale
                             scaleY = buttonScale
                         }
+                        .geminiEnergyGlow(
+                            enabled = canSubmit,
+                            cornerRadius = buttonCorner,
+                            spread = 12.dp,
+                            isDark = isDark
+                        )
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(

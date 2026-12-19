@@ -67,6 +67,13 @@ object AndroidVersionCompat {
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM
 
     /**
+     * Interactive AGSL button shaders (Grain Dissolve on transport controls and
+     * Gemini Energy Glow on AI generate buttons) are capped to Android 15+ (API 35+).
+     */
+    val supportsInteractiveAgslButtonEffects: Boolean
+        get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM
+
+    /**
      * Android Spatializer API ([android.media.AudioManager.getSpatializer]) was introduced in
      * Android 12L (API 32, S_V2), and hardware E-AC3-JOC decoders expose Dolby Atmos bitstreams.
      */

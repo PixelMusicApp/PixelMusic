@@ -84,8 +84,8 @@ half4 main(float2 fragCoord) {
     col *= half(1.0 - cut);
 
     float speck = smoothstep(0.76, 0.98, g1) * ring * uIntensity * 0.24;
-    col.rgb += half3(speck) * base.a;
     col.a = min(col.a, base.a);
+    col.rgb = clamp(col.rgb + half3(speck) * col.a, half3(0.0), half3(col.a));
 
     return col;
 }

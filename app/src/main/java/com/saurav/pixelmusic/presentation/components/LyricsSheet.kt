@@ -1029,6 +1029,7 @@ fun LyricsSheet(
                         modifier = Modifier
                             .size(78.dp)
                             .clip(RoundedCornerShape(playPauseCornerRadius))
+                            .grainDissolveOnInteract()
                             .background(playPauseColor)
                             .clickable {
                                 hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
