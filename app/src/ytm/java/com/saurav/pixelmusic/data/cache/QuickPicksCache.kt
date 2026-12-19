@@ -2,6 +2,7 @@ package com.saurav.pixelmusic.data.cache
 
 import android.content.Context
 import com.saurav.pixelmusic.data.model.Song
+import com.saurav.pixelmusic.utils.MusicCuratorFilter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -22,6 +23,8 @@ object QuickPicksCache {
     private const val KEY_SONGS = "songs_json"
     private const val KEY_CATEGORIES = "categories_json"
     private const val KEY_CACHE_TIMESTAMP = "cache_timestamp"
+    private const val KEY_CACHE_VERSION = "cache_version"
+    private const val CURRENT_CACHE_VERSION = 2
 
     private val _songsFlow = MutableStateFlow<List<Song>>(emptyList())
     val songsFlow: StateFlow<List<Song>> = _songsFlow.asStateFlow()
@@ -44,14 +47,18 @@ object QuickPicksCache {
         val restored = withContext(Dispatchers.IO) {
             try {
                 val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                if (prefs.getInt(KEY_CACHE_VERSION, 1) < CURRENT_CACHE_VERSION) {
+                    return@withContext null
+                }
                 val songsJson = prefs.getString(KEY_SONGS, null) ?: return@withContext null
                 val categoriesJson = prefs.getString(KEY_CATEGORIES, null)
 
                 val songsArray = JSONArray(songsJson)
-                val songs = ArrayList<Song>(songsArray.length())
+                val rawSongs = ArrayList<Song>(songsArray.length())
                 for (i in 0 until songsArray.length()) {
-                    songs.add(songFromJson(songsArray.getJSONObject(i)))
+                    rawSongs.add(songFromJson(songsArray.getJSONObject(i)))
                 }
+                val songs = MusicCuratorFilter.filterCuratedOrFallback(rawSongs)
 
                 val cats = if (categoriesJson != null) {
                     val catArray = JSONArray(categoriesJson)
@@ -96,6 +103,7 @@ object QuickPicksCache {
                 .putString(KEY_SONGS, songsArray.toString())
                 .putString(KEY_CATEGORIES, catArray.toString())
                 .putLong(KEY_CACHE_TIMESTAMP, System.currentTimeMillis())
+                .putInt(KEY_CACHE_VERSION, CURRENT_CACHE_VERSION)
                 .apply()
         } catch (e: Exception) {
             Timber.tag("QuickPicksCache").w(e, "Failed to save Quick Picks cache")
