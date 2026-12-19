@@ -2099,8 +2099,9 @@ private fun ArtistDeckStorySlide(
                         }
                         val (accentBg, accentOnBg) = rankAccents[artistIdx % rankAccents.size]
                         val artShape = cardShapes[artistIdx % cardShapes.size]
-                        val artistArt = remember(artist.artist, summary.topSongs, artistArtUrls) {
+                        val artistArt = remember(artist.artist, artist.artistArtUri, summary.topSongs, artistArtUrls) {
                             artistArtUrls[artist.artist.trim().lowercase()]
+                                ?: artist.artistArtUri?.takeIf { it.isNotBlank() }
                                 ?: summary.topSongs.firstOrNull {
                                     it.artist.contains(artist.artist, ignoreCase = true)
                                 }?.albumArtUri
@@ -2427,6 +2428,7 @@ private fun TopArtistsStorySlide(
         val name = topArtist?.artist
         if (name != null) {
             artistArtUrls[name.trim().lowercase()]
+                ?: topArtist.artistArtUri?.takeIf { it.isNotBlank() }
                 ?: summary.topSongs.firstOrNull {
                     it.artist.contains(name, ignoreCase = true)
                 }?.albumArtUri
@@ -2497,8 +2499,9 @@ private fun TopArtistsStorySlide(
             Spacer(modifier = Modifier.height(26.dp))
             Column(verticalArrangement = Arrangement.spacedBy(ExpressiveGroupedCardSpacing)) {
                 otherArtists.forEachIndexed { idx, artist ->
-                    val artistArt = remember(artist.artist, summary.topSongs, artistArtUrls) {
+                    val artistArt = remember(artist.artist, artist.artistArtUri, summary.topSongs, artistArtUrls) {
                         artistArtUrls[artist.artist.trim().lowercase()]
+                            ?: artist.artistArtUri?.takeIf { it.isNotBlank() }
                             ?: summary.topSongs.firstOrNull {
                                 it.artist.contains(artist.artist, ignoreCase = true)
                             }?.albumArtUri

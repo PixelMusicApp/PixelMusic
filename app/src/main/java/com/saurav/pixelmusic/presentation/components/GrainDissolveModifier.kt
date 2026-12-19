@@ -79,10 +79,10 @@ half4 main(float2 fragCoord) {
     maxPxDist = max(maxPxDist, 1.0);
     float distNorm = length(deltaPx) / maxPxDist;
 
-    // Single unbroken perfect-circle Gaussian wave crest sweeping smoothly out through all edges
-    float waveFront = p * 1.28;
+    // Single unbroken, thick perfect-circle Gaussian wave sweeping smoothly out through all edges
+    float waveFront = p * 1.48;
     float distFromFront = distNorm - waveFront;
-    float sigma = distFromFront >= 0.0 ? 0.10 : 0.18;
+    float sigma = distFromFront >= 0.0 ? 0.22 : 0.34;
     float waveBand = exp(-(distFromFront * distFromFront) / (2.0 * sigma * sigma)) * env;
 
     if (waveBand < 0.002) {
@@ -94,7 +94,7 @@ half4 main(float2 fragCoord) {
         min(fragCoord.y, res.y - fragCoord.y)
     );
     float minDim = max(min(res.x, res.y), 1.0);
-    float edgeBoost = 1.0 + 0.42 * smoothstep(minDim * 0.24, 0.0, edgePx);
+    float edgeBoost = 1.0 + 0.45 * smoothstep(minDim * 0.26, 0.0, edgePx);
 
     // Crisp 1px physical micro-grain
     float2 pxCoord = floor(fragCoord);
@@ -102,33 +102,33 @@ half4 main(float2 fragCoord) {
     float microStipple = hash21(floor(fragCoord * 0.75) + float2(-uSeed * 19.1, uSeed * 7.9));
     float grain = mix(fineGrain, microStipple, 0.22);
 
-    float crest = exp(-(distFromFront * distFromFront) / (2.0 * 0.055 * 0.055)) * env * edgeBoost * uIntensity;
+    float crest = exp(-(distFromFront * distFromFront) / (2.0 * 0.13 * 0.13)) * env * edgeBoost * uIntensity;
 
     // On transparent container regions (e.g. MiniPlayer pill body), render the continuous passing grain wave
     if (base.a < 0.001) {
-        float speck = smoothstep(0.56, 0.96, fineGrain) * waveBand * edgeBoost * uIntensity * 0.25;
-        float a = clamp(crest * 0.10 + speck, 0.0, 0.34);
-        half3 tintRgb = mix(uSurfaceTint.rgb, half3(1.0), half(0.28));
+        float speck = smoothstep(0.52, 0.95, fineGrain) * waveBand * edgeBoost * uIntensity * 0.30;
+        float a = clamp(crest * 0.13 + speck, 0.0, 0.40);
+        half3 tintRgb = mix(uSurfaceTint.rgb, half3(1.0), half(0.30));
         return half4(tintRgb * half(a), half(a));
     }
 
     // Single smooth outward micro-ripple along the perfect circle normal
     float2 dir = length(deltaPx) > 0.5 ? normalize(deltaPx) : float2(1.0, 0.0);
-    float2 rippleOffset = dir * (waveBand * 0.9 * uIntensity);
+    float2 rippleOffset = dir * (waveBand * 1.25 * uIntensity);
     float2 samplePos = clamp(
         fragCoord + rippleOffset,
         float2(0.5),
         max(res - float2(0.5), float2(0.5))
     );
     half4 rippled = content.eval(samplePos);
-    half4 col = mix(base, rippled, half(waveBand * 0.32));
+    half4 col = mix(base, rippled, half(waveBand * 0.38));
 
-    float darkStipple = smoothstep(0.64, 0.96, grain) * waveBand * edgeBoost * uIntensity * 0.14;
-    float brightSpeck = smoothstep(0.66, 0.985, fineGrain) * waveBand * edgeBoost * uIntensity * 0.30;
+    float darkStipple = smoothstep(0.60, 0.95, grain) * waveBand * edgeBoost * uIntensity * 0.16;
+    float brightSpeck = smoothstep(0.62, 0.98, fineGrain) * waveBand * edgeBoost * uIntensity * 0.36;
 
     col.rgb *= half(1.0 - darkStipple);
     col.a = min(col.a, base.a);
-    col.rgb = clamp(col.rgb + half3(brightSpeck + crest * 0.09) * col.a, half3(0.0), half3(col.a));
+    col.rgb = clamp(col.rgb + half3(brightSpeck + crest * 0.12) * col.a, half3(0.0), half3(col.a));
 
     return col;
 }

@@ -40,7 +40,8 @@ import timber.log.Timber
 @Singleton
 class PlaybackStatsRepository @Inject constructor(
     @ApplicationContext private val context: Context,
-    private val userPreferencesRepository: com.saurav.pixelmusic.data.preferences.UserPreferencesRepository? = null
+    private val userPreferencesRepository: com.saurav.pixelmusic.data.preferences.UserPreferencesRepository? = null,
+    private val metadataEnricher: StatsMetadataEnricher? = null
 ) {
 
     private val gson = Gson()
@@ -106,7 +107,8 @@ class PlaybackStatsRepository @Inject constructor(
         val artist: String,
         val totalDurationMs: Long,
         val playCount: Int,
-        val uniqueSongs: Int
+        val uniqueSongs: Int,
+        val artistArtUri: String? = null
     )
 
     data class GenrePlaybackSummary(
@@ -320,10 +322,27 @@ class PlaybackStatsRepository @Inject constructor(
         }
 
         val songMap = songs.associateBy { it.id }
+        val enrichedCache = metadataEnricher?.getCachedSnapshot()
         val normalizedEvents = filteredEvents
         val latestEventBySongId = normalizedEvents
             .groupBy { it.songId }
             .mapValues { (_, eventsForSong) -> eventsForSong.maxByOrNull { it.endMillis() } }
+        val validEventGenreBySongId = normalizedEvents
+            .groupBy { it.songId }
+            .mapValues { (_, eventsForSong) ->
+                eventsForSong.lastOrNull { ev ->
+                    val g = ev.genre?.trim()
+                    !g.isNullOrEmpty() && !isUnknownGenre(g)
+                }?.genre?.trim()
+            }
+        val validEventAlbumBySongId = normalizedEvents
+            .groupBy { it.songId }
+            .mapValues { (_, eventsForSong) ->
+                eventsForSong.lastOrNull { ev ->
+                    val a = ev.album?.trim()
+                    !a.isNullOrEmpty() && !isUnknownAlbum(a)
+                }?.album?.trim()
+            }
 
         val segmentsBySong = normalizedEvents
             .groupBy { it.songId }
@@ -371,24 +390,45 @@ class PlaybackStatsRepository @Inject constructor(
         val topSongs = allSongs.take(topLimit)
 
         val topGenres = segmentsBySong.entries
-            .groupBy { (songId, _) ->
-                // Use stored event genre as fallback when song is no longer in library
-                val genre = songMap[songId]?.genre
-                    ?: normalizedEvents.lastOrNull { it.songId == songId }?.genre
-                val trimmed = genre?.trim()
-                if (trimmed.isNullOrEmpty() || isUnknownGenre(trimmed)) null else trimmed
-            }
-            .filterKeys { it != null }
-            .map { (genre, groupedSongs) ->
-                val flattened = groupedSongs.flatMap { it.value }
-                val uniqueArtists = groupedSongs
-                    .flatMap { (songId, _) ->
-                        statsArtistNames(songMap[songId], latestEventBySongId[songId]?.artist)
+            .mapNotNull { entry ->
+                val songId = entry.key
+                val song = songMap[songId]
+                val fallbackEvent = latestEventBySongId[songId]
+                val artistNames = statsArtistNames(song, fallbackEvent?.artist)
+                val primaryArtist = artistNames.firstOrNull()?.takeIf { it != UNKNOWN_ARTIST }
+                val title = song?.title?.takeIf { it.isNotBlank() } ?: fallbackEvent?.title
+                val cachedMeta = enrichedCache?.findTrack(songId, title, primaryArtist)
+
+                val resolvedGenre = song?.genre?.trim()?.takeIf { it.isNotEmpty() && !isUnknownGenre(it) }
+                    ?: validEventGenreBySongId[songId]
+                    ?: cachedMeta?.genre?.trim()?.takeIf { it.isNotEmpty() && !isUnknownGenre(it) }
+                    ?: artistNames.firstNotNullOfOrNull { name ->
+                        enrichedCache?.artistGenres?.get(name.normalizedArtistKey())
+                            ?.trim()
+                            ?.takeIf { it.isNotEmpty() && !isUnknownGenre(it) }
                     }
+                    ?: return@mapNotNull null
+
+                resolvedGenre to entry
+            }
+            .groupBy { (genre, _) -> genre.lowercase(Locale.ROOT) }
+            .map { (_, groupedEntries) ->
+                val canonicalGenre = groupedEntries
+                    .groupingBy { it.first }
+                    .eachCount()
+                    .maxByOrNull { it.value }
+                    ?.key
+                    ?: groupedEntries.first().first
+                val flattened = groupedEntries.flatMap { it.second.value }
+                val uniqueArtists = groupedEntries
+                    .flatMap { (_, songEntry) ->
+                        statsArtistNames(songMap[songEntry.key], latestEventBySongId[songEntry.key]?.artist)
+                    }
+                    .filter { it != UNKNOWN_ARTIST }
                     .distinctBy { it.normalizedArtistKey() }
                     .size
                 GenrePlaybackSummary(
-                    genre = genre!!,
+                    genre = canonicalGenre,
                     totalDurationMs = flattened.sumOf { it.durationMs },
                     playCount = flattened.size,
                     uniqueArtists = uniqueArtists
@@ -447,6 +487,8 @@ class PlaybackStatsRepository @Inject constructor(
         )
         val timelineEntries = accumulateTimelineEntries(timelineBuckets, overallSpans)
 
+        val songArtById = allSongs.associate { it.songId to it.albumArtUri }
+
         val topArtists = segmentsBySong.entries
             .flatMap { (songId, segmentsForSong) ->
                 statsArtistNames(songMap[songId], latestEventBySongId[songId]?.artist).map { artist ->
@@ -458,9 +500,9 @@ class PlaybackStatsRepository @Inject constructor(
                 }
             }
             // Filter out unknown/placeholder artist entries — they clutter the top list
-            .filter { it.artist != UNKNOWN_ARTIST && it.artist.normalizedArtistKey() != "unknown artist" }
+            .filter { it.artist != UNKNOWN_ARTIST && !isUnknownArtistKey(it.artist.normalizedArtistKey()) }
             .groupBy { it.artist.normalizedArtistKey() }
-            .map { (_, artistSongs) ->
+            .map { (artistKey, artistSongs) ->
                 val canonicalName = artistSongs
                     .groupingBy { it.artist }
                     .eachCount()
@@ -472,11 +514,19 @@ class PlaybackStatsRepository @Inject constructor(
                     .map { it.songId }
                     .toSet()
                     .size
+                val resolvedArtUri = enrichedCache?.artistArtUrls?.get(artistKey)?.takeIf { it.isNotBlank() }
+                    ?: artistSongs
+                        .sortedByDescending { entry -> entry.segments.sumOf { it.durationMs } }
+                        .firstNotNullOfOrNull { entry ->
+                            songArtById[entry.songId]?.takeIf { it.isNotBlank() }
+                                ?: latestEventBySongId[entry.songId]?.thumbnail?.takeIf { it.isNotBlank() }
+                        }
                 ArtistPlaybackSummary(
                     artist = canonicalName,
                     totalDurationMs = flattened.sumOf { it.durationMs },
                     playCount = flattened.size,
-                    uniqueSongs = uniqueSongCount
+                    uniqueSongs = uniqueSongCount,
+                    artistArtUri = resolvedArtUri
                 )
             }
             .sortedWith(
@@ -486,28 +536,47 @@ class PlaybackStatsRepository @Inject constructor(
             .take(5)
 
         val topAlbums = segmentsBySong.entries
-            .groupBy { (songId, _) ->
+            .mapNotNull { entry ->
+                val songId = entry.key
                 val song = songMap[songId]
-                // Use event-stored album as fallback; filter out known placeholder values
-                val rawAlbum = (song?.album?.takeIf { it.isNotBlank() }
-                    ?: normalizedEvents.lastOrNull { it.songId == songId }?.album)?.trim()
-                if (rawAlbum.isNullOrEmpty() || isUnknownAlbum(rawAlbum)) null else rawAlbum
-            }
-            .filterKeys { it != null }
-            .map { (album, groupedSongs) ->
-                val flattened = groupedSongs.flatMap { it.value }
-                val uniqueSongCount = groupedSongs.size
-                val firstSong = groupedSongs
-                    .asSequence()
-                    .mapNotNull { songMap[it.key] }
+                val fallbackEvent = latestEventBySongId[songId]
+                val primaryArtist = statsArtistNames(song, fallbackEvent?.artist)
                     .firstOrNull()
-                val fallbackThumb = groupedSongs
+                    ?.takeIf { it != UNKNOWN_ARTIST }
+                val title = song?.title?.takeIf { it.isNotBlank() } ?: fallbackEvent?.title
+                val cachedMeta = enrichedCache?.findTrack(songId, title, primaryArtist)
+
+                val resolvedAlbum = song?.album?.trim()?.takeIf { it.isNotEmpty() && !isUnknownAlbum(it) }
+                    ?: validEventAlbumBySongId[songId]
+                    ?: cachedMeta?.album?.trim()?.takeIf { it.isNotEmpty() && !isUnknownAlbum(it) }
+                    ?: return@mapNotNull null
+
+                Triple(resolvedAlbum, entry, cachedMeta?.artworkUrl)
+            }
+            .groupBy { (album, _, _) -> album.lowercase(Locale.ROOT) }
+            .map { (_, groupedEntries) ->
+                val canonicalAlbum = groupedEntries
+                    .groupingBy { it.first }
+                    .eachCount()
+                    .maxByOrNull { it.value }
+                    ?.key
+                    ?: groupedEntries.first().first
+                val flattened = groupedEntries.flatMap { it.second.value }
+                val uniqueSongCount = groupedEntries.map { it.second.key }.toSet().size
+                val firstSongArt = groupedEntries
                     .asSequence()
-                    .mapNotNull { latestEventBySongId[it.key]?.thumbnail?.takeIf { t -> t.isNotBlank() } }
+                    .mapNotNull { songMap[it.second.key]?.albumArtUriString?.takeIf { u -> u.isNotBlank() } }
+                    .firstOrNull()
+                val fallbackThumb = groupedEntries
+                    .asSequence()
+                    .mapNotNull {
+                        latestEventBySongId[it.second.key]?.thumbnail?.takeIf { t -> t.isNotBlank() }
+                            ?: it.third?.takeIf { u -> u.isNotBlank() }
+                    }
                     .firstOrNull()
                 AlbumPlaybackSummary(
-                    album = album!!,
-                    albumArtUri = firstSong?.albumArtUriString ?: fallbackThumb,
+                    album = canonicalAlbum,
+                    albumArtUri = firstSongArt ?: fallbackThumb,
                     totalDurationMs = flattened.sumOf { it.durationMs },
                     playCount = flattened.size,
                     uniqueSongs = uniqueSongCount
@@ -642,6 +711,76 @@ class PlaybackStatsRepository @Inject constructor(
 
     suspend fun getLocalEventCount(): Int = withContext(Dispatchers.IO) {
         readEvents().size
+    }
+
+    /**
+     * Resolves missing genre, album, and artist portrait metadata for the user's most-listened
+     * tracks via [StatsMetadataEnricher] (cached persistently on disk).
+     */
+    suspend fun enrichMissingStatsMetadata(
+        songs: List<Song>,
+        extraEvents: List<PlaybackEvent> = emptyList(),
+        maxTrackLookups: Int = 24
+    ): Boolean = withContext(Dispatchers.IO) {
+        val enricher = metadataEnricher ?: return@withContext false
+        val allEvents = mergeExtraEventsWithLocal(readEvents(), extraEvents)
+        if (allEvents.isEmpty()) return@withContext false
+
+        val songMap = songs.associateBy { it.id }
+        val groupedBySong = allEvents.groupBy { it.songId }
+
+        val rankedSongs = groupedBySong.entries
+            .map { (songId, eventsForSong) ->
+                Triple(songId, eventsForSong.sumOf { it.durationMs }, eventsForSong)
+            }
+            .sortedByDescending { it.second }
+
+        val artistDurations = HashMap<String, Pair<String, Long>>()
+        val lookupInputs = mutableListOf<StatsMetadataEnricher.TrackLookupInput>()
+
+        rankedSongs.forEach { (songId, totalDurMs, eventsForSong) ->
+            val song = songMap[songId]
+            val latest = eventsForSong.maxByOrNull { it.endMillis() }
+            val title = song?.title?.takeIf { it.isNotBlank() } ?: latest?.title.orEmpty()
+            val artists = statsArtistNames(song, latest?.artist).filter { it != UNKNOWN_ARTIST }
+            val primaryArtist = artists.firstOrNull().orEmpty()
+
+            artists.forEach { artistName ->
+                val key = artistName.normalizedArtistKey()
+                if (!isUnknownArtistKey(key)) {
+                    val prev = artistDurations[key]
+                    artistDurations[key] = (prev?.first ?: artistName) to ((prev?.second ?: 0L) + totalDurMs)
+                }
+            }
+
+            val hasValidGenre = song?.genre?.trim()?.let { it.isNotEmpty() && !isUnknownGenre(it) } == true ||
+                eventsForSong.any { ev -> ev.genre?.trim()?.let { it.isNotEmpty() && !isUnknownGenre(it) } == true }
+            val hasValidAlbum = song?.album?.trim()?.let { it.isNotEmpty() && !isUnknownAlbum(it) } == true ||
+                eventsForSong.any { ev -> ev.album?.trim()?.let { it.isNotEmpty() && !isUnknownAlbum(it) } == true }
+
+            if (title.isNotBlank() && (!hasValidGenre || !hasValidAlbum)) {
+                lookupInputs.add(
+                    StatsMetadataEnricher.TrackLookupInput(
+                        songId = songId,
+                        title = title,
+                        primaryArtist = primaryArtist,
+                        needsGenre = !hasValidGenre,
+                        needsAlbum = !hasValidAlbum
+                    )
+                )
+            }
+        }
+
+        val topArtistNames = artistDurations.values
+            .sortedByDescending { it.second }
+            .take(8)
+            .map { it.first }
+
+        enricher.enrichMissingMetadata(
+            tracks = lookupInputs,
+            topArtistNames = topArtistNames,
+            maxTrackLookups = maxTrackLookups
+        )
     }
 
     suspend fun getAvailableWrappedYears(
@@ -1097,7 +1236,12 @@ class PlaybackStatsRepository @Inject constructor(
     )
 
     private val artistSplitRegex = Regex(
-        """\s*(?:,|;|•|×|&|/|\bfeat\.?|\bft\.?|\bfeaturing\b|\bwith\b|\bx\b)\s*""",
+        """\s*(?:,|;|•|×|&|/|\||\bfeat\.?|\bft\.?|\bfeaturing\b|\bwith\b|\bx\b)\s*""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val artistChannelSuffixRegex = Regex(
+        """\s*(?:-\s*Topic|-\s*Official|\bOfficial\s+Channel|\bVEVO)$""",
         RegexOption.IGNORE_CASE
     )
 
@@ -1107,31 +1251,44 @@ class PlaybackStatsRepository @Inject constructor(
             .replace(")", " ")
         if (cleaned.isBlank()) return emptyList()
         return artistSplitRegex.split(cleaned)
-            .map { it.trim().trim(',', ';', '&', '/', '•', '×', '-') }
+            .map { part ->
+                artistChannelSuffixRegex.replace(part.trim(), "")
+                    .trim(',', ';', '&', '/', '|', '•', '×', '-', ' ')
+            }
             .filter { part ->
                 val key = part.normalizedArtistKey()
-                part.isNotBlank() &&
-                    key != "unknown artist" &&
-                    key != "various artists" &&
-                    key != "various"
+                part.isNotBlank() && !isUnknownArtistKey(key)
             }
     }
 
     private fun statsArtistNames(song: Song?, fallbackEventArtist: String? = null): List<String> {
-        val rawCandidates = when {
-            song == null -> listOfNotNull(fallbackEventArtist)
+        val songCandidates = when {
+            song == null -> emptyList()
             song.artists.isNotEmpty() -> song.artists
                 .sortedByDescending { it.isPrimary }
                 .map { it.name }
-            else -> listOfNotNull(
-                song.displayArtist.takeIf { it.isNotBlank() } ?: fallbackEventArtist
-            )
+            else -> listOfNotNull(song.displayArtist.takeIf { it.isNotBlank() })
         }
-        val splitArtists = rawCandidates
+        val fromSong = songCandidates
             .flatMap { splitIndividualArtistNames(it) }
             .distinctBy { it.normalizedArtistKey() }
-        return splitArtists.ifEmpty { listOf(UNKNOWN_ARTIST) }
+        if (fromSong.isNotEmpty()) return fromSong
+
+        val fromEvent = listOfNotNull(fallbackEventArtist)
+            .flatMap { splitIndividualArtistNames(it) }
+            .distinctBy { it.normalizedArtistKey() }
+        return fromEvent.ifEmpty { listOf(UNKNOWN_ARTIST) }
     }
+
+    private fun isUnknownArtistKey(key: String): Boolean =
+        key.isBlank() ||
+            key == "unknown artist" ||
+            key == "<unknown>" ||
+            key == "unknown" ||
+            key == "various artists" ||
+            key == "various" ||
+            key == "youtube" ||
+            key == "youtube music"
 
     private fun String.normalizedArtistKey(): String = trim().lowercase(Locale.ROOT)
 

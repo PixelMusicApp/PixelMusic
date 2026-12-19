@@ -296,6 +296,7 @@ object MediaItemBuilder {
             .setArtist(song.displayArtist)
             .setAlbumTitle(song.album)
             .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
+        song.genre?.takeIf { it.isNotBlank() }?.let { metadataBuilder.setGenre(it) }
 
         exposedArtworkUri?.let { artworkUri ->
             metadataBuilder.setArtworkUri(artworkUri)
