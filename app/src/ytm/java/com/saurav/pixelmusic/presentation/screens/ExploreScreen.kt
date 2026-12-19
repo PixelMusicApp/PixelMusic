@@ -4035,33 +4035,35 @@ fun ArtistCardItem(
     artist: ArtistItem,
     onClick: () -> Unit
 ) {
+    val colorScheme = MaterialTheme.colorScheme
     val hqThumb = remember(artist.thumbnail) { upgradeThumbnailUrlToHighQuality(artist.thumbnail) }
     val archShape = MaterialShapes.Arch.toShape()
-    Box(
-        modifier = Modifier
-            .width(146.dp)
-            .height(178.dp)
-            .clip(archShape)
-            .clickable(onClick = onClick)
+    val (cardBg, cardFg) = remember(artist.id, colorScheme) {
+        exploreExpressiveTintPair(artist.id, colorScheme)
+    }
+    Card(
+        onClick = onClick,
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = cardBg),
+        modifier = Modifier.width(164.dp)
     ) {
-        SmartImage(
-            crossfadeDurationMillis = 0,
-            model = hqThumb,
-            contentDescription = artist.title,
-            modifier = Modifier.fillMaxSize(),
-            contentScale = ContentScale.Crop
-        )
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .align(Alignment.BottomCenter)
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.82f))
-                    )
-                )
-                .padding(horizontal = 10.dp, vertical = 10.dp)
+                .padding(10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            SmartImage(
+                crossfadeDurationMillis = 0,
+                model = hqThumb,
+                contentDescription = artist.title,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(140.dp)
+                    .clip(archShape),
+                contentScale = ContentScale.Crop
+            )
+            Spacer(modifier = Modifier.height(8.dp))
             Text(
                 text = artist.title,
                 style = MaterialTheme.typography.bodyLarge.copy(
@@ -4070,9 +4072,17 @@ fun ArtistCardItem(
                 ),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                color = Color.White,
+                color = cardFg,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth()
+            )
+            Text(
+                text = "Artist",
+                fontFamily = GoogleSansRounded,
+                style = MaterialTheme.typography.labelSmall,
+                color = cardFg.copy(alpha = 0.78f),
+                maxLines = 1,
+                textAlign = TextAlign.Center
             )
         }
     }
@@ -4186,71 +4196,77 @@ fun SimilarArtistCardItem(
     val hqThumb = remember(artist.thumbnail) { upgradeThumbnailUrlToHighQuality(artist.thumbnail) }
     val archShape = MaterialShapes.Arch.toShape()
     val nativeSongs = remember(topSongs) { topSongs.take(3).map { it.toNativeSong() } }
+    val (artistCardBg, artistCardFg) = remember(artist.id, colorScheme) {
+        exploreExpressiveTintPair(artist.id, colorScheme)
+    }
+    val artistContainerShape = remember {
+        RoundedCornerShape(
+            topStart = 24.dp,
+            topEnd = 4.dp,
+            bottomStart = 24.dp,
+            bottomEnd = 4.dp
+        )
+    }
 
     Row(
         modifier = Modifier
-            .width(344.dp)
-            .height(190.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+            .width(348.dp)
+            .height(204.dp),
+        horizontalArrangement = Arrangement.spacedBy(ExpressiveGroupedCardSpacing),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Left: Big borderless Arch-shaped artist portrait
-        Box(
+        // Left: Rounded-rectangular tinted card containing a big borderless Arch artist portrait
+        Card(
+            onClick = onArtistClick,
+            shape = artistContainerShape,
+            colors = CardDefaults.cardColors(containerColor = artistCardBg),
             modifier = Modifier
-                .width(148.dp)
+                .width(152.dp)
                 .fillMaxHeight()
-                .clip(archShape)
-                .background(colorScheme.surfaceContainerHigh)
-                .clickable(onClick = onArtistClick)
         ) {
-            SmartImage(
-                crossfadeDurationMillis = 0,
-                model = hqThumb,
-                contentDescription = artist.title,
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop
-            )
-            Box(
+            Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .align(Alignment.BottomCenter)
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                Color.Transparent,
-                                Color.Black.copy(alpha = 0.55f),
-                                Color.Black.copy(alpha = 0.88f)
-                            )
-                        )
-                    )
-                    .padding(horizontal = 10.dp, vertical = 10.dp)
+                    .fillMaxSize()
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        text = artist.title,
-                        style = MaterialTheme.typography.bodyLarge.copy(
-                            fontWeight = FontWeight.ExtraBold,
-                            fontFamily = GoogleSansRounded
-                        ),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        color = Color.White,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Text(
-                        text = "Artist",
-                        fontFamily = GoogleSansRounded,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.White.copy(alpha = 0.8f),
-                        maxLines = 1,
-                        textAlign = TextAlign.Center
-                    )
-                }
+                SmartImage(
+                    crossfadeDurationMillis = 0,
+                    model = hqThumb,
+                    contentDescription = artist.title,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .clip(archShape),
+                    contentScale = ContentScale.Crop
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = artist.title,
+                    style = MaterialTheme.typography.bodyLarge.copy(
+                        fontWeight = FontWeight.ExtraBold,
+                        fontFamily = GoogleSansRounded
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    color = artistCardFg,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 2.dp)
+                )
+                Text(
+                    text = "Artist",
+                    fontFamily = GoogleSansRounded,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = artistCardFg.copy(alpha = 0.78f),
+                    maxLines = 1,
+                    textAlign = TextAlign.Center
+                )
             }
         }
 
-        // Right: Top 3 songs of the artist in Material You Expressive grouped rows
+        // Right: Top 3 songs — inner corners (4.dp) facing artist card, outer corners (24.dp) on opposite side
         Column(
             modifier = Modifier
                 .weight(1f)
@@ -4259,7 +4275,21 @@ fun SimilarArtistCardItem(
         ) {
             for (rowIdx in 0 until 3) {
                 val song = nativeSongs.getOrNull(rowIdx)
-                val rowShape = expressiveGroupedCardShape(rowIdx, 3)
+                val rowShape = when (rowIdx) {
+                    0 -> RoundedCornerShape(
+                        topStart = 4.dp,
+                        topEnd = 24.dp,
+                        bottomStart = 4.dp,
+                        bottomEnd = 4.dp
+                    )
+                    2 -> RoundedCornerShape(
+                        topStart = 4.dp,
+                        topEnd = 4.dp,
+                        bottomStart = 4.dp,
+                        bottomEnd = 24.dp
+                    )
+                    else -> RoundedCornerShape(4.dp)
+                }
                 val isCurrent = song != null && currentSongId == song.id
                 Surface(
                     onClick = {
