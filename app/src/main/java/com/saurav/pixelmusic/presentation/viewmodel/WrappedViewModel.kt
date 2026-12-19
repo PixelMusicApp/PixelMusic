@@ -115,6 +115,14 @@ class WrappedViewModel @Inject constructor(
                         .distinctBy { it.id }
                         .also { cachedSongs = it }
 
+                    runCatching {
+                        playbackStatsRepository.enrichMissingStatsMetadata(
+                            songs = mergedSongs,
+                            extraEvents = ytHistoryEvents,
+                            maxTrackLookups = 24
+                        )
+                    }
+
                     val available = playbackStatsRepository.getAvailableWrappedYears(ytHistoryEvents)
                     val targetYear = initialYear?.takeIf { it > 2000 }
                         ?: available.firstOrNull()

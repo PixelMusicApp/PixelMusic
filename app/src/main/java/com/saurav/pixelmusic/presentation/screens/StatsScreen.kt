@@ -1714,9 +1714,10 @@ private fun CategoryMetricsSection(
             }
 
             CategoryDimension.Artist -> summary?.topArtists.orEmpty().map {
-                val artistArt = summary?.topSongs?.firstOrNull { song ->
-                    song.artist.contains(it.artist, ignoreCase = true)
-                }?.albumArtUri
+                val artistArt = it.artistArtUri?.takeIf { uri -> uri.isNotBlank() }
+                    ?: summary?.songs?.firstOrNull { song ->
+                        song.artist.contains(it.artist, ignoreCase = true)
+                    }?.albumArtUri
                 CategoryMetricEntry(
                     label = it.artist,
                     durationMs = it.totalDurationMs,
@@ -2424,11 +2425,24 @@ private fun TopArtistsCard(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(14.dp)
                             ) {
-                                ArtistAvatar(
-                                    name = artistSummary.artist,
-                                    containerColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.22f),
-                                    contentColor = MaterialTheme.colorScheme.secondary
-                                )
+                                val artistArt = artistSummary.artistArtUri?.takeIf { it.isNotBlank() }
+                                if (artistArt != null) {
+                                    SmartImage(
+                                        crossfadeDurationMillis = 0,
+                                        model = artistArt,
+                                        contentDescription = artistSummary.artist,
+                                        shape = CircleShape,
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .clip(CircleShape)
+                                    )
+                                } else {
+                                    ArtistAvatar(
+                                        name = artistSummary.artist,
+                                        containerColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.22f),
+                                        contentColor = MaterialTheme.colorScheme.secondary
+                                    )
+                                }
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = stringResource(

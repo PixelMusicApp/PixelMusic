@@ -49,6 +49,7 @@ class StatsViewModel @Inject constructor(
     @Volatile
     private var cachedSongs: List<Song>? = null
     private val summaryCache = ConcurrentHashMap<StatsTimeRange, PlaybackStatsSummary>()
+    private val metadataEnrichmentInFlight = java.util.concurrent.atomic.AtomicBoolean(false)
 
     init {
         observeStatsRefreshFlow()
@@ -146,6 +147,11 @@ class StatsViewModel @Inject constructor(
                 if (updateWeeklyOverview) {
                     _weeklyOverview.value = loaded
                 }
+                if (loaded.totalPlayCount > 0 &&
+                    (loaded.topGenres.isEmpty() || loaded.topAlbums.isEmpty() || loaded.topArtists.any { it.artistArtUri.isNullOrBlank() })
+                ) {
+                    triggerMetadataEnrichmentIfNeeded()
+                }
             }
             _uiState.update { current ->
                 current.copy(
@@ -156,6 +162,36 @@ class StatsViewModel @Inject constructor(
                 )
             }
             summary.exceptionOrNull()?.let { Timber.e(it, "Failed to load stats for range %s", range) }
+        }
+    }
+
+    private fun triggerMetadataEnrichmentIfNeeded() {
+        if (!metadataEnrichmentInFlight.compareAndSet(false, true)) return
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val songs = loadSongs()
+                val enriched = playbackStatsRepository.enrichMissingStatsMetadata(songs = songs)
+                if (enriched) {
+                    summaryCache.clear()
+                    val activeRange = _uiState.value.selectedRange
+                    val refreshed = playbackStatsRepository.loadSummary(activeRange, songs)
+                    summaryCache[activeRange] = refreshed
+                    if (activeRange == StatsTimeRange.WEEK) {
+                        _weeklyOverview.value = refreshed
+                    }
+                    _uiState.update { current ->
+                        if (current.selectedRange == activeRange) {
+                            current.copy(summary = refreshed, isLoading = false, isRefreshing = false)
+                        } else {
+                            current
+                        }
+                    }
+                }
+            } catch (t: Throwable) {
+                Timber.d(t, "Background stats metadata enrichment failed")
+            } finally {
+                metadataEnrichmentInFlight.set(false)
+            }
         }
     }
 

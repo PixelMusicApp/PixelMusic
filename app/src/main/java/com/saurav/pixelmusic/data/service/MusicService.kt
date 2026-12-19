@@ -347,6 +347,10 @@ class MusicService : MediaLibraryService() {
         val artist = mediaItem.mediaMetadata.artist?.toString()
         val thumbnail = mediaItem.mediaMetadata.artworkUri?.toString()
             ?: mediaItem.mediaMetadata.extras?.getString(MediaItemBuilder.EXTERNAL_EXTRA_ALBUM_ART)
+        val album = mediaItem.mediaMetadata.albumTitle?.toString()?.takeIf { it.isNotBlank() }
+            ?: mediaItem.mediaMetadata.extras?.getString(MediaItemBuilder.EXTERNAL_EXTRA_ALBUM)?.takeIf { it.isNotBlank() }
+        val genre = mediaItem.mediaMetadata.genre?.toString()?.takeIf { it.isNotBlank() }
+            ?: mediaItem.mediaMetadata.extras?.getString(MediaItemBuilder.EXTERNAL_EXTRA_GENRE)?.takeIf { it.isNotBlank() }
 
         if (forceNewSession) {
             listeningStatsTracker.onTrackChanged(
@@ -357,7 +361,9 @@ class MusicService : MediaLibraryService() {
                 isPlaying = player.isPlaying,
                 title = title,
                 artist = artist,
-                thumbnail = thumbnail
+                thumbnail = thumbnail,
+                genre = genre,
+                album = album
             )
         } else {
             listeningStatsTracker.ensureSession(
@@ -368,7 +374,9 @@ class MusicService : MediaLibraryService() {
                 isPlaying = player.isPlaying,
                 title = title,
                 artist = artist,
-                thumbnail = thumbnail
+                thumbnail = thumbnail,
+                genre = genre,
+                album = album
             )
         }
     }
