@@ -44,6 +44,8 @@ uniform float uSeed;
 uniform float uIntensity;
 uniform float uHasSurfaceTint;
 layout(color) uniform half4 uSurfaceTint;
+uniform float uHasWaveTint;
+layout(color) uniform half4 uWaveTint;
 
 float hash21(float2 p) {
     p = fract(p * float2(127.1, 311.7));
@@ -123,12 +125,28 @@ half4 main(float2 fragCoord) {
     half4 rippled = content.eval(samplePos);
     half4 col = mix(base, rippled, half(waveBand * 0.38));
 
-    float darkStipple = smoothstep(0.60, 0.95, grain) * waveBand * edgeBoost * uIntensity * 0.16;
-    float brightSpeck = smoothstep(0.62, 0.98, fineGrain) * waveBand * edgeBoost * uIntensity * 0.36;
+    half safeAlpha = max(col.a, half(0.001));
+    half3 unpremul = clamp(col.rgb / safeAlpha, half3(0.0), half3(1.0));
+    float lum = dot(float3(unpremul), float3(0.299, 0.587, 0.114));
+    float isLightSurface = smoothstep(0.58, 0.85, lum);
 
-    col.rgb *= half(1.0 - darkStipple);
+    float stippleMask = smoothstep(0.58, 0.94, grain) * waveBand * edgeBoost * uIntensity;
+    float grainMask = smoothstep(0.56, 0.96, fineGrain) * waveBand * edgeBoost * uIntensity;
+
+    half3 lightAccent = uHasWaveTint > 0.5 ? mix(uWaveTint.rgb, half3(1.0), half(0.55)) : half3(1.0);
+    half3 darkAccent = uHasWaveTint > 0.5 ? uWaveTint.rgb : half3(0.08, 0.08, 0.12);
+
+    // Dark & mid-tone surfaces (e.g. Play/Pause accent or dark-mode skip buttons): crisp luminous grain wave
+    half3 darkSurfaceRgb = unpremul * half(1.0 - stippleMask * 0.16);
+    darkSurfaceRgb = clamp(darkSurfaceRgb + lightAccent * half(grainMask * 0.42 + crest * 0.14), half3(0.0), half3(1.0));
+
+    // Light & white surfaces (e.g. light-mode Previous/Next onPrimary buttons): contrasting tinted grain wave
+    float lightMix = clamp(grainMask * 0.46 + stippleMask * 0.22 + crest * 0.18, 0.0, 0.62);
+    half3 lightSurfaceRgb = mix(unpremul, darkAccent, half(lightMix));
+
+    half3 finalRgb = mix(darkSurfaceRgb, lightSurfaceRgb, half(isLightSurface));
     col.a = min(col.a, base.a);
-    col.rgb = clamp(col.rgb + half3(brightSpeck + crest * 0.12) * col.a, half3(0.0), half3(col.a));
+    col.rgb = finalRgb * col.a;
 
     return col;
 }
@@ -173,7 +191,8 @@ private fun buildGrainDissolveRenderEffect(
     progress: Float,
     seed: Float,
     intensity: Float,
-    surfaceTintArgb: Int?
+    surfaceTintArgb: Int?,
+    waveTintArgb: Int? = null
 ): RenderEffect {
     val runtimeShader = shader as RuntimeShader
     runtimeShader.setFloatUniform("uResolution", width, height)
@@ -187,6 +206,13 @@ private fun buildGrainDissolveRenderEffect(
     } else {
         runtimeShader.setFloatUniform("uHasSurfaceTint", 0f)
         runtimeShader.setColorUniform("uSurfaceTint", 0xFFFFFFFF.toInt())
+    }
+    if (waveTintArgb != null) {
+        runtimeShader.setFloatUniform("uHasWaveTint", 1f)
+        runtimeShader.setColorUniform("uWaveTint", waveTintArgb)
+    } else {
+        runtimeShader.setFloatUniform("uHasWaveTint", 0f)
+        runtimeShader.setColorUniform("uWaveTint", 0xFFFFFFFF.toInt())
     }
     return AndroidRenderEffect
         .createRuntimeShaderEffect(runtimeShader, "content")
@@ -205,7 +231,8 @@ private fun buildGrainDissolveRenderEffect(
 fun Modifier.grainDissolveOnInteract(
     enabled: Boolean = true,
     durationMillis: Int = 1150,
-    intensity: Float = 1f
+    intensity: Float = 1f,
+    waveTint: Color = Color.Unspecified
 ): Modifier {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) {
         return this
@@ -221,6 +248,7 @@ fun Modifier.grainDissolveOnInteract(
         var touchOriginNorm by remember { mutableStateOf(Offset(0.5f, 0.5f)) }
         var seed by remember { mutableFloatStateOf(1.37f) }
         var activeJob by remember { mutableStateOf<Job?>(null) }
+        val waveTintArgb = if (waveTint != Color.Unspecified) waveTint.toArgb() else null
 
         this
             .pointerInput(enabled, durationMillis) {
@@ -262,7 +290,8 @@ fun Modifier.grainDissolveOnInteract(
                         progress = p,
                         seed = seed,
                         intensity = intensity,
-                        surfaceTintArgb = null
+                        surfaceTintArgb = null,
+                        waveTintArgb = waveTintArgb
                     )
                 } else {
                     renderEffect = null

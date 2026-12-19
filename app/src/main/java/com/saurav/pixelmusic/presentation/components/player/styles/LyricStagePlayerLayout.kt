@@ -1085,7 +1085,7 @@ private fun LyricStagePlayPausePill(
                 )
                 clip = true
             }
-            .grainDissolveOnInteract()
+            .grainDissolveOnInteract(waveTint = contentColor)
             .drawBehind {
                 val t = morphTracker.evaluate(expansionFractionProvider()).sizeT.coerceIn(0f, 1f)
                 drawRect(lerpColor(miniContainerColor, containerColor, t))
@@ -1230,12 +1230,6 @@ private fun LyricStageCookieSkipButton(
         modifier = Modifier
             .size(size)
             .captureUntransformedBounds(rootCoordsHolder, elementBounds)
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                role = Role.Button,
-                onClick = { currentOnClick() }
-            )
             .graphicsLayer {
                 val s = morphTracker.evaluate(expansionFractionProvider())
                 val cw = rootCoordsHolder.widthPx.takeIf { it > 0f } ?: screenWidthPx
@@ -1257,11 +1251,17 @@ private fun LyricStageCookieSkipButton(
                 this.shape = if (s.sizeT < 0.22f) CircleShape else shape
                 clip = true
             }
-            .grainDissolveOnInteract()
+            .grainDissolveOnInteract(waveTint = iconTint)
             .drawBehind {
                 val t = morphTracker.evaluate(expansionFractionProvider()).sizeT.coerceIn(0f, 1f)
                 drawRect(lerpColor(miniContainerColor, containerColor, t))
-            },
+            }
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                role = Role.Button,
+                onClick = { currentOnClick() }
+            ),
         contentAlignment = Alignment.Center
     ) {
         val iconVector = ImageVector.vectorResource(iconRes)

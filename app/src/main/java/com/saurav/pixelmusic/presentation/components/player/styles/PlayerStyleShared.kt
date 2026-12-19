@@ -734,7 +734,7 @@ internal fun StyleMorphingTransportRow(
                         clip = true
                         shape = DynamicStyleTransportShape(rxPx = rx, ryPx = ry)
                     }
-                    .grainDissolveOnInteract()
+                    .grainDissolveOnInteract(waveTint = targetIconColor)
                     .drawBehind {
                         drawRect(targetBgColor)
                     }
