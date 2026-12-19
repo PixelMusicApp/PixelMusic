@@ -234,6 +234,7 @@ internal fun MiniPlayerContentInternal(
                         scaleY = 1f - (prevPress.value * 0.08f) - (prevJiggle.value * 0.14f)
                     }
                     .clip(prevShape)
+                    .grainDissolveOnInteract(enabled = controlsEnabled)
                     .background(LocalMaterialTheme.current.onPrimary)
                     .pointerInput(controlsEnabled) {
                         if (!controlsEnabled) return@pointerInput
@@ -290,6 +291,7 @@ internal fun MiniPlayerContentInternal(
                     scaleY = 1f - (playPausePress.value * 0.08f) - (playPauseJiggle.value * 0.14f)
                 }
                 .clip(playPauseShape)
+                .grainDissolveOnInteract(enabled = controlsEnabled)
                 .background(LocalMaterialTheme.current.primary)
                 .expressiveTapColorWave(
                     waveColor = LocalMaterialTheme.current.onPrimary.copy(alpha = 0.30f),
@@ -353,6 +355,7 @@ internal fun MiniPlayerContentInternal(
                         scaleY = 1f - (nextPress.value * 0.08f) - (nextJiggle.value * 0.14f)
                     }
                     .clip(nextShape)
+                    .grainDissolveOnInteract(enabled = controlsEnabled)
                     .background(LocalMaterialTheme.current.onPrimary)
                     .pointerInput(controlsEnabled) {
                         if (!controlsEnabled) return@pointerInput

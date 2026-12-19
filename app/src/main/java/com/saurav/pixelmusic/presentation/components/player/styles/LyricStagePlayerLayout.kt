@@ -115,6 +115,7 @@ import com.saurav.pixelmusic.data.model.Lyrics
 import com.saurav.pixelmusic.presentation.components.LocalMaterialTheme
 import com.saurav.pixelmusic.presentation.components.SmartImage
 import com.saurav.pixelmusic.presentation.components.expressiveTapColorWave
+import com.saurav.pixelmusic.presentation.components.grainDissolveOnInteract
 import com.saurav.pixelmusic.presentation.components.lyrics.PixelMusicSyncedLyricsView
 import com.saurav.pixelmusic.presentation.components.player.AodSourceArtStyle
 import com.saurav.pixelmusic.presentation.components.player.ArtworkMorphTracker
@@ -1084,6 +1085,7 @@ private fun LyricStagePlayPausePill(
                 )
                 clip = true
             }
+            .grainDissolveOnInteract()
             .drawBehind {
                 val t = morphTracker.evaluate(expansionFractionProvider()).sizeT.coerceIn(0f, 1f)
                 drawRect(lerpColor(miniContainerColor, containerColor, t))
@@ -1255,6 +1257,7 @@ private fun LyricStageCookieSkipButton(
                 this.shape = if (s.sizeT < 0.22f) CircleShape else shape
                 clip = true
             }
+            .grainDissolveOnInteract()
             .drawBehind {
                 val t = morphTracker.evaluate(expansionFractionProvider()).sizeT.coerceIn(0f, 1f)
                 drawRect(lerpColor(miniContainerColor, containerColor, t))

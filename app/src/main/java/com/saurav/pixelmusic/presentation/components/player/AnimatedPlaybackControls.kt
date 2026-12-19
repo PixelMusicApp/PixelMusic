@@ -2,6 +2,7 @@ package com.saurav.pixelmusic.presentation.components.player
 
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import com.saurav.pixelmusic.presentation.components.expressiveTapColorWave
+import com.saurav.pixelmusic.presentation.components.grainDissolveOnInteract
 
 import android.os.Build
 import androidx.compose.animation.Crossfade
@@ -298,6 +299,7 @@ fun AnimatedPlaybackControls(
                         clip = true
                         shape = DynamicTransportButtonShape(rxPx = rx, ryPx = ry)
                     }
+                    .grainDissolveOnInteract()
                     .drawBehind {
                         val baseColor = if (sourceMorphProgressProvider != null && sourceColorOtherButtons != Color.Unspecified) {
                             val f = sourceMorphProgressProvider().coerceIn(0f, 1f)
@@ -425,6 +427,7 @@ fun AnimatedPlaybackControls(
                         clip = true
                         shape = DynamicTransportButtonShape(rxPx = rx, ryPx = ry)
                     }
+                    .grainDissolveOnInteract()
                     .drawBehind {
                         val baseColor = if (sourceMorphProgressProvider != null && sourceColorPlayPause != Color.Unspecified) {
                             val f = sourceMorphProgressProvider().coerceIn(0f, 1f)
@@ -555,6 +558,7 @@ fun AnimatedPlaybackControls(
                         clip = true
                         shape = DynamicTransportButtonShape(rxPx = rx, ryPx = ry)
                     }
+                    .grainDissolveOnInteract()
                     .drawBehind {
                         val baseColor = if (sourceMorphProgressProvider != null && sourceColorOtherButtons != Color.Unspecified) {
                             val f = sourceMorphProgressProvider().coerceIn(0f, 1f)

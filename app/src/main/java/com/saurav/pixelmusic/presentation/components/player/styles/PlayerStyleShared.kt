@@ -85,6 +85,7 @@ import com.saurav.pixelmusic.data.preferences.AlbumArtQuality
 import com.saurav.pixelmusic.presentation.components.LocalMaterialTheme
 import com.saurav.pixelmusic.presentation.components.WavyMusicSlider
 import com.saurav.pixelmusic.presentation.components.expressiveTapColorWave
+import com.saurav.pixelmusic.presentation.components.grainDissolveOnInteract
 import com.saurav.pixelmusic.presentation.components.player.AodSourceBounds
 import com.saurav.pixelmusic.presentation.components.player.ArtworkMorphTracker
 import com.saurav.pixelmusic.presentation.components.player.LayoutCoordsHolder
@@ -733,6 +734,7 @@ internal fun StyleMorphingTransportRow(
                         clip = true
                         shape = DynamicStyleTransportShape(rxPx = rx, ryPx = ry)
                     }
+                    .grainDissolveOnInteract()
                     .drawBehind {
                         drawRect(targetBgColor)
                     }
