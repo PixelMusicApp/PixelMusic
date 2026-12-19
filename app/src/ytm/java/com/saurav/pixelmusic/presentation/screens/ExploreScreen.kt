@@ -779,6 +779,9 @@ fun ExploreScreen(
                                             playerViewModel = playerViewModel,
                                             currentSongId = currentSongId,
                                             isPlaying = isPlaying,
+                                            onRequestArtistTopSongs = { artist ->
+                                                exploreViewModel.requestArtistTopSongs(artist)
+                                            },
                                             onSongMoreOptions = { song ->
                                                 playerViewModel.selectSongForInfo(song)
                                                 showSongInfoBottomSheet = true
@@ -4156,6 +4159,7 @@ fun SimilarArtistsCarousel(
     playerViewModel: PlayerViewModel? = null,
     currentSongId: String? = null,
     isPlaying: Boolean = false,
+    onRequestArtistTopSongs: (ArtistItem) -> Unit = {},
     onSongMoreOptions: (Song) -> Unit = {}
 ) {
     LazyRow(
@@ -4167,6 +4171,11 @@ fun SimilarArtistsCarousel(
             key = { idx, artist -> "sim_artist_${idx}_${artist.id}" }
         ) { _, artist ->
             val topSongs = artistTopSongs[artist.id].orEmpty()
+            LaunchedEffect(artist.id, topSongs.size) {
+                if (topSongs.size < 3) {
+                    onRequestArtistTopSongs(artist)
+                }
+            }
             SimilarArtistCardItem(
                 artist = artist,
                 topSongs = topSongs,
@@ -4194,7 +4203,7 @@ fun SimilarArtistCardItem(
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val hqThumb = remember(artist.thumbnail) { upgradeThumbnailUrlToHighQuality(artist.thumbnail) }
-    val archShape = MaterialShapes.Arch.toShape()
+    val portraitShape = remember { RoundedCornerShape(16.dp) }
     val nativeSongs = remember(topSongs) { topSongs.take(3).map { it.toNativeSong() } }
     val (artistCardBg, artistCardFg) = remember(artist.id, colorScheme) {
         exploreExpressiveTintPair(artist.id, colorScheme)
@@ -4215,7 +4224,7 @@ fun SimilarArtistCardItem(
         horizontalArrangement = Arrangement.spacedBy(ExpressiveGroupedCardSpacing),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Left: Rounded-rectangular tinted card containing a big borderless Arch artist portrait
+        // Left: Rounded-rectangular tinted card containing a rectangular artist portrait + name
         Card(
             onClick = onArtistClick,
             shape = artistContainerShape,
@@ -4237,10 +4246,10 @@ fun SimilarArtistCardItem(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f)
-                        .clip(archShape),
+                        .clip(portraitShape),
                     contentScale = ContentScale.Crop
                 )
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(8.dp))
                 Text(
                     text = artist.title,
                     style = MaterialTheme.typography.bodyLarge.copy(
@@ -4254,14 +4263,6 @@ fun SimilarArtistCardItem(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 2.dp)
-                )
-                Text(
-                    text = "Artist",
-                    fontFamily = GoogleSansRounded,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = artistCardFg.copy(alpha = 0.78f),
-                    maxLines = 1,
-                    textAlign = TextAlign.Center
                 )
             }
         }

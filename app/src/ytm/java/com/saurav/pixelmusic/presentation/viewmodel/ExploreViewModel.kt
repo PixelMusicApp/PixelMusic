@@ -29,6 +29,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import saurav.shru.pixelmusic.innertube.YouTube
 import saurav.shru.pixelmusic.innertube.models.AlbumItem
@@ -36,6 +38,7 @@ import saurav.shru.pixelmusic.innertube.models.ArtistItem
 import saurav.shru.pixelmusic.innertube.models.PlaylistItem
 import saurav.shru.pixelmusic.innertube.models.SongItem
 import saurav.shru.pixelmusic.innertube.models.YTItem
+import saurav.shru.pixelmusic.innertube.models.filterAndRankCuratedOriginalMusic
 import saurav.shru.pixelmusic.innertube.pages.ChartsPage
 import saurav.shru.pixelmusic.innertube.pages.ExplorePage
 import saurav.shru.pixelmusic.innertube.pages.HomePage
@@ -689,10 +692,22 @@ class ExploreViewModel @Inject constructor(
         }
     }
 
+    private val artistTopSongsSemaphore = Semaphore(4)
+    private val artistTopSongsInFlight = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+
+    fun requestArtistTopSongs(artist: ArtistItem) {
+        if (artist.id.isBlank()) return
+        if (_uiState.value.suggestedArtistTopSongs[artist.id].orEmpty().size >= 3) return
+        populateTopSongsForSuggestedArtists(listOf(artist))
+    }
+
     private fun ensureSuggestedArtistsLoaded(forceRefresh: Boolean) {
         val currentState = _uiState.value
         if (!forceRefresh && currentState.suggestedArtists.size >= 6) {
-            if (currentState.suggestedArtistTopSongs.size < currentState.suggestedArtists.take(8).size) {
+            val anyMissing = currentState.suggestedArtists.any { artist ->
+                currentState.suggestedArtistTopSongs[artist.id].orEmpty().size < 3
+            }
+            if (anyMissing) {
                 populateTopSongsForSuggestedArtists(currentState.suggestedArtists)
             }
             return
@@ -818,48 +833,70 @@ class ExploreViewModel @Inject constructor(
 
     private fun populateTopSongsForSuggestedArtists(artists: List<ArtistItem>) {
         val existingMap = _uiState.value.suggestedArtistTopSongs
-        val missing = artists.take(10).filter { artist ->
-            existingMap[artist.id].orEmpty().size < 3
+        val missing = artists.filter { artist ->
+            artist.id.isNotBlank() &&
+                existingMap[artist.id].orEmpty().size < 3 &&
+                artistTopSongsInFlight.add(artist.id)
         }
         if (missing.isEmpty()) return
 
         viewModelScope.launch(Dispatchers.IO) {
+            var anyUpdated = false
             try {
-                val fetchedPairs = coroutineScope {
+                coroutineScope {
                     missing.map { artist ->
                         async {
-                            val fromArtistPage = runCatching {
-                                YouTube.artist(artist.id).getOrNull()?.sections
-                                    ?.flatMap { it.items }
-                                    ?.filterIsInstance<SongItem>()
-                                    ?.distinctBy { it.id }
-                                    ?.take(3)
-                                    .orEmpty()
-                            }.getOrDefault(emptyList())
+                            try {
+                                val songs = artistTopSongsSemaphore.withPermit {
+                                    val rawFromArtistPage = runCatching {
+                                        YouTube.artist(artist.id).getOrNull()?.sections
+                                            ?.flatMap { it.items }
+                                            ?.filterIsInstance<SongItem>()
+                                            ?.distinctBy { it.id }
+                                            .orEmpty()
+                                    }.getOrDefault(emptyList())
 
-                            val songs = if (fromArtistPage.size >= 3) {
-                                fromArtistPage
-                            } else {
-                                val searched = runCatching {
-                                    YouTube.search(artist.title, YouTube.SearchFilter.FILTER_SONG)
-                                        .getOrNull()?.items?.filterIsInstance<SongItem>().orEmpty()
-                                }.getOrDefault(emptyList())
-                                (fromArtistPage + searched).distinctBy { it.id }.take(3)
+                                    val curatedArtistPage = rawFromArtistPage.filterAndRankCuratedOriginalMusic()
+                                    val primaryPool = if (curatedArtistPage.size >= 3) {
+                                        curatedArtistPage
+                                    } else {
+                                        (curatedArtistPage + rawFromArtistPage).distinctBy { it.id }
+                                    }
+
+                                    if (primaryPool.size >= 3) {
+                                        primaryPool.take(3)
+                                    } else {
+                                        val rawSearched = runCatching {
+                                            YouTube.search(artist.title, YouTube.SearchFilter.FILTER_SONG)
+                                                .getOrNull()?.items?.filterIsInstance<SongItem>().orEmpty()
+                                        }.getOrDefault(emptyList())
+                                        val curatedSearched = rawSearched.filterAndRankCuratedOriginalMusic()
+                                        (primaryPool + curatedSearched + rawSearched)
+                                            .distinctBy { it.id }
+                                            .take(3)
+                                    }
+                                }
+
+                                if (songs.isNotEmpty()) {
+                                    anyUpdated = true
+                                    _uiState.update { state ->
+                                        val merged = state.suggestedArtistTopSongs.toMutableMap()
+                                        merged[artist.id] = songs
+                                        state.copy(suggestedArtistTopSongs = merged)
+                                    }
+                                }
+                            } finally {
+                                artistTopSongsInFlight.remove(artist.id)
                             }
-                            artist.id to songs
                         }
-                    }.map { it.await() }
-                }.filter { it.second.isNotEmpty() }
+                    }.forEach { it.await() }
+                }
 
-                if (fetchedPairs.isNotEmpty()) {
-                    _uiState.update { state ->
-                        val merged = state.suggestedArtistTopSongs.toMutableMap()
-                        fetchedPairs.forEach { (id, songs) -> merged[id] = songs }
-                        state.copy(suggestedArtistTopSongs = merged)
-                    }
+                if (anyUpdated) {
                     persistToCache(_uiState.value)
                 }
             } catch (e: Exception) {
+                missing.forEach { artistTopSongsInFlight.remove(it.id) }
                 Timber.w(e, "Failed to load top songs for suggested artists")
             }
         }
