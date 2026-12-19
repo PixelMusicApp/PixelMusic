@@ -33,7 +33,7 @@ import com.saurav.pixelmusic.utils.AppAnimationManager
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
-private val GrainWaveEasing = CubicBezierEasing(0.35f, 0.05f, 0.35f, 1.0f)
+private val GrainWaveEasing = CubicBezierEasing(0.0f, 0.0f, 0.35f, 1.0f)
 
 private const val GRAIN_DISSOLVE_AGSL = """
 uniform shader content;
@@ -58,8 +58,8 @@ half4 main(float2 fragCoord) {
     }
 
     float p = clamp(uProgress, 0.0, 1.0);
-    // Slow, silky fade-in and graceful fade-out as the wave glides past the edges
-    float envIn = smoothstep(0.0, 0.12, p);
+    // Instant visibility on touch, graceful fade-out as the wave exits past the edges
+    float envIn = smoothstep(0.0, 0.015, p);
     float envOut = 1.0 - smoothstep(0.78, 1.0, p);
     float env = envIn * envOut;
     if (env < 0.001) {
@@ -82,7 +82,7 @@ half4 main(float2 fragCoord) {
         + 0.022 * cos(angle * 3.0 + p * 2.4 - uSeed * 0.7);
     float shapedDist = distNorm + wavePattern;
 
-    float waveFront = p * 1.32 - 0.08;
+    float waveFront = 0.02 + p * 1.26;
     float bandWidth = 0.22;
     float distFromFront = shapedDist - waveFront;
 
@@ -209,7 +209,7 @@ private fun buildGrainDissolveRenderEffect(
  */
 fun Modifier.grainDissolveOnInteract(
     enabled: Boolean = true,
-    durationMillis: Int = 2200,
+    durationMillis: Int = 1900,
     intensity: Float = 1f
 ): Modifier {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) {
@@ -238,7 +238,7 @@ fun Modifier.grainDissolveOnInteract(
                     seed = (seed + 7.13f) % 97.0f
                     activeJob?.cancel()
                     activeJob = coroutineScope.launch {
-                        progress.snapTo(0.005f)
+                        progress.snapTo(0.02f)
                         progress.animateTo(
                             targetValue = 1f,
                             animationSpec = tween(
@@ -282,7 +282,7 @@ fun Modifier.grainDissolveOnInteract(
 fun Modifier.grainDissolveContainer(
     controller: GrainDissolveController,
     enabled: Boolean = true,
-    durationMillis: Int = 2600,
+    durationMillis: Int = 2300,
     intensity: Float = 1f,
     surfaceWaveTint: Color = Color.Unspecified
 ): Modifier {
@@ -302,7 +302,7 @@ fun Modifier.grainDissolveContainer(
         LaunchedEffect(controller.triggerCount) {
             if (controller.triggerCount == 0) return@LaunchedEffect
             seed = (seed + 7.13f) % 97.0f
-            progress.snapTo(0.005f)
+            progress.snapTo(0.02f)
             progress.animateTo(
                 targetValue = 1f,
                 animationSpec = tween(
