@@ -751,7 +751,7 @@ private fun SmartMixConfigurator(
                                 Modifier.geminiEnergyGlow(
                                     enabled = isGenerateEnabled,
                                     cornerRadius = genCorner,
-                                    spread = 16.dp,
+                                    spread = 18.dp,
                                     isDark = isDark
                                 )
                             } else {

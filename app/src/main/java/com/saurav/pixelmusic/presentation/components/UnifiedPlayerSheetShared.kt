@@ -34,7 +34,12 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
@@ -107,11 +112,22 @@ internal fun MiniPlayerContentInternal(
     val playPauseInteraction = remember { MutableInteractionSource() }
     val nextInteraction = remember { MutableInteractionSource() }
     val miniPlayerIndication = remember { ripple(bounded = false) }
+    val miniDissolveController = rememberGrainDissolveController()
+    var miniRootCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var prevBtnCenter by remember { mutableStateOf<Offset?>(null) }
+    var playBtnCenter by remember { mutableStateOf<Offset?>(null) }
+    var nextBtnCenter by remember { mutableStateOf<Offset?>(null) }
 
     Row(
         modifier = modifier
             .fillMaxWidth()
             .height(MiniPlayerHeight)
+            .onGloballyPositioned { miniRootCoords = it }
+            .grainDissolveContainer(
+                controller = miniDissolveController,
+                enabled = controlsEnabled,
+                surfaceWaveTint = LocalMaterialTheme.current.onPrimaryContainer
+            )
             .expressiveTapColorWave(
                 waveColor = LocalMaterialTheme.current.primary.copy(alpha = 0.20f)
             )
@@ -228,13 +244,21 @@ internal fun MiniPlayerContentInternal(
             Box(
                 modifier = Modifier
                     .size(36.dp)
+                    .onGloballyPositioned { coords ->
+                        val root = miniRootCoords
+                        if (root != null && root.isAttached && coords.isAttached) {
+                            prevBtnCenter = root.localPositionOf(
+                                coords,
+                                Offset(coords.size.width * 0.5f, coords.size.height * 0.5f)
+                            )
+                        }
+                    }
                     .graphicsLayer {
                         alpha = albumArtAlphaProvider()
                         scaleX = 1f + (prevPress.value * 0.10f) + (prevJiggle.value * 0.16f)
                         scaleY = 1f - (prevPress.value * 0.08f) - (prevJiggle.value * 0.14f)
                     }
                     .clip(prevShape)
-                    .grainDissolveOnInteract(enabled = controlsEnabled)
                     .background(LocalMaterialTheme.current.onPrimary)
                     .pointerInput(controlsEnabled) {
                         if (!controlsEnabled) return@pointerInput
@@ -242,6 +266,7 @@ internal fun MiniPlayerContentInternal(
                         val jiggleSpec = spring<Float>(dampingRatio = 0.32f, stiffness = 280f)
                         awaitEachGesture {
                             awaitFirstDown(requireUnconsumed = false)
+                            miniDissolveController.trigger(prevBtnCenter)
                             coroutineScope.launch {
                                 prevJiggle.snapTo(1f)
                                 prevJiggle.animateTo(0f, jiggleSpec)
@@ -285,13 +310,21 @@ internal fun MiniPlayerContentInternal(
         Box(
             modifier = Modifier
                 .size(36.dp)
+                .onGloballyPositioned { coords ->
+                    val root = miniRootCoords
+                    if (root != null && root.isAttached && coords.isAttached) {
+                        playBtnCenter = root.localPositionOf(
+                            coords,
+                            Offset(coords.size.width * 0.5f, coords.size.height * 0.5f)
+                        )
+                    }
+                }
                 .graphicsLayer {
                     alpha = albumArtAlphaProvider()
                     scaleX = 1f + (playPausePress.value * 0.10f) + (playPauseJiggle.value * 0.16f)
                     scaleY = 1f - (playPausePress.value * 0.08f) - (playPauseJiggle.value * 0.14f)
                 }
                 .clip(playPauseShape)
-                .grainDissolveOnInteract(enabled = controlsEnabled)
                 .background(LocalMaterialTheme.current.primary)
                 .expressiveTapColorWave(
                     waveColor = LocalMaterialTheme.current.onPrimary.copy(alpha = 0.30f),
@@ -304,6 +337,7 @@ internal fun MiniPlayerContentInternal(
                     val jiggleSpec = spring<Float>(dampingRatio = 0.32f, stiffness = 280f)
                     awaitEachGesture {
                         awaitFirstDown(requireUnconsumed = false)
+                        miniDissolveController.trigger(playBtnCenter)
                         coroutineScope.launch {
                             playPauseJiggle.snapTo(1f)
                             playPauseJiggle.animateTo(0f, jiggleSpec)
@@ -349,13 +383,21 @@ internal fun MiniPlayerContentInternal(
             Box(
                 modifier = Modifier
                     .size(36.dp)
+                    .onGloballyPositioned { coords ->
+                        val root = miniRootCoords
+                        if (root != null && root.isAttached && coords.isAttached) {
+                            nextBtnCenter = root.localPositionOf(
+                                coords,
+                                Offset(coords.size.width * 0.5f, coords.size.height * 0.5f)
+                            )
+                        }
+                    }
                     .graphicsLayer {
                         alpha = albumArtAlphaProvider()
                         scaleX = 1f + (nextPress.value * 0.10f) + (nextJiggle.value * 0.16f)
                         scaleY = 1f - (nextPress.value * 0.08f) - (nextJiggle.value * 0.14f)
                     }
                     .clip(nextShape)
-                    .grainDissolveOnInteract(enabled = controlsEnabled)
                     .background(LocalMaterialTheme.current.onPrimary)
                     .pointerInput(controlsEnabled) {
                         if (!controlsEnabled) return@pointerInput
@@ -363,6 +405,7 @@ internal fun MiniPlayerContentInternal(
                         val jiggleSpec = spring<Float>(dampingRatio = 0.32f, stiffness = 280f)
                         awaitEachGesture {
                             awaitFirstDown(requireUnconsumed = false)
+                            miniDissolveController.trigger(nextBtnCenter)
                             coroutineScope.launch {
                                 nextJiggle.snapTo(1f)
                                 nextJiggle.animateTo(0f, jiggleSpec)
