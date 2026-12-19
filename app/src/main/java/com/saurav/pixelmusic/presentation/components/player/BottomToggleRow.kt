@@ -57,7 +57,7 @@ fun BottomToggleRow(
 
     val containerModifier = modifier
         .clip(rowShape)
-        .grainDissolveOnInteract(durationMillis = 2600)
+        .grainDissolveOnInteract(durationMillis = 1400)
         .background(color = resolvedContainerColor, shape = rowShape)
 
     Box(

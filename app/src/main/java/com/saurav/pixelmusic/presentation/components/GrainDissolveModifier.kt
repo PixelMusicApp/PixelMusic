@@ -67,31 +67,22 @@ half4 main(float2 fragCoord) {
     }
 
     float2 res = max(uResolution, float2(1.0));
-    float2 uv = fragCoord / res;
     float2 orig = clamp(uOriginNorm, float2(0.0), float2(1.0));
+    float2 originPx = orig * res;
 
-    // Normalized UV-space distance stays 100% continuous even while a button's width/weight animates
-    float2 deltaUv = uv - orig;
-    float maxUvDist = max(
-        max(length(orig), length(orig - float2(1.0, 0.0))),
-        max(length(orig - float2(0.0, 1.0)), length(orig - float2(1.0, 1.0)))
+    // True Euclidean pixel distance guarantees a mathematically perfect circle on wide pills and buttons
+    float2 deltaPx = fragCoord - originPx;
+    float maxPxDist = max(
+        max(length(originPx), length(originPx - float2(res.x, 0.0))),
+        max(length(originPx - float2(0.0, res.y)), length(originPx - res))
     );
-    maxUvDist = max(maxUvDist, 0.001);
-    float distNorm = length(deltaUv) / maxUvDist;
+    maxPxDist = max(maxPxDist, 1.0);
+    float distNorm = length(deltaPx) / maxPxDist;
 
-    // Gentle organic wave modulation that smoothly fades to 0 near the touch center (no pinwheel break)
-    float angle = atan(deltaUv.y, deltaUv.x);
-    float patternWeight = smoothstep(0.0, 0.18, distNorm);
-    float wavePattern = patternWeight * (
-        0.028 * sin(angle * 4.0 - p * 3.0 + uSeed)
-        + 0.016 * cos(angle * 2.0 + p * 2.0 - uSeed * 0.6)
-    );
-    float shapedDist = distNorm + wavePattern;
-
-    // Single unbroken Gaussian wave crest sweeping smoothly from touch point out through all edges
+    // Single unbroken perfect-circle Gaussian wave crest sweeping smoothly out through all edges
     float waveFront = p * 1.28;
-    float distFromFront = shapedDist - waveFront;
-    float sigma = distFromFront >= 0.0 ? 0.11 : 0.19;
+    float distFromFront = distNorm - waveFront;
+    float sigma = distFromFront >= 0.0 ? 0.10 : 0.18;
     float waveBand = exp(-(distFromFront * distFromFront) / (2.0 * sigma * sigma)) * env;
 
     if (waveBand < 0.002) {
@@ -121,8 +112,7 @@ half4 main(float2 fragCoord) {
         return half4(tintRgb * half(a), half(a));
     }
 
-    // Single smooth outward micro-ripple (no oscillating double-stripe break)
-    float2 deltaPx = fragCoord - (orig * res);
+    // Single smooth outward micro-ripple along the perfect circle normal
     float2 dir = length(deltaPx) > 0.5 ? normalize(deltaPx) : float2(1.0, 0.0);
     float2 rippleOffset = dir * (waveBand * 0.9 * uIntensity);
     float2 samplePos = clamp(
@@ -214,7 +204,7 @@ private fun buildGrainDissolveRenderEffect(
  */
 fun Modifier.grainDissolveOnInteract(
     enabled: Boolean = true,
-    durationMillis: Int = 1800,
+    durationMillis: Int = 1150,
     intensity: Float = 1f
 ): Modifier {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) {
@@ -291,7 +281,7 @@ fun Modifier.grainDissolveOnInteract(
 fun Modifier.grainDissolveContainer(
     controller: GrainDissolveController,
     enabled: Boolean = true,
-    durationMillis: Int = 2200,
+    durationMillis: Int = 1400,
     intensity: Float = 1f,
     surfaceWaveTint: Color = Color.Unspecified
 ): Modifier {
