@@ -1119,12 +1119,23 @@ private fun DailyMixLastFmMainView(
                     scaleX = btnScale
                     scaleY = btnScale
                 }
-                .aiSoftSurfaceGlow(
-                    color = if (isInputReady) colors.primary else Color.Transparent,
-                    cornerRadius = btnCorner,
-                    spread = 10.dp,
-                    offsetY = 3.dp,
-                    maxAlpha = if (isInputReady) (if (isDark) 0.28f else 0.18f) else 0f
+                .then(
+                    if (com.saurav.pixelmusic.utils.AndroidVersionCompat.supportsInteractiveAgslButtonEffects) {
+                        Modifier.geminiEnergyGlow(
+                            enabled = isInputReady,
+                            cornerRadius = btnCorner,
+                            spread = 14.dp,
+                            isDark = isDark
+                        )
+                    } else {
+                        Modifier.aiSoftSurfaceGlow(
+                            color = if (isInputReady) colors.primary else Color.Transparent,
+                            cornerRadius = btnCorner,
+                            spread = 10.dp,
+                            offsetY = 3.dp,
+                            maxAlpha = if (isInputReady) (if (isDark) 0.28f else 0.18f) else 0f
+                        )
+                    }
                 )
         ) {
             Row(
