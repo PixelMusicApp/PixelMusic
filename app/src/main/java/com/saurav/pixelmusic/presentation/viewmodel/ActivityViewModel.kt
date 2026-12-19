@@ -183,10 +183,7 @@ class ActivityViewModel @Inject constructor(
                         runCatching { editionHooks.fetchMuzoQuotaStatus() }.getOrNull()
                     }
                     val updateDeferred = async {
-                        runCatching {
-                            InAppUpdater.latestUpdateState.value
-                                ?: InAppUpdater.checkForUpdate(BuildConfig.VERSION_NAME)
-                        }.getOrNull()
+                        InAppUpdater.latestUpdateState.value
                     }
                     val feedDeferred = async {
                         runCatching { editionHooks.fetchActivityFeed() }.getOrNull()

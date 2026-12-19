@@ -326,15 +326,13 @@ private fun AboutHeroCard(
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
 
-    var updateState by remember { mutableStateOf<UpdateState>(UpdateState.Checking) }
+    var updateState by remember {
+        mutableStateOf<UpdateState>(InAppUpdater.latestUpdateState.value ?: UpdateState.Idle)
+    }
     var showChangelogDialog by remember { mutableStateOf(false) }
     var isDowngradeSheetMode by remember { mutableStateOf(false) }
     val downloadState by InAppUpdater.downloadState.collectAsStateWithLifecycle()
     val openUpdateSheetEvent by InAppUpdater.openUpdateSheetEvent.collectAsStateWithLifecycle()
-
-    LaunchedEffect(Unit) {
-        updateState = InAppUpdater.checkForUpdate(versionName)
-    }
 
     LaunchedEffect(openUpdateSheetEvent) {
         if (openUpdateSheetEvent) {
@@ -570,6 +568,40 @@ private fun AboutHeroCard(
                         label = "update_button_anim"
                     ) { state ->
                         when (state) {
+                            is UpdateState.Idle -> {
+                                FilledTonalButton(
+                                    onClick = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        updateState = UpdateState.Checking
+                                        coroutineScope.launch {
+                                            val startedAt = System.currentTimeMillis()
+                                            val result = InAppUpdater.checkForUpdate(versionName, forceRefresh = true)
+                                            val elapsed = System.currentTimeMillis() - startedAt
+                                            if (elapsed < 400L) {
+                                                kotlinx.coroutines.delay(400L - elapsed)
+                                            }
+                                            updateState = result
+                                        }
+                                    },
+                                    shape = CircleShape,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Refresh,
+                                        contentDescription = "Check for updates",
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        text = "Check for updates",
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
                             is UpdateState.Checking -> {
                                 FilledTonalButton(
                                     onClick = { },
