@@ -1198,7 +1198,7 @@ private fun AiPlaylistMainTuneView(
                         .geminiEnergyGlow(
                             enabled = canSubmit,
                             cornerRadius = buttonCorner,
-                            spread = 12.dp,
+                            spread = 16.dp,
                             isDark = isDark
                         )
                 ) {

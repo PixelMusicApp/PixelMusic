@@ -1124,7 +1124,7 @@ private fun DailyMixLastFmMainView(
                         Modifier.geminiEnergyGlow(
                             enabled = isInputReady,
                             cornerRadius = btnCorner,
-                            spread = 14.dp,
+                            spread = 18.dp,
                             isDark = isDark
                         )
                     } else {

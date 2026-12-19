@@ -48,8 +48,10 @@ layout(color) uniform half4 uPrimary;
 layout(color) uniform half4 uSecondary;
 layout(color) uniform half4 uTertiary;
 
-float hash11(float n) {
-    return fract(sin(n * 127.1 + 311.7) * 43758.5453);
+float hash21(float2 p) {
+    p = fract(p * float2(127.1, 311.7));
+    p += dot(p, p + 34.53);
+    return fract(p.x * p.y);
 }
 
 float sdRoundRect(float2 p, float2 halfSize, float r) {
@@ -59,7 +61,7 @@ float sdRoundRect(float2 p, float2 halfSize, float r) {
 
 half3 appPaletteSpectrum(float t, half3 cPrimary, half3 cSecondary, half3 cTertiary) {
     float x = fract(t);
-    half3 cLifted = clamp(mix(cPrimary, cTertiary, half(0.48)) + half3(0.14), half3(0.0), half3(1.0));
+    half3 cLifted = clamp(mix(cPrimary, cTertiary, half(0.45)) + half3(0.14), half3(0.0), half3(1.0));
 
     if (x < 0.25) {
         return mix(cPrimary, cLifted, half(x * 4.0));
@@ -72,16 +74,6 @@ half3 appPaletteSpectrum(float t, half3 cPrimary, half3 cSecondary, half3 cTerti
     }
 }
 
-// Projects an angle onto the rounded-rectangle perimeter for orbiting outer particles
-float2 perimeterPoint(float angle, float2 halfSize, float r) {
-    float2 dir = float2(cos(angle), sin(angle));
-    float2 innerHalf = max(halfSize - float2(r), float2(0.001));
-    float tx = abs(dir.x) > 0.0001 ? innerHalf.x / abs(dir.x) : 1e5;
-    float ty = abs(dir.y) > 0.0001 ? innerHalf.y / abs(dir.y) : 1e5;
-    float t = min(tx, ty);
-    return dir * t + normalize(dir) * r;
-}
-
 half4 main(float2 fragCoord) {
     if (uIntensity <= 0.001 || uSpread <= 0.5) {
         return half4(0.0);
@@ -92,75 +84,63 @@ half4 main(float2 fragCoord) {
     float2 p = fragCoord - halfSize;
 
     float d = sdRoundRect(p, halfSize, radius);
-    if (d <= -2.0 || d >= uSpread) {
+    if (d <= -1.5 || d >= uSpread) {
         return half4(0.0);
     }
 
-    float angle = atan(p.y, p.x) / 6.2831853 + 0.5;
-    float plasma = 0.5
-        + 0.30 * sin(angle * 6.2831853 * 2.0 - uTime * 1.65)
-        + 0.20 * cos(angle * 6.2831853 * 3.0 + uTime * 1.15);
-
-    float falloff = max(uSpread * (0.34 + 0.12 * plasma + 0.14 * uBoost), 1.0);
     float outerDist = max(d, 0.0);
-    float glow = exp(-outerDist / falloff);
-    float edgeFade = smoothstep(uSpread, uSpread * 0.20, outerDist);
+    float angle = atan(p.y, p.x);
 
-    float phase = angle - uTime * 0.19 + 0.07 * sin(uTime * 1.05 + angle * 6.2831853);
-    half3 col = appPaletteSpectrum(phase, uPrimary.rgb, uSecondary.rgb, uTertiary.rgb);
+    // Organic undulating wave crest along the outer perimeter
+    float wave = 0.56
+        + 0.22 * sin(angle * 4.0 - uTime * 1.15)
+        + 0.14 * cos(angle * 7.0 + uTime * 0.85)
+        + 0.08 * sin(angle * 11.0 - uTime * 1.55);
+    float reach = uSpread * clamp(wave + 0.18 * uBoost, 0.28, 1.0);
 
-    float coreHot = exp(-outerDist / max(uSpread * 0.15, 1.0)) * (0.24 + 0.20 * uBoost);
-    col = clamp(col + half3(coreHot * 0.38), half3(0.0), half3(1.0));
+    float normDist = clamp(outerDist / max(reach, 1.0), 0.0, 1.0);
+    float field = 1.0 - normDist;
+    float edgeFade = smoothstep(uSpread, uSpread * 0.16, outerDist);
 
-    float themeScale = mix(0.42, 0.62, uIsDark);
-    float alpha = glow * edgeFade * themeScale * (0.82 + 0.24 * plasma + 0.36 * uBoost) * uIntensity;
-
-    // Tiny luminous energy particles drifting softly around the button aura
+    // Rotated 45-degree halftone diamond-particle lattice gently floating along the outer edge
     float pxScale = max(uDensity, 1.0);
-    half3 particleRgb = half3(0.0);
-    float particleAlpha = 0.0;
-    for (int i = 0; i < 16; i++) {
-        float fi = float(i);
-        float s1 = hash11(fi * 3.17 + 1.3);
-        float s2 = hash11(fi * 7.91 + 4.7);
-        float s3 = hash11(fi * 11.43 + 9.2);
+    float spacing = 3.8 * pxScale;
+    float2 rotP = float2(p.x + p.y, p.y - p.x) * 0.70710678;
+    float2 drift = float2(uTime * 5.2 * pxScale, -uTime * 3.4 * pxScale);
+    float2 gridPos = (rotP + drift) / spacing;
+    float2 cellId = floor(gridPos);
+    float2 local = fract(gridPos) - 0.5;
 
-        float life = fract(s2 + uTime * (0.16 + 0.14 * s3));
-        float orbitAngle = (s1 + uTime * (0.045 + 0.035 * s3) * (s1 > 0.5 ? 1.0 : -1.0)) * 6.2831853;
-        float2 basePt = perimeterPoint(orbitAngle, halfSize, radius);
-        float2 outward = normalize(basePt + float2(0.0001));
-        float driftDist = (0.08 + life * 0.72) * uSpread;
-        float2 wobble = float2(-outward.y, outward.x) * sin(uTime * 1.8 + fi * 2.1) * (2.2 * pxScale);
-        float2 pt = basePt + outward * driftDist + wobble;
+    float cellHash = hash21(cellId);
+    float twinkle = 0.74 + 0.26 * sin(uTime * (2.2 + 1.8 * cellHash) + cellHash * 6.2831853);
 
-        float distPt = length(p - pt);
-        float coreR = (0.75 + 0.55 * s3) * pxScale;
-        float haloR = coreR * 2.6;
-        float twinkle = sin(life * 3.14159265) * (0.55 + 0.45 * sin(uTime * (2.8 + 2.2 * s1) + fi * 4.1));
-        float spark = (exp(-(distPt * distPt) / max(coreR * coreR, 0.5)) * 0.95
-            + exp(-(distPt * distPt) / max(haloR * haloR, 1.0)) * 0.32)
-            * twinkle * edgeFade * (0.75 + 0.45 * uBoost) * uIntensity;
+    // 4-point diamond/star particle whose size shrinks smoothly from edge to wave crest
+    float starDist = pow(abs(local.x), 0.86) + pow(abs(local.y), 0.86);
+    float targetSize = field * field * (0.46 + 0.10 * uBoost) * twinkle;
+    float particleMask = smoothstep(targetSize + 0.07, max(targetSize - 0.05, 0.0), starDist)
+        * smoothstep(0.04, 0.22, field);
 
-        half3 pCol = mix(
-            appPaletteSpectrum(s1 + uTime * 0.12, uPrimary.rgb, uSecondary.rgb, uTertiary.rgb),
-            half3(1.0),
-            half(0.45)
-        );
-        particleRgb += pCol * half(spark);
-        particleAlpha += spark * 0.85;
-    }
+    float phase = angle / 6.2831853 + 0.5 - uTime * 0.14 + cellHash * 0.08;
+    half3 baseCol = appPaletteSpectrum(phase, uPrimary.rgb, uSecondary.rgb, uTertiary.rgb);
+    half3 dotCol = mix(baseCol, half3(1.0), half(0.28 + 0.20 * field + 0.14 * uBoost));
 
-    half3 finalRgb = clamp(col * half(alpha) + particleRgb, half3(0.0), half3(1.0));
-    float finalAlpha = clamp(alpha + particleAlpha, 0.0, 0.92);
-    finalRgb = min(finalRgb, half3(finalAlpha));
-    return half4(finalRgb, half(finalAlpha));
+    // Soft underlying ambient energy haze behind the halftone particles
+    float softHaze = exp(-outerDist / max(reach * 0.44, 1.0)) * edgeFade * mix(0.26, 0.38, uIsDark);
+    float dotAlpha = particleMask * edgeFade * mix(0.68, 0.90, uIsDark) * (0.85 + 0.30 * uBoost);
+
+    float totalAlpha = clamp((softHaze + dotAlpha) * uIntensity, 0.0, 0.94);
+    half3 finalRgb = clamp(
+        baseCol * half(softHaze * uIntensity) + dotCol * half(dotAlpha * uIntensity),
+        half3(0.0),
+        half3(totalAlpha)
+    );
+    return half4(finalRgb, half(totalAlpha));
 }
 """
 
 private const val GEMINI_ENERGY_INNER_AGSL = """
 uniform float2 uButtonSize;
 uniform float uCornerRadius;
-uniform float uBorderWidth;
 uniform float uDensity;
 uniform float uTime;
 uniform float uIntensity;
@@ -170,8 +150,10 @@ layout(color) uniform half4 uPrimary;
 layout(color) uniform half4 uSecondary;
 layout(color) uniform half4 uTertiary;
 
-float hash11(float n) {
-    return fract(sin(n * 127.1 + 311.7) * 43758.5453);
+float hash21(float2 p) {
+    p = fract(p * float2(127.1, 311.7));
+    p += dot(p, p + 34.53);
+    return fract(p.x * p.y);
 }
 
 float sdRoundRect(float2 p, float2 halfSize, float r) {
@@ -181,7 +163,7 @@ float sdRoundRect(float2 p, float2 halfSize, float r) {
 
 half3 appPaletteSpectrum(float t, half3 cPrimary, half3 cSecondary, half3 cTertiary) {
     float x = fract(t);
-    half3 cLifted = clamp(mix(cPrimary, cTertiary, half(0.48)) + half3(0.14), half3(0.0), half3(1.0));
+    half3 cLifted = clamp(mix(cPrimary, cTertiary, half(0.45)) + half3(0.14), half3(0.0), half3(1.0));
 
     if (x < 0.25) {
         return mix(cPrimary, cLifted, half(x * 4.0));
@@ -209,59 +191,51 @@ half4 main(float2 fragCoord) {
     }
 
     float innerDist = -d;
-    float angle = atan(p.y, p.x) / 6.2831853 + 0.5;
-    float rimPulse = 0.65 + 0.35 * sin(angle * 6.2831853 * 2.0 - uTime * 2.0);
-
-    // Silky luminous inner rim in app palette colors
-    float rim = exp(-innerDist / max(uBorderWidth, 1.0)) * rimPulse;
-
-    // Gentle diagonal energy sweep across the button face
-    float2 uv = fragCoord / max(uButtonSize, float2(1.0));
-    float sweepPos = fract(uTime * 0.20);
-    float diag = uv.x * 0.78 + uv.y * 0.22;
-    float sweepDist = abs(diag - (sweepPos * 1.6 - 0.3));
-    float sweep = smoothstep(0.28, 0.0, sweepDist) * (0.12 + 0.14 * uBoost);
-
-    float phase = angle - uTime * 0.22 + diag * 0.22;
-    half3 col = appPaletteSpectrum(phase, uPrimary.rgb, uSecondary.rgb, uTertiary.rgb);
-    col = mix(col, half3(1.0), half(0.36 + 0.18 * uBoost));
-
-    float themeScale = mix(0.42, 0.54, uIsDark);
-    float baseAlpha = (rim * themeScale + sweep) * (0.85 + 0.32 * uBoost) * uIntensity;
-
-    // Tiny floating stardust particles gliding softly inside the button container
     float pxScale = max(uDensity, 1.0);
-    half3 dustRgb = half3(0.0);
-    float dustAlpha = 0.0;
-    for (int i = 0; i < 12; i++) {
-        float fi = float(i);
-        float s1 = hash11(fi * 5.31 + 2.1);
-        float s2 = hash11(fi * 9.17 + 6.4);
-        float s3 = hash11(fi * 13.73 + 3.9);
+    float angle = atan(p.y, p.x);
 
-        float px = fract(s1 + uTime * (0.045 + 0.04 * s3)) * uButtonSize.x;
-        float py = (0.16 + 0.68 * s2 + 0.09 * sin(uTime * (1.1 + s3) + fi * 2.7)) * uButtonSize.y;
-        float distPt = length(fragCoord - float2(px, py));
+    // Undulating inner edge wave hugging the inside perimeter (leaves center text/icon clean)
+    float wave = 0.56
+        + 0.22 * sin(angle * 4.0 + uTime * 1.05)
+        + 0.14 * cos(angle * 7.0 - uTime * 0.90)
+        + 0.08 * sin(angle * 10.0 + uTime * 1.45);
+    float maxInnerBand = min(min(halfSize.x, halfSize.y) * 0.85, 16.0 * pxScale);
+    float innerReach = maxInnerBand * clamp(wave + 0.16 * uBoost, 0.26, 1.0);
 
-        float rCore = (0.65 + 0.45 * s3) * pxScale;
-        float twinkle = 0.35 + 0.65 * pow(0.5 + 0.5 * sin(uTime * (2.2 + 1.8 * s1) + fi * 3.5), 2.0);
-        float edgeKeep = smoothstep(0.0, 2.5 * pxScale, innerDist);
-        float spark = exp(-(distPt * distPt) / max(rCore * rCore, 0.45))
-            * twinkle * edgeKeep * (0.58 + 0.35 * uBoost) * uIntensity;
+    float normInner = clamp(innerDist / max(innerReach, 1.0), 0.0, 1.0);
+    float field = 1.0 - normInner;
 
-        half3 pCol = mix(
-            appPaletteSpectrum(s2 + uTime * 0.15, uPrimary.rgb, uSecondary.rgb, uTertiary.rgb),
-            half3(1.0),
-            half(0.62)
-        );
-        dustRgb += pCol * half(spark);
-        dustAlpha += spark * 0.72;
-    }
+    // Matching rotated 45-degree diamond-particle lattice floating softly along the inner edge
+    float spacing = 3.6 * pxScale;
+    float2 rotP = float2(p.x + p.y, p.y - p.x) * 0.70710678;
+    float2 drift = float2(-uTime * 4.4 * pxScale, uTime * 3.0 * pxScale);
+    float2 gridPos = (rotP + drift) / spacing;
+    float2 cellId = floor(gridPos);
+    float2 local = fract(gridPos) - 0.5;
 
-    half3 finalRgb = clamp(col * half(baseAlpha) + dustRgb, half3(0.0), half3(1.0));
-    float finalAlpha = clamp(baseAlpha + dustAlpha, 0.0, 0.78);
-    finalRgb = min(finalRgb, half3(finalAlpha));
-    return half4(finalRgb, half(finalAlpha));
+    float cellHash = hash21(cellId);
+    float twinkle = 0.72 + 0.28 * sin(uTime * (2.4 + 1.8 * cellHash) + cellHash * 6.2831853);
+
+    float starDist = pow(abs(local.x), 0.86) + pow(abs(local.y), 0.86);
+    float targetSize = field * field * (0.42 + 0.09 * uBoost) * twinkle;
+    float particleMask = smoothstep(targetSize + 0.07, max(targetSize - 0.05, 0.0), starDist)
+        * smoothstep(0.06, 0.24, field);
+
+    // Soft silky inner rim glow hugging the very edge
+    float rimGlow = exp(-innerDist / max(2.2 * pxScale, 1.5)) * (0.34 + 0.18 * uBoost);
+
+    float phase = angle / 6.2831853 + 0.5 - uTime * 0.16 + cellHash * 0.06;
+    half3 baseCol = appPaletteSpectrum(phase, uPrimary.rgb, uSecondary.rgb, uTertiary.rgb);
+    half3 dotCol = mix(baseCol, half3(1.0), half(0.46 + 0.16 * uBoost));
+
+    float dotAlpha = particleMask * mix(0.44, 0.58, uIsDark) * (0.86 + 0.28 * uBoost);
+    float totalAlpha = clamp((rimGlow + dotAlpha) * uIntensity, 0.0, 0.74);
+    half3 finalRgb = clamp(
+        dotCol * half(totalAlpha),
+        half3(0.0),
+        half3(totalAlpha)
+    );
+    return half4(finalRgb, half(totalAlpha));
 }
 """
 
@@ -316,7 +290,6 @@ private fun updateGeminiInnerPaint(
     width: Float,
     height: Float,
     cornerRadiusPx: Float,
-    borderWidthPx: Float,
     density: Float,
     timeSec: Float,
     intensity: Float,
@@ -329,7 +302,6 @@ private fun updateGeminiInnerPaint(
     val runtimeShader = shader as RuntimeShader
     runtimeShader.setFloatUniform("uButtonSize", width, height)
     runtimeShader.setFloatUniform("uCornerRadius", cornerRadiusPx)
-    runtimeShader.setFloatUniform("uBorderWidth", borderWidthPx)
     runtimeShader.setFloatUniform("uDensity", density)
     runtimeShader.setFloatUniform("uTime", timeSec)
     runtimeShader.setFloatUniform("uIntensity", intensity)
@@ -342,9 +314,9 @@ private fun updateGeminiInnerPaint(
 }
 
 /**
- * Renders an animated Gemini-style AGSL energy glow with drifting tiny luminous particles
- * driven by the active app Material You color palette (`primary`, `secondary`, `tertiary`),
- * with a tactile energy surge on press.
+ * Renders the modern Gemini-style AGSL halftone diamond-sparkle energy wave floating along both
+ * the inner and outer edges of AI generate buttons, colored from the active app Material You
+ * color palette (`primary`, `secondary`, `tertiary`) with a tactile surge on press.
  *
  * Capped strictly to Android 15 (API 35 / VANILLA_ICE_CREAM) and higher; no-op on older versions
  * or when system animations are removed.
@@ -352,7 +324,7 @@ private fun updateGeminiInnerPaint(
 fun Modifier.geminiEnergyGlow(
     enabled: Boolean = true,
     cornerRadius: Dp = 28.dp,
-    spread: Dp = 14.dp,
+    spread: Dp = 18.dp,
     isDark: Boolean = true,
     primaryTint: Color = Color.Unspecified,
     secondaryTint: Color = Color.Unspecified,
@@ -464,14 +436,12 @@ fun Modifier.geminiEnergyGlow(
                     return@drawWithContent
                 }
                 val cornerPx = cornerRadius.toPx().coerceAtLeast(0f)
-                val borderPx = 2.0.dp.toPx().coerceAtLeast(1.5f)
                 updateGeminiInnerPaint(
                     shader = innerShader,
                     paint = innerPaint,
                     width = size.width,
                     height = size.height,
                     cornerRadiusPx = cornerPx,
-                    borderWidthPx = borderPx,
                     density = densityValue,
                     timeSec = timeSec,
                     intensity = activeIntensity,
