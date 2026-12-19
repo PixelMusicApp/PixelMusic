@@ -2061,7 +2061,7 @@ private fun VerticalExpressiveControlStack(
                     translationY = (miniBtnTopPx - destY) * (1f - s.posT)
                     alpha = if (aodTransitionProgressProvider() > 0.001f) 0f else 1f
                 }
-                .grainDissolveOnInteract(),
+                .grainDissolveOnInteract(waveTint = onSkipContainerColor),
             defaultCornerDp = 34.dp,
             pressedCornerDp = 16.dp,
             miniCornerDp = 18.dp,
@@ -2125,7 +2125,7 @@ private fun VerticalExpressiveControlStack(
                     translationY = (miniBtnTopPx - destY) * (1f - s.posT)
                     alpha = if (aodTransitionProgressProvider() > 0.001f) 0f else 1f
                 }
-                .grainDissolveOnInteract()
+                .grainDissolveOnInteract(waveTint = onPlayPauseContainerColor)
                 .expressiveTapColorWave(
                     waveColor = onPlayPauseContainerColor.copy(alpha = 0.28f),
                     shape = RoundedCornerShape(if (playPauseVisualState) 20.dp else 34.dp)
@@ -2210,7 +2210,7 @@ private fun VerticalExpressiveControlStack(
                     translationY = (miniBtnTopPx - destY) * (1f - s.posT)
                     alpha = if (aodTransitionProgressProvider() > 0.001f) 0f else 1f
                 }
-                .grainDissolveOnInteract(),
+                .grainDissolveOnInteract(waveTint = onSkipContainerColor),
             defaultCornerDp = 34.dp,
             pressedCornerDp = 16.dp,
             miniCornerDp = 18.dp,

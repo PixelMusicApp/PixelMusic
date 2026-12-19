@@ -299,7 +299,7 @@ fun AnimatedPlaybackControls(
                         clip = true
                         shape = DynamicTransportButtonShape(rxPx = rx, ryPx = ry)
                     }
-                    .grainDissolveOnInteract()
+                    .grainDissolveOnInteract(waveTint = tintPreviousIcon)
                     .drawBehind {
                         val baseColor = if (sourceMorphProgressProvider != null && sourceColorOtherButtons != Color.Unspecified) {
                             val f = sourceMorphProgressProvider().coerceIn(0f, 1f)
@@ -430,7 +430,7 @@ fun AnimatedPlaybackControls(
                         clip = true
                         shape = DynamicTransportButtonShape(rxPx = rx, ryPx = ry)
                     }
-                    .grainDissolveOnInteract()
+                    .grainDissolveOnInteract(waveTint = tintPlayPauseIcon)
                     .drawBehind {
                         val baseColor = if (sourceMorphProgressProvider != null && sourceColorPlayPause != Color.Unspecified) {
                             val f = sourceMorphProgressProvider().coerceIn(0f, 1f)
@@ -561,7 +561,7 @@ fun AnimatedPlaybackControls(
                         clip = true
                         shape = DynamicTransportButtonShape(rxPx = rx, ryPx = ry)
                     }
-                    .grainDissolveOnInteract()
+                    .grainDissolveOnInteract(waveTint = tintNextIcon)
                     .drawBehind {
                         val baseColor = if (sourceMorphProgressProvider != null && sourceColorOtherButtons != Color.Unspecified) {
                             val f = sourceMorphProgressProvider().coerceIn(0f, 1f)
