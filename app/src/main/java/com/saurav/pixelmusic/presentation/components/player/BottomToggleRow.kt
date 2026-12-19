@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.dp
 import androidx.media3.common.Player
 import com.saurav.pixelmusic.R
 import com.saurav.pixelmusic.presentation.components.ToggleSegmentButton
+import com.saurav.pixelmusic.presentation.components.grainDissolveOnInteract
 
 import com.saurav.pixelmusic.ui.theme.LocalPixelMusicDarkTheme
 
@@ -56,6 +57,7 @@ fun BottomToggleRow(
 
     val containerModifier = modifier
         .clip(rowShape)
+        .grainDissolveOnInteract(durationMillis = 1500)
         .background(color = resolvedContainerColor, shape = rowShape)
 
     Box(

@@ -1571,7 +1571,8 @@ private fun LyricStageConnectedBottomDock(
                 val a = morphTracker.evaluate(expansionFractionProvider()).nonArtAlpha * aodFade
                 alpha = a
                 translationY = (1f - a) * slideOffsetPx
-            },
+            }
+            .grainDissolveOnInteract(durationMillis = 1500),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
