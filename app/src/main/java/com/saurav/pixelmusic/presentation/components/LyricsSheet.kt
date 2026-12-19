@@ -1031,7 +1031,10 @@ fun LyricsSheet(
                             .clip(RoundedCornerShape(playPauseCornerRadius))
                             .grainDissolveOnInteract()
                             .background(playPauseColor)
-                            .clickable {
+                            .clickable(
+                                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                                indication = null
+                            ) {
                                 hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 onPlayPause()
                             },

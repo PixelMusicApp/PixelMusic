@@ -247,10 +247,13 @@ internal fun MiniPlayerContentInternal(
                     .onGloballyPositioned { coords ->
                         val root = miniRootCoords
                         if (root != null && root.isAttached && coords.isAttached) {
-                            prevBtnCenter = root.localPositionOf(
+                            val pos = root.localPositionOf(
                                 coords,
                                 Offset(coords.size.width * 0.5f, coords.size.height * 0.5f)
                             )
+                            val rw = root.size.width.toFloat().coerceAtLeast(1f)
+                            val rh = root.size.height.toFloat().coerceAtLeast(1f)
+                            prevBtnCenter = Offset((pos.x / rw).coerceIn(0f, 1f), (pos.y / rh).coerceIn(0f, 1f))
                         }
                     }
                     .graphicsLayer {
@@ -313,10 +316,13 @@ internal fun MiniPlayerContentInternal(
                 .onGloballyPositioned { coords ->
                     val root = miniRootCoords
                     if (root != null && root.isAttached && coords.isAttached) {
-                        playBtnCenter = root.localPositionOf(
+                        val pos = root.localPositionOf(
                             coords,
                             Offset(coords.size.width * 0.5f, coords.size.height * 0.5f)
                         )
+                        val rw = root.size.width.toFloat().coerceAtLeast(1f)
+                        val rh = root.size.height.toFloat().coerceAtLeast(1f)
+                        playBtnCenter = Offset((pos.x / rw).coerceIn(0f, 1f), (pos.y / rh).coerceIn(0f, 1f))
                     }
                 }
                 .graphicsLayer {
@@ -386,10 +392,13 @@ internal fun MiniPlayerContentInternal(
                     .onGloballyPositioned { coords ->
                         val root = miniRootCoords
                         if (root != null && root.isAttached && coords.isAttached) {
-                            nextBtnCenter = root.localPositionOf(
+                            val pos = root.localPositionOf(
                                 coords,
                                 Offset(coords.size.width * 0.5f, coords.size.height * 0.5f)
                             )
+                            val rw = root.size.width.toFloat().coerceAtLeast(1f)
+                            val rh = root.size.height.toFloat().coerceAtLeast(1f)
+                            nextBtnCenter = Offset((pos.x / rw).coerceIn(0f, 1f), (pos.y / rh).coerceIn(0f, 1f))
                         }
                     }
                     .graphicsLayer {
