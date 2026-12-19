@@ -5,7 +5,7 @@ import android.graphics.RuntimeShader
 import android.os.Build
 import androidx.annotation.RequiresApi
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -23,11 +23,11 @@ import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.dp
 import com.saurav.pixelmusic.utils.AppAnimationManager
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+
+private val GrainWaveEasing = CubicBezierEasing(0.22f, 1.0f, 0.36f, 1.0f)
 
 private const val GRAIN_DISSOLVE_AGSL = """
 uniform shader content;
@@ -35,12 +35,11 @@ uniform float2 uResolution;
 uniform float2 uOrigin;
 uniform float uProgress;
 uniform float uSeed;
-uniform float uGrainSize;
 uniform float uIntensity;
 
 float hash21(float2 p) {
-    p = fract(p * float2(123.34, 456.21));
-    p += dot(p, p + 45.32);
+    p = fract(p * float2(127.1, 311.7));
+    p += dot(p, p + 34.53);
     return fract(p.x * p.y);
 }
 
@@ -51,41 +50,79 @@ half4 main(float2 fragCoord) {
     }
 
     float p = clamp(uProgress, 0.0, 1.0);
-    float env = sin(p * 3.14159265);
+    // Smooth slow fade-in and graceful fade-out as the wave exits past the edges
+    float envIn = smoothstep(0.0, 0.14, p);
+    float envOut = 1.0 - smoothstep(0.76, 1.0, p);
+    float env = envIn * envOut;
     if (env < 0.001) {
         return base;
     }
 
-    float maxR = max(length(uResolution), 1.0);
-    float dist = length(fragCoord - uOrigin);
-    float wave = p * (maxR * 1.15);
-    float band = max(maxR * 0.44, 48.0);
-    float ring = smoothstep(band, 0.0, abs(dist - wave)) * env;
-
-    float cellSize = max(uGrainSize, 1.0);
-    float2 cell = floor(fragCoord / cellSize);
-    float g1 = hash21(cell + uSeed);
-    float g2 = hash21(floor(fragCoord / (cellSize * 2.0)) + uSeed * 1.37);
-    float grain = mix(g1, g2, 0.35);
-
-    float dissolve = smoothstep(0.30, 0.78, grain) * ring * uIntensity;
-    float angle = g1 * 6.2831853;
-    float2 jitter = float2(cos(angle), sin(angle)) * (dissolve * cellSize * 3.2);
-    float2 samplePos = clamp(
-        fragCoord + jitter,
-        float2(0.0),
-        max(uResolution - float2(1.0), float2(0.0))
+    float2 res = max(uResolution, float2(1.0));
+    float2 delta = fragCoord - uOrigin;
+    float maxDist = max(
+        max(length(uOrigin), length(uOrigin - float2(res.x, 0.0))),
+        max(length(uOrigin - float2(0.0, res.y)), length(uOrigin - res))
     );
-    half4 scattered = content.eval(samplePos);
+    maxDist = max(maxDist, 1.0);
 
-    half4 col = mix(base, scattered, half(dissolve * 0.85));
+    float distNorm = length(delta) / maxDist;
+    float angle = atan(delta.y, delta.x);
 
-    float cut = smoothstep(0.62, 0.96, grain) * ring * uIntensity * 0.48;
-    col *= half(1.0 - cut);
+    // Organic silk-like undulating wave pattern that sweeps slowly out through the edges
+    float wavePattern = 0.042 * sin(angle * 5.0 - p * 4.2 + uSeed)
+        + 0.026 * cos(angle * 3.0 + p * 2.8 - uSeed * 0.7);
+    float shapedDist = distNorm + wavePattern;
 
-    float speck = smoothstep(0.76, 0.98, g1) * ring * uIntensity * 0.24;
+    // Wave front travels from touch point well past 1.0 so it glides cleanly through the edges
+    float waveFront = p * 1.34 - 0.08;
+    float bandWidth = 0.24;
+    float distFromFront = shapedDist - waveFront;
+
+    // Soft asymmetric crest: slightly tighter leading edge, silky trailing grain tail
+    float leadMask = smoothstep(bandWidth * 0.65, 0.0, max(distFromFront, 0.0));
+    float trailMask = smoothstep(bandWidth * 1.25, 0.0, max(-distFromFront, 0.0));
+    float waveBand = (distFromFront >= 0.0 ? leadMask : trailMask) * env;
+
+    if (waveBand < 0.001) {
+        return base;
+    }
+
+    // Distance to button edges so the grain softly highlights as the wave passes through the edges
+    float edgePx = min(
+        min(fragCoord.x, res.x - fragCoord.x),
+        min(fragCoord.y, res.y - fragCoord.y)
+    );
+    float minDim = max(min(res.x, res.y), 1.0);
+    float edgeBoost = 1.0 + 0.45 * smoothstep(minDim * 0.24, 0.0, edgePx);
+
+    // Crisp 1px physical micro-grain (never chunky/blurry blocks)
+    float2 pxCoord = floor(fragCoord);
+    float fineGrain = hash21(pxCoord + float2(uSeed * 13.7, uSeed * 29.3));
+    float microStipple = hash21(floor(fragCoord * 0.75) + float2(-uSeed * 19.1, uSeed * 7.9));
+    float grain = mix(fineGrain, microStipple, 0.25);
+
+    // Subtle crisp 1.2px tangential wave shimmer (zero blurry icon smearing)
+    float2 dir = length(delta) > 0.5 ? normalize(delta) : float2(1.0, 0.0);
+    float2 rippleOffset = dir * (sin(distFromFront * 18.0) * waveBand * 1.25 * uIntensity);
+    float2 samplePos = clamp(
+        fragCoord + rippleOffset,
+        float2(0.5),
+        max(res - float2(0.5), float2(0.5))
+    );
+    half4 rippled = content.eval(samplePos);
+    half4 col = mix(base, rippled, half(waveBand * 0.45));
+
+    // Crisp crystalline grain dissolve stipple: subtle micro-contrast + delicate luminous specks
+    float darkStipple = smoothstep(0.62, 0.96, grain) * waveBand * edgeBoost * uIntensity * 0.16;
+    float brightSpeck = smoothstep(0.70, 0.985, fineGrain) * waveBand * edgeBoost * uIntensity * 0.30;
+
+    // Gentle edge-passing sheen right along the wave crest
+    float crest = smoothstep(bandWidth * 0.35, 0.0, abs(distFromFront)) * env * edgeBoost * 0.08 * uIntensity;
+
+    col.rgb *= half(1.0 - darkStipple);
     col.a = min(col.a, base.a);
-    col.rgb = clamp(col.rgb + half3(speck) * col.a, half3(0.0), half3(col.a));
+    col.rgb = clamp(col.rgb + half3(brightSpeck + crest) * col.a, half3(0.0), half3(col.a));
 
     return col;
 }
@@ -108,7 +145,6 @@ private fun buildGrainDissolveRenderEffect(
     originY: Float,
     progress: Float,
     seed: Float,
-    grainSizePx: Float,
     intensity: Float
 ): RenderEffect {
     val runtimeShader = shader as RuntimeShader
@@ -116,7 +152,6 @@ private fun buildGrainDissolveRenderEffect(
     runtimeShader.setFloatUniform("uOrigin", originX, originY)
     runtimeShader.setFloatUniform("uProgress", progress)
     runtimeShader.setFloatUniform("uSeed", seed)
-    runtimeShader.setFloatUniform("uGrainSize", grainSizePx)
     runtimeShader.setFloatUniform("uIntensity", intensity)
     return AndroidRenderEffect
         .createRuntimeShaderEffect(runtimeShader, "content")
@@ -124,8 +159,9 @@ private fun buildGrainDissolveRenderEffect(
 }
 
 /**
- * Applies a tactile AGSL [RuntimeShader] grain dissolve burst via [Modifier.graphicsLayer]
- * radiating from the user's touch point on interaction.
+ * Applies a crisp, slow-flowing AGSL [RuntimeShader] micro-grain wave dissolve via
+ * [Modifier.graphicsLayer] that ripples smoothly from the touch point and passes out
+ * through the button edges on interaction.
  *
  * Capped strictly to Android 15 (API 35 / VANILLA_ICE_CREAM) and higher; no-op on older versions
  * or when system animations are removed. At rest (`progress == 0f || progress == 1f`),
@@ -133,7 +169,7 @@ private fun buildGrainDissolveRenderEffect(
  */
 fun Modifier.grainDissolveOnInteract(
     enabled: Boolean = true,
-    durationMillis: Int = 440,
+    durationMillis: Int = 820,
     intensity: Float = 1f
 ): Modifier {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) {
@@ -144,8 +180,6 @@ fun Modifier.grainDissolveOnInteract(
             return@composed this
         }
 
-        val density = LocalDensity.current
-        val grainSizePx = remember(density) { with(density) { 1.5.dp.toPx() }.coerceAtLeast(1.5f) }
         val shader = remember { createGrainDissolveShader() } ?: return@composed this
         val progress = remember { Animatable(0f) }
         val coroutineScope = rememberCoroutineScope()
@@ -164,12 +198,12 @@ fun Modifier.grainDissolveOnInteract(
                     seed = (seed + 7.13f) % 97.0f
                     activeJob?.cancel()
                     activeJob = coroutineScope.launch {
-                        progress.snapTo(0.01f)
+                        progress.snapTo(0.005f)
                         progress.animateTo(
                             targetValue = 1f,
                             animationSpec = tween(
                                 durationMillis = durationMillis,
-                                easing = FastOutSlowInEasing
+                                easing = GrainWaveEasing
                             )
                         )
                         progress.snapTo(0f)
@@ -188,7 +222,6 @@ fun Modifier.grainDissolveOnInteract(
                         originY = origin.y,
                         progress = p,
                         seed = seed,
-                        grainSizePx = grainSizePx,
                         intensity = intensity
                     )
                 } else {
