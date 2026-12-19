@@ -950,7 +950,7 @@ internal fun StyleExpressiveBottomBarWithMenu(
                 .heightIn(min = 66.dp, max = 68.dp)
                 .height(66.dp)
                 .clip(rowShape)
-                .grainDissolveOnInteract(durationMillis = 2600)
+                .grainDissolveOnInteract(durationMillis = 1400)
                 .background(outerContainerColor, rowShape)
                 .padding(6.dp)
         ) {
