@@ -50,6 +50,7 @@ data class ExploreUiState(
     val homePageContinuation: String? = null,
     val newReleaseAlbums: List<AlbumItem> = emptyList(),
     val suggestedArtists: List<ArtistItem> = emptyList(),
+    val suggestedArtistTopSongs: Map<String, List<SongItem>> = emptyMap(),
     val chartsPage: ChartsPage? = null,
     val error: String? = null,
     val selectedFilter: String = "All",
@@ -689,7 +690,13 @@ class ExploreViewModel @Inject constructor(
     }
 
     private fun ensureSuggestedArtistsLoaded(forceRefresh: Boolean) {
-        if (!forceRefresh && _uiState.value.suggestedArtists.size >= 6) return
+        val currentState = _uiState.value
+        if (!forceRefresh && currentState.suggestedArtists.size >= 6) {
+            if (currentState.suggestedArtistTopSongs.size < currentState.suggestedArtists.take(8).size) {
+                populateTopSongsForSuggestedArtists(currentState.suggestedArtists)
+            }
+            return
+        }
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 val collected = LinkedHashMap<String, ArtistItem>()
@@ -801,9 +808,59 @@ class ExploreViewModel @Inject constructor(
                 if (finalArtists.isNotEmpty()) {
                     _uiState.update { it.copy(suggestedArtists = finalArtists) }
                     persistToCache(_uiState.value)
+                    populateTopSongsForSuggestedArtists(finalArtists)
                 }
             } catch (e: Exception) {
                 Timber.w(e, "Failed to load suggested artists for Explore")
+            }
+        }
+    }
+
+    private fun populateTopSongsForSuggestedArtists(artists: List<ArtistItem>) {
+        val existingMap = _uiState.value.suggestedArtistTopSongs
+        val missing = artists.take(10).filter { artist ->
+            existingMap[artist.id].orEmpty().size < 3
+        }
+        if (missing.isEmpty()) return
+
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val fetchedPairs = coroutineScope {
+                    missing.map { artist ->
+                        async {
+                            val fromArtistPage = runCatching {
+                                YouTube.artist(artist.id).getOrNull()?.sections
+                                    ?.flatMap { it.items }
+                                    ?.filterIsInstance<SongItem>()
+                                    ?.distinctBy { it.id }
+                                    ?.take(3)
+                                    .orEmpty()
+                            }.getOrDefault(emptyList())
+
+                            val songs = if (fromArtistPage.size >= 3) {
+                                fromArtistPage
+                            } else {
+                                val searched = runCatching {
+                                    YouTube.search(artist.title, YouTube.SearchFilter.FILTER_SONG)
+                                        .getOrNull()?.items?.filterIsInstance<SongItem>().orEmpty()
+                                }.getOrDefault(emptyList())
+                                (fromArtistPage + searched).distinctBy { it.id }.take(3)
+                            }
+                            artist.id to songs
+                        }
+                    }.map { it.await() }
+                }.filter { it.second.isNotEmpty() }
+
+                if (fetchedPairs.isNotEmpty()) {
+                    _uiState.update { state ->
+                        val merged = state.suggestedArtistTopSongs.toMutableMap()
+                        fetchedPairs.forEach { (id, songs) -> merged[id] = songs }
+                        state.copy(suggestedArtistTopSongs = merged)
+                    }
+                    persistToCache(_uiState.value)
+                }
+            } catch (e: Exception) {
+                Timber.w(e, "Failed to load top songs for suggested artists")
             }
         }
     }
@@ -1325,6 +1382,7 @@ data class ExploreCacheModel(
     val sections: List<HomePage.Section>? = null,
     val albums: List<AlbumItem>? = null,
     val suggestedArtists: List<ArtistItem>? = null,
+    val suggestedArtistTopSongs: Map<String, List<SongItem>>? = null,
     val charts: ChartsPage? = null,
     val continuation: String? = null,
     val timestamp: Long = 0L,

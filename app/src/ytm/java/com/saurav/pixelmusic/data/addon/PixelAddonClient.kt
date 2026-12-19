@@ -189,10 +189,10 @@ class PixelAddonClient @Inject constructor(
 
     val monochromeSessionState = monochromeSessionManager.sessionState
 
-    fun prewarmMonochromeSessionIfNeeded() {
+    fun prewarmMonochromeSessionIfNeeded(force: Boolean = false) {
         val monochromeEnabled = sourcesStore.getEnabledAddonSources().any { it.id == MONOCHROME_SOURCE_ID }
         if (!monochromeEnabled) return
-        monochromeSessionManager.triggerBackgroundPrewarm()
+        monochromeSessionManager.triggerBackgroundPrewarm(forceRefresh = force)
     }
 
     suspend fun completeMonochromeVerification(token: String): Result<String> {

@@ -85,6 +85,7 @@ fun QuickPicksSection(
     displayMode: QuickPicksDisplayMode = QuickPicksDisplayMode.CARD,
     sectionStyle: QuickPicksSectionStyle = QuickPicksSectionStyle.CURRENT,
     onMoreOptionsClick: ((Song) -> Unit)? = null,
+    useExploreLeafCards: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     if (songs.isEmpty()) return
@@ -131,7 +132,49 @@ fun QuickPicksSection(
             }
         }
         
-        if (sectionStyle == QuickPicksSectionStyle.MATERIAL_YOU_EXPRESSIVE) {
+        if (useExploreLeafCards) {
+            val topRowSongs = remember(songs) { songs.take(10) }
+            val bottomRowSongs = remember(songs) { songs.drop(10).take(10) }
+
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(items = topRowSongs, key = { it.id }) { song ->
+                        QuickPickCard(
+                            song = song,
+                            isPlaying = song.id == currentSongId,
+                            onClick = { onSongClick(song) },
+                            onMoreOptionsClick = onMoreOptionsClick,
+                            useLeafStyle = true
+                        )
+                    }
+                }
+
+                if (bottomRowSongs.isNotEmpty()) {
+                    LazyRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(items = bottomRowSongs, key = { it.id }) { song ->
+                            QuickPickCard(
+                                song = song,
+                                isPlaying = song.id == currentSongId,
+                                onClick = { onSongClick(song) },
+                                onMoreOptionsClick = onMoreOptionsClick,
+                                useLeafStyle = true
+                            )
+                        }
+                    }
+                }
+            }
+        } else if (sectionStyle == QuickPicksSectionStyle.MATERIAL_YOU_EXPRESSIVE) {
             MaterialExpressiveQuickPicksCarousel(
                 songs = songs,
                 onSongClick = onSongClick,
@@ -334,9 +377,11 @@ private fun QuickPickCard(
     song: Song,
     isPlaying: Boolean,
     onClick: () -> Unit,
-    onMoreOptionsClick: ((Song) -> Unit)? = null
+    onMoreOptionsClick: ((Song) -> Unit)? = null,
+    useLeafStyle: Boolean = false
 ) {
     val targetBg = if (isPlaying) MaterialTheme.colorScheme.primaryContainer
+    else if (useLeafStyle) MaterialTheme.colorScheme.surfaceContainerHigh
     else MaterialTheme.colorScheme.surfaceContainerLow
     val bgColor by animateColorAsState(
         targetValue = targetBg,
@@ -344,13 +389,37 @@ private fun QuickPickCard(
         label = "QuickPickBg"
     )
 
-    val cardShape = remember { RoundedCornerShape(16.dp) }
-    val imageShape = remember { RoundedCornerShape(12.dp) }
+    val cardShape = remember(useLeafStyle) {
+        if (useLeafStyle) {
+            RoundedCornerShape(
+                topStart = 34.dp,
+                topEnd = 10.dp,
+                bottomStart = 10.dp,
+                bottomEnd = 34.dp
+            )
+        } else {
+            RoundedCornerShape(16.dp)
+        }
+    }
+    val imageShape = remember(useLeafStyle) {
+        if (useLeafStyle) {
+            RoundedCornerShape(
+                topStart = 28.dp,
+                topEnd = 8.dp,
+                bottomStart = 8.dp,
+                bottomEnd = 28.dp
+            )
+        } else {
+            RoundedCornerShape(12.dp)
+        }
+    }
+    val cardWidth = if (useLeafStyle) 174.dp else 140.dp
+    val artSize = if (useLeafStyle) 156.dp else 124.dp
 
     Card(
         modifier = Modifier
-            .width(140.dp)
-            .padding(bottom = 8.dp)
+            .width(cardWidth)
+            .padding(bottom = if (useLeafStyle) 0.dp else 8.dp)
             .clip(cardShape)
             .combinedClickable(
                 onClick = onClick,
@@ -358,12 +427,12 @@ private fun QuickPickCard(
             ),
         shape = cardShape,
         colors = CardDefaults.cardColors(containerColor = bgColor),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+        elevation = CardDefaults.cardElevation(defaultElevation = if (useLeafStyle) 0.dp else 2.dp)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(8.dp),
+                .padding(if (useLeafStyle) 9.dp else 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             val artUri = song.albumArtUriString
@@ -375,7 +444,7 @@ private fun QuickPickCard(
                 targetSize = SmartImageListTargetSize,
                 isThumbnail = true,
                 modifier = Modifier
-                    .size(124.dp)
+                    .size(artSize)
                     .align(Alignment.CenterHorizontally)
             )
             Column(

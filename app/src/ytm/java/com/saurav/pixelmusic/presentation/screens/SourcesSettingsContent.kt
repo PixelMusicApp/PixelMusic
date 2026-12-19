@@ -121,6 +121,19 @@ fun SourcesSettingsContent(
     val density = LocalDensity.current
     val itemSpacingPx = with(density) { 2.dp.toPx() }
 
+    val isMonochromeEnabled = remember(sources) {
+        sources.any { it.id == AddonSourcesStore.MONOCHROME_SOURCE_ID && it.enabled }
+    }
+
+    LaunchedEffect(isMonochromeEnabled) {
+        if (isMonochromeEnabled &&
+            monochromeSessionState !is MonochromeSessionState.Active &&
+            monochromeSessionState !is MonochromeSessionState.Verifying
+        ) {
+            addonClient.prewarmMonochromeSessionIfNeeded(force = true)
+        }
+    }
+
     LaunchedEffect(displayedSources, draggingKey) {
         if (draggingKey == null) {
             localOrder = displayedSources
