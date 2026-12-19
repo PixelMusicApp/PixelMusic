@@ -309,7 +309,10 @@ fun AnimatedPlaybackControls(
                         }
                         drawRect(baseColor)
                     }
-                    .clickable {
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) {
                         lastClicked = PlaybackButtonType.PREVIOUS
                         hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onPrevious()
@@ -568,7 +571,10 @@ fun AnimatedPlaybackControls(
                         }
                         drawRect(baseColor)
                     }
-                    .clickable {
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) {
                         lastClicked = PlaybackButtonType.NEXT
                         hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onNext()
