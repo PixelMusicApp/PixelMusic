@@ -24,10 +24,11 @@ class UpdateWorker(
 ) : CoroutineWorker(context, workerParams) {
 
     override suspend fun doWork(): Result {
+        InAppUpdater.init(context.applicationContext)
         val packageInfo = context.packageManager.getPackageInfo(context.packageName, 0)
         val currentVersion = packageInfo.versionName ?: "1.0.0"
 
-        when (val state = InAppUpdater.checkForUpdate(currentVersion)) {
+        when (val state = InAppUpdater.checkForUpdateOncePerDay(currentVersion)) {
             is UpdateState.Available -> {
                 showNotification(state.versionName)
             }

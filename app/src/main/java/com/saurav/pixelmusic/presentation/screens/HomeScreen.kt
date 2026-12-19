@@ -507,7 +507,6 @@ fun HomeScreen(
             com.saurav.pixelmusic.utils.InAppUpdater.consumeOpenUpdateSheetEvent()
             val currentAppVersion = com.saurav.pixelmusic.BuildConfig.VERSION_NAME
             val cached = com.saurav.pixelmusic.utils.InAppUpdater.latestUpdateState.value
-                ?: com.saurav.pixelmusic.utils.InAppUpdater.checkForUpdate(currentAppVersion)
             when (cached) {
                 is com.saurav.pixelmusic.utils.UpdateState.Available -> {
                     isUpdateAvailableState = true
@@ -545,7 +544,7 @@ fun HomeScreen(
         val now = System.currentTimeMillis()
         val oneDayMs = 24 * 60 * 60 * 1000L
 
-        val updateState = com.saurav.pixelmusic.utils.InAppUpdater.awaitPrefetchedOrCheck(currentAppVersion)
+        val updateState = com.saurav.pixelmusic.utils.InAppUpdater.awaitPrefetchedOrCached(currentAppVersion)
 
         when (updateState) {
             is com.saurav.pixelmusic.utils.UpdateState.Available -> {

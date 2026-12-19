@@ -57,6 +57,7 @@ data class GithubAsset(
 )
 
 sealed class UpdateState {
+    object Idle : UpdateState()
     object Checking : UpdateState()
     data class Error(val message: String) : UpdateState()
     data class UpToDate(
@@ -163,6 +164,15 @@ object InAppUpdater {
         return dir
     }
 
+    private const val UPDATE_PREFS_NAME = "PixelMusicUpdatePrefs"
+    private const val KEY_LAST_AUTO_CHECK_MS = "last_auto_check_ms"
+    private const val KEY_CACHED_UPDATE_JSON = "cached_update_json"
+    private const val KEY_CACHED_FOR_VERSION = "cached_for_version"
+    private const val DAILY_CHECK_INTERVAL_MS = 24L * 60L * 60L * 1000L
+
+    @Volatile
+    private var appContext: Context? = null
+
     private val prefetchScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val prefetchLock = Any()
     private var prefetchedVersion: String? = null
@@ -173,12 +183,57 @@ object InAppUpdater {
     val latestUpdateState = MutableStateFlow<UpdateState?>(null)
     val openUpdateSheetEvent = MutableStateFlow(false)
 
+    fun init(context: Context) {
+        val app = context.applicationContext
+        if (appContext != null) return
+        appContext = app
+        hydrateCachedState(app, BuildConfig.VERSION_NAME)
+    }
+
+    private fun hydrateCachedState(context: Context, currentVersion: String) {
+        runCatching {
+            val prefs = context.getSharedPreferences(UPDATE_PREFS_NAME, Context.MODE_PRIVATE)
+            val cachedVer = prefs.getString(KEY_CACHED_FOR_VERSION, null)
+            val cachedJson = prefs.getString(KEY_CACHED_UPDATE_JSON, null)
+            if (cachedVer == currentVersion && !cachedJson.isNullOrBlank()) {
+                val parsed = buildStateFromReleaseJson(cachedJson, currentVersion)
+                if (parsed != null) {
+                    latestUpdateState.value = parsed
+                    prefetchedResult = parsed
+                }
+            }
+        }
+    }
+
+    private fun persistCheckResult(currentVersion: String, rawJson: String) {
+        val ctx = appContext ?: return
+        runCatching {
+            ctx.getSharedPreferences(UPDATE_PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putLong(KEY_LAST_AUTO_CHECK_MS, System.currentTimeMillis())
+                .putString(KEY_CACHED_FOR_VERSION, currentVersion)
+                .putString(KEY_CACHED_UPDATE_JSON, rawJson)
+                .apply()
+        }
+    }
+
+    fun isDailyCheckDue(currentVersion: String): Boolean {
+        val ctx = appContext ?: return false
+        val prefs = ctx.getSharedPreferences(UPDATE_PREFS_NAME, Context.MODE_PRIVATE)
+        val cachedVer = prefs.getString(KEY_CACHED_FOR_VERSION, null)
+        if (cachedVer != currentVersion) return true
+        val lastCheckMs = prefs.getLong(KEY_LAST_AUTO_CHECK_MS, 0L)
+        if (lastCheckMs <= 0L) return true
+        return (System.currentTimeMillis() - lastCheckMs) >= DAILY_CHECK_INTERVAL_MS
+    }
+
     /**
-     * Kicks off the update check immediately on app launch (in parallel with the
-     * splash animation) so the result is ready as soon as the splash finishes.
+     * Kicks off the single daily automatic update check on app launch only if 24 hours
+     * have elapsed since the last check. Otherwise reuses the cached result with 0 network calls.
      */
     fun prefetchUpdateCheck(currentVersion: String) {
         synchronized(prefetchLock) {
+            if (!isDailyCheckDue(currentVersion)) return
             val existing = prefetchedCheck
             val alreadyUsable = prefetchedVersion == currentVersion && existing != null && (
                 existing.isActive ||
@@ -196,10 +251,10 @@ object InAppUpdater {
     }
 
     /**
-     * Returns the in-flight or already-completed startup update check without
-     * issuing a duplicate request, or runs a fresh check if none was prefetched.
+     * Awaits an in-flight daily prefetch if one was due, or returns the cached state without
+     * issuing any network request.
      */
-    suspend fun awaitPrefetchedOrCheck(currentVersion: String): UpdateState {
+    suspend fun awaitPrefetchedOrCached(currentVersion: String): UpdateState? {
         val deferred = synchronized(prefetchLock) {
             if (prefetchedVersion == currentVersion) prefetchedCheck else null
         }
@@ -209,7 +264,77 @@ object InAppUpdater {
                 return result
             }
         }
-        return checkForUpdate(currentVersion)
+        return latestUpdateState.value
+    }
+
+    /**
+     * Strict once-per-24-hours gate used by background WorkManager so periodic runs never
+     * double-check on a day the app already checked.
+     */
+    suspend fun checkForUpdateOncePerDay(currentVersion: String): UpdateState? {
+        if (!isDailyCheckDue(currentVersion)) {
+            return latestUpdateState.value
+        }
+        return checkForUpdate(currentVersion, forceRefresh = false)
+    }
+
+    private fun buildStateFromReleaseJson(body: String, currentVersion: String): UpdateState? {
+        val release = parseGithubRelease(JSONObject(body))
+        val tagName = release.tagName
+        if (tagName.isNullOrBlank()) return null
+
+        val isUpdate = isNewerVersion(tagName, currentVersion)
+        val apkAssets = release.assets?.filter { it.name?.endsWith(".apk", ignoreCase = true) == true } ?: emptyList()
+        val apkAsset = selectBestApkForDevice(apkAssets)
+        val downloadUrl = apkAsset?.downloadUrl ?: release.downloadUrl
+        val resolvedApkName = resolveApkFileName(downloadUrl, tagName, apkAsset?.name)
+        val resolvedApkSize = apkAsset?.size?.takeIf { it > 0L }
+
+        val prevRel = release.previousRelease
+        val prevTag = prevRel?.tagName?.takeIf { it.isNotBlank() }
+        val prevApkAssets = prevRel?.assets?.filter { it.name?.endsWith(".apk", ignoreCase = true) == true } ?: emptyList()
+        val prevApkAsset = selectBestApkForDevice(prevApkAssets)
+        val prevDownloadUrl = prevApkAsset?.downloadUrl ?: prevRel?.downloadUrl
+        val prevApkName = prevTag?.let { resolveApkFileName(prevDownloadUrl, it, prevApkAsset?.name) }
+        val prevApkSize = prevApkAsset?.size?.takeIf { it > 0L }
+
+        if (!downloadUrl.isNullOrBlank()) {
+            currentDownloadUrl = downloadUrl
+        }
+        currentVersionName = tagName
+        currentChangelog = release.body
+        currentApkDisplayName = resolvedApkName
+        if (resolvedApkSize != null && totalBytes <= 0L) {
+            totalBytes = resolvedApkSize
+        }
+
+        return if (isUpdate && !downloadUrl.isNullOrBlank()) {
+            UpdateState.Available(
+                versionName = tagName,
+                downloadUrl = downloadUrl,
+                changelog = release.body,
+                apkName = resolvedApkName,
+                apkSizeBytes = resolvedApkSize,
+                previousVersionName = prevTag,
+                previousDownloadUrl = prevDownloadUrl,
+                previousChangelog = prevRel?.body,
+                previousApkName = prevApkName,
+                previousApkSizeBytes = prevApkSize
+            )
+        } else {
+            UpdateState.UpToDate(
+                versionName = tagName,
+                downloadUrl = downloadUrl,
+                changelog = release.body,
+                apkName = resolvedApkName,
+                apkSizeBytes = resolvedApkSize,
+                previousVersionName = prevTag,
+                previousDownloadUrl = prevDownloadUrl,
+                previousChangelog = prevRel?.body,
+                previousApkName = prevApkName,
+                previousApkSizeBytes = prevApkSize
+            )
+        }
     }
 
     fun requestOpenUpdateSheet() {
@@ -328,69 +453,14 @@ object InAppUpdater {
                     return@withContext UpdateState.Error("Empty response from update server")
                 }
 
-                val release = parseGithubRelease(JSONObject(body))
-                val tagName = release.tagName
-                if (tagName.isNullOrBlank()) {
+                val parsedState = buildStateFromReleaseJson(body, currentVersion)
+                if (parsedState == null) {
                     Log.w(TAG, "Update check missing tag_name in response")
                     return@withContext UpdateState.Error("Invalid update metadata")
                 }
-
-                val isUpdate = isNewerVersion(tagName, currentVersion)
-                val apkAssets = release.assets?.filter { it.name?.endsWith(".apk", ignoreCase = true) == true } ?: emptyList()
-                val apkAsset = selectBestApkForDevice(apkAssets)
-                val downloadUrl = apkAsset?.downloadUrl ?: release.downloadUrl
-                val resolvedApkName = resolveApkFileName(downloadUrl, tagName, apkAsset?.name)
-                val resolvedApkSize = apkAsset?.size?.takeIf { it > 0L }
-
-                // Resolve previous release (for in-place downgrade with frozen versionCode)
-                val prevRel = release.previousRelease
-                val prevTag = prevRel?.tagName?.takeIf { it.isNotBlank() }
-                val prevApkAssets = prevRel?.assets?.filter { it.name?.endsWith(".apk", ignoreCase = true) == true } ?: emptyList()
-                val prevApkAsset = selectBestApkForDevice(prevApkAssets)
-                val prevDownloadUrl = prevApkAsset?.downloadUrl ?: prevRel?.downloadUrl
-                val prevApkName = prevTag?.let { resolveApkFileName(prevDownloadUrl, it, prevApkAsset?.name) }
-                val prevApkSize = prevApkAsset?.size?.takeIf { it > 0L }
-
-                if (!downloadUrl.isNullOrBlank()) {
-                    currentDownloadUrl = downloadUrl
-                }
-                currentVersionName = tagName
-                currentChangelog = release.body
-                currentApkDisplayName = resolvedApkName
-                if (resolvedApkSize != null && totalBytes <= 0L) {
-                    totalBytes = resolvedApkSize
-                }
-
-                if (isUpdate && !downloadUrl.isNullOrBlank()) {
-                    val available = UpdateState.Available(
-                        versionName = tagName,
-                        downloadUrl = downloadUrl,
-                        changelog = release.body,
-                        apkName = resolvedApkName,
-                        apkSizeBytes = resolvedApkSize,
-                        previousVersionName = prevTag,
-                        previousDownloadUrl = prevDownloadUrl,
-                        previousChangelog = prevRel?.body,
-                        previousApkName = prevApkName,
-                        previousApkSizeBytes = prevApkSize
-                    )
-                    latestUpdateState.value = available
-                    return@withContext available
-                }
-                val upToDate = UpdateState.UpToDate(
-                    versionName = tagName,
-                    downloadUrl = downloadUrl,
-                    changelog = release.body,
-                    apkName = resolvedApkName,
-                    apkSizeBytes = resolvedApkSize,
-                    previousVersionName = prevTag,
-                    previousDownloadUrl = prevDownloadUrl,
-                    previousChangelog = prevRel?.body,
-                    previousApkName = prevApkName,
-                    previousApkSizeBytes = prevApkSize
-                )
-                latestUpdateState.value = upToDate
-                return@withContext upToDate
+                persistCheckResult(currentVersion, body)
+                latestUpdateState.value = parsedState
+                return@withContext parsedState
             }
         } catch (e: Exception) {
             Log.w(TAG, "Update check exception: ${e.message}", e)
