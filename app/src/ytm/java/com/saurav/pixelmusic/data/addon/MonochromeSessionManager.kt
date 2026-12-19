@@ -1,10 +1,16 @@
 package com.saurav.pixelmusic.data.addon
 
 import android.annotation.SuppressLint
+import android.app.Activity
+import android.app.Application
 import android.content.Context
 import android.content.SharedPreferences
 import android.graphics.Color
+import android.os.Bundle
 import android.util.Log
+import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
@@ -40,6 +46,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
+import java.lang.ref.WeakReference
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
@@ -319,12 +326,48 @@ class MonochromeSessionManager @Inject constructor(
     private var cachedSession: StoredSession? = loadStoredSession()
     @Volatile
     private var silentBlockedUntilMs: Long = 0L
+    @Volatile
+    private var currentActivityRef: WeakReference<Activity>? = null
+    private val pendingActivityRetry = AtomicBoolean(false)
 
     private val _sessionState = MutableStateFlow<MonochromeSessionState>(
         cachedSession?.takeIf { isFresh(it) }?.let { MonochromeSessionState.Active(it.expiresEpochSec) }
             ?: MonochromeSessionState.Idle
     )
     val sessionState: StateFlow<MonochromeSessionState> = _sessionState.asStateFlow()
+
+    init {
+        (context.applicationContext as? Application)?.registerActivityLifecycleCallbacks(
+            object : Application.ActivityLifecycleCallbacks {
+                override fun onActivityResumed(activity: Activity) {
+                    currentActivityRef = WeakReference(activity)
+                    if (pendingActivityRetry.compareAndSet(true, false) && !hasFreshSession()) {
+                        triggerBackgroundPrewarm(forceRefresh = true)
+                    }
+                }
+                override fun onActivityPaused(activity: Activity) {
+                    if (currentActivityRef?.get() === activity) {
+                        currentActivityRef = null
+                    }
+                }
+                override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {
+                    if (currentActivityRef?.get() == null) {
+                        currentActivityRef = WeakReference(activity)
+                    }
+                }
+                override fun onActivityStarted(activity: Activity) {
+                    currentActivityRef = WeakReference(activity)
+                }
+                override fun onActivityStopped(activity: Activity) {}
+                override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) {}
+                override fun onActivityDestroyed(activity: Activity) {
+                    if (currentActivityRef?.get() === activity) {
+                        currentActivityRef = null
+                    }
+                }
+            }
+        )
+    }
 
     fun hasFreshSession(): Boolean = isFresh(cachedSession)
 
@@ -339,10 +382,13 @@ class MonochromeSessionManager @Inject constructor(
     /**
      * Triggers silent session renewal in the background without blocking the caller.
      */
-    fun triggerBackgroundPrewarm() {
+    fun triggerBackgroundPrewarm(forceRefresh: Boolean = false) {
         if (hasFreshSession()) return
+        if (forceRefresh) {
+            silentBlockedUntilMs = 0L
+        }
         backgroundScope.launch {
-            runCatching { ensureSession() }
+            runCatching { ensureSession(forceRefresh = forceRefresh) }
         }
     }
 
@@ -493,7 +539,15 @@ class MonochromeSessionManager @Inject constructor(
                         }
                     }
 
-                    val created = runCatching { WebView(context) }.getOrElse { err ->
+                    val activeActivity = currentActivityRef?.get()
+                        ?.takeIf { !it.isFinishing && !it.isDestroyed }
+                    val hostDecorView = activeActivity?.window?.decorView as? ViewGroup
+                    val attachedToWindow = hostDecorView != null
+                    if (!attachedToWindow) {
+                        pendingActivityRetry.set(true)
+                    }
+
+                    val created = runCatching { WebView(activeActivity ?: context) }.getOrElse { err ->
                         finish(ChallengeOutcome.Error(err.message ?: "WebView unavailable"))
                         return@suspendCancellableCoroutine
                     }
@@ -514,7 +568,30 @@ class MonochromeSessionManager @Inject constructor(
                     }
 
                     created.setBackgroundColor(Color.TRANSPARENT)
-                    created.layout(0, 0, 360, 120)
+                    created.isFocusable = false
+                    created.isFocusableInTouchMode = false
+                    created.isClickable = false
+                    created.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                    created.setOnTouchListener { _, _ -> false }
+
+                    if (hostDecorView != null) {
+                        // Attach with alpha=0.01f so Chromium treats the WebView as visible
+                        // (document.visibilityState === 'visible' + real RAF) so Cloudflare Turnstile
+                        // auto-completes without prompting for manual interaction.
+                        created.alpha = 0.01f
+                        val density = activeActivity.resources.displayMetrics.density
+                        val lp = FrameLayout.LayoutParams(
+                            (320 * density).toInt().coerceAtLeast(320),
+                            (96 * density).toInt().coerceAtLeast(96)
+                        )
+                        runCatching { hostDecorView.addView(created, lp) }
+                            .onFailure {
+                                created.layout(0, 0, 360, 120)
+                                pendingActivityRetry.set(true)
+                            }
+                    } else {
+                        created.layout(0, 0, 360, 120)
+                    }
                     created.onResume()
                     prepareChallengeWebViewOrigin()
                     created.settings.apply {
@@ -548,8 +625,24 @@ class MonochromeSessionManager @Inject constructor(
                                         finish(ChallengeOutcome.Error("Empty Turnstile token"))
                                     }
                                 }
-                                "interactive" -> finish(ChallengeOutcome.InteractiveRequired)
-                                "error" -> finish(ChallengeOutcome.Error(token.ifBlank { "Turnstile challenge error" }))
+                                "interactive" -> {
+                                    // Give managed Turnstile a brief grace window to auto-complete
+                                    // before giving up and requiring manual verification.
+                                    created.postDelayed({
+                                        if (!finished.get() && webView === created) {
+                                            if (!attachedToWindow) {
+                                                pendingActivityRetry.set(true)
+                                            }
+                                            finish(ChallengeOutcome.InteractiveRequired)
+                                        }
+                                    }, 3_500L)
+                                }
+                                "error" -> {
+                                    if (!attachedToWindow) {
+                                        pendingActivityRetry.set(true)
+                                    }
+                                    finish(ChallengeOutcome.Error(token.ifBlank { "Turnstile challenge error" }))
+                                }
                             }
                         }
                     }
@@ -626,6 +719,7 @@ class MonochromeSessionManager @Inject constructor(
 
     private fun destroyWebViewSafely(webView: WebView) {
         runCatching {
+            (webView.parent as? ViewGroup)?.removeView(webView)
             webView.removeJavascriptInterface(JS_BRIDGE_NAME)
             webView.stopLoading()
             webView.loadUrl("about:blank")

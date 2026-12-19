@@ -61,6 +61,9 @@ object ExploreScreenCache {
     var suggestedArtists: List<ArtistItem> = emptyList()
 
     @Volatile
+    var suggestedArtistTopSongs: Map<String, List<SongItem>> = emptyMap()
+
+    @Volatile
     var chartsPage: ChartsPage? = null
 
     @Volatile
@@ -95,6 +98,7 @@ object ExploreScreenCache {
             homePageContinuation = homePageContinuation,
             newReleaseAlbums = newReleaseAlbums,
             suggestedArtists = suggestedArtists,
+            suggestedArtistTopSongs = suggestedArtistTopSongs,
             chartsPage = chartsPage,
             selectedMood = defaultMood,
             moodSections = cachedMood,
@@ -128,9 +132,15 @@ object ExploreScreenCache {
                             .orEmpty()
                         val safeAlbums = parsed.albums?.filterNotNull().orEmpty()
                         val safeArtists = parsed.suggestedArtists?.filterNotNull().orEmpty()
+                        val safeArtistSongs = parsed.suggestedArtistTopSongs
+                            ?.mapNotNull { (k, v) ->
+                                val list = v.filterNotNull()
+                                if (k.isNotBlank() && list.isNotEmpty()) k to list else null
+                            }?.toMap().orEmpty()
                         if (safeSections.isNotEmpty()) homePageSections = safeSections
                         if (safeAlbums.isNotEmpty()) newReleaseAlbums = safeAlbums
                         if (safeArtists.isNotEmpty()) suggestedArtists = safeArtists
+                        if (safeArtistSongs.isNotEmpty()) suggestedArtistTopSongs = safeArtistSongs
                         if (parsed.charts != null) {
                             val safeCharts = parsed.charts.copy(
                                 sections = parsed.charts.sections.map { sec ->
@@ -188,6 +198,7 @@ object ExploreScreenCache {
         if (state.homePageContinuation != null) homePageContinuation = state.homePageContinuation
         if (state.newReleaseAlbums.isNotEmpty()) newReleaseAlbums = state.newReleaseAlbums
         if (state.suggestedArtists.isNotEmpty()) suggestedArtists = state.suggestedArtists
+        if (state.suggestedArtistTopSongs.isNotEmpty()) suggestedArtistTopSongs = state.suggestedArtistTopSongs
         if (state.chartsPage != null) chartsPage = state.chartsPage
         if (state.moodsAndGenresSections.isNotEmpty()) moodsAndGenresSections = state.moodsAndGenresSections
         if (state.videoSpotlightItems.isNotEmpty()) videoSpotlightItems = state.videoSpotlightItems
@@ -202,6 +213,7 @@ object ExploreScreenCache {
                     sections = state.homePageSections,
                     albums = state.newReleaseAlbums,
                     suggestedArtists = state.suggestedArtists,
+                    suggestedArtistTopSongs = state.suggestedArtistTopSongs,
                     charts = state.chartsPage,
                     continuation = state.homePageContinuation,
                     timestamp = System.currentTimeMillis(),

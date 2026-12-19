@@ -758,12 +758,13 @@ fun ExploreScreen(
                                                 showSongInfoBottomSheet = true
                                             },
                                             currentSongId = currentSongId,
-                                            displayMode = quickPicksDisplayMode
+                                            displayMode = quickPicksDisplayMode,
+                                            useExploreLeafCards = true
                                         )
                                     }
                                 }
 
-                                // B2. Suggested Artists Row (Expressive Material 3 Shapes)
+                                // B2. Suggested Artists Row (Arch image + Top 3 Songs grouped rows)
                                 if ((uiState.selectedFilter == "All" || uiState.selectedFilter == "For You") &&
                                     suggestedArtistsToShow.isNotEmpty()
                                 ) {
@@ -773,7 +774,15 @@ fun ExploreScreen(
                                     item(key = "suggested_artists_carousel") {
                                         SimilarArtistsCarousel(
                                             artists = suggestedArtistsToShow,
-                                            navController = navController
+                                            navController = navController,
+                                            artistTopSongs = uiState.suggestedArtistTopSongs,
+                                            playerViewModel = playerViewModel,
+                                            currentSongId = currentSongId,
+                                            isPlaying = isPlaying,
+                                            onSongMoreOptions = { song ->
+                                                playerViewModel.selectSongForInfo(song)
+                                                showSongInfoBottomSheet = true
+                                            }
                                         )
                                     }
                                 }
@@ -2262,7 +2271,9 @@ private fun RenderExpressiveExploreShelf(
         artistItems.isNotEmpty() && (isAllArtists || titleLower.startsWith("similar to") || titleLower.contains("fans also like") || titleLower.contains("favorite artists")) -> {
             SimilarArtistsCarousel(
                 artists = artistItems,
-                navController = navController
+                navController = navController,
+                playerViewModel = playerViewModel,
+                onSongMoreOptions = onSongMoreOptions
             )
         }
 
@@ -4024,11 +4035,47 @@ fun ArtistCardItem(
     artist: ArtistItem,
     onClick: () -> Unit
 ) {
-    SimilarArtistCardItem(
-        artist = artist,
-        shapeIndex = abs(artist.id.hashCode()),
-        onClick = onClick
-    )
+    val hqThumb = remember(artist.thumbnail) { upgradeThumbnailUrlToHighQuality(artist.thumbnail) }
+    val archShape = MaterialShapes.Arch.toShape()
+    Box(
+        modifier = Modifier
+            .width(146.dp)
+            .height(178.dp)
+            .clip(archShape)
+            .clickable(onClick = onClick)
+    ) {
+        SmartImage(
+            crossfadeDurationMillis = 0,
+            model = hqThumb,
+            contentDescription = artist.title,
+            modifier = Modifier.fillMaxSize(),
+            contentScale = ContentScale.Crop
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.BottomCenter)
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.82f))
+                    )
+                )
+                .padding(horizontal = 10.dp, vertical = 10.dp)
+        ) {
+            Text(
+                text = artist.title,
+                style = MaterialTheme.typography.bodyLarge.copy(
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = GoogleSansRounded
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                color = Color.White,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
 }
 
 @Composable
@@ -4094,20 +4141,32 @@ fun PlaylistCardItem(
 @Composable
 fun SimilarArtistsCarousel(
     artists: List<ArtistItem>,
-    navController: NavController
+    navController: NavController,
+    artistTopSongs: Map<String, List<SongItem>> = emptyMap(),
+    playerViewModel: PlayerViewModel? = null,
+    currentSongId: String? = null,
+    isPlaying: Boolean = false,
+    onSongMoreOptions: (Song) -> Unit = {}
 ) {
     LazyRow(
         contentPadding = PaddingValues(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         itemsIndexed(
             items = artists,
             key = { idx, artist -> "sim_artist_${idx}_${artist.id}" }
-        ) { idx, artist ->
+        ) { _, artist ->
+            val topSongs = artistTopSongs[artist.id].orEmpty()
             SimilarArtistCardItem(
                 artist = artist,
-                shapeIndex = idx,
-                onClick = { navController.navigateSafely(Screen.ArtistDetail.createRoute(artist.id)) }
+                topSongs = topSongs,
+                currentSongId = currentSongId,
+                isPlaying = isPlaying,
+                onArtistClick = { navController.navigateSafely(Screen.ArtistDetail.createRoute(artist.id)) },
+                onSongClick = { song, queue ->
+                    playerViewModel?.showAndPlaySong(song, queue, artist.title)
+                },
+                onSongMoreOptions = onSongMoreOptions
             )
         }
     }
@@ -4116,70 +4175,186 @@ fun SimilarArtistsCarousel(
 @Composable
 fun SimilarArtistCardItem(
     artist: ArtistItem,
-    shapeIndex: Int = 0,
-    onClick: () -> Unit
+    topSongs: List<SongItem> = emptyList(),
+    currentSongId: String? = null,
+    isPlaying: Boolean = false,
+    onArtistClick: () -> Unit,
+    onSongClick: (Song, List<Song>) -> Unit = { _, _ -> },
+    onSongMoreOptions: (Song) -> Unit = {}
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val hqThumb = remember(artist.thumbnail) { upgradeThumbnailUrlToHighQuality(artist.thumbnail) }
-    val expressiveShape = expressiveArtistShape(shapeIndex)
-    val (cardBg, cardFg) = remember(artist.id, colorScheme) {
-        exploreExpressiveTintPair(artist.id, colorScheme)
-    }
+    val archShape = MaterialShapes.Arch.toShape()
+    val nativeSongs = remember(topSongs) { topSongs.take(3).map { it.toNativeSong() } }
 
-    Card(
-        onClick = onClick,
-        modifier = Modifier.width(160.dp),
-        shape = RoundedCornerShape(26.dp),
-        colors = CardDefaults.cardColors(containerColor = cardBg)
+    Row(
+        modifier = Modifier
+            .width(344.dp)
+            .height(190.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+        // Left: Big borderless Arch-shaped artist portrait
+        Box(
+            modifier = Modifier
+                .width(148.dp)
+                .fillMaxHeight()
+                .clip(archShape)
+                .background(colorScheme.surfaceContainerHigh)
+                .clickable(onClick = onArtistClick)
         ) {
+            SmartImage(
+                crossfadeDurationMillis = 0,
+                model = hqThumb,
+                contentDescription = artist.title,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop
+            )
             Box(
                 modifier = Modifier
-                    .size(134.dp)
+                    .fillMaxWidth()
+                    .align(Alignment.BottomCenter)
                     .background(
-                        color = cardFg.copy(alpha = 0.14f),
-                        shape = expressiveShape
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color.Transparent,
+                                Color.Black.copy(alpha = 0.55f),
+                                Color.Black.copy(alpha = 0.88f)
+                            )
+                        )
                     )
-                    .padding(3.dp),
-                contentAlignment = Alignment.Center
+                    .padding(horizontal = 10.dp, vertical = 10.dp)
             ) {
-                SmartImage(
-                    crossfadeDurationMillis = 0,
-                    model = hqThumb,
-                    contentDescription = artist.title,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .clip(expressiveShape),
-                    contentScale = ContentScale.Crop
-                )
+                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = artist.title,
+                        style = MaterialTheme.typography.bodyLarge.copy(
+                            fontWeight = FontWeight.ExtraBold,
+                            fontFamily = GoogleSansRounded
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        color = Color.White,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text(
+                        text = "Artist",
+                        fontFamily = GoogleSansRounded,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White.copy(alpha = 0.8f),
+                        maxLines = 1,
+                        textAlign = TextAlign.Center
+                    )
+                }
             }
-            Spacer(modifier = Modifier.height(10.dp))
-            Text(
-                text = artist.title,
-                style = MaterialTheme.typography.bodyLarge.copy(
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = GoogleSansRounded
-                ),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                color = cardFg,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth()
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = "Artist",
-                fontFamily = GoogleSansRounded,
-                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                color = cardFg.copy(alpha = 0.78f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth()
-            )
+        }
+
+        // Right: Top 3 songs of the artist in Material You Expressive grouped rows
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight(),
+            verticalArrangement = Arrangement.spacedBy(ExpressiveGroupedCardSpacing)
+        ) {
+            for (rowIdx in 0 until 3) {
+                val song = nativeSongs.getOrNull(rowIdx)
+                val rowShape = expressiveGroupedCardShape(rowIdx, 3)
+                val isCurrent = song != null && currentSongId == song.id
+                Surface(
+                    onClick = {
+                        if (song != null) {
+                            onSongClick(song, nativeSongs)
+                        } else {
+                            onArtistClick()
+                        }
+                    },
+                    shape = rowShape,
+                    color = if (isCurrent) colorScheme.primaryContainer else colorScheme.surfaceContainerHigh,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                ) {
+                    if (song != null) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            SmartImage(
+                                crossfadeDurationMillis = 0,
+                                model = song.albumArtUriString,
+                                contentDescription = song.title,
+                                contentScale = ContentScale.Crop,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.size(44.dp)
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = song.title,
+                                    fontFamily = GoogleSansRounded,
+                                    fontWeight = FontWeight.Bold,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    color = if (isCurrent) colorScheme.onPrimaryContainer else colorScheme.onSurface
+                                )
+                                Text(
+                                    text = song.artist.ifBlank { artist.title },
+                                    fontFamily = GoogleSansRounded,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    color = if (isCurrent) colorScheme.onPrimaryContainer.copy(alpha = 0.8f) else colorScheme.onSurfaceVariant
+                                )
+                            }
+                            if (isCurrent && isPlaying) {
+                                PlayingEqIcon(
+                                    modifier = Modifier.size(16.dp),
+                                    color = colorScheme.onPrimaryContainer,
+                                    isPlaying = true
+                                )
+                            }
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(colorScheme.surfaceContainerHighest.copy(alpha = 0.6f))
+                            )
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(0.75f)
+                                        .height(10.dp)
+                                        .clip(CircleShape)
+                                        .background(colorScheme.surfaceContainerHighest.copy(alpha = 0.7f))
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(0.45f)
+                                        .height(8.dp)
+                                        .clip(CircleShape)
+                                        .background(colorScheme.surfaceContainerHighest.copy(alpha = 0.5f))
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
