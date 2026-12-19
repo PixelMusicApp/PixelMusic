@@ -1572,7 +1572,7 @@ private fun LyricStageConnectedBottomDock(
                 alpha = a
                 translationY = (1f - a) * slideOffsetPx
             }
-            .grainDissolveOnInteract(durationMillis = 1500),
+            .grainDissolveOnInteract(durationMillis = 2600),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

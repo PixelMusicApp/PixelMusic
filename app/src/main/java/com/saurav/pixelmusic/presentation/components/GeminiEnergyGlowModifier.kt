@@ -89,24 +89,37 @@ half4 main(float2 fragCoord) {
     }
 
     float outerDist = max(d, 0.0);
-    float angle = atan(p.y, p.x);
+    // Aspect-normalized perimeter coordinate so the arc rounds at steady speed along wide pills
+    float2 pNorm = p / halfSize;
+    float perimPos = atan(pNorm.y, pNorm.x) / 6.2831853 + 0.5;
+    float head = fract(uTime * 0.16);
+    float arcOffset = fract(perimPos - head + 0.5) - 0.5;
+    float leadSpan = 0.11 + 0.04 * uBoost;
+    float tailSpan = 0.24 + 0.08 * uBoost;
+    float arcMask = arcOffset >= 0.0
+        ? smoothstep(leadSpan, 0.0, arcOffset)
+        : smoothstep(tailSpan, 0.0, -arcOffset);
+    arcMask = arcMask * arcMask * (3.0 - 2.0 * arcMask);
+    if (arcMask <= 0.001) {
+        return half4(0.0);
+    }
 
-    // Organic undulating wave crest along the outer perimeter
-    float wave = 0.56
-        + 0.22 * sin(angle * 4.0 - uTime * 1.15)
-        + 0.14 * cos(angle * 7.0 + uTime * 0.85)
-        + 0.08 * sin(angle * 11.0 - uTime * 1.55);
-    float reach = uSpread * clamp(wave + 0.18 * uBoost, 0.28, 1.0);
+    float angle = atan(p.y, p.x);
+    // Localized undulating wave crest carried by the orbiting arc
+    float wave = 0.72
+        + 0.18 * sin(angle * 4.0 - uTime * 1.15)
+        + 0.10 * cos(angle * 7.0 + uTime * 0.85);
+    float reach = uSpread * clamp((wave + 0.16 * uBoost) * (0.35 + 0.65 * arcMask), 0.10, 1.0);
 
     float normDist = clamp(outerDist / max(reach, 1.0), 0.0, 1.0);
-    float field = 1.0 - normDist;
+    float field = (1.0 - normDist) * arcMask;
     float edgeFade = smoothstep(uSpread, uSpread * 0.16, outerDist);
 
-    // Rotated 45-degree halftone diamond-particle lattice gently floating along the outer edge
+    // Rotated 45-degree halftone diamond-particle lattice gently floating along the orbiting arc
     float pxScale = max(uDensity, 1.0);
     float spacing = 3.8 * pxScale;
     float2 rotP = float2(p.x + p.y, p.y - p.x) * 0.70710678;
-    float2 drift = float2(uTime * 5.2 * pxScale, -uTime * 3.4 * pxScale);
+    float2 drift = float2(uTime * 4.2 * pxScale, -uTime * 2.8 * pxScale);
     float2 gridPos = (rotP + drift) / spacing;
     float2 cellId = floor(gridPos);
     float2 local = fract(gridPos) - 0.5;
@@ -116,17 +129,17 @@ half4 main(float2 fragCoord) {
 
     // 4-point diamond/star particle whose size shrinks smoothly from edge to wave crest
     float starDist = pow(abs(local.x), 0.86) + pow(abs(local.y), 0.86);
-    float targetSize = field * field * (0.46 + 0.10 * uBoost) * twinkle;
+    float targetSize = field * field * (0.48 + 0.10 * uBoost) * twinkle;
     float particleMask = smoothstep(targetSize + 0.07, max(targetSize - 0.05, 0.0), starDist)
-        * smoothstep(0.04, 0.22, field);
+        * smoothstep(0.04, 0.20, field);
 
-    float phase = angle / 6.2831853 + 0.5 - uTime * 0.14 + cellHash * 0.08;
+    float phase = perimPos - uTime * 0.14 + cellHash * 0.08;
     half3 baseCol = appPaletteSpectrum(phase, uPrimary.rgb, uSecondary.rgb, uTertiary.rgb);
-    half3 dotCol = mix(baseCol, half3(1.0), half(0.28 + 0.20 * field + 0.14 * uBoost));
+    half3 dotCol = mix(baseCol, half3(1.0), half(0.30 + 0.22 * field + 0.14 * uBoost));
 
-    // Soft underlying ambient energy haze behind the halftone particles
-    float softHaze = exp(-outerDist / max(reach * 0.44, 1.0)) * edgeFade * mix(0.26, 0.38, uIsDark);
-    float dotAlpha = particleMask * edgeFade * mix(0.68, 0.90, uIsDark) * (0.85 + 0.30 * uBoost);
+    // Soft underlying ambient energy haze strictly inside the orbiting arc
+    float softHaze = exp(-outerDist / max(reach * 0.44, 1.0)) * edgeFade * arcMask * mix(0.28, 0.42, uIsDark);
+    float dotAlpha = particleMask * edgeFade * arcMask * mix(0.72, 0.94, uIsDark) * (0.88 + 0.30 * uBoost);
 
     float totalAlpha = clamp((softHaze + dotAlpha) * uIntensity, 0.0, 0.94);
     half3 finalRgb = clamp(
@@ -192,23 +205,36 @@ half4 main(float2 fragCoord) {
 
     float innerDist = -d;
     float pxScale = max(uDensity, 1.0);
-    float angle = atan(p.y, p.x);
 
-    // Undulating inner edge wave hugging the inside perimeter (leaves center text/icon clean)
-    float wave = 0.56
-        + 0.22 * sin(angle * 4.0 + uTime * 1.05)
-        + 0.14 * cos(angle * 7.0 - uTime * 0.90)
-        + 0.08 * sin(angle * 10.0 + uTime * 1.45);
+    // Synchronized travelling arc rounding slowly along the inner edge
+    float2 pNorm = p / halfSize;
+    float perimPos = atan(pNorm.y, pNorm.x) / 6.2831853 + 0.5;
+    float head = fract(uTime * 0.16);
+    float arcOffset = fract(perimPos - head + 0.5) - 0.5;
+    float leadSpan = 0.11 + 0.04 * uBoost;
+    float tailSpan = 0.24 + 0.08 * uBoost;
+    float arcMask = arcOffset >= 0.0
+        ? smoothstep(leadSpan, 0.0, arcOffset)
+        : smoothstep(tailSpan, 0.0, -arcOffset);
+    arcMask = arcMask * arcMask * (3.0 - 2.0 * arcMask);
+    if (arcMask <= 0.001) {
+        return half4(0.0);
+    }
+
+    float angle = atan(p.y, p.x);
+    float wave = 0.72
+        + 0.18 * sin(angle * 4.0 + uTime * 1.05)
+        + 0.10 * cos(angle * 7.0 - uTime * 0.90);
     float maxInnerBand = min(min(halfSize.x, halfSize.y) * 0.85, 16.0 * pxScale);
-    float innerReach = maxInnerBand * clamp(wave + 0.16 * uBoost, 0.26, 1.0);
+    float innerReach = maxInnerBand * clamp((wave + 0.16 * uBoost) * (0.35 + 0.65 * arcMask), 0.10, 1.0);
 
     float normInner = clamp(innerDist / max(innerReach, 1.0), 0.0, 1.0);
-    float field = 1.0 - normInner;
+    float field = (1.0 - normInner) * arcMask;
 
-    // Matching rotated 45-degree diamond-particle lattice floating softly along the inner edge
+    // Matching rotated 45-degree diamond-particle lattice floating along the orbiting inner arc
     float spacing = 3.6 * pxScale;
     float2 rotP = float2(p.x + p.y, p.y - p.x) * 0.70710678;
-    float2 drift = float2(-uTime * 4.4 * pxScale, uTime * 3.0 * pxScale);
+    float2 drift = float2(-uTime * 3.6 * pxScale, uTime * 2.4 * pxScale);
     float2 gridPos = (rotP + drift) / spacing;
     float2 cellId = floor(gridPos);
     float2 local = fract(gridPos) - 0.5;
@@ -217,19 +243,19 @@ half4 main(float2 fragCoord) {
     float twinkle = 0.72 + 0.28 * sin(uTime * (2.4 + 1.8 * cellHash) + cellHash * 6.2831853);
 
     float starDist = pow(abs(local.x), 0.86) + pow(abs(local.y), 0.86);
-    float targetSize = field * field * (0.42 + 0.09 * uBoost) * twinkle;
+    float targetSize = field * field * (0.44 + 0.09 * uBoost) * twinkle;
     float particleMask = smoothstep(targetSize + 0.07, max(targetSize - 0.05, 0.0), starDist)
-        * smoothstep(0.06, 0.24, field);
+        * smoothstep(0.05, 0.22, field);
 
-    // Soft silky inner rim glow hugging the very edge
-    float rimGlow = exp(-innerDist / max(2.2 * pxScale, 1.5)) * (0.34 + 0.18 * uBoost);
+    // Soft silky inner rim glow localized strictly to the orbiting arc
+    float rimGlow = exp(-innerDist / max(2.2 * pxScale, 1.5)) * arcMask * (0.38 + 0.18 * uBoost);
 
-    float phase = angle / 6.2831853 + 0.5 - uTime * 0.16 + cellHash * 0.06;
+    float phase = perimPos - uTime * 0.16 + cellHash * 0.06;
     half3 baseCol = appPaletteSpectrum(phase, uPrimary.rgb, uSecondary.rgb, uTertiary.rgb);
     half3 dotCol = mix(baseCol, half3(1.0), half(0.46 + 0.16 * uBoost));
 
-    float dotAlpha = particleMask * mix(0.44, 0.58, uIsDark) * (0.86 + 0.28 * uBoost);
-    float totalAlpha = clamp((rimGlow + dotAlpha) * uIntensity, 0.0, 0.74);
+    float dotAlpha = particleMask * arcMask * mix(0.48, 0.64, uIsDark) * (0.88 + 0.28 * uBoost);
+    float totalAlpha = clamp((rimGlow + dotAlpha) * uIntensity, 0.0, 0.76);
     half3 finalRgb = clamp(
         dotCol * half(totalAlpha),
         half3(0.0),

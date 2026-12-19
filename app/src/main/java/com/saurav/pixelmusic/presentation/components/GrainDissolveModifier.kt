@@ -33,7 +33,7 @@ import com.saurav.pixelmusic.utils.AppAnimationManager
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
-private val GrainWaveEasing = CubicBezierEasing(0.18f, 0.90f, 0.32f, 1.0f)
+private val GrainWaveEasing = CubicBezierEasing(0.35f, 0.05f, 0.35f, 1.0f)
 
 private const val GRAIN_DISSOLVE_AGSL = """
 uniform shader content;
@@ -209,7 +209,7 @@ private fun buildGrainDissolveRenderEffect(
  */
 fun Modifier.grainDissolveOnInteract(
     enabled: Boolean = true,
-    durationMillis: Int = 1350,
+    durationMillis: Int = 2200,
     intensity: Float = 1f
 ): Modifier {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) {
@@ -282,7 +282,7 @@ fun Modifier.grainDissolveOnInteract(
 fun Modifier.grainDissolveContainer(
     controller: GrainDissolveController,
     enabled: Boolean = true,
-    durationMillis: Int = 1550,
+    durationMillis: Int = 2600,
     intensity: Float = 1f,
     surfaceWaveTint: Color = Color.Unspecified
 ): Modifier {
