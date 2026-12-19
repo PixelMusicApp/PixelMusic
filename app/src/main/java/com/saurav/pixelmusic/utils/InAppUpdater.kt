@@ -586,7 +586,6 @@ object InAppUpdater {
     }
 
     private var isReceiverRegistered = false
-    private var appContext: Context? = null
     private val actionReceiver = object : android.content.BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             when (intent.action) {
