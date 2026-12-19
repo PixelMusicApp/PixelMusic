@@ -36,6 +36,7 @@ import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.drinkless.tdlib.TdApi
+import org.json.JSONObject
 import timber.log.Timber
 import java.io.File
 import java.io.FileOutputStream
@@ -156,6 +157,16 @@ class TelegramUploadManager @Inject constructor(
     val suggestedBySongId: StateFlow<Map<String, TelegramSuggestedBackup>> = _suggestedBySongId.asStateFlow()
 
     private val inFlightUploadIds = ConcurrentHashMap.newKeySet<String>()
+    private val communityExistsCache = ConcurrentHashMap<String, Boolean>()
+
+    private val communityCheckClient: OkHttpClient by lazy {
+        httpClient.newBuilder()
+            .connectTimeout(2500, TimeUnit.MILLISECONDS)
+            .readTimeout(2500, TimeUnit.MILLISECONDS)
+            .callTimeout(3000, TimeUnit.MILLISECONDS)
+            .retryOnConnectionFailure(false)
+            .build()
+    }
 
     @Volatile
     private var cachedCommunityBotChatId: Long = 0L
@@ -206,6 +217,37 @@ class TelegramUploadManager @Inject constructor(
             fileSizeBytes = existingSize
         )
 
+        val personalChatId = resolveTargetChatId()
+        val checkCommunityFirst = shouldUseCommunityBot(personalChatId) ||
+            personalChatId == TelegramPreferencesStore.COMMUNITY_LOSSLESS_CHANNEL_ID
+
+        if (!checkCommunityFirst) {
+            publishAddonSuggestionOrAutoUpload(candidate, cleanId, existingSize, isPrefetch)
+            return
+        }
+
+        scope.launch {
+            if (isTrackInCommunityChannel(
+                    youtubeId = cleanId,
+                    title = candidate.title,
+                    artist = candidate.artist,
+                    durationSec = candidate.durationSec.takeIf { it > 0 }
+                )
+            ) {
+                Timber.tag(TAG).d("Skipping upload suggestion for %s (already in community channel)", candidate.title)
+                return@launch
+            }
+            if (cleanId in uploadedIds || cleanId in inFlightUploadIds) return@launch
+            publishAddonSuggestionOrAutoUpload(candidate, cleanId, existingSize, isPrefetch)
+        }
+    }
+
+    private fun publishAddonSuggestionOrAutoUpload(
+        candidate: TelegramBackupCandidate,
+        cleanId: String,
+        existingSize: Long?,
+        isPrefetch: Boolean
+    ) {
         if (prefsStore.autoUploadEnabled.value && !isPrefetch) {
             startUpload(candidate)
             return
@@ -279,6 +321,17 @@ class TelegramUploadManager @Inject constructor(
         scope.launch {
             val botId = resolveCommunityBotChatId()
             if (botId == 0L || tgStream.sourceChatId == botId) return@launch
+
+            if (isTrackInCommunityChannel(
+                    youtubeId = cleanId,
+                    title = title.trim(),
+                    artist = artist.trim().ifBlank { "Unknown Artist" },
+                    durationSec = (durationMs / 1000L).toInt().takeIf { it > 0 }
+                )
+            ) {
+                Timber.tag(TAG).d("Skipping remote contribute for %s (already in community channel)", title)
+                return@launch
+            }
 
             val msg = runCatching {
                 clientManager.send(
@@ -863,6 +916,9 @@ class TelegramUploadManager @Inject constructor(
 
             shouldDeleteTempFile = true
             uploadedIds.add(candidate.youtubeId)
+            if (useCommunityBot || targetChatId == TelegramPreferencesStore.COMMUNITY_LOSSLESS_CHANNEL_ID) {
+                markInCommunityCache(candidate.artist, candidate.title)
+            }
             Timber.tag(TAG).i(
                 "Backed up %s (%s) to Telegram chat %d",
                 candidate.title, candidate.formatLabel, finalMessage.chatId
@@ -999,6 +1055,7 @@ class TelegramUploadManager @Inject constructor(
             }
 
             uploadedIds.add(candidate.youtubeId)
+            markInCommunityCache(candidate.artist, candidate.title)
             Timber.tag(TAG).i("Contributed %s (%s) to PixelMusic Lossless (0 MB remote copy)", candidate.title, candidate.formatLabel)
             publishTransfer(
                 TransferStage.COMPLETED,
@@ -1539,6 +1596,71 @@ class TelegramUploadManager @Inject constructor(
         }.getOrNull()
     }
 
+    private fun communityCacheKey(artist: String, title: String): String {
+        val normArtist = artist.lowercase(Locale.ROOT).replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
+        val normTitle = title.lowercase(Locale.ROOT).replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
+        return "$normArtist|$normTitle"
+    }
+
+    private fun markInCommunityCache(artist: String, title: String) {
+        val key = communityCacheKey(artist, title)
+        if (key != "|") communityExistsCache[key] = true
+    }
+
+    /**
+     * Checks whether a track already exists in the community Lossless channel so users are only
+     * prompted to contribute songs that aren't already in the channel.
+     * 1) In-memory session cache
+     * 2) Local synced index for COMMUNITY_LOSSLESS_CHANNEL_ID (zero API calls for subscribers)
+     * 3) Cloudflare Worker `/lossless/exists` check (works for non-subscribers; fails open if unavailable)
+     */
+    private suspend fun isTrackInCommunityChannel(
+        youtubeId: String,
+        title: String,
+        artist: String,
+        durationSec: Int?
+    ): Boolean = withContext(Dispatchers.IO) {
+        val key = communityCacheKey(artist, title)
+        communityExistsCache[key]?.let { return@withContext it }
+
+        if (musicResolver.isTrackInChatLocalIndex(
+                chatId = TelegramPreferencesStore.COMMUNITY_LOSSLESS_CHANNEL_ID,
+                title = title,
+                artist = artist,
+                durationSec = durationSec
+            )
+        ) {
+            communityExistsCache[key] = true
+            return@withContext true
+        }
+
+        val url = Uri.parse(COMMUNITY_EXISTS_URL).buildUpon()
+            .appendQueryParameter("ytId", youtubeId)
+            .appendQueryParameter("title", title)
+            .appendQueryParameter("artist", artist)
+            .build()
+            .toString()
+
+        val exists = runCatching {
+            val req = Request.Builder()
+                .url(url)
+                .get()
+                .build()
+            communityCheckClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use null
+                val body = resp.body.string()
+                if (body.isBlank()) return@use null
+                JSONObject(body).optBoolean("exists", false)
+            }
+        }.getOrNull()
+
+        if (exists != null) {
+            communityExistsCache[key] = exists
+            return@withContext exists
+        }
+        false
+    }
+
     private fun shouldUseCommunityBot(personalChatId: Long): Boolean {
         return prefsStore.contributeToCommunityChannel.value &&
             personalChatId != TelegramPreferencesStore.COMMUNITY_LOSSLESS_CHANNEL_ID
@@ -1628,6 +1750,8 @@ class TelegramUploadManager @Inject constructor(
         private const val PARALLEL_CHUNK_SIZE = 1024L * 1024L // 1 MB (2 x 512 KB)
         private const val MIN_PARALLEL_SIZE_BYTES = 2L * 1024L * 1024L
         private const val MAX_PARALLEL_CHUNK_RETRIES = 4
+        private const val COMMUNITY_EXISTS_URL =
+            "https://pixelmusic-updater.atappu805.workers.dev/lossless/exists"
         private val BASE_URL_RE = Regex("<BaseURL>(.*?)</BaseURL>", RegexOption.IGNORE_CASE)
     }
 }

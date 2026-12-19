@@ -110,6 +110,40 @@ class TelegramMusicResolver @Inject constructor(
     }
 
     /**
+     * Zero-API-call check for whether a track already exists in a specific synced Telegram chat/channel.
+     */
+    fun isTrackInChatLocalIndex(
+        chatId: Long,
+        title: String,
+        artist: String,
+        durationSec: Int? = null
+    ): Boolean {
+        if (chatId == 0L || title.isBlank()) return false
+        val indexed = prefsStore.getIndexedTracks()
+        if (indexed.isEmpty()) return false
+        for (track in indexed) {
+            if (track.chatId != chatId) continue
+            val scored = scoreFields(
+                chatId = track.chatId,
+                messageId = track.messageId,
+                fileId = track.fileId,
+                fileSize = track.fileSize,
+                fileName = track.fileName,
+                mimeType = track.mimeType,
+                audioTitle = track.title,
+                performer = track.performer,
+                durationSec = track.durationSec,
+                caption = track.caption,
+                targetTitle = title,
+                targetArtist = artist,
+                targetDurationSec = durationSec
+            ) ?: continue
+            if (scored.score >= 45) return true
+        }
+        return false
+    }
+
+    /**
      * Syncs audio/lossless messages from the user's selected channels (or Saved Messages) in
      * paginated batches (limit = 100 with pacing delays, matching PixelPlay's anti-FLOOD_WAIT sync)
      * into a local index so playback matching makes zero Telegram search API calls.
