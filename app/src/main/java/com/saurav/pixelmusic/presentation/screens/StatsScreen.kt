@@ -260,7 +260,7 @@ fun StatsScreen(
     val tabsHeight = 62.dp
     val showRangeTabIndicator = false
     val tabIndicatorExtraSpacing = if (showRangeTabIndicator) 8.dp else 0.dp
-    val tabContentSpacing = 20.dp
+    val tabContentSpacing = 10.dp
     var selectedTimelineMetric by rememberSaveable { mutableStateOf(TimelineMetric.ListeningTime) }
     var selectedCategoryDimension by rememberSaveable { mutableStateOf(CategoryDimension.Song) }
     val pullToRefreshState = rememberPullToRefreshState()
@@ -333,7 +333,7 @@ fun StatsScreen(
                         top = currentTopBarHeightDp + tabsHeight + tabIndicatorExtraSpacing + tabContentSpacing + 0.dp,
                         bottom = MiniPlayerHeight + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 16.dp
                     ),
-                    verticalArrangement = Arrangement.spacedBy(24.dp)
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     item(key = "wrapped_banner", contentType = "banner") {
                         WrappedEntryBannerCard(
@@ -506,20 +506,34 @@ private fun StatsHeroSection(
 ) {
     val hasData = (summary?.totalDurationMs ?: 0L) > 0 || (summary?.totalPlayCount ?: 0) > 0
 
+    val listeningBadgeShape = MaterialShapes.Sunny.toShape()
+    val playsBadgeShape = MaterialShapes.Cookie9Sided.toShape()
+    val avgPerDayText = if (hasData && summary != null) {
+        "${formatListeningDurationCompact(summary.averageDailyDurationMs)} / day"
+    } else null
+    val uniqueTracksText = if (hasData && summary != null) {
+        "${summary.uniqueSongs} tracks"
+    } else null
+
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(IntrinsicSize.Min),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Time Card - Primary Container
+            // Time Card - Primary Container (tall rectangular M3 Expressive card)
             HeroCard(
                 title = stringResource(R.string.presentation_batch_g_stats_hero_listening),
                 value = if (hasData) formatListeningDurationCompact(summary?.totalDurationMs ?: 0L) else "--",
+                badgeIcon = painterResource(R.drawable.rounded_headphones_24),
+                badgeShape = listeningBadgeShape,
+                badgeContainerColor = MaterialTheme.colorScheme.primary,
+                badgeContentColor = MaterialTheme.colorScheme.onPrimary,
+                supportingPill = avgPerDayText,
                 containerColor = MaterialTheme.colorScheme.primaryContainer,
                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                 modifier = Modifier
@@ -527,10 +541,15 @@ private fun StatsHeroSection(
                     .fillMaxHeight()
             )
 
-            // Plays Card - Tertiary Container
+            // Plays Card - Tertiary Container (tall rectangular M3 Expressive card)
             HeroCard(
                 title = stringResource(R.string.presentation_batch_g_stats_hero_plays),
                 value = if (hasData) "${summary?.totalPlayCount ?: 0}" else "--",
+                badgeIcon = painterResource(R.drawable.rounded_music_note_24),
+                badgeShape = playsBadgeShape,
+                badgeContainerColor = MaterialTheme.colorScheme.tertiary,
+                badgeContentColor = MaterialTheme.colorScheme.onTertiary,
+                supportingPill = uniqueTracksText,
                 containerColor = MaterialTheme.colorScheme.tertiaryContainer,
                 contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
                 modifier = Modifier
@@ -868,23 +887,51 @@ private fun DiscoveryVsRepeatCard(
 private fun HeroCard(
     title: String,
     value: String,
+    badgeIcon: Painter,
+    badgeShape: Shape,
+    badgeContainerColor: Color,
+    badgeContentColor: Color,
+    supportingPill: String?,
     containerColor: Color,
     contentColor: Color,
     modifier: Modifier = Modifier
 ) {
     Column(
         modifier = modifier
+            .heightIn(min = 164.dp)
             .clip(RoundedCornerShape(24.dp))
             .background(containerColor)
-            .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+            .padding(horizontal = 18.dp, vertical = 18.dp),
+        verticalArrangement = Arrangement.SpaceBetween
     ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.Medium,
-            color = contentColor.copy(alpha = 0.85f)
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(badgeShape)
+                    .background(badgeContainerColor),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    painter = badgeIcon,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                    tint = badgeContentColor
+                )
+            }
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = contentColor.copy(alpha = 0.9f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
         AnimatedContent(
             targetState = value,
             transitionSpec = {
@@ -896,10 +943,29 @@ private fun HeroCard(
         ) { targetValue ->
             Text(
                 text = targetValue,
-                style = MaterialTheme.typography.displayMedium.copy(fontSize = 32.sp, lineHeight = 36.sp),
-                fontWeight = FontWeight.Bold,
-                color = contentColor
+                style = MaterialTheme.typography.displayMedium.copy(fontSize = 34.sp, lineHeight = 38.sp),
+                fontWeight = FontWeight.ExtraBold,
+                color = contentColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
+        }
+
+        if (!supportingPill.isNullOrBlank()) {
+            Surface(
+                shape = CircleShape,
+                color = contentColor.copy(alpha = 0.12f)
+            ) {
+                Text(
+                    text = supportingPill,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = contentColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                )
+            }
         }
     }
 }
