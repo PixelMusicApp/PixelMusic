@@ -122,7 +122,7 @@ fun SourcesSettingsContent(
     val itemSpacingPx = with(density) { 2.dp.toPx() }
 
     val isMonochromeEnabled = remember(sources) {
-        sources.any { it.id == AddonSourcesStore.MONOCHROME_SOURCE_ID && it.enabled }
+        sources.any { it.storageKey == AddonSourcesStore.BUILTIN_MONOCHROME_STORAGE_KEY && it.enabled }
     }
 
     LaunchedEffect(isMonochromeEnabled) {
