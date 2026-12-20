@@ -2340,14 +2340,34 @@ class YtmEditionHooks @Inject constructor(
         }
     }
 
-    override suspend fun fetchYoutubeLyrics(song: Song): String? = withContext(Dispatchers.IO) {
-        val videoId = song.youtubeId ?: return@withContext null
+    override suspend fun fetchYoutubeLyrics(song: Song): String? {
+        val videoId = song.youtubeId ?: return null
+        return fetchYoutubeLyricsById(videoId)
+    }
+
+    override suspend fun fetchYoutubeLyricsById(videoId: String): String? = withContext(Dispatchers.IO) {
+        if (videoId.length != 11) return@withContext null
         runCatching {
             val next = YouTube.next(WatchEndpoint(videoId = videoId)).getOrNull() ?: return@withContext null
             val endpoint = next.lyricsEndpoint ?: return@withContext null
             YouTube.lyrics(endpoint).getOrNull()
         }.getOrNull()
     }
+
+    override suspend fun fetchYoutubeCaptions(videoId: String): String? =
+        com.saurav.pixelmusic.lyrics.YouTubeCaptionsProvider.getLyrics(videoId).getOrNull()
+
+    override suspend fun fetchMuzoDataLyrics(
+        videoId: String,
+        title: String,
+        artist: String,
+        durationSec: Int,
+    ): String? = pixelAddonClient.fetchMuzoDataLyrics(
+        videoId = videoId,
+        title = title,
+        artist = artist,
+        durationSec = durationSec,
+    )
 
     override fun onPlaybackSkip(songId: String) {
         AutoQueueManager.registerSkip(songId)

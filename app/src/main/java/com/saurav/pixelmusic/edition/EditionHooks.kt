@@ -389,6 +389,17 @@ interface EditionHooks {
 
     suspend fun fetchYoutubeLyrics(song: Song): String?
 
+    suspend fun fetchYoutubeLyricsById(videoId: String): String? = null
+
+    suspend fun fetchYoutubeCaptions(videoId: String): String? = null
+
+    suspend fun fetchMuzoDataLyrics(
+        videoId: String,
+        title: String,
+        artist: String,
+        durationSec: Int,
+    ): String? = null
+
     fun onPlaybackSkip(songId: String)
 
     suspend fun resolveOnlineAlbumIdByQuery(albumTitle: String, artistName: String): String?

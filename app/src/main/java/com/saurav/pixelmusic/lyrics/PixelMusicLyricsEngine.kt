@@ -4,6 +4,8 @@ import android.content.Context
 import com.saurav.pixelmusic.data.model.Lyrics
 import com.saurav.pixelmusic.lyrics.providers.betterlyrics.BetterLyrics
 import com.saurav.pixelmusic.lyrics.providers.betterlyrics.TTMLParser
+import com.saurav.pixelmusic.edition.EditionHooksRegistry
+import com.saurav.pixelmusic.lyrics.providers.directlyrics.BetterLyricsPortato
 import com.saurav.pixelmusic.lyrics.providers.directlyrics.Deezer
 import com.saurav.pixelmusic.lyrics.providers.directlyrics.LrcRed
 import com.saurav.pixelmusic.lyrics.providers.directlyrics.LyricFind
@@ -61,13 +63,16 @@ object PixelMusicLyricsEngine {
         PixelMusicLyricsPreferences.effectiveProviderOrder(orderString, preferredProviderId)
 
     fun getDisplayName(providerId: String): String = when (providerId) {
+        "MuzoData" -> "MuzoData"
         "BetterLyrics" -> "Apple Music"
+        "BetterLyricsPortato" -> "BetterLyrics Portato"
         "Lastwave" -> "Lastwave Lyrics"
         "Unison" -> "Unison"
         "YouLyPlus" -> "YouLyPlus"
         "Paxsenix" -> "PaxSenix"
         "LrcRed" -> "lrc.red"
         "SimpMusic" -> "SimpMusic"
+        "YouTubeCaptions" -> "YouTube Captions"
         "LrcLib" -> "LRCLIB"
         "Musixmatch" -> "Musixmatch"
         "LyricFind" -> "LyricFind"
@@ -75,6 +80,7 @@ object PixelMusicLyricsEngine {
         "NetEase" -> "NetEase"
         "QQMusic" -> "QQ Music"
         "Kugou" -> "KuGou"
+        "YouTubeMusic" -> "YouTube Music"
         "Genius" -> "Genius"
         else -> providerId
     }
@@ -133,7 +139,12 @@ object PixelMusicLyricsEngine {
         val raw = withTimeoutOrNull(ProviderTimeoutMs) {
             runCatching {
                 when (providerId) {
+                    "MuzoData" -> {
+                        val vid = youtubeId?.takeIf { it.length == 11 } ?: return@runCatching null
+                        EditionHooksRegistry.instance?.fetchMuzoDataLyrics(vid, title, artist, durationSec)
+                    }
                     "BetterLyrics" -> BetterLyrics.getLyrics(title, artist, durationSec, album).getOrNull()
+                    "BetterLyricsPortato" -> BetterLyricsPortato.getLyrics(title, artist, durationSec, album).getOrNull()
                     "Lastwave" -> LastwaveLyrics.getLyrics(
                         title = title,
                         artist = artist,
@@ -161,6 +172,14 @@ object PixelMusicLyricsEngine {
                     "SimpMusic" -> {
                         val vid = youtubeId?.takeIf { it.length == 11 } ?: return@runCatching null
                         SimpMusicLyrics.getLyrics(vid, durationSec).getOrNull()
+                    }
+                    "YouTubeCaptions" -> {
+                        val vid = youtubeId?.takeIf { it.length == 11 } ?: return@runCatching null
+                        EditionHooksRegistry.instance?.fetchYoutubeCaptions(vid)
+                    }
+                    "YouTubeMusic" -> {
+                        val vid = youtubeId?.takeIf { it.length == 11 } ?: return@runCatching null
+                        EditionHooksRegistry.instance?.fetchYoutubeLyricsById(vid)
                     }
                     "LrcLib" -> LrcLib.getLyrics(title, artist, durationSec, album).getOrNull()
                     "Musixmatch" -> Musixmatch.getLyrics(title, artist, durationSec, album).getOrNull()
@@ -486,7 +505,7 @@ object PixelMusicLyricsEngine {
 
     private const val ProviderTimeoutMs = 14_000L
     private val PreferredHindiProviders = setOf("BetterLyrics", "YouLyPlus")
-    private val ChineseSources = setOf("Kugou", "NetEase", "QQMusic")
+    private val ChineseSources = setOf("Kugou", "NetEase", "QQMusic", "BetterLyricsPortato")
     private const val LatinPrefix = "latin:"
 
     private const val DuetPoints = 4
