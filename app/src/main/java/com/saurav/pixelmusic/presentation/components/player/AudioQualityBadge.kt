@@ -5,13 +5,12 @@ import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Build
 import androidx.annotation.DrawableRes
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -42,7 +41,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -50,10 +51,10 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -70,9 +71,12 @@ import androidx.compose.ui.unit.sp
 import com.saurav.pixelmusic.R
 import com.saurav.pixelmusic.data.service.player.LosslessUpgradeStatus
 import com.saurav.pixelmusic.presentation.components.SmoothModalBottomSheet
+import com.saurav.pixelmusic.presentation.components.grainDissolveContainer
+import com.saurav.pixelmusic.presentation.components.grainDissolveOnInteract
+import com.saurav.pixelmusic.presentation.components.rememberGrainDissolveController
 import com.saurav.pixelmusic.ui.theme.GoogleSansRounded
+import kotlinx.coroutines.delay
 import java.util.Locale
-import kotlin.math.abs
 
 data class AudioQualityDetails(
     val label: String,
@@ -492,17 +496,22 @@ private fun AudioQualityDetailsSheet(
         )
     }
 
-    // Continuous top-to-bottom signal pulse flowing smoothly through all 5 icons & connectors.
-    val infiniteTransition = rememberInfiniteTransition(label = "audio_pipeline_signal")
-    val pulsePhase by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = stages.size.toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 4800, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "audio_pipeline_phase",
-    )
+    // Step smoothly through each pipeline stage and launch PixelMusic's AGSL Grain Dissolve wave
+    // from the active stage icon across the Audio Pipeline card.
+    val grainController = rememberGrainDissolveController()
+    var activeStageIndex by remember { mutableIntStateOf(0) }
+    val stageOriginYNorm = remember { floatArrayOf(0.11f, 0.34f, 0.52f, 0.69f, 0.87f) }
+    LaunchedEffect(stages.size) {
+        delay(220L)
+        while (true) {
+            for (idx in stages.indices) {
+                activeStageIndex = idx
+                val yNorm = stageOriginYNorm.getOrElse(idx) { (idx + 0.5f) / stages.size.toFloat() }
+                grainController.trigger(Offset(0.10f, yNorm))
+                delay(1350L)
+            }
+        }
+    }
 
     SmoothModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -600,31 +609,30 @@ private fun AudioQualityDetailsSheet(
                 }
             }
 
-            // 5-Stage Animated Pipeline Card
+            // 5-Stage Animated Pipeline Card with PixelMusic Grain Dissolve wave
             Surface(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(24.dp))
+                    .grainDissolveContainer(
+                        controller = grainController,
+                        durationMillis = 1550,
+                        intensity = 0.95f,
+                        surfaceWaveTint = MaterialTheme.colorScheme.primary,
+                    ),
                 shape = RoundedCornerShape(24.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 18.dp),
+                        .padding(horizontal = 18.dp, vertical = 18.dp),
                 ) {
                     stages.forEachIndexed { index, stage ->
-                        val stageCount = stages.size.toFloat()
-                        val rawDist = abs(pulsePhase - index.toFloat())
-                        val wrappedDist = minOf(rawDist, stageCount - rawDist)
-                        val linearAct = (1f - (wrappedDist / 0.9f)).coerceIn(0f, 1f)
-                        val activation = linearAct * linearAct * (3f - 2f * linearAct)
-
-                        // Progress of the travelling signal along the connector line from stage `index` to `index + 1`
-                        val connectorProgress = (pulsePhase - index.toFloat()).coerceIn(-0.5f, 1.5f)
-
                         AudioPipelineStageRow(
                             stage = stage,
-                            activation = activation,
-                            connectorProgress = connectorProgress,
+                            isActive = index == activeStageIndex,
+                            isPassed = index < activeStageIndex,
                             isLast = index == stages.lastIndex,
                         )
                     }
@@ -635,7 +643,13 @@ private fun AudioQualityDetailsSheet(
                 onClick = onDismiss,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(48.dp),
+                    .height(48.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .grainDissolveOnInteract(
+                        durationMillis = 1050,
+                        intensity = 0.9f,
+                        waveTint = MaterialTheme.colorScheme.primary,
+                    ),
                 shape = RoundedCornerShape(16.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.onSurface,
@@ -657,22 +671,46 @@ private fun AudioQualityDetailsSheet(
 @Composable
 private fun AudioPipelineStageRow(
     stage: PipelineStage,
-    activation: Float,
-    connectorProgress: Float,
+    isActive: Boolean,
+    isPassed: Boolean,
     isLast: Boolean,
 ) {
     val colorScheme = MaterialTheme.colorScheme
-    val idleContainer = colorScheme.surfaceContainerHighest
-    val activeContainer = colorScheme.primaryContainer
-    val containerColor = lerp(idleContainer, activeContainer, activation)
+    val iconScale by animateFloatAsState(
+        targetValue = if (isActive) 1.14f else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMediumLow,
+        ),
+        label = "pipeline_icon_scale",
+    )
+    val iconTint by animateColorAsState(
+        targetValue = when {
+            isActive -> colorScheme.primary
+            isPassed -> colorScheme.primary.copy(alpha = 0.72f)
+            else -> colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
+        },
+        animationSpec = tween(durationMillis = 480, easing = FastOutSlowInEasing),
+        label = "pipeline_icon_tint",
+    )
+    val glowAlpha by animateFloatAsState(
+        targetValue = if (isActive) 0.22f else 0f,
+        animationSpec = tween(durationMillis = 520, easing = FastOutSlowInEasing),
+        label = "pipeline_icon_glow",
+    )
+    val titleColor by animateColorAsState(
+        targetValue = if (isActive) colorScheme.primary else colorScheme.onSurfaceVariant,
+        animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing),
+        label = "pipeline_title_color",
+    )
+    val connectorFill by animateFloatAsState(
+        targetValue = if (isPassed || isActive) 1f else 0f,
+        animationSpec = tween(durationMillis = 700, easing = FastOutSlowInEasing),
+        label = "pipeline_connector_fill",
+    )
 
-    val idleIconTint = colorScheme.onSurfaceVariant
-    val activeIconTint = colorScheme.primary
-    val iconTint = lerp(idleIconTint, activeIconTint, activation)
-
-    val titleColor = lerp(colorScheme.onSurfaceVariant, colorScheme.primary, activation * 0.85f)
-    val railBaseColor = colorScheme.outlineVariant.copy(alpha = 0.45f)
-    val railActiveColor = colorScheme.primary
+    val railBaseColor = colorScheme.outlineVariant.copy(alpha = 0.35f)
+    val railActiveColor = colorScheme.primary.copy(alpha = 0.65f)
 
     Row(
         modifier = Modifier
@@ -680,65 +718,54 @@ private fun AudioPipelineStageRow(
             .height(IntrinsicSize.Min),
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        // Left animated icon badge + glowing travelling connector line
+        // Clean borderless icon with soft ambient radial glow + smooth cascading rail
         Column(
-            modifier = Modifier.fillMaxHeight(),
+            modifier = Modifier
+                .width(28.dp)
+                .fillMaxHeight(),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Surface(
+            Box(
                 modifier = Modifier
-                    .size(38.dp)
-                    .graphicsLayer {
-                        val s = 1f + 0.08f * activation
-                        scaleX = s
-                        scaleY = s
-                    },
-                shape = CircleShape,
-                color = containerColor,
-                border = if (activation > 0.08f) {
-                    BorderStroke(
-                        width = (1f + 0.75f * activation).dp,
-                        color = colorScheme.primary.copy(alpha = 0.55f * activation),
-                    )
-                } else {
-                    null
-                },
-                tonalElevation = 0.dp,
-                shadowElevation = 0.dp,
+                    .size(28.dp)
+                    .background(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                colorScheme.primary.copy(alpha = glowAlpha),
+                                Color.Transparent,
+                            )
+                        ),
+                        shape = CircleShape,
+                    ),
+                contentAlignment = Alignment.Center,
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        painter = painterResource(stage.iconRes),
-                        contentDescription = null,
-                        tint = iconTint,
-                        modifier = Modifier.size(19.dp),
-                    )
-                }
+                Icon(
+                    painter = painterResource(stage.iconRes),
+                    contentDescription = null,
+                    tint = iconTint,
+                    modifier = Modifier
+                        .size(20.dp)
+                        .graphicsLayer {
+                            scaleX = iconScale
+                            scaleY = iconScale
+                        },
+                )
             }
 
             if (!isLast) {
-                val p = connectorProgress
-                val lineBrush = if (p in -0.25f..1.25f) {
-                    val c = p.coerceIn(0f, 1f)
-                    val startStop = (c - 0.28f).coerceIn(0f, 1f)
-                    val endStop = (c + 0.28f).coerceIn(0f, 1f)
-                    Brush.verticalGradient(
-                        0f to railBaseColor,
-                        startStop to railBaseColor,
-                        c to railActiveColor.copy(alpha = 0.9f),
-                        endStop to railBaseColor,
-                        1f to railBaseColor,
-                    )
-                } else {
-                    Brush.verticalGradient(listOf(railBaseColor, railBaseColor))
-                }
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .padding(vertical = 4.dp)
-                        .width(2.dp)
+                        .padding(vertical = 5.dp)
+                        .width(1.5.dp)
                         .clip(RoundedCornerShape(999.dp))
-                        .background(lineBrush)
+                        .background(
+                            Brush.verticalGradient(
+                                0f to if (connectorFill > 0.05f) railActiveColor else railBaseColor,
+                                connectorFill.coerceIn(0.01f, 0.99f) to if (isActive) railActiveColor.copy(alpha = 0.45f) else if (isPassed) railActiveColor else railBaseColor,
+                                1f to if (isPassed) railActiveColor else railBaseColor,
+                            )
+                        )
                 )
             }
         }
