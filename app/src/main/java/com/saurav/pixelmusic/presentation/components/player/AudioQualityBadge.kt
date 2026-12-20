@@ -5,15 +5,14 @@ import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Build
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -59,13 +58,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
@@ -436,8 +435,14 @@ private fun AudioQualityDetailsSheet(
     }
 
     val trackInfoFields = remember(details, codecValue, srcRate, channelsValue, isLossless) {
+        val rawProvider = details?.providerName?.takeIf { it.isNotBlank() } ?: "Local Storage"
+        val displayProvider = if (rawProvider.equals("Muzo (Built-in)", ignoreCase = true)) {
+            "Lossless Proxy"
+        } else {
+            rawProvider
+        }
         buildList {
-            add(PipelineField("Source", details?.providerName?.takeIf { it.isNotBlank() } ?: "Local Storage"))
+            add(PipelineField("Source", displayProvider))
             val formatBadge = when {
                 isHiRes && isLossless -> "$codecValue (Hi-Res Lossless)"
                 isLossless && details?.bitDepth == 16 && srcRate == 44_100 -> "$codecValue (CD Lossless)"
@@ -512,22 +517,23 @@ private fun AudioQualityDetailsSheet(
         )
     }
 
-    // Intro: vertical line draws top -> bottom on open.
+    // Intro: vertical line draws slowly & smoothly top -> bottom on open.
+    val smoothEaseOut = remember { CubicBezierEasing(0.22f, 1f, 0.36f, 1f) }
     val intro = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
         intro.animateTo(
             targetValue = 1f,
-            animationSpec = tween(durationMillis = 1500, easing = FastOutSlowInEasing),
+            animationSpec = tween(durationMillis = 2500, easing = smoothEaseOut),
         )
     }
 
-    // Signal dot: travels down the pipeline repeatedly once intro finishes.
+    // Signal dot: glides slowly down the pipeline with a soft comet trail once intro finishes.
     val infinite = rememberInfiniteTransition(label = "audio_pipeline_signal")
     val signalProgress by infinite.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2800, easing = LinearEasing),
+            animation = tween(durationMillis = 4800, easing = LinearEasing),
             repeatMode = RepeatMode.Restart,
         ),
         label = "audio_pipeline_signal_progress",
@@ -688,9 +694,11 @@ private fun AudioPipelineTimeline(
     val nodeStrokeColor = colorScheme.outlineVariant
     val nodeIconColor = colorScheme.onSurface
 
+    val smoothEaseOut = remember { CubicBezierEasing(0.22f, 1f, 0.36f, 1f) }
     val density = LocalDensity.current
     val nodeSizePx = with(density) { 38.dp.toPx() }
     val lineXPx = with(density) { 19.dp.toPx() }
+    val cometTrailPx = with(density) { 52.dp.toPx() }
 
     val nodeCenters = remember(stages.size) {
         mutableStateListOf<Float>().apply { repeat(stages.size) { add(-1f) } }
@@ -738,21 +746,39 @@ private fun AudioPipelineTimeline(
                     )
                 }
                 if (introProgress >= 1f) {
-                    val edgeFade = (1f - abs(signalProgress - 0.5f) * 2f).coerceIn(0f, 1f)
+                    val edgeFade = (minOf(signalProgress / 0.10f, (1f - signalProgress) / 0.10f)).coerceIn(0f, 1f)
                     val dotY = firstY + span * signalProgress
+                    val trailStartY = (dotY - cometTrailPx).coerceAtLeast(firstY)
+                    if (dotY > trailStartY) {
+                        drawLine(
+                            brush = Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.Transparent,
+                                    signalColor.copy(alpha = 0.28f * edgeFade),
+                                    signalColor.copy(alpha = 0.72f * edgeFade),
+                                ),
+                                startY = trailStartY,
+                                endY = dotY,
+                            ),
+                            start = Offset(x, trailStartY),
+                            end = Offset(x, dotY),
+                            strokeWidth = 5f,
+                            cap = StrokeCap.Round,
+                        )
+                    }
                     drawCircle(
-                        color = signalColor.copy(alpha = 0.22f * edgeFade),
-                        radius = 14f,
+                        color = signalColor.copy(alpha = 0.18f * edgeFade),
+                        radius = 13f,
                         center = Offset(x, dotY),
                     )
                     drawCircle(
-                        color = signalColor.copy(alpha = 0.45f * edgeFade),
-                        radius = 8f,
+                        color = signalColor.copy(alpha = 0.42f * edgeFade),
+                        radius = 7.5f,
                         center = Offset(x, dotY),
                     )
                     drawCircle(
-                        color = signalColor.copy(alpha = edgeFade),
-                        radius = 4.5f,
+                        color = nodeFillColor.copy(alpha = 0.96f * edgeFade),
+                        radius = 4.2f,
                         center = Offset(x, dotY),
                     )
                 }
@@ -765,29 +791,30 @@ private fun AudioPipelineTimeline(
                 val reached = introProgress >= threshold
 
                 val nodeScale by animateFloatAsState(
-                    targetValue = if (reached) 1f else 0.3f,
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioMediumBouncy,
-                        stiffness = Spring.StiffnessMediumLow,
-                    ),
+                    targetValue = if (reached) 1f else 0.90f,
+                    animationSpec = tween(durationMillis = 680, easing = smoothEaseOut),
                     label = "nodeScale$index",
                 )
                 val nodeAlpha by animateFloatAsState(
                     targetValue = if (reached) 1f else 0f,
-                    animationSpec = tween(220),
+                    animationSpec = tween(durationMillis = 620, easing = FastOutSlowInEasing),
                     label = "nodeAlpha$index",
                 )
                 val textProgress by animateFloatAsState(
                     targetValue = if (reached) 1f else 0f,
-                    animationSpec = tween(420, delayMillis = 90, easing = FastOutSlowInEasing),
+                    animationSpec = tween(durationMillis = 720, delayMillis = 120, easing = smoothEaseOut),
                     label = "textProgress$index",
                 )
-                val pulse = if (introProgress >= 1f) {
+                val rawPulse = if (introProgress >= 1f) {
                     val distance = abs(signalProgress - threshold)
-                    (1f - (distance / 0.09f)).coerceIn(0f, 1f)
+                    (1f - (distance / 0.11f)).coerceIn(0f, 1f)
                 } else {
                     0f
                 }
+                val pulse = rawPulse * rawPulse * (3f - 2f * rawPulse)
+                val activeBorderColor = lerp(nodeStrokeColor, signalColor, pulse)
+                val activeIconColor = lerp(nodeIconColor, signalColor, pulse)
+                val activeTitleColor = lerp(colorScheme.onSurfaceVariant, signalColor, pulse)
 
                 Row(Modifier.fillMaxWidth()) {
                     Box(
@@ -804,30 +831,20 @@ private fun AudioPipelineTimeline(
                         Box(
                             modifier = Modifier
                                 .size(38.dp)
-                                .scale(nodeScale * (1f + 0.16f * pulse))
+                                .scale(nodeScale * (1f + 0.05f * pulse))
                                 .alpha(nodeAlpha)
-                                .shadow(
-                                    elevation = (3 + 8 * pulse).dp,
-                                    shape = CircleShape,
-                                    ambientColor = signalColor,
-                                    spotColor = signalColor,
-                                )
                                 .clip(CircleShape)
                                 .background(nodeFillColor)
                                 .border(
-                                    width = if (pulse > 0.05f) 2.dp else 1.dp,
-                                    color = if (pulse > 0.05f) {
-                                        signalColor.copy(alpha = 0.35f + 0.65f * pulse)
-                                    } else {
-                                        nodeStrokeColor
-                                    },
+                                    width = (1f + 0.8f * pulse).dp,
+                                    color = activeBorderColor,
                                     shape = CircleShape,
                                 ),
                             contentAlignment = Alignment.Center,
                         ) {
                             PipelineNodeGlyph(
                                 icon = stage.icon,
-                                color = if (pulse > 0.05f) signalColor else nodeIconColor,
+                                color = activeIconColor,
                                 knobCenterColor = nodeFillColor,
                                 modifier = Modifier.size(20.dp),
                             )
@@ -842,7 +859,7 @@ private fun AudioPipelineTimeline(
                             .alpha(textProgress)
                             .offset {
                                 IntOffset(
-                                    x = ((1f - textProgress) * 28f).roundToInt(),
+                                    x = ((1f - textProgress) * 14f).roundToInt(),
                                     y = 0,
                                 )
                             }
@@ -856,7 +873,7 @@ private fun AudioPipelineTimeline(
                                 fontWeight = FontWeight.Bold,
                                 letterSpacing = 0.7.sp,
                             ),
-                            color = if (pulse > 0.05f) signalColor else colorScheme.onSurfaceVariant,
+                            color = activeTitleColor,
                             modifier = Modifier.padding(bottom = 2.dp),
                         )
                         stage.fields.forEach { field ->

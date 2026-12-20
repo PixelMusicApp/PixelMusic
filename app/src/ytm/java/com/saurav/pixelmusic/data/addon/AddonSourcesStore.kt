@@ -85,9 +85,9 @@ class AddonSourcesStore @Inject constructor(
         private fun createBuiltInMuzoSource(enabled: Boolean = true) = AddonSource(
             storageKey = BUILTIN_MUZO_STORAGE_KEY,
             id = BUILTIN_MUZO_SOURCE_ID,
-            name = "Muzo (Built-in)",
+            name = "Lossless Proxy",
             version = "Built-in",
-            resources = listOf("FLAC", "Built-in"),
+            resources = listOf("FLAC", "Hi-Res", "Proxy"),
             rootUrl = MUZO_DATA_API_ROOT_URL,
             enabled = enabled,
             isBuiltIn = true

@@ -527,7 +527,8 @@ private fun AddonSourceRow(
     onToggle: (Boolean) -> Unit,
     onRemove: () -> Unit
 ) {
-    val isMonochrome = source.isBuiltIn && !isTelegram
+    val isBuiltInProxy = source.storageKey == AddonSourcesStore.BUILTIN_MUZO_STORAGE_KEY
+    val isMonochrome = source.storageKey == AddonSourcesStore.BUILTIN_MONOCHROME_STORAGE_KEY
     val cardColor by animateColorAsState(
         targetValue = if (isDragging) {
             MaterialTheme.colorScheme.surfaceContainerHighest
@@ -578,8 +579,8 @@ private fun AddonSourceRow(
                             Text(
                                 text = when {
                                     source.isBuiltIn -> "Built-in"
-                                    source.version.equals("API", ignoreCase = true) -> "API"
-                                    else -> "v${source.version}"
+                                    source.version.firstOrNull()?.isDigit() == true -> "v${source.version}"
+                                    else -> source.version
                                 },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -588,7 +589,11 @@ private fun AddonSourceRow(
                         }
                     }
                     Text(
-                        text = if (isTelegram) "Telegram Cloud" else AddonSourcesStore.maskUrlForDisplay(source.rootUrl),
+                        text = when {
+                            isTelegram -> "Telegram Cloud"
+                            isBuiltInProxy -> "Built-in Lossless Proxy"
+                            else -> AddonSourcesStore.maskUrlForDisplay(source.rootUrl)
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -598,6 +603,8 @@ private fun AddonSourceRow(
                         val subtitle = when {
                             isTelegram && source.enabled -> "FLAC / ALAC • Personal cloud library"
                             isTelegram -> "FLAC / ALAC • Turned off"
+                            isBuiltInProxy && source.enabled -> "FLAC / Hi-Res • Direct proxy stream"
+                            isBuiltInProxy -> "FLAC / Hi-Res • Turned off"
                             isMonochrome && source.enabled -> when (monochromeSessionState) {
                                 is MonochromeSessionState.Active -> "FLAC • 16-bit / 44.1 kHz • Session active"
                                 MonochromeSessionState.Verifying -> "FLAC • Verifying playback session…"
