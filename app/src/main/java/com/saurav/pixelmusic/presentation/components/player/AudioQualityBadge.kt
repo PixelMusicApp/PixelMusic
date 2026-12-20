@@ -4,16 +4,19 @@ import android.content.Context
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Build
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -28,7 +31,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -45,7 +47,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -55,16 +56,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
@@ -79,7 +76,6 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.saurav.pixelmusic.R
@@ -89,7 +85,6 @@ import com.saurav.pixelmusic.presentation.components.grainDissolveOnInteract
 import com.saurav.pixelmusic.ui.theme.GoogleSansRounded
 import java.util.Locale
 import kotlin.math.abs
-import kotlin.math.roundToInt
 
 data class AudioQualityDetails(
     val label: String,
@@ -151,17 +146,36 @@ private fun detectAudioQualityTier(
     }
 }
 
+private data class QualityPillDisplayState(
+    val isLossless: Boolean,
+    val isSearching: Boolean,
+    val text: String,
+)
+
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun AudioQualityBadge(
-    label: String,
+    label: String?,
     contentColor: Color,
     modifier: Modifier = Modifier,
     containerColor: Color? = null,
 ) {
     val details = LocalAudioQualityDetails.current
+    val haptics = LocalHapticFeedback.current
+    var showDetailsSheet by remember { mutableStateOf(false) }
+    var lastValidLabel by remember { mutableStateOf<String?>(null) }
+
+    if (!label.isNullOrBlank()) {
+        lastValidLabel = label
+    }
+
+    // Keep the badge & sheet alive across transient null labels during lossless stream swaps.
+    val effectiveLabel = label?.takeIf { it.isNotBlank() }
+        ?: lastValidLabel?.takeIf { showDetailsSheet || details != null }
+
+    val safeLabel = effectiveLabel.orEmpty()
     val tier = remember(
-        label,
+        safeLabel,
         details?.bitrateKbps,
         details?.codec,
         details?.losslessSearchStatus,
@@ -169,7 +183,7 @@ fun AudioQualityBadge(
         details?.sampleRateHz,
     ) {
         detectAudioQualityTier(
-            label = label,
+            label = safeLabel,
             bitrateKbps = details?.bitrateKbps,
             codec = details?.codec,
             losslessSearchStatus = details?.losslessSearchStatus ?: LosslessUpgradeStatus.IDLE,
@@ -182,102 +196,142 @@ fun AudioQualityBadge(
         details?.losslessSearchStatus == LosslessUpgradeStatus.SEARCHING ||
             details?.losslessSearchStatus == LosslessUpgradeStatus.BUFFERING
         )
-    val haptics = LocalHapticFeedback.current
-    var showDetailsSheet by remember { mutableStateOf(false) }
 
-    val colorScheme = MaterialTheme.colorScheme
-    val (resolvedBg, resolvedFg) = if (containerColor != null) {
-        containerColor to contentColor
-    } else if (isLossless) {
-        contentColor.copy(alpha = 0.11f) to contentColor
-    } else {
-        when (tier) {
-            AudioQualityTier.HIGH -> colorScheme.secondaryContainer to colorScheme.onSecondaryContainer
-            else -> colorScheme.surfaceContainerHighest to colorScheme.onSurfaceVariant
+    if (effectiveLabel != null) {
+        val colorScheme = MaterialTheme.colorScheme
+        val (targetBg, targetFg) = if (containerColor != null) {
+            containerColor to contentColor
+        } else if (isLossless) {
+            contentColor.copy(alpha = 0.11f) to contentColor
+        } else {
+            when (tier) {
+                AudioQualityTier.HIGH -> colorScheme.secondaryContainer to colorScheme.onSecondaryContainer
+                else -> colorScheme.surfaceContainerHighest to colorScheme.onSurfaceVariant
+            }
         }
-    }
+        val animatedBg by animateColorAsState(
+            targetValue = targetBg,
+            animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing),
+            label = "quality_pill_bg",
+        )
+        val animatedFg by animateColorAsState(
+            targetValue = targetFg,
+            animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing),
+            label = "quality_pill_fg",
+        )
 
-    val pillShape = RoundedCornerShape(999.dp)
-    Surface(
-        modifier = modifier
-            .clip(pillShape)
-            .combinedClickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    showDetailsSheet = true
-                },
-                onLongClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    showDetailsSheet = true
+        val pillDisplay = remember(isLossless, tier, isSearchingLossless, effectiveLabel) {
+            QualityPillDisplayState(
+                isLossless = isLossless,
+                isSearching = isSearchingLossless,
+                text = when {
+                    tier == AudioQualityTier.HI_RES -> "Hi-Res Lossless"
+                    isLossless -> "Lossless"
+                    else -> effectiveLabel
                 },
             )
-            .semantics {
-                contentDescription = if (isLossless) "Lossless audio. Tap for audio pipeline details" else "$label. Tap for audio pipeline details"
-            },
-        shape = pillShape,
-        color = resolvedBg,
-        contentColor = resolvedFg,
-        tonalElevation = 0.dp,
-        shadowElevation = 0.dp,
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        }
+
+        val pillShape = RoundedCornerShape(999.dp)
+        Surface(
+            modifier = modifier
+                .clip(pillShape)
+                .combinedClickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        showDetailsSheet = true
+                    },
+                    onLongClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        showDetailsSheet = true
+                    },
+                )
+                .semantics {
+                    contentDescription = if (isLossless) "Lossless audio. Tap for audio pipeline details" else "$effectiveLabel. Tap for audio pipeline details"
+                },
+            shape = pillShape,
+            color = animatedBg,
+            contentColor = animatedFg,
+            tonalElevation = 0.dp,
+            shadowElevation = 0.dp,
         ) {
-            if (isLossless) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_lossless_wave),
-                    contentDescription = null,
-                    tint = resolvedFg,
-                    modifier = Modifier.size(width = 16.dp, height = 12.dp),
-                )
-                Text(
-                    text = if (tier == AudioQualityTier.HI_RES) "Hi-Res Lossless" else "Lossless",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontFamily = GoogleSansRounded,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 11.sp,
-                        letterSpacing = 0.15.sp,
-                    ),
-                    maxLines = 1,
-                    softWrap = false,
-                )
-            } else {
-                if (isSearchingLossless) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(10.dp),
-                        strokeWidth = 1.5.dp,
-                        color = resolvedFg,
-                    )
-                } else {
-                    Icon(
-                        painter = painterResource(R.drawable.rounded_graphic_eq_24),
-                        contentDescription = null,
-                        tint = resolvedFg,
-                        modifier = Modifier.size(12.dp),
-                    )
+            AnimatedContent(
+                targetState = pillDisplay,
+                modifier = Modifier
+                    .animateContentSize(animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing))
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                transitionSpec = {
+                    (
+                        fadeIn(animationSpec = tween(durationMillis = 360, delayMillis = 60, easing = FastOutSlowInEasing)) +
+                            slideInVertically(animationSpec = tween(durationMillis = 380, easing = FastOutSlowInEasing)) { height -> height / 2 } +
+                            scaleIn(animationSpec = tween(durationMillis = 380, easing = FastOutSlowInEasing), initialScale = 0.92f)
+                        ) togetherWith (
+                        fadeOut(animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)) +
+                            slideOutVertically(animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing)) { height -> -height / 2 } +
+                            scaleOut(animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing), targetScale = 0.92f)
+                        ) using SizeTransform(clip = false)
+                },
+                label = "quality_pill_morph",
+            ) { state ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    if (state.isLossless) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_lossless_wave),
+                            contentDescription = null,
+                            tint = animatedFg,
+                            modifier = Modifier.size(width = 16.dp, height = 12.dp),
+                        )
+                        Text(
+                            text = state.text,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = GoogleSansRounded,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 11.sp,
+                                letterSpacing = 0.15.sp,
+                            ),
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    } else {
+                        if (state.isSearching) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(10.dp),
+                                strokeWidth = 1.5.dp,
+                                color = animatedFg,
+                            )
+                        } else {
+                            Icon(
+                                painter = painterResource(R.drawable.rounded_graphic_eq_24),
+                                contentDescription = null,
+                                tint = animatedFg,
+                                modifier = Modifier.size(12.dp),
+                            )
+                        }
+                        Text(
+                            text = state.text,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = GoogleSansRounded,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 10.5.sp,
+                                letterSpacing = 0.25.sp,
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontFamily = GoogleSansRounded,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 10.5.sp,
-                        letterSpacing = 0.25.sp,
-                    ),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
             }
         }
     }
 
     if (showDetailsSheet) {
         AudioQualityDetailsSheet(
-            label = label,
+            label = safeLabel.ifBlank { "Audio" },
             tier = tier,
             details = details,
             onDismiss = { showDetailsSheet = false },
@@ -517,28 +571,6 @@ private fun AudioQualityDetailsSheet(
         )
     }
 
-    // Intro: vertical line draws slowly & smoothly top -> bottom on open.
-    val smoothEaseOut = remember { CubicBezierEasing(0.22f, 1f, 0.36f, 1f) }
-    val intro = remember { Animatable(0f) }
-    LaunchedEffect(Unit) {
-        intro.animateTo(
-            targetValue = 1f,
-            animationSpec = tween(durationMillis = 2500, easing = smoothEaseOut),
-        )
-    }
-
-    // Signal dot: glides slowly down the pipeline with a soft comet trail once intro finishes.
-    val infinite = rememberInfiniteTransition(label = "audio_pipeline_signal")
-    val signalProgress by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 4800, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "audio_pipeline_signal_progress",
-    )
-
     SmoothModalBottomSheet(
         onDismissRequest = onDismiss,
         slowAndSmooth = true,
@@ -645,8 +677,6 @@ private fun AudioQualityDetailsSheet(
                 ) {
                     AudioPipelineTimeline(
                         stages = stages,
-                        introProgress = intro.value,
-                        signalProgress = signalProgress,
                     )
                 }
             }
@@ -683,22 +713,17 @@ private fun AudioQualityDetailsSheet(
 @Composable
 private fun AudioPipelineTimeline(
     stages: List<PipelineStage>,
-    introProgress: Float,
-    signalProgress: Float,
 ) {
     val colorScheme = MaterialTheme.colorScheme
-    val lineTrackColor = colorScheme.outlineVariant.copy(alpha = 0.55f)
-    val accentColor = colorScheme.onSurface
-    val signalColor = colorScheme.primary
+    val lineColor = colorScheme.outlineVariant.copy(alpha = 0.75f)
     val nodeFillColor = colorScheme.surfaceContainerLowest
     val nodeStrokeColor = colorScheme.outlineVariant
     val nodeIconColor = colorScheme.onSurface
 
-    val smoothEaseOut = remember { CubicBezierEasing(0.22f, 1f, 0.36f, 1f) }
     val density = LocalDensity.current
     val nodeSizePx = with(density) { 38.dp.toPx() }
     val lineXPx = with(density) { 19.dp.toPx() }
-    val cometTrailPx = with(density) { 52.dp.toPx() }
+    val lineStrokePx = with(density) { 1.5.dp.toPx() }
 
     val nodeCenters = remember(stages.size) {
         mutableStateListOf<Float>().apply { repeat(stages.size) { add(-1f) } }
@@ -707,12 +732,7 @@ private fun AudioPipelineTimeline(
 
     val firstY = nodeCenters.firstOrNull { it >= 0f } ?: 0f
     val lastY = nodeCenters.lastOrNull { it >= 0f } ?: 0f
-    val span = (lastY - firstY).coerceAtLeast(1f)
     val measured = nodeCenters.all { it >= 0f } && stages.size > 1 && lastY > firstY
-
-    fun fractionOf(index: Int): Float =
-        if (measured) ((nodeCenters[index] - firstY) / span).coerceIn(0f, 1f)
-        else if (stages.size <= 1) 0f else index.toFloat() / (stages.size - 1)
 
     Box(
         modifier = Modifier
@@ -723,99 +743,18 @@ private fun AudioPipelineTimeline(
     ) {
         if (measured) {
             Canvas(Modifier.matchParentSize()) {
-                val x = lineXPx
                 drawLine(
-                    color = lineTrackColor,
-                    start = Offset(x, firstY),
-                    end = Offset(x, lastY),
-                    strokeWidth = 2f,
+                    color = lineColor,
+                    start = Offset(lineXPx, firstY),
+                    end = Offset(lineXPx, lastY),
+                    strokeWidth = lineStrokePx,
                     cap = StrokeCap.Round,
                 )
-                val drawnEnd = firstY + span * introProgress
-                if (drawnEnd > firstY) {
-                    drawLine(
-                        brush = Brush.verticalGradient(
-                            colors = listOf(accentColor, signalColor),
-                            startY = firstY,
-                            endY = lastY,
-                        ),
-                        start = Offset(x, firstY),
-                        end = Offset(x, drawnEnd),
-                        strokeWidth = 3f,
-                        cap = StrokeCap.Round,
-                    )
-                }
-                if (introProgress >= 1f) {
-                    val edgeFade = (minOf(signalProgress / 0.10f, (1f - signalProgress) / 0.10f)).coerceIn(0f, 1f)
-                    val dotY = firstY + span * signalProgress
-                    val trailStartY = (dotY - cometTrailPx).coerceAtLeast(firstY)
-                    if (dotY > trailStartY) {
-                        drawLine(
-                            brush = Brush.verticalGradient(
-                                colors = listOf(
-                                    Color.Transparent,
-                                    signalColor.copy(alpha = 0.28f * edgeFade),
-                                    signalColor.copy(alpha = 0.72f * edgeFade),
-                                ),
-                                startY = trailStartY,
-                                endY = dotY,
-                            ),
-                            start = Offset(x, trailStartY),
-                            end = Offset(x, dotY),
-                            strokeWidth = 5f,
-                            cap = StrokeCap.Round,
-                        )
-                    }
-                    drawCircle(
-                        color = signalColor.copy(alpha = 0.18f * edgeFade),
-                        radius = 13f,
-                        center = Offset(x, dotY),
-                    )
-                    drawCircle(
-                        color = signalColor.copy(alpha = 0.42f * edgeFade),
-                        radius = 7.5f,
-                        center = Offset(x, dotY),
-                    )
-                    drawCircle(
-                        color = nodeFillColor.copy(alpha = 0.96f * edgeFade),
-                        radius = 4.2f,
-                        center = Offset(x, dotY),
-                    )
-                }
             }
         }
 
         Column {
             stages.forEachIndexed { index, stage ->
-                val threshold = fractionOf(index)
-                val reached = introProgress >= threshold
-
-                val nodeScale by animateFloatAsState(
-                    targetValue = if (reached) 1f else 0.90f,
-                    animationSpec = tween(durationMillis = 680, easing = smoothEaseOut),
-                    label = "nodeScale$index",
-                )
-                val nodeAlpha by animateFloatAsState(
-                    targetValue = if (reached) 1f else 0f,
-                    animationSpec = tween(durationMillis = 620, easing = FastOutSlowInEasing),
-                    label = "nodeAlpha$index",
-                )
-                val textProgress by animateFloatAsState(
-                    targetValue = if (reached) 1f else 0f,
-                    animationSpec = tween(durationMillis = 720, delayMillis = 120, easing = smoothEaseOut),
-                    label = "textProgress$index",
-                )
-                val rawPulse = if (introProgress >= 1f) {
-                    val distance = abs(signalProgress - threshold)
-                    (1f - (distance / 0.11f)).coerceIn(0f, 1f)
-                } else {
-                    0f
-                }
-                val pulse = rawPulse * rawPulse * (3f - 2f * rawPulse)
-                val activeBorderColor = lerp(nodeStrokeColor, signalColor, pulse)
-                val activeIconColor = lerp(nodeIconColor, signalColor, pulse)
-                val activeTitleColor = lerp(colorScheme.onSurfaceVariant, signalColor, pulse)
-
                 Row(Modifier.fillMaxWidth()) {
                     Box(
                         modifier = Modifier
@@ -831,20 +770,18 @@ private fun AudioPipelineTimeline(
                         Box(
                             modifier = Modifier
                                 .size(38.dp)
-                                .scale(nodeScale * (1f + 0.05f * pulse))
-                                .alpha(nodeAlpha)
                                 .clip(CircleShape)
                                 .background(nodeFillColor)
                                 .border(
-                                    width = (1f + 0.8f * pulse).dp,
-                                    color = activeBorderColor,
+                                    width = 1.dp,
+                                    color = nodeStrokeColor,
                                     shape = CircleShape,
                                 ),
                             contentAlignment = Alignment.Center,
                         ) {
                             PipelineNodeGlyph(
                                 icon = stage.icon,
-                                color = activeIconColor,
+                                color = nodeIconColor,
                                 knobCenterColor = nodeFillColor,
                                 modifier = Modifier.size(20.dp),
                             )
@@ -856,13 +793,6 @@ private fun AudioPipelineTimeline(
                     Column(
                         modifier = Modifier
                             .weight(1f)
-                            .alpha(textProgress)
-                            .offset {
-                                IntOffset(
-                                    x = ((1f - textProgress) * 14f).roundToInt(),
-                                    y = 0,
-                                )
-                            }
                             .padding(bottom = if (index == stages.lastIndex) 2.dp else 18.dp),
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
@@ -873,7 +803,7 @@ private fun AudioPipelineTimeline(
                                 fontWeight = FontWeight.Bold,
                                 letterSpacing = 0.7.sp,
                             ),
-                            color = activeTitleColor,
+                            color = colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(bottom = 2.dp),
                         )
                         stage.fields.forEach { field ->

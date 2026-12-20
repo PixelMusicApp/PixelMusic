@@ -3980,15 +3980,13 @@ private fun EfficientTimeLabels(
             )
         }
 
-        if (!audioMetaLabel.isNullOrBlank()) {
-            AudioQualityBadge(
-                label = audioMetaLabel,
-                contentColor = textColor,
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .padding(horizontal = 54.dp),
-            )
-        }
+        AudioQualityBadge(
+            label = audioMetaLabel,
+            contentColor = textColor,
+            modifier = Modifier
+                .align(Alignment.Center)
+                .padding(horizontal = 54.dp),
+        )
     }
 }
 

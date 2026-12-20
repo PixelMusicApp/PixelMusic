@@ -48,7 +48,7 @@ class TelegramPreferencesStore @Inject constructor(
     private val cachePrefs = context.getSharedPreferences(CACHE_PREFS_NAME, Context.MODE_PRIVATE)
     private val indexFile: File get() = File(context.filesDir, "tdlib_channel_index.json")
 
-    private val _streamingEnabled = MutableStateFlow(prefs.getBoolean(KEY_STREAMING_ENABLED, true))
+    private val _streamingEnabled = MutableStateFlow(prefs.getBoolean(KEY_STREAMING_ENABLED, false))
     val streamingEnabled: StateFlow<Boolean> = _streamingEnabled.asStateFlow()
 
     private val _globalSearchEnabled = MutableStateFlow(prefs.getBoolean(KEY_GLOBAL_SEARCH, false))
@@ -60,14 +60,14 @@ class TelegramPreferencesStore @Inject constructor(
     private val _uploadTargetChatId = MutableStateFlow(prefs.getLong(KEY_UPLOAD_TARGET_CHAT, 0L))
     val uploadTargetChatId: StateFlow<Long> = _uploadTargetChatId.asStateFlow()
 
-    private val _suggestUploadEnabled = MutableStateFlow(prefs.getBoolean(KEY_SUGGEST_UPLOAD, true))
+    private val _suggestUploadEnabled = MutableStateFlow(prefs.getBoolean(KEY_SUGGEST_UPLOAD, false))
     val suggestUploadEnabled: StateFlow<Boolean> = _suggestUploadEnabled.asStateFlow()
 
     private val _autoUploadEnabled = MutableStateFlow(prefs.getBoolean(KEY_AUTO_UPLOAD, false))
     val autoUploadEnabled: StateFlow<Boolean> = _autoUploadEnabled.asStateFlow()
 
     private val _contributeToCommunityChannel = MutableStateFlow(
-        prefs.getBoolean(KEY_CONTRIBUTE_COMMUNITY, true)
+        prefs.getBoolean(KEY_CONTRIBUTE_COMMUNITY, false)
     )
     val contributeToCommunityChannel: StateFlow<Boolean> = _contributeToCommunityChannel.asStateFlow()
 

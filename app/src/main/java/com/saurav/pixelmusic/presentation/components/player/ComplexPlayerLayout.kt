@@ -817,23 +817,21 @@ fun ComplexPlayerLayout(
                     )
                 }
 
-                if (!audioMetaLabel.isNullOrBlank()) {
-                    Box(
-                        modifier = Modifier
-                            .padding(horizontal = 4.dp)
-                            .padding(top = 8.dp)
-                            .graphicsLayer {
-                                val aodFade = (1f - aodTransitionProgressProvider() * 2.2f).coerceIn(0f, 1f)
-                                val a = morphTracker.evaluate(expansionFractionProvider()).nonArtAlpha * aodFade
-                                alpha = a
-                                translationY = (1f - a) * (slideOffsetPx * 0.6f)
-                            }
-                    ) {
-                        AudioQualityBadge(
-                            label = audioMetaLabel,
-                            contentColor = contentColor,
-                        )
-                    }
+                Box(
+                    modifier = Modifier
+                        .padding(horizontal = 4.dp)
+                        .padding(top = 8.dp)
+                        .graphicsLayer {
+                            val aodFade = (1f - aodTransitionProgressProvider() * 2.2f).coerceIn(0f, 1f)
+                            val a = morphTracker.evaluate(expansionFractionProvider()).nonArtAlpha * aodFade
+                            alpha = a
+                            translationY = (1f - a) * (slideOffsetPx * 0.6f)
+                        }
+                ) {
+                    AudioQualityBadge(
+                        label = audioMetaLabel,
+                        contentColor = contentColor,
+                    )
                 }
 
                 // Glowing Word-by-Word Karaoke Lyrics Stage (UNCLIPPED so glow radiates freely)
