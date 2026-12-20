@@ -4,6 +4,14 @@ import android.content.Context
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Build
+import androidx.annotation.DrawableRes
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -25,9 +33,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -41,15 +50,21 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.saurav.pixelmusic.R
@@ -57,6 +72,7 @@ import com.saurav.pixelmusic.data.service.player.LosslessUpgradeStatus
 import com.saurav.pixelmusic.presentation.components.SmoothModalBottomSheet
 import com.saurav.pixelmusic.ui.theme.GoogleSansRounded
 import java.util.Locale
+import kotlin.math.abs
 
 data class AudioQualityDetails(
     val label: String,
@@ -79,31 +95,41 @@ val LocalAudioQualityDetails = staticCompositionLocalOf<AudioQualityDetails?> { 
 
 private enum class AudioQualityTier { HI_RES, LOSSLESS, HIGH, STANDARD }
 
-private fun detectAudioQualityTier(label: String, bitrateKbps: Int? = null): AudioQualityTier {
-    val upper = label.uppercase(Locale.US)
-    val isLosslessCodec = upper.contains("FLAC") ||
-        upper.contains("ALAC") ||
-        upper.contains("WAV") ||
-        upper.contains("AIFF") ||
-        upper.contains("APE") ||
-        upper.contains("DSD") ||
-        upper.contains("PCM") ||
-        upper.contains("LOSSLESS")
-    val isHiResSpec = upper.contains("24-BIT") ||
-        upper.contains("32-BIT") ||
-        upper.contains("88.2 KHZ") ||
-        upper.contains("96 KHZ") ||
-        upper.contains("96.0 KHZ") ||
-        upper.contains("176.4 KHZ") ||
-        upper.contains("192 KHZ") ||
-        upper.contains("192.0 KHZ")
+private fun detectAudioQualityTier(
+    label: String,
+    bitrateKbps: Int? = null,
+    codec: String? = null,
+    losslessSearchStatus: LosslessUpgradeStatus = LosslessUpgradeStatus.IDLE,
+    bitDepth: Int? = null,
+    sampleRateHz: Int? = null,
+): AudioQualityTier {
+    val combined = "${label.uppercase(Locale.US)} ${codec?.uppercase(Locale.US).orEmpty()}"
+    val isLosslessCodec = losslessSearchStatus == LosslessUpgradeStatus.UPGRADED ||
+        combined.contains("FLAC") ||
+        combined.contains("ALAC") ||
+        combined.contains("WAV") ||
+        combined.contains("AIFF") ||
+        combined.contains("APE") ||
+        combined.contains("DSD") ||
+        combined.contains("PCM") ||
+        combined.contains("LOSSLESS")
+    val isHiResSpec = (bitDepth != null && bitDepth >= 24) ||
+        (sampleRateHz != null && sampleRateHz >= 88_200) ||
+        combined.contains("24-BIT") ||
+        combined.contains("32-BIT") ||
+        combined.contains("88.2 KHZ") ||
+        combined.contains("96 KHZ") ||
+        combined.contains("96.0 KHZ") ||
+        combined.contains("176.4 KHZ") ||
+        combined.contains("192 KHZ") ||
+        combined.contains("192.0 KHZ")
     val extractedKbps = bitrateKbps
-        ?: Regex("""(\d{2,4})\s*KBPS""").find(upper)?.groupValues?.getOrNull(1)?.toIntOrNull()
+        ?: Regex("""(\d{2,4})\s*KBPS""").find(combined)?.groupValues?.getOrNull(1)?.toIntOrNull()
     return when {
         isLosslessCodec && isHiResSpec -> AudioQualityTier.HI_RES
         isLosslessCodec -> AudioQualityTier.LOSSLESS
         extractedKbps != null && extractedKbps >= 250 -> AudioQualityTier.HIGH
-        upper.contains("320 KBPS") || upper.contains("256 KBPS") -> AudioQualityTier.HIGH
+        combined.contains("320 KBPS") || combined.contains("256 KBPS") -> AudioQualityTier.HIGH
         else -> AudioQualityTier.STANDARD
     }
 }
@@ -117,8 +143,22 @@ fun AudioQualityBadge(
     containerColor: Color? = null,
 ) {
     val details = LocalAudioQualityDetails.current
-    val tier = remember(label, details?.bitrateKbps) {
-        detectAudioQualityTier(label, details?.bitrateKbps)
+    val tier = remember(
+        label,
+        details?.bitrateKbps,
+        details?.codec,
+        details?.losslessSearchStatus,
+        details?.bitDepth,
+        details?.sampleRateHz,
+    ) {
+        detectAudioQualityTier(
+            label = label,
+            bitrateKbps = details?.bitrateKbps,
+            codec = details?.codec,
+            losslessSearchStatus = details?.losslessSearchStatus ?: LosslessUpgradeStatus.IDLE,
+            bitDepth = details?.bitDepth,
+            sampleRateHz = details?.sampleRateHz,
+        )
     }
     val isLossless = tier == AudioQualityTier.HI_RES || tier == AudioQualityTier.LOSSLESS
     val isSearchingLossless = !isLossless && (
@@ -147,14 +187,17 @@ fun AudioQualityBadge(
             .combinedClickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
-                onClick = {},
+                onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    showDetailsSheet = true
+                },
                 onLongClick = {
                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                     showDetailsSheet = true
                 },
             )
             .semantics {
-                contentDescription = if (isLossless) "Lossless audio. Long press for details" else "$label. Long press for details"
+                contentDescription = if (isLossless) "Lossless audio. Tap for audio pipeline details" else "$label. Tap for audio pipeline details"
             },
         shape = pillShape,
         color = resolvedBg,
@@ -175,7 +218,7 @@ fun AudioQualityBadge(
                     modifier = Modifier.size(width = 16.dp, height = 12.dp),
                 )
                 Text(
-                    text = "Lossless",
+                    text = if (tier == AudioQualityTier.HI_RES) "Hi-Res Lossless" else "Lossless",
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontFamily = GoogleSansRounded,
                         fontWeight = FontWeight.SemiBold,
@@ -229,6 +272,8 @@ private data class OutputHardwareInfo(
     val sampleRateHz: Int?,
     val framesPerBuffer: Int?,
     val deviceName: String,
+    val routeName: String,
+    val transportName: String,
 )
 
 private fun readOutputHardwareInfo(context: Context, routeOverride: String?): OutputHardwareInfo {
@@ -236,26 +281,72 @@ private fun readOutputHardwareInfo(context: Context, routeOverride: String?): Ou
     val outputRate = am?.getProperty(AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE)?.toIntOrNull()?.takeIf { it > 0 }
     val outputFrames = am?.getProperty(AudioManager.PROPERTY_OUTPUT_FRAMES_PER_BUFFER)?.toIntOrNull()?.takeIf { it > 0 }
 
-    val deviceLabel = routeOverride?.takeIf { it.isNotBlank() } ?: run {
-        val devices = am?.getDevices(AudioManager.GET_DEVICES_OUTPUTS).orEmpty()
-        val active = devices.firstOrNull {
-            it.type == AudioDeviceInfo.TYPE_USB_HEADSET ||
-                it.type == AudioDeviceInfo.TYPE_USB_DEVICE ||
-                it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
-                it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
-                it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
-                (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && it.type == AudioDeviceInfo.TYPE_BLE_HEADSET)
-        }
-        when (active?.type) {
-            AudioDeviceInfo.TYPE_USB_HEADSET, AudioDeviceInfo.TYPE_USB_DEVICE ->
-                active.productName?.toString()?.takeIf { it.isNotBlank() }?.let { "USB DAC · $it" } ?: "USB Audio"
-            AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_WIRED_HEADSET -> "Wired Headphones"
-            AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ->
-                active.productName?.toString()?.takeIf { it.isNotBlank() }?.let { "Bluetooth · $it" } ?: "Bluetooth Audio"
-            else -> "Speaker · ${Build.MODEL}"
+    val devices = am?.getDevices(AudioManager.GET_DEVICES_OUTPUTS).orEmpty()
+    val active = devices.firstOrNull {
+        it.type == AudioDeviceInfo.TYPE_USB_HEADSET ||
+            it.type == AudioDeviceInfo.TYPE_USB_DEVICE ||
+            it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
+            it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
+            it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+            (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && it.type == AudioDeviceInfo.TYPE_BLE_HEADSET)
+    }
+
+    val (deviceName, routeName, transportBase) = when (active?.type) {
+        AudioDeviceInfo.TYPE_USB_HEADSET, AudioDeviceInfo.TYPE_USB_DEVICE -> Triple(
+            active.productName?.toString()?.takeIf { it.isNotBlank() } ?: "USB Audio Device",
+            "USB DAC / Headset",
+            "USB Audio Bus",
+        )
+        AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_WIRED_HEADSET -> Triple(
+            "Wired Audio",
+            "3.5mm / Wired Headphones",
+            "Analog Audio Bus",
+        )
+        AudioDeviceInfo.TYPE_BLUETOOTH_A2DP -> Triple(
+            active.productName?.toString()?.takeIf { it.isNotBlank() } ?: "Bluetooth Device",
+            "Bluetooth A2DP",
+            "Bluetooth Audio Stack",
+        )
+        else -> {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && active?.type == AudioDeviceInfo.TYPE_BLE_HEADSET) {
+                Triple(
+                    active.productName?.toString()?.takeIf { it.isNotBlank() } ?: "LE Audio Device",
+                    "Bluetooth LE Audio",
+                    "BLE Audio Stack",
+                )
+            } else {
+                Triple(
+                    routeOverride?.takeIf { it.isNotBlank() } ?: "This Phone (${Build.MODEL})",
+                    "Built-in speaker",
+                    "Internal Audio Bus",
+                )
+            }
         }
     }
-    return OutputHardwareInfo(outputRate, outputFrames, deviceLabel)
+
+    val finalDeviceName = if (!routeOverride.isNullOrBlank() && active?.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP) {
+        routeOverride.removePrefix("Bluetooth · ").ifBlank { deviceName }
+    } else {
+        deviceName
+    }
+
+    val transportSuffix = listOfNotNull(
+        outputRate?.let { formatKhz(it) },
+        outputFrames?.let { "$it frames" },
+    ).joinToString(" · ")
+    val transportName = if (transportSuffix.isNotBlank()) {
+        "$transportBase · $transportSuffix"
+    } else {
+        transportBase
+    }
+
+    return OutputHardwareInfo(
+        sampleRateHz = outputRate,
+        framesPerBuffer = outputFrames,
+        deviceName = finalDeviceName,
+        routeName = routeName,
+        transportName = transportName,
+    )
 }
 
 private fun formatKhz(hz: Int): String {
@@ -266,6 +357,17 @@ private fun formatKhz(hz: Int): String {
         String.format(Locale.US, "%.1f kHz", khz)
     }
 }
+
+private data class PipelineField(
+    val label: String,
+    val value: String,
+)
+
+private data class PipelineStage(
+    val title: String,
+    @DrawableRes val iconRes: Int,
+    val fields: List<PipelineField>,
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -285,19 +387,9 @@ private fun AudioQualityDetailsSheet(
         (details?.bitDepth != null && details.bitDepth >= 24) ||
         (details?.sampleRateHz != null && details.sampleRateHz >= 88_200)
 
-    val title = when {
-        isHiRes && isLossless -> "Hi-Res Lossless"
-        isLossless -> "Lossless Audio"
-        else -> "Signal Path & Quality"
-    }
-
-    val qualityTierLabel = when {
-        isHiRes && isLossless -> "Hi-Res Lossless"
-        isLossless && details?.bitDepth == 16 && details.sampleRateHz == 44_100 -> "CD Quality Lossless"
-        isLossless -> "Lossless"
-        tier == AudioQualityTier.HIGH -> "High"
-        else -> "Standard"
-    }
+    val codecValue = details?.codec?.takeIf { it.isNotBlank() }
+        ?: label.substringBefore("·").trim().takeIf { it.isNotBlank() }
+        ?: if (isLossless) "FLAC" else "AUDIO"
 
     val searchStatusText = if (!isLossless) {
         when (details?.losslessSearchStatus) {
@@ -313,65 +405,104 @@ private fun AudioQualityDetailsSheet(
         null
     }
 
-    val codecValue = details?.codec?.takeIf { it.isNotBlank() }
-        ?: label.substringBefore("·").trim().takeIf { it.isNotBlank() }
-
-    val resolutionValue = remember(details?.bitDepth, details?.sampleRateHz) {
-        val parts = buildList {
-            details?.bitDepth?.takeIf { it > 0 }?.let { add("$it-bit") }
-            details?.sampleRateHz?.takeIf { it > 0 }?.let { add(formatKhz(it)) }
-        }
-        parts.joinToString(" · ").takeIf { it.isNotBlank() }
-    }
-
-    val bitrateValue = details?.bitrateKbps?.takeIf { it > 0 }?.let { "$it kbps" }
+    val srcRate = details?.sampleRateHz?.takeIf { it > 0 }
+    val dstRate = outputHw.sampleRateHz?.takeIf { it > 0 }
+    val isDirectRateMatch = srcRate != null && dstRate != null && srcRate == dstRate
     val channelsValue = when (details?.channelCount) {
         1 -> "Mono"
         2 -> "Stereo"
-        null, 0 -> null
+        null, 0 -> "Stereo"
         else -> "${details.channelCount} ch"
     }
 
-    val sourceLines = remember(details?.providerName, codecValue, resolutionValue, bitrateValue, channelsValue) {
+    val trackInfoFields = remember(details, codecValue, srcRate, channelsValue, isLossless) {
         buildList {
-            val top = listOfNotNull(codecValue, resolutionValue, bitrateValue).joinToString(" · ")
-            if (top.isNotBlank()) add(top)
-            val sub = listOfNotNull(details?.providerName, channelsValue).joinToString(" · ")
-            if (sub.isNotBlank()) add(sub)
+            add(PipelineField("Source", details?.providerName?.takeIf { it.isNotBlank() } ?: "Local Storage"))
+            val formatBadge = when {
+                isHiRes && isLossless -> "$codecValue (Hi-Res Lossless)"
+                isLossless && details?.bitDepth == 16 && srcRate == 44_100 -> "$codecValue (CD Lossless)"
+                isLossless -> "$codecValue (Lossless)"
+                else -> codecValue
+            }
+            add(PipelineField("Format", formatBadge))
+            srcRate?.let { add(PipelineField("Sample Rate", formatKhz(it))) }
+            details?.bitDepth?.takeIf { it > 0 }?.let { add(PipelineField("Bit Depth", "$it-bit")) }
+            details?.bitrateKbps?.takeIf { it > 0 && (!isLossless || it >= 400) }?.let {
+                add(PipelineField("Bitrate", "$it kbps"))
+            }
+            add(PipelineField("Channels", channelsValue))
         }
     }
 
-    val decoderLines = remember(details?.decoderName, details?.decoderIsHardware, details?.audioSessionId) {
-        buildList {
-            val dec = details?.decoderName?.takeIf { it.isNotBlank() }
-            if (dec != null) {
-                val mode = if (details.decoderIsHardware == true) "Hardware" else "Software"
-                add("$dec ($mode)")
-            } else {
-                add("ExoPlayer Media3 Audio Pipeline")
-            }
-            if ((details?.audioSessionId ?: 0) > 0) {
-                add("Session #${details?.audioSessionId} · Float32 DSP")
-            }
-        }
+    val decoderFields = remember(details?.decoderName, details?.decoderIsHardware, details?.bitDepth, srcRate) {
+        val decName = details?.decoderName?.takeIf { it.isNotBlank() }?.let { name ->
+            val mode = if (details.decoderIsHardware == true) "Hardware" else "Software"
+            "$name ($mode)"
+        } ?: "ExoPlayer MediaCodec"
+        val pcmBits = details?.bitDepth?.takeIf { it > 0 }?.let { "$it-bit" } ?: "Float32"
+        val pcmRate = srcRate?.let { formatKhz(it) } ?: dstRate?.let { formatKhz(it) } ?: "48 kHz"
+        listOf(
+            PipelineField("Decoder Name", decName),
+            PipelineField("Format", "PCM $pcmBits / $pcmRate"),
+        )
     }
 
-    val outputLines = remember(outputHw, details?.sampleRateHz) {
-        buildList {
-            val rateStr = outputHw.sampleRateHz?.let { formatKhz(it) }
-            val framesStr = outputHw.framesPerBuffer?.let { "$it frames" }
-            val engineLine = listOfNotNull("Android AudioTrack", rateStr, framesStr).joinToString(" · ")
-            add(engineLine)
-            val srcRate = details?.sampleRateHz
-            val dstRate = outputHw.sampleRateHz
-            val matchNote = when {
-                srcRate != null && dstRate != null && srcRate == dstRate -> "Bit-matched sample rate"
-                srcRate != null && dstRate != null -> "Resampled ${formatKhz(srcRate)} → ${formatKhz(dstRate)}"
-                else -> null
-            }
-            add(listOfNotNull(outputHw.deviceName, matchNote).joinToString(" · "))
+    val resamplerFields = remember(srcRate, dstRate, isDirectRateMatch) {
+        val status = when {
+            isDirectRateMatch && dstRate != null -> "Passthrough (Direct ${formatKhz(dstRate)})"
+            srcRate != null && dstRate != null -> "Resampled (${formatKhz(srcRate)} → ${formatKhz(dstRate)})"
+            dstRate != null -> "Android Mixer (${formatKhz(dstRate)})"
+            else -> "System Audio Mixer"
         }
+        listOf(PipelineField("Status", status))
     }
+
+    val dspFields = remember(details?.audioSessionId, isLossless, isDirectRateMatch) {
+        val chain = if ((details?.audioSessionId ?: 0) > 0) {
+            "Float32 DSP · Session #${details?.audioSessionId}"
+        } else {
+            "Bypassed (Flat)"
+        }
+        val bitExact = when {
+            isLossless && isDirectRateMatch -> "Yes — Direct sample rate match"
+            isLossless -> "No — downstream mixer resampling"
+            else -> "No — lossy source stream"
+        }
+        listOf(
+            PipelineField("DSP Chain", chain),
+            PipelineField("Bit-Exact", bitExact),
+        )
+    }
+
+    val outputFields = remember(outputHw) {
+        listOf(
+            PipelineField("Device Name", outputHw.deviceName),
+            PipelineField("Route", outputHw.routeName),
+            PipelineField("Transport", outputHw.transportName),
+        )
+    }
+
+    val stages = remember(trackInfoFields, decoderFields, resamplerFields, dspFields, outputFields) {
+        listOf(
+            PipelineStage("TRACK INFO", R.drawable.ic_pipeline_track, trackInfoFields),
+            PipelineStage("DECODER", R.drawable.ic_pipeline_decoder, decoderFields),
+            PipelineStage("RESAMPLER", R.drawable.ic_pipeline_resampler, resamplerFields),
+            PipelineStage("DSP", R.drawable.ic_pipeline_dsp, dspFields),
+            PipelineStage("OUTPUT DEVICE", R.drawable.ic_pipeline_output, outputFields),
+        )
+    }
+
+    // Continuous top-to-bottom signal pulse flowing smoothly through all 5 icons & connectors.
+    val infiniteTransition = rememberInfiniteTransition(label = "audio_pipeline_signal")
+    val pulsePhase by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = stages.size.toFloat(),
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 4800, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "audio_pipeline_phase",
+    )
 
     SmoothModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -385,44 +516,34 @@ private fun AudioQualityDetailsSheet(
                 .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
                 .padding(horizontal = 20.dp)
-                .padding(bottom = 24.dp),
+                .padding(bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Row(
+            // Centered Header matching Audio Pipeline layout
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Icon(
-                        painter = painterResource(
-                            if (isLossless) R.drawable.ic_lossless_wave else R.drawable.rounded_graphic_eq_24
-                        ),
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = if (isLossless) {
-                            Modifier.size(width = 24.dp, height = 18.dp)
-                        } else {
-                            Modifier.size(20.dp)
-                        },
-                    )
                     Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleMedium.copy(
+                        text = "Audio Pipeline",
+                        style = MaterialTheme.typography.titleLarge.copy(
                             fontFamily = GoogleSansRounded,
                             fontWeight = FontWeight.SemiBold,
                         ),
                         color = MaterialTheme.colorScheme.onSurface,
                     )
-                }
-
-                if (!codecValue.isNullOrBlank()) {
                     Surface(
                         shape = RoundedCornerShape(999.dp),
-                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        color = if (isLossless) {
+                            MaterialTheme.colorScheme.primaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.secondaryContainer
+                        },
                     ) {
                         Text(
                             text = codecValue,
@@ -430,202 +551,238 @@ private fun AudioQualityDetailsSheet(
                                 fontFamily = GoogleSansRounded,
                                 fontWeight = FontWeight.SemiBold,
                             ),
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            color = if (isLossless) {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSecondaryContainer
+                            },
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
                         )
                     }
                 }
+                Text(
+                    text = "Live signal path, decoder to output",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
 
-            // Compact Stream Summary Card
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    details?.providerName?.takeIf { it.isNotBlank() }?.let { provider ->
-                        InfoKeyValueRow(label = "Provider", value = provider)
-                        SheetHairlineDivider()
-                    }
+            // Live lossless upgrade status banner when searching/buffering
+            if (searchStatusText != null) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Text(
-                            text = "Quality",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(14.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.primary,
                         )
-                        if (searchStatusText != null) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(13.dp),
-                                    strokeWidth = 1.8.dp,
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
-                                Text(
-                                    text = searchStatusText,
-                                    style = MaterialTheme.typography.bodyMedium.copy(
-                                        fontFamily = GoogleSansRounded,
-                                        fontWeight = FontWeight.SemiBold,
-                                    ),
-                                    color = MaterialTheme.colorScheme.primary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        } else {
-                            Text(
-                                text = qualityTierLabel,
-                                style = MaterialTheme.typography.bodyMedium.copy(
-                                    fontFamily = GoogleSansRounded,
-                                    fontWeight = FontWeight.SemiBold,
-                                ),
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                        }
+                        Text(
+                            text = searchStatusText,
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontFamily = GoogleSansRounded,
+                                fontWeight = FontWeight.SemiBold,
+                            ),
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
             }
 
-            // Signal Path Card
+            // 5-Stage Animated Pipeline Card
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
+                shape = RoundedCornerShape(24.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                        .padding(horizontal = 16.dp, vertical = 18.dp),
                 ) {
-                    Text(
-                        text = "Signal Path",
-                        style = MaterialTheme.typography.labelLarge.copy(
-                            fontFamily = GoogleSansRounded,
-                            fontWeight = FontWeight.SemiBold,
-                        ),
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(bottom = 10.dp),
-                    )
-                    SignalPathNode(
-                        title = "Source",
-                        lines = sourceLines,
-                        isLast = false,
-                    )
-                    SignalPathNode(
-                        title = "Decoder & DSP",
-                        lines = decoderLines,
-                        isLast = false,
-                    )
-                    SignalPathNode(
-                        title = "Output",
-                        lines = outputLines,
-                        isLast = true,
-                    )
+                    stages.forEachIndexed { index, stage ->
+                        val stageCount = stages.size.toFloat()
+                        val rawDist = abs(pulsePhase - index.toFloat())
+                        val wrappedDist = minOf(rawDist, stageCount - rawDist)
+                        val linearAct = (1f - (wrappedDist / 0.9f)).coerceIn(0f, 1f)
+                        val activation = linearAct * linearAct * (3f - 2f * linearAct)
+
+                        // Progress of the travelling signal along the connector line from stage `index` to `index + 1`
+                        val connectorProgress = (pulsePhase - index.toFloat()).coerceIn(-0.5f, 1.5f)
+
+                        AudioPipelineStageRow(
+                            stage = stage,
+                            activation = activation,
+                            connectorProgress = connectorProgress,
+                            isLast = index == stages.lastIndex,
+                        )
+                    }
                 }
             }
 
-            Spacer(modifier = Modifier.height(2.dp))
+            Button(
+                onClick = onDismiss,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp),
+                shape = RoundedCornerShape(16.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.onSurface,
+                    contentColor = MaterialTheme.colorScheme.surface,
+                ),
+            ) {
+                Text(
+                    text = "Done",
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontFamily = GoogleSansRounded,
+                        fontWeight = FontWeight.SemiBold,
+                    ),
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun InfoKeyValueRow(label: String, value: String) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Text(
-            text = value,
-            style = MaterialTheme.typography.bodyMedium.copy(
-                fontFamily = GoogleSansRounded,
-                fontWeight = FontWeight.SemiBold,
-            ),
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-@Composable
-private fun SheetHairlineDivider() {
-    HorizontalDivider(
-        modifier = Modifier.padding(horizontal = 16.dp),
-        thickness = 0.5.dp,
-        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
-    )
-}
-
-@Composable
-private fun SignalPathNode(
-    title: String,
-    lines: List<String>,
+private fun AudioPipelineStageRow(
+    stage: PipelineStage,
+    activation: Float,
+    connectorProgress: Float,
     isLast: Boolean,
 ) {
+    val colorScheme = MaterialTheme.colorScheme
+    val idleContainer = colorScheme.surfaceContainerHighest
+    val activeContainer = colorScheme.primaryContainer
+    val containerColor = lerp(idleContainer, activeContainer, activation)
+
+    val idleIconTint = colorScheme.onSurfaceVariant
+    val activeIconTint = colorScheme.primary
+    val iconTint = lerp(idleIconTint, activeIconTint, activation)
+
+    val titleColor = lerp(colorScheme.onSurfaceVariant, colorScheme.primary, activation * 0.85f)
+    val railBaseColor = colorScheme.outlineVariant.copy(alpha = 0.45f)
+    val railActiveColor = colorScheme.primary
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .height(IntrinsicSize.Min),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
+        // Left animated icon badge + glowing travelling connector line
         Column(
             modifier = Modifier.fillMaxHeight(),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Box(
+            Surface(
                 modifier = Modifier
-                    .padding(top = 5.dp)
-                    .size(8.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primary)
-            )
+                    .size(38.dp)
+                    .graphicsLayer {
+                        val s = 1f + 0.08f * activation
+                        scaleX = s
+                        scaleY = s
+                    },
+                shape = CircleShape,
+                color = containerColor,
+                border = if (activation > 0.08f) {
+                    BorderStroke(
+                        width = (1f + 0.75f * activation).dp,
+                        color = colorScheme.primary.copy(alpha = 0.55f * activation),
+                    )
+                } else {
+                    null
+                },
+                tonalElevation = 0.dp,
+                shadowElevation = 0.dp,
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        painter = painterResource(stage.iconRes),
+                        contentDescription = null,
+                        tint = iconTint,
+                        modifier = Modifier.size(19.dp),
+                    )
+                }
+            }
+
             if (!isLast) {
+                val p = connectorProgress
+                val lineBrush = if (p in -0.25f..1.25f) {
+                    val c = p.coerceIn(0f, 1f)
+                    val startStop = (c - 0.28f).coerceIn(0f, 1f)
+                    val endStop = (c + 0.28f).coerceIn(0f, 1f)
+                    Brush.verticalGradient(
+                        0f to railBaseColor,
+                        startStop to railBaseColor,
+                        c to railActiveColor.copy(alpha = 0.9f),
+                        endStop to railBaseColor,
+                        1f to railBaseColor,
+                    )
+                } else {
+                    Brush.verticalGradient(listOf(railBaseColor, railBaseColor))
+                }
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .width(1.5.dp)
-                        .padding(vertical = 3.dp)
-                        .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                        .padding(vertical = 4.dp)
+                        .width(2.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(lineBrush)
                 )
             }
         }
+
+        // Right stage heading + key/value metadata rows
         Column(
             modifier = Modifier
                 .weight(1f)
-                .padding(bottom = if (isLast) 0.dp else 14.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+                .padding(bottom = if (isLast) 0.dp else 16.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
             Text(
-                text = title,
-                style = MaterialTheme.typography.labelMedium.copy(
+                text = stage.title,
+                style = MaterialTheme.typography.labelSmall.copy(
                     fontFamily = GoogleSansRounded,
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.8.sp,
                 ),
-                color = MaterialTheme.colorScheme.onSurface,
+                color = titleColor,
+                modifier = Modifier.padding(bottom = 2.dp),
             )
-            lines.forEach { line ->
+            stage.fields.forEach { field ->
                 Text(
-                    text = line,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    text = buildAnnotatedString {
+                        withStyle(
+                            SpanStyle(
+                                color = colorScheme.onSurfaceVariant,
+                                fontWeight = FontWeight.Normal,
+                            )
+                        ) {
+                            append("${field.label}: ")
+                        }
+                        withStyle(
+                            SpanStyle(
+                                color = colorScheme.onSurface,
+                                fontWeight = FontWeight.Medium,
+                            )
+                        ) {
+                            append(field.value)
+                        }
+                    },
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        lineHeight = 18.sp,
+                    ),
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )

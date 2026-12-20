@@ -395,8 +395,15 @@ fun FullPlayerContent(
             null
         }
         val channels = if (isMetaForCurrent) playbackAudioMetadata.channelCount else null
-        val addonFormat = if (isMetaForCurrent) playbackAudioMetadata.addonFormat else null
-        val addonSource = if (isMetaForCurrent) playbackAudioMetadata.addonSourceName else null
+        val upgradeForCurrentMeta = losslessUpgradeState.mediaId == null ||
+            losslessUpgradeState.mediaId == song.id ||
+            (song.youtubeId != null && losslessUpgradeState.mediaId == song.youtubeId)
+        val isUpgradedLossless = upgradeForCurrentMeta &&
+            losslessUpgradeState.status == com.saurav.pixelmusic.data.service.player.LosslessUpgradeStatus.UPGRADED
+        val addonFormat = (if (isMetaForCurrent) playbackAudioMetadata.addonFormat else null)
+            ?: if (isUpgradedLossless) losslessUpgradeState.formatLabel?.takeIf { it.isNotBlank() } else null
+        val addonSource = (if (isMetaForCurrent) playbackAudioMetadata.addonSourceName else null)
+            ?: if (isUpgradedLossless) losslessUpgradeState.sourceName?.takeIf { it.isNotBlank() } else null
 
         val codec = addonFormat?.takeIf { it.isNotBlank() }?.uppercase(java.util.Locale.US)
             ?: when {
