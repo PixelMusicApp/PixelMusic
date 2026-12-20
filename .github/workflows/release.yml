@@ -84,6 +84,8 @@ jobs:
         env:
           TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
           TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
+          MUZO_API_KEY: ${{ secrets.MUZO_API_KEY }}
+          MUZO_BEARER_TOKEN: ${{ secrets.MUZO_BEARER_TOKEN }}
         run: |
           if [ "${{ matrix.edition }}" = "ytm" ]; then
             VERSION_NAME="${{ needs.prepare.outputs.ytm_version }}"

@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import androidx.core.net.toUri
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import com.saurav.pixelmusic.BuildConfig
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -67,6 +68,24 @@ class AddonSourcesStore @Inject constructor(
             version = "Built-in",
             resources = listOf("FLAC", "CD lossless"),
             rootUrl = "https://tracks.monochrome.st",
+            enabled = enabled,
+            isBuiltIn = true
+        )
+
+        fun hasBundledMuzoCredentials(): Boolean =
+            BuildConfig.MUZO_API_KEY.isNotBlank()
+
+        private fun createBuiltInMuzoSource(
+            enabled: Boolean = true,
+            defaultSettings: Map<String, String> = emptyMap()
+        ) = AddonSource(
+            storageKey = MUZO_DATA_API_STORAGE_KEY,
+            id = MUZO_DATA_API_SOURCE_ID,
+            name = "Muzo Data",
+            version = "Built-in",
+            resources = listOf("FLAC", "Direct API"),
+            rootUrl = MUZO_DATA_API_ROOT_URL,
+            defaultSettings = defaultSettings,
             enabled = enabled,
             isBuiltIn = true
         )
@@ -275,7 +294,8 @@ class AddonSourcesStore @Inject constructor(
     @Synchronized
     fun removeSource(storageKey: String) {
         if (storageKey == BUILTIN_MONOCHROME_STORAGE_KEY ||
-            storageKey == BUILTIN_TELEGRAM_STORAGE_KEY
+            storageKey == BUILTIN_TELEGRAM_STORAGE_KEY ||
+            (storageKey == MUZO_DATA_API_STORAGE_KEY && hasBundledMuzoCredentials())
         ) return
         val updated = _sourcesFlow.value.filterNot { it.storageKey == storageKey }
         persistSources(updated)
@@ -286,10 +306,13 @@ class AddonSourcesStore @Inject constructor(
     fun clear() {
         val existingKeys = _sourcesFlow.value.map { it.storageKey }
         prefs.edit().remove(KEY_SOURCES_JSON).apply()
-        _sourcesFlow.value = listOf(
-            createBuiltInTelegramSource(),
-            createBuiltInMonochromeSource()
-        )
+        _sourcesFlow.value = buildList {
+            if (hasBundledMuzoCredentials()) {
+                add(createBuiltInMuzoSource(enabled = true))
+            }
+            add(createBuiltInTelegramSource())
+            add(createBuiltInMonochromeSource())
+        }
         existingKeys.forEach { matchStore.removeMatchesForSource(it) }
         matchStore.clearAll()
     }
@@ -364,6 +387,10 @@ class AddonSourcesStore @Inject constructor(
                 }
             }
         }.getOrDefault(emptyList())
+        val hasSavedMuzo = saved.any {
+            it.storageKey == MUZO_DATA_API_STORAGE_KEY ||
+                it.id.equals(MUZO_DATA_API_SOURCE_ID, ignoreCase = true)
+        }
         val hasSavedTelegram = saved.any {
             it.storageKey == BUILTIN_TELEGRAM_STORAGE_KEY ||
                 it.id.equals(TELEGRAM_SOURCE_ID, ignoreCase = true)
@@ -373,6 +400,9 @@ class AddonSourcesStore @Inject constructor(
                 it.id.equals("monochrome-tracks", ignoreCase = true)
         }
         val deduped = LinkedHashMap<String, AddonSource>()
+        if (!hasSavedMuzo && hasBundledMuzoCredentials()) {
+            deduped[MUZO_DATA_API_STORAGE_KEY] = createBuiltInMuzoSource(enabled = true)
+        }
         if (!hasSavedTelegram) {
             deduped[BUILTIN_TELEGRAM_STORAGE_KEY] = createBuiltInTelegramSource(enabled = true)
         }
@@ -382,6 +412,13 @@ class AddonSourcesStore @Inject constructor(
         var removedDuplicates = false
         for (item in saved) {
             val normalized = when {
+                (item.storageKey == MUZO_DATA_API_STORAGE_KEY ||
+                    item.id.equals(MUZO_DATA_API_SOURCE_ID, ignoreCase = true)) &&
+                    hasBundledMuzoCredentials() ->
+                    createBuiltInMuzoSource(
+                        enabled = item.enabled,
+                        defaultSettings = item.defaultSettings
+                    )
                 item.storageKey == BUILTIN_TELEGRAM_STORAGE_KEY ||
                     item.id.equals(TELEGRAM_SOURCE_ID, ignoreCase = true) ->
                     createBuiltInTelegramSource(enabled = item.enabled)

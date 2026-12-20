@@ -146,6 +146,15 @@ android {
                 ?: ""
             buildConfigField("int", "TELEGRAM_API_ID", telegramApiId.toString())
             buildConfigField("String", "TELEGRAM_API_HASH", "\"$telegramApiHash\"")
+
+            val muzoApiKey = localProperties.getProperty("MUZO_API_KEY")?.takeIf { it.isNotBlank() }
+                ?: System.getenv("MUZO_API_KEY")?.takeIf { it.isNotBlank() }
+                ?: ""
+            val muzoBearerToken = localProperties.getProperty("MUZO_BEARER_TOKEN")?.takeIf { it.isNotBlank() }
+                ?: System.getenv("MUZO_BEARER_TOKEN")?.takeIf { it.isNotBlank() }
+                ?: ""
+            buildConfigField("String", "MUZO_API_KEY", "\"$muzoApiKey\"")
+            buildConfigField("String", "MUZO_BEARER_TOKEN", "\"$muzoBearerToken\"")
         }
 
         create("offline") {
@@ -162,6 +171,8 @@ android {
             buildConfigField("String", "LASTFM_SECRET", "\"\"")
             buildConfigField("int", "TELEGRAM_API_ID", "0")
             buildConfigField("String", "TELEGRAM_API_HASH", "\"\"")
+            buildConfigField("String", "MUZO_API_KEY", "\"\"")
+            buildConfigField("String", "MUZO_BEARER_TOKEN", "\"\"")
         }
     }
 
