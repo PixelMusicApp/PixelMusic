@@ -546,12 +546,10 @@ internal fun StyleProgressSection(
                 )
             )
 
-            if (!params.audioMetaLabel.isNullOrBlank()) {
-                com.saurav.pixelmusic.presentation.components.player.AudioQualityBadge(
-                    label = params.audioMetaLabel,
-                    contentColor = metaPillTextColor,
-                )
-            }
+            com.saurav.pixelmusic.presentation.components.player.AudioQualityBadge(
+                label = params.audioMetaLabel,
+                contentColor = metaPillTextColor,
+            )
 
             Text(
                 text = if (isVisible) formatDuration(displayDurationValue) else "--:--",
