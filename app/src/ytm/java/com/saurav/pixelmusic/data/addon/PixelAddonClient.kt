@@ -5,6 +5,7 @@ import android.net.Uri
 import android.util.Base64
 import android.util.LruCache
 import androidx.media3.common.MimeTypes
+import com.saurav.pixelmusic.BuildConfig
 import com.saurav.pixelmusic.edition.AddonStreamQualityInfo
 import com.saurav.pixelmusic.edition.MuzoQuotaStatus
 import com.saurav.pixelmusic.utils.extractArtistsFromTitle
@@ -68,6 +69,7 @@ class PixelAddonClient @Inject constructor(
         private const val TAG = "PixelAddonClient"
         private const val PIXELMUSIC_USER_AGENT = "PixelMusic/4.5 (Android)"
         private const val LASTWAVE_USER_AGENT = "LastWave-Player"
+        private const val MUZO_CLIENT_USER_AGENT = "Carmen/1.0"
 
         private fun userAgentFor(rootUrl: String, sourceId: String? = null): String {
             val host = rootUrl.toHttpUrlOrNull()?.host?.lowercase(Locale.US).orEmpty()
@@ -286,17 +288,17 @@ class PixelAddonClient @Inject constructor(
         val enabledSources = sourcesStore.getEnabledAddonSources()
         val apiSource = enabledSources.firstOrNull { it.id == MUZO_DATA_API_SOURCE_ID }
         if (apiSource != null) {
-            val apiKey = apiSource.defaultSettings["apiKey"]?.trim().orEmpty()
-            if (apiKey.isNotBlank()) {
+            val creds = resolveMuzoCredentials(apiSource)
+            if (creds != null) {
+                val (apiKey, bearerToken) = creds
                 val remoteStatus = runCatching {
                     val usageUrl = buildEndpointUrl(MUZO_DATA_API_ROOT, listOf("api", "v1", "user", "usage"))
-                    val request = Request.Builder()
-                        .url(usageUrl)
-                        .header("Accept", "application/json")
-                        .header("X-API-Key", apiKey)
-                        .header("User-Agent", PIXELMUSIC_USER_AGENT)
-                        .get()
-                        .build()
+                    val request = buildMuzoRequest(
+                        url = usageUrl,
+                        apiKey = apiKey,
+                        bearerToken = bearerToken,
+                        accept = "application/json"
+                    )
                     testHttpClient.newCall(request).execute().use { response ->
                         if (response.code == 429) {
                             recordMuzoRequest(apiSource, rateLimited = true)
@@ -1249,8 +1251,7 @@ class PixelAddonClient @Inject constructor(
         val source = sourcesStore.getEnabledSources()
             .firstOrNull { it.id == MUZO_DATA_API_SOURCE_ID }
             ?: return@withContext null
-        val apiKey = source.defaultSettings["apiKey"]?.trim().orEmpty()
-        if (apiKey.isBlank()) return@withContext null
+        val (apiKey, bearerToken) = resolveMuzoCredentials(source) ?: return@withContext null
 
         val params = linkedMapOf("id" to videoId)
         if (title.isNotBlank()) params["name"] = title
@@ -1262,13 +1263,12 @@ class PixelAddonClient @Inject constructor(
             extraPathSegments = listOf("api", "v1", "lyrics"),
             queryParams = params,
         )
-        val request = Request.Builder()
-            .url(endpointUrl)
-            .header("Accept", "application/json")
-            .header("X-API-Key", apiKey)
-            .header("User-Agent", PIXELMUSIC_USER_AGENT)
-            .get()
-            .build()
+        val request = buildMuzoRequest(
+            url = endpointUrl,
+            apiKey = apiKey,
+            bearerToken = bearerToken,
+            accept = "application/json"
+        )
 
         runCatching {
             playbackHttpClient.newCall(request).execute().use { response ->
@@ -1332,20 +1332,190 @@ class PixelAddonClient @Inject constructor(
         }.getOrNull()
     }
 
-    private fun checkMuzoApiHealth(source: AddonSource): SourceHealthResult {
-        val apiKey = source.defaultSettings["apiKey"]?.trim().orEmpty()
-        if (apiKey.isBlank()) {
-            return SourceHealthResult(ok = false, latencyMs = 0L, message = "Missing API key")
+    private fun resolveMuzoCredentials(source: AddonSource? = null): Pair<String, String>? {
+        val customApiKey = source?.defaultSettings?.get("apiKey")?.trim().orEmpty()
+        val apiKey = customApiKey.ifBlank { BuildConfig.MUZO_API_KEY.trim() }
+        if (apiKey.isBlank()) return null
+        val customBearer = source?.defaultSettings?.get("bearerToken")?.trim().orEmpty()
+        val bearerToken = when {
+            customBearer.isNotBlank() -> customBearer
+            BuildConfig.MUZO_BEARER_TOKEN.isNotBlank() -> BuildConfig.MUZO_BEARER_TOKEN.trim()
+            else -> apiKey
         }
+        return apiKey to bearerToken
+    }
+
+    private fun buildMuzoHeaders(
+        apiKey: String,
+        bearerToken: String,
+        accept: String
+    ): Map<String, String> = linkedMapOf<String, String>().apply {
+        put("X-API-Key", apiKey)
+        if (bearerToken.isNotBlank()) {
+            put("Authorization", "Bearer $bearerToken")
+        }
+        put("User-Agent", MUZO_CLIENT_USER_AGENT)
+        put("Accept", accept)
+    }
+
+    private fun buildMuzoRequest(
+        url: String,
+        apiKey: String,
+        bearerToken: String,
+        accept: String
+    ): Request {
+        val builder = Request.Builder().url(url).get()
+        buildMuzoHeaders(apiKey, bearerToken, accept).forEach { (k, v) -> builder.header(k, v) }
+        return builder.build()
+    }
+
+    private fun isMuzoCdnUrl(url: String): Boolean {
+        val parsed = url.toHttpUrlOrNull() ?: return false
+        val host = parsed.host.lowercase(Locale.US)
+        val path = parsed.encodedPath.lowercase(Locale.US)
+        return host == "kouzu.in" ||
+            host.endsWith(".kouzu.in") ||
+            path.contains("/muzo/cdn/") ||
+            (host.endsWith(".workers.dev") && path.contains("/muzo/"))
+    }
+
+    private fun expandMuzoCandidateUrls(json: JSONObject): List<String> {
+        val rawUrls = LinkedHashSet<String>()
+        fun addIfHttp(value: String?) {
+            val trimmed = value?.trim().orEmpty()
+            if (trimmed.startsWith("http://", ignoreCase = true) ||
+                trimmed.startsWith("https://", ignoreCase = true)
+            ) {
+                rawUrls.add(trimmed)
+            }
+        }
+        fun addArray(arr: JSONArray?) {
+            if (arr == null) return
+            for (i in 0 until arr.length()) {
+                addIfHttp(arr.optString(i))
+            }
+        }
+
+        addIfHttp(json.optString("url"))
+        addArray(json.optJSONArray("urls"))
+        addIfHttp(json.optString("losslessUrl"))
+        addArray(json.optJSONArray("losslessUrls"))
+        addIfHttp(json.optString("streamUrl"))
+
+        if (rawUrls.isEmpty()) return emptyList()
+
+        val cdnInstances = LinkedHashSet<String>()
+        val instancesArr = json.optJSONArray("cdnInstances")
+        if (instancesArr != null) {
+            for (i in 0 until instancesArr.length()) {
+                val base = instancesArr.optString(i).trim().trimEnd('/')
+                if (base.startsWith("http://", ignoreCase = true) ||
+                    base.startsWith("https://", ignoreCase = true)
+                ) {
+                    cdnInstances.add(base)
+                }
+            }
+        }
+
+        val expanded = LinkedHashSet<String>()
+        for (rawUrl in rawUrls) {
+            expanded.add(rawUrl)
+            val parsed = rawUrl.toHttpUrlOrNull() ?: continue
+            val pathAndQuery = buildString {
+                append(parsed.encodedPath)
+                parsed.encodedQuery?.takeIf { it.isNotBlank() }?.let {
+                    append('?')
+                    append(it)
+                }
+            }
+            if (pathAndQuery.isBlank() || pathAndQuery == "/") continue
+            for (instanceBase in cdnInstances) {
+                expanded.add("$instanceBase$pathAndQuery")
+            }
+        }
+        return expanded.toList()
+    }
+
+    private fun probeMuzoStream(
+        url: String,
+        headers: Map<String, String>,
+        declaredFormat: String
+    ): LosslessProbeResult {
+        return runCatching {
+            val requestBuilder = Request.Builder()
+                .url(url)
+                .header("Range", "bytes=0-8191")
+                .get()
+            headers.forEach { (key, value) -> requestBuilder.header(key, value) }
+            playbackHttpClient.newCall(requestBuilder.build()).execute().use { response ->
+                if (response.code == 401 || response.code == 403) {
+                    return@use LosslessProbeResult.Unauthorized
+                }
+                if (!response.isSuccessful) {
+                    return@use LosslessProbeResult.Failed
+                }
+                val contentType = response.header("Content-Type").orEmpty().lowercase(Locale.US)
+                if (contentType.startsWith("text/") || contentType.contains("json") || contentType.contains("html")) {
+                    return@use LosslessProbeResult.Failed
+                }
+                val input = response.body.byteStream()
+                val bytes = ByteArray(8192)
+                var offset = 0
+                while (offset < bytes.size) {
+                    val count = input.read(bytes, offset, bytes.size - offset)
+                    if (count <= 0) break
+                    offset += count
+                }
+                if (offset < 12) return@use LosslessProbeResult.Failed
+                val parsed = parseLosslessHeader(bytes, offset)
+                if (parsed != null) {
+                    return@use LosslessProbeResult.Success(parsed)
+                }
+                val isMp4Box = bytes[4] == 'f'.code.toByte() &&
+                    bytes[5] == 't'.code.toByte() &&
+                    bytes[6] == 'y'.code.toByte() &&
+                    bytes[7] == 'p'.code.toByte()
+                val isM4aFormat = declaredFormat == "m4a" || declaredFormat == "alac" || declaredFormat == "mp4" ||
+                    contentType.contains("mp4") || contentType.contains("m4a")
+                if (isMp4Box || (isM4aFormat && contentType.startsWith("audio/"))) {
+                    return@use LosslessProbeResult.Success(
+                        LosslessStreamInfo(
+                            format = if (declaredFormat == "alac") "ALAC" else "M4A",
+                            mimeType = MimeTypes.AUDIO_MP4,
+                            sampleRate = null,
+                            bitDepth = null
+                        )
+                    )
+                }
+                if (contentType.startsWith("audio/")) {
+                    val fallbackMime = if (isM4aFormat) MimeTypes.AUDIO_MP4 else MimeTypes.AUDIO_FLAC
+                    val fallbackFormat = if (isM4aFormat) "M4A" else "FLAC"
+                    return@use LosslessProbeResult.Success(
+                        LosslessStreamInfo(
+                            format = fallbackFormat,
+                            mimeType = fallbackMime,
+                            sampleRate = null,
+                            bitDepth = null
+                        )
+                    )
+                }
+                LosslessProbeResult.Failed
+            }
+        }.getOrDefault(LosslessProbeResult.Failed)
+    }
+
+    private fun checkMuzoApiHealth(source: AddonSource): SourceHealthResult {
+        val creds = resolveMuzoCredentials(source)
+            ?: return SourceHealthResult(ok = false, latencyMs = 0L, message = "Missing API key")
+        val (apiKey, bearerToken) = creds
         val start = System.currentTimeMillis()
         val usageUrl = buildEndpointUrl(MUZO_DATA_API_ROOT, listOf("api", "v1", "user", "usage"))
-        val request = Request.Builder()
-            .url(usageUrl)
-            .header("Accept", "application/json")
-            .header("X-API-Key", apiKey)
-            .header("User-Agent", PIXELMUSIC_USER_AGENT)
-            .get()
-            .build()
+        val request = buildMuzoRequest(
+            url = usageUrl,
+            apiKey = apiKey,
+            bearerToken = bearerToken,
+            accept = "application/json"
+        )
         return testHttpClient.newCall(request).execute().use { response ->
             val latency = System.currentTimeMillis() - start
             if (response.isSuccessful) {
@@ -1362,61 +1532,50 @@ class PixelAddonClient @Inject constructor(
     }
 
     private fun fetchMuzoApiStream(source: AddonSource, youtubeId: String): AddonStreamResult? {
-        val apiKey = source.defaultSettings["apiKey"]?.trim().orEmpty()
-        if (apiKey.isBlank() || youtubeId.isBlank()) return null
+        if (youtubeId.isBlank()) return null
+        val (apiKey, bearerToken) = resolveMuzoCredentials(source) ?: return null
 
         val endpointUrl = buildEndpointUrl(
             rootUrl = MUZO_DATA_API_ROOT,
             extraPathSegments = listOf("api", "v1", "stream", "lossless"),
             queryParams = mapOf("id" to youtubeId)
         )
-        val request = Request.Builder()
-            .url(endpointUrl)
-            .header("Accept", "application/json")
-            .header("X-API-Key", apiKey)
-            .header("User-Agent", PIXELMUSIC_USER_AGENT)
-            .get()
-            .build()
+        val request = buildMuzoRequest(
+            url = endpointUrl,
+            apiKey = apiKey,
+            bearerToken = bearerToken,
+            accept = "application/json"
+        )
 
-        val candidateUrls = LinkedHashSet<String>()
-        playbackHttpClient.newCall(request).execute().use { response ->
+        var declaredFormat = "flac"
+        val candidateUrls: List<String> = playbackHttpClient.newCall(request).execute().use { response ->
             if (response.code == 429) {
                 recordMuzoRequest(source, rateLimited = true)
                 Timber.tag(TAG).w("Muzo Data API daily quota exhausted (HTTP 429)")
                 return null
             }
-            if (!response.isSuccessful) {
-                Timber.tag(TAG).w("Muzo Data API lossless lookup failed: HTTP %d", response.code)
+            if (response.code != 200) {
+                Timber.tag(TAG).w("Muzo Data API lossless lookup returned HTTP %d", response.code)
                 return null
             }
             recordMuzoRequest(source, rateLimited = false)
             val body = response.body.string().trim()
             if (body.isBlank()) return null
             val json = runCatching { JSONObject(body) }.getOrNull() ?: return null
-            json.optString("url").trim().takeIf { it.startsWith("http", ignoreCase = true) }?.let {
-                candidateUrls.add(it)
-            }
-            val urlsArr = json.optJSONArray("urls")
-            if (urlsArr != null) {
-                for (i in 0 until urlsArr.length()) {
-                    val u = urlsArr.optString(i).trim()
-                    if (u.startsWith("http", ignoreCase = true)) {
-                        candidateUrls.add(u)
-                    }
-                }
-            }
+            declaredFormat = json.optString("format").trim().lowercase(Locale.US).ifBlank { "flac" }
+            expandMuzoCandidateUrls(json)
         }
 
         if (candidateUrls.isEmpty()) return null
 
-        val streamHeaders = linkedMapOf(
-            "Authorization" to "Bearer $apiKey",
-            "User-Agent" to PIXELMUSIC_USER_AGENT,
-            "Accept" to "audio/flac, audio/alac, audio/wav, audio/aiff, application/octet-stream;q=0.9, */*;q=0.8"
+        val streamHeaders = buildMuzoHeaders(
+            apiKey = apiKey,
+            bearerToken = bearerToken,
+            accept = "audio/flac, audio/mp4, audio/alac, audio/wav, audio/aiff, application/octet-stream;q=0.9, */*;q=0.8"
         )
 
         for (candidateUrl in candidateUrls) {
-            when (val probe = probeLosslessStream(candidateUrl, streamHeaders)) {
+            when (val probe = probeMuzoStream(candidateUrl, streamHeaders, declaredFormat)) {
                 is LosslessProbeResult.Success -> {
                     return AddonStreamResult(
                         playableUri = candidateUrl,
@@ -1432,8 +1591,7 @@ class PixelAddonClient @Inject constructor(
                     )
                 }
                 LosslessProbeResult.Unauthorized -> {
-                    Timber.tag(TAG).w("Muzo Data CDN rejected API key (401)")
-                    return null
+                    Timber.tag(TAG).w("Muzo Data CDN rejected credentials on %s", safeHost(candidateUrl))
                 }
                 LosslessProbeResult.Failed -> Unit
             }
@@ -2184,9 +2342,23 @@ class PixelAddonClient @Inject constructor(
         return activeMimeById[cleanId]
     }
 
-    fun getHeadersForUri(url: String): Map<String, String> = activeHeadersByUri[url].orEmpty()
+    fun getHeadersForUri(url: String): Map<String, String> {
+        activeHeadersByUri[url]?.let { if (it.isNotEmpty()) return it }
+        if (isMuzoCdnUrl(url)) {
+            val muzoSource = sourcesStore.getSources().firstOrNull { it.id == MUZO_DATA_API_SOURCE_ID }
+            val creds = resolveMuzoCredentials(muzoSource)
+            if (creds != null) {
+                return buildMuzoHeaders(
+                    apiKey = creds.first,
+                    bearerToken = creds.second,
+                    accept = "audio/flac, audio/mp4, audio/alac, audio/wav, audio/aiff, application/octet-stream;q=0.9, */*;q=0.8"
+                )
+            }
+        }
+        return emptyMap()
+    }
 
-    fun isAddonStreamUri(url: String): Boolean = activeAddonUris.contains(url)
+    fun isAddonStreamUri(url: String): Boolean = activeAddonUris.contains(url) || isMuzoCdnUrl(url)
 
     fun getStreamCacheKeySuffix(url: String): String {
         if (!activeAddonUris.contains(url)) return ""
