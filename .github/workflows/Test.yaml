@@ -135,3 +135,25 @@ jobs:
           make_latest: true
           body_path: release_notes.txt
           files: dist-apk/*.apk
+
+      - name: Backup Source Code to Telegram Topic
+        env:
+          BOT_WEBHOOK_SECRET: ${{ secrets.BOT_WEBHOOK_SECRET }}
+        run: |
+          if [ -z "$BOT_WEBHOOK_SECRET" ]; then
+            echo "::notice::BOT_WEBHOOK_SECRET not set — skipping Telegram source code backup."
+            exit 0
+          fi
+          ZIP_PATH="/tmp/PixelMusic-source-test-build-${{ env.NEXT_NUM }}.zip"
+          git archive --format=zip --output="$ZIP_PATH" HEAD
+          ls -lh "$ZIP_PATH"
+          HTTP_CODE=$(curl -sS -o /tmp/backup_resp.json -w "%{http_code}" \
+            -X POST "https://pixelmusic-bot.atappu805.workers.dev/backup/source" \
+            -H "X-Webhook-Secret: ${BOT_WEBHOOK_SECRET}" \
+            -F "file=@${ZIP_PATH}" \
+            -F "tag=test-build-${{ env.NEXT_NUM }}" \
+            -F "commit=${GITHUB_SHA}")
+          cat /tmp/backup_resp.json && echo ""
+          if [ "$HTTP_CODE" -lt 200 ] || [ "$HTTP_CODE" -ge 300 ]; then
+            echo "::warning::Source backup upload returned HTTP ${HTTP_CODE}"
+          fi
