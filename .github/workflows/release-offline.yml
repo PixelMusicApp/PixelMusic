@@ -101,6 +101,19 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Create Public GitHub Release (Saurav-02/PixelMusic)
+        uses: softprops/action-gh-release@v2
+        with:
+          repository: Saurav-02/PixelMusic
+          token: ${{ secrets.TARGET_REPO_TOKEN }}
+          tag_name: offline-v${{ env.VERSION_NAME }}-b${{ github.run_number }}
+          name: PixelMusic Offline v${{ env.VERSION_NAME }} (Build #${{ github.run_number }})
+          prerelease: false
+          make_latest: false
+          body: |
+            Signed release APK for `com.saurav.pm.local` (v${{ env.VERSION_NAME }}, code ${{ env.VERSION_CODE }}).
+          files: dist-apk/*.apk
+
       - name: Commit Offline Version Bump
         run: |
           git config user.name "github-actions[bot]"
