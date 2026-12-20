@@ -71,23 +71,33 @@ object PixelMusicLyricsPreferences {
     val ProviderOrderKey = stringPreferencesKey("pixelmusic_lyrics_provider_order")
     val LyricsOrderOverrideKey = booleanPreferencesKey("pixelmusic_lyrics_order_override")
 
-    val DefaultProviderOrder: List<String> = listOf(
-        "BetterLyrics",
-        "Lastwave",
-        "Unison",
-        "YouLyPlus",
-        "Paxsenix",
-        "LrcRed",
-        "SimpMusic",
-        "LrcLib",
-        "Musixmatch",
-        "LyricFind",
-        "Deezer",
-        "NetEase",
-        "QQMusic",
-        "Kugou",
-        "Genius",
-    )
+    val DefaultProviderOrder: List<String> = buildList {
+        if (!com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
+            add("MuzoData")
+        }
+        add("BetterLyrics")
+        add("BetterLyricsPortato")
+        add("Lastwave")
+        add("Unison")
+        add("YouLyPlus")
+        add("Paxsenix")
+        add("LrcRed")
+        add("SimpMusic")
+        if (!com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
+            add("YouTubeCaptions")
+        }
+        add("LrcLib")
+        add("Musixmatch")
+        add("LyricFind")
+        add("Deezer")
+        add("NetEase")
+        add("QQMusic")
+        add("Kugou")
+        if (!com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
+            add("YouTubeMusic")
+        }
+        add("Genius")
+    }
 
     val SupportedTranslateLanguages: List<Pair<String, String>> = listOf(
         "en" to "English",

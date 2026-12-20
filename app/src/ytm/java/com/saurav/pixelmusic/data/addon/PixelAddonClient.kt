@@ -1239,6 +1239,99 @@ class PixelAddonClient @Inject constructor(
         }
     }
 
+    suspend fun fetchMuzoDataLyrics(
+        videoId: String,
+        title: String,
+        artist: String,
+        durationSec: Int,
+    ): String? = withContext(Dispatchers.IO) {
+        if (videoId.length != 11) return@withContext null
+        val source = sourcesStore.getEnabledSources()
+            .firstOrNull { it.id == MUZO_DATA_API_SOURCE_ID }
+            ?: return@withContext null
+        val apiKey = source.defaultSettings["apiKey"]?.trim().orEmpty()
+        if (apiKey.isBlank()) return@withContext null
+
+        val params = linkedMapOf("id" to videoId)
+        if (title.isNotBlank()) params["name"] = title
+        if (artist.isNotBlank()) params["artist"] = artist
+        if (durationSec > 0) params["duration"] = durationSec.toString()
+
+        val endpointUrl = buildEndpointUrl(
+            rootUrl = MUZO_DATA_API_ROOT,
+            extraPathSegments = listOf("api", "v1", "lyrics"),
+            queryParams = params,
+        )
+        val request = Request.Builder()
+            .url(endpointUrl)
+            .header("Accept", "application/json")
+            .header("X-API-Key", apiKey)
+            .header("User-Agent", PIXELMUSIC_USER_AGENT)
+            .get()
+            .build()
+
+        runCatching {
+            playbackHttpClient.newCall(request).execute().use { response ->
+                if (response.code == 429) {
+                    recordMuzoRequest(source, rateLimited = true)
+                    return@use null
+                }
+                if (!response.isSuccessful) return@use null
+                recordMuzoRequest(source, rateLimited = false)
+                val body = response.body.string().trim()
+                if (body.isBlank()) return@use null
+                val json = JSONObject(body)
+                if (json.optBoolean("isEmpty", false)) return@use null
+
+                val synced = json.optBoolean("synced", false)
+                val hasWordSync = json.optBoolean("hasWordSync", false)
+                val linesArr = json.optJSONArray("lines")
+                if (synced && linesArr != null && linesArr.length() > 0) {
+                    val sb = StringBuilder()
+                    for (i in 0 until linesArr.length()) {
+                        val lineObj = linesArr.optJSONObject(i) ?: continue
+                        val atMs = lineObj.optLong("atMs", -1L)
+                        val lineText = lineObj.optString("text").trim()
+                        if (atMs < 0L || lineText.isEmpty()) continue
+                        sb.append(
+                            String.format(
+                                java.util.Locale.US,
+                                "[%02d:%02d.%03d]%s\n",
+                                atMs / 60_000,
+                                (atMs / 1000) % 60,
+                                atMs % 1000,
+                                lineText,
+                            ),
+                        )
+                        if (hasWordSync) {
+                            val sylArr = lineObj.optJSONArray("syllables")
+                            if (sylArr != null && sylArr.length() > 0) {
+                                val words = mutableListOf<String>()
+                                for (j in 0 until sylArr.length()) {
+                                    val syl = sylArr.optJSONObject(j) ?: continue
+                                    val wText = syl.optString("text")
+                                        .trim()
+                                        .filterNot { it == ':' || it == '|' || it == '<' || it == '>' }
+                                    if (wText.isEmpty()) continue
+                                    val wStart = syl.optLong("atMs", atMs).coerceAtLeast(0L)
+                                    val wDur = syl.optLong("durationMs", 1L).coerceAtLeast(1L)
+                                    words.add("$wText:${wStart / 1000.0}:${(wStart + wDur) / 1000.0}")
+                                }
+                                if (words.isNotEmpty()) {
+                                    sb.append('<').append(words.joinToString("|")).append(">\n")
+                                }
+                            }
+                        }
+                    }
+                    val formatted = sb.toString().trimEnd()
+                    if (formatted.isNotEmpty()) return@use formatted
+                }
+
+                json.optString("plain").trim().takeIf { it.isNotEmpty() }
+            }
+        }.getOrNull()
+    }
+
     private fun checkMuzoApiHealth(source: AddonSource): SourceHealthResult {
         val apiKey = source.defaultSettings["apiKey"]?.trim().orEmpty()
         if (apiKey.isBlank()) {
