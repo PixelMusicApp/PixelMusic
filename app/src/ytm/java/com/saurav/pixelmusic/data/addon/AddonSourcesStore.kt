@@ -29,6 +29,8 @@ class AddonSourcesStore @Inject constructor(
         private const val KEY_SOURCES_JSON = "sources_json"
         const val BUILTIN_MONOCHROME_STORAGE_KEY = "builtin::monochrome"
         const val BUILTIN_TELEGRAM_STORAGE_KEY = "builtin::telegram"
+        const val BUILTIN_MUZO_STORAGE_KEY = "builtin::muzo"
+        const val BUILTIN_MUZO_SOURCE_ID = "muzo-builtin"
         const val TELEGRAM_SOURCE_ID = "telegram-cloud"
         const val MUZO_DATA_API_SOURCE_ID = "muzo-data-api"
         const val MUZO_DATA_API_STORAGE_KEY = "direct::muzo-data-api"
@@ -54,6 +56,11 @@ class AddonSourcesStore @Inject constructor(
             ) {
                 return BUILTIN_MONOCHROME_STORAGE_KEY
             }
+            if (source.storageKey == BUILTIN_MUZO_STORAGE_KEY ||
+                source.id.equals(BUILTIN_MUZO_SOURCE_ID, ignoreCase = true)
+            ) {
+                return BUILTIN_MUZO_STORAGE_KEY
+            }
             if (source.id.equals(MUZO_DATA_API_SOURCE_ID, ignoreCase = true)) {
                 return MUZO_DATA_API_STORAGE_KEY
             }
@@ -75,17 +82,13 @@ class AddonSourcesStore @Inject constructor(
         fun hasBundledMuzoCredentials(): Boolean =
             BuildConfig.MUZO_API_KEY.isNotBlank()
 
-        private fun createBuiltInMuzoSource(
-            enabled: Boolean = true,
-            defaultSettings: Map<String, String> = emptyMap()
-        ) = AddonSource(
-            storageKey = MUZO_DATA_API_STORAGE_KEY,
-            id = MUZO_DATA_API_SOURCE_ID,
-            name = "Muzo Data",
+        private fun createBuiltInMuzoSource(enabled: Boolean = true) = AddonSource(
+            storageKey = BUILTIN_MUZO_STORAGE_KEY,
+            id = BUILTIN_MUZO_SOURCE_ID,
+            name = "Muzo (Built-in)",
             version = "Built-in",
-            resources = listOf("FLAC", "Direct API"),
+            resources = listOf("FLAC", "Built-in"),
             rootUrl = MUZO_DATA_API_ROOT_URL,
-            defaultSettings = defaultSettings,
             enabled = enabled,
             isBuiltIn = true
         )
@@ -222,9 +225,9 @@ class AddonSourcesStore @Inject constructor(
         val entry = AddonSource(
             storageKey = MUZO_DATA_API_STORAGE_KEY,
             id = MUZO_DATA_API_SOURCE_ID,
-            name = "Muzo Data",
-            version = "API",
-            resources = listOf("FLAC", "Direct API"),
+            name = "Muzo (API Key)",
+            version = "API Key",
+            resources = listOf("FLAC", "API Key"),
             rootUrl = MUZO_DATA_API_ROOT_URL,
             defaultSettings = mapOf("apiKey" to trimmedKey),
             enabled = if (existingIndex >= 0) existing[existingIndex].enabled else true,
@@ -295,7 +298,7 @@ class AddonSourcesStore @Inject constructor(
     fun removeSource(storageKey: String) {
         if (storageKey == BUILTIN_MONOCHROME_STORAGE_KEY ||
             storageKey == BUILTIN_TELEGRAM_STORAGE_KEY ||
-            (storageKey == MUZO_DATA_API_STORAGE_KEY && hasBundledMuzoCredentials())
+            storageKey == BUILTIN_MUZO_STORAGE_KEY
         ) return
         val updated = _sourcesFlow.value.filterNot { it.storageKey == storageKey }
         persistSources(updated)
@@ -387,9 +390,9 @@ class AddonSourcesStore @Inject constructor(
                 }
             }
         }.getOrDefault(emptyList())
-        val hasSavedMuzo = saved.any {
-            it.storageKey == MUZO_DATA_API_STORAGE_KEY ||
-                it.id.equals(MUZO_DATA_API_SOURCE_ID, ignoreCase = true)
+        val hasSavedBuiltInMuzo = saved.any {
+            it.storageKey == BUILTIN_MUZO_STORAGE_KEY ||
+                it.id.equals(BUILTIN_MUZO_SOURCE_ID, ignoreCase = true)
         }
         val hasSavedTelegram = saved.any {
             it.storageKey == BUILTIN_TELEGRAM_STORAGE_KEY ||
@@ -400,8 +403,8 @@ class AddonSourcesStore @Inject constructor(
                 it.id.equals("monochrome-tracks", ignoreCase = true)
         }
         val deduped = LinkedHashMap<String, AddonSource>()
-        if (!hasSavedMuzo && hasBundledMuzoCredentials()) {
-            deduped[MUZO_DATA_API_STORAGE_KEY] = createBuiltInMuzoSource(enabled = true)
+        if (!hasSavedBuiltInMuzo && hasBundledMuzoCredentials()) {
+            deduped[BUILTIN_MUZO_STORAGE_KEY] = createBuiltInMuzoSource(enabled = true)
         }
         if (!hasSavedTelegram) {
             deduped[BUILTIN_TELEGRAM_STORAGE_KEY] = createBuiltInTelegramSource(enabled = true)
@@ -411,13 +414,25 @@ class AddonSourcesStore @Inject constructor(
         }
         var removedDuplicates = false
         for (item in saved) {
+            val isLegacyMuzoApi = item.storageKey == MUZO_DATA_API_STORAGE_KEY ||
+                item.id.equals(MUZO_DATA_API_SOURCE_ID, ignoreCase = true)
+            if (isLegacyMuzoApi && item.defaultSettings["apiKey"].isNullOrBlank()) {
+                // Drop keyless auto-created legacy Muzo entry so built-in Muzo stays uncluttered at #1.
+                removedDuplicates = true
+                continue
+            }
             val normalized = when {
-                (item.storageKey == MUZO_DATA_API_STORAGE_KEY ||
-                    item.id.equals(MUZO_DATA_API_SOURCE_ID, ignoreCase = true)) &&
-                    hasBundledMuzoCredentials() ->
-                    createBuiltInMuzoSource(
-                        enabled = item.enabled,
-                        defaultSettings = item.defaultSettings
+                item.storageKey == BUILTIN_MUZO_STORAGE_KEY ||
+                    item.id.equals(BUILTIN_MUZO_SOURCE_ID, ignoreCase = true) ->
+                    createBuiltInMuzoSource(enabled = item.enabled)
+                isLegacyMuzoApi ->
+                    item.copy(
+                        storageKey = MUZO_DATA_API_STORAGE_KEY,
+                        id = MUZO_DATA_API_SOURCE_ID,
+                        name = "Muzo (API Key)",
+                        version = "API Key",
+                        resources = listOf("FLAC", "API Key"),
+                        isBuiltIn = false
                     )
                 item.storageKey == BUILTIN_TELEGRAM_STORAGE_KEY ||
                     item.id.equals(TELEGRAM_SOURCE_ID, ignoreCase = true) ->

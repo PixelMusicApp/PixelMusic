@@ -83,6 +83,7 @@ class PixelAddonClient @Inject constructor(
             url.toHttpUrlOrNull()?.host?.lowercase(Locale.US) ?: "unknown-host"
         private const val MONOCHROME_SOURCE_ID = "monochrome-tracks"
         private const val MONOCHROME_API_ROOT = "https://apiv2.monochrome.st"
+        private const val BUILTIN_MUZO_SOURCE_ID = AddonSourcesStore.BUILTIN_MUZO_SOURCE_ID
         private const val MUZO_DATA_API_SOURCE_ID = AddonSourcesStore.MUZO_DATA_API_SOURCE_ID
         private const val MUZO_DATA_API_ROOT = AddonSourcesStore.MUZO_DATA_API_ROOT_URL
         private const val STREAM_CACHE_TTL_MS = 30 * 60 * 1000L
@@ -249,8 +250,11 @@ class PixelAddonClient @Inject constructor(
 
     private fun currentUtcDateKey(): String = LocalDate.now(ZoneOffset.UTC).toString()
 
+    private fun isMuzoDirectSource(source: AddonSource): Boolean =
+        source.id == BUILTIN_MUZO_SOURCE_ID || source.id == MUZO_DATA_API_SOURCE_ID
+
     private fun isMuzoBackedSource(source: AddonSource): Boolean {
-        if (source.id == MUZO_DATA_API_SOURCE_ID) return true
+        if (isMuzoDirectSource(source)) return true
         val host = source.rootUrl.toHttpUrlOrNull()?.host?.lowercase(Locale.US).orEmpty()
         return host == "kouzu.in" || host.endsWith(".kouzu.in") ||
             host.contains("muzo") || source.name.contains("muzo", ignoreCase = true)
@@ -286,7 +290,7 @@ class PixelAddonClient @Inject constructor(
     suspend fun fetchMuzoQuotaStatus(): MuzoQuotaStatus? = withContext(Dispatchers.IO) {
         ensureQuotaDateCurrent()
         val enabledSources = sourcesStore.getEnabledAddonSources()
-        val apiSource = enabledSources.firstOrNull { it.id == MUZO_DATA_API_SOURCE_ID }
+        val apiSource = enabledSources.firstOrNull { isMuzoDirectSource(it) }
         if (apiSource != null) {
             val creds = resolveMuzoCredentials(apiSource)
             if (creds != null) {
@@ -388,7 +392,7 @@ class PixelAddonClient @Inject constructor(
                     checkMonochromeHealth(source)
             },
             object : AudioSourceProvider {
-                override fun supports(source: AddonSource): Boolean = source.id == MUZO_DATA_API_SOURCE_ID
+                override fun supports(source: AddonSource): Boolean = isMuzoDirectSource(source)
                 override suspend fun searchTracks(source: AddonSource, query: String): List<AddonSearchTrack>? =
                     emptyList()
                 override suspend fun fetchStream(source: AddonSource, youtubeId: String, trackId: String): AddonStreamResult? =
@@ -864,7 +868,7 @@ class PixelAddonClient @Inject constructor(
         targetDurationSec: Int? = null,
         targetAlbum: String? = null
     ): AddonStreamResult? {
-        if (source.id == MUZO_DATA_API_SOURCE_ID) {
+        if (isMuzoDirectSource(source)) {
             return fetchMuzoApiStream(source, youtubeId)
         }
         val now = System.currentTimeMillis()
@@ -1249,7 +1253,7 @@ class PixelAddonClient @Inject constructor(
     ): String? = withContext(Dispatchers.IO) {
         if (videoId.length != 11) return@withContext null
         val source = sourcesStore.getEnabledSources()
-            .firstOrNull { it.id == MUZO_DATA_API_SOURCE_ID }
+            .firstOrNull { isMuzoDirectSource(it) }
             ?: return@withContext null
         val (apiKey, bearerToken) = resolveMuzoCredentials(source) ?: return@withContext null
 
@@ -1333,16 +1337,30 @@ class PixelAddonClient @Inject constructor(
     }
 
     private fun resolveMuzoCredentials(source: AddonSource? = null): Pair<String, String>? {
-        val customApiKey = source?.defaultSettings?.get("apiKey")?.trim().orEmpty()
-        val apiKey = customApiKey.ifBlank { BuildConfig.MUZO_API_KEY.trim() }
-        if (apiKey.isBlank()) return null
-        val customBearer = source?.defaultSettings?.get("bearerToken")?.trim().orEmpty()
-        val bearerToken = when {
-            customBearer.isNotBlank() -> customBearer
-            BuildConfig.MUZO_BEARER_TOKEN.isNotBlank() -> BuildConfig.MUZO_BEARER_TOKEN.trim()
-            else -> apiKey
+        return when (source?.id) {
+            BUILTIN_MUZO_SOURCE_ID -> {
+                val apiKey = BuildConfig.MUZO_API_KEY.trim()
+                if (apiKey.isBlank()) return null
+                val bearerToken = BuildConfig.MUZO_BEARER_TOKEN.trim().ifBlank { apiKey }
+                apiKey to bearerToken
+            }
+            MUZO_DATA_API_SOURCE_ID -> {
+                val apiKey = source.defaultSettings["apiKey"]?.trim().orEmpty()
+                if (apiKey.isBlank()) return null
+                val bearerToken = source.defaultSettings["bearerToken"]?.trim().orEmpty().ifBlank { apiKey }
+                apiKey to bearerToken
+            }
+            else -> {
+                val bundledKey = BuildConfig.MUZO_API_KEY.trim()
+                if (bundledKey.isNotBlank()) {
+                    bundledKey to BuildConfig.MUZO_BEARER_TOKEN.trim().ifBlank { bundledKey }
+                } else {
+                    val userSource = sourcesStore.getSources().firstOrNull { it.id == MUZO_DATA_API_SOURCE_ID }
+                    val userKey = userSource?.defaultSettings?.get("apiKey")?.trim().orEmpty().orEmpty()
+                    if (userKey.isBlank()) null else userKey to userKey
+                }
+            }
         }
-        return apiKey to bearerToken
     }
 
     private fun buildMuzoHeaders(
@@ -1350,9 +1368,12 @@ class PixelAddonClient @Inject constructor(
         bearerToken: String,
         accept: String
     ): Map<String, String> = linkedMapOf<String, String>().apply {
-        put("X-API-Key", apiKey)
-        if (bearerToken.isNotBlank()) {
-            put("Authorization", "Bearer $bearerToken")
+        put("X-API-Key", apiKey.removePrefix("X-API-Key:").trim())
+        val normalizedBearer = bearerToken.trim().let { raw ->
+            if (raw.startsWith("Bearer ", ignoreCase = true)) raw.substring(7).trim() else raw
+        }
+        if (normalizedBearer.isNotBlank()) {
+            put("Authorization", "Bearer $normalizedBearer")
         }
         put("User-Agent", MUZO_CLIENT_USER_AGENT)
         put("Accept", accept)
@@ -2345,8 +2366,7 @@ class PixelAddonClient @Inject constructor(
     fun getHeadersForUri(url: String): Map<String, String> {
         activeHeadersByUri[url]?.let { if (it.isNotEmpty()) return it }
         if (isMuzoCdnUrl(url)) {
-            val muzoSource = sourcesStore.getSources().firstOrNull { it.id == MUZO_DATA_API_SOURCE_ID }
-            val creds = resolveMuzoCredentials(muzoSource)
+            val creds = resolveMuzoCredentials(null)
             if (creds != null) {
                 return buildMuzoHeaders(
                     apiKey = creds.first,
