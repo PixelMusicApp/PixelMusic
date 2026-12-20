@@ -496,19 +496,17 @@ private fun AudioQualityDetailsSheet(
         )
     }
 
-    // Step smoothly through each pipeline stage and launch PixelMusic's AGSL Grain Dissolve wave
-    // from the active stage icon across the Audio Pipeline card.
-    val grainController = rememberGrainDissolveController()
+    // Step smoothly through each pipeline stage so each icon tile lights up one by one
+    // with PixelMusic's AGSL Grain Dissolve shimmer while keeping all text completely crisp.
     var activeStageIndex by remember { mutableIntStateOf(0) }
-    val stageOriginYNorm = remember { floatArrayOf(0.11f, 0.34f, 0.52f, 0.69f, 0.87f) }
+    var stagePulseTick by remember { mutableIntStateOf(0) }
     LaunchedEffect(stages.size) {
-        delay(220L)
+        delay(180L)
         while (true) {
             for (idx in stages.indices) {
                 activeStageIndex = idx
-                val yNorm = stageOriginYNorm.getOrElse(idx) { (idx + 0.5f) / stages.size.toFloat() }
-                grainController.trigger(Offset(0.10f, yNorm))
-                delay(1350L)
+                stagePulseTick += 1
+                delay(1150L)
             }
         }
     }
@@ -609,17 +607,9 @@ private fun AudioQualityDetailsSheet(
                 }
             }
 
-            // 5-Stage Animated Pipeline Card with PixelMusic Grain Dissolve wave
+            // 5-Stage Animated Pipeline Card (clean text, per-icon Grain Dissolve light-up)
             Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(24.dp))
-                    .grainDissolveContainer(
-                        controller = grainController,
-                        durationMillis = 1550,
-                        intensity = 0.95f,
-                        surfaceWaveTint = MaterialTheme.colorScheme.primary,
-                    ),
+                modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(24.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
             ) {
@@ -633,6 +623,7 @@ private fun AudioQualityDetailsSheet(
                             stage = stage,
                             isActive = index == activeStageIndex,
                             isPassed = index < activeStageIndex,
+                            pulseTick = if (index == activeStageIndex) stagePulseTick else 0,
                             isLast = index == stages.lastIndex,
                         )
                     }
@@ -673,30 +664,42 @@ private fun AudioPipelineStageRow(
     stage: PipelineStage,
     isActive: Boolean,
     isPassed: Boolean,
+    pulseTick: Int,
     isLast: Boolean,
 ) {
     val colorScheme = MaterialTheme.colorScheme
+    val iconGrainController = rememberGrainDissolveController()
+    LaunchedEffect(pulseTick) {
+        if (pulseTick > 0) {
+            iconGrainController.trigger(Offset(0.5f, 0.5f))
+        }
+    }
+
     val iconScale by animateFloatAsState(
-        targetValue = if (isActive) 1.14f else 1f,
+        targetValue = if (isActive) 1.08f else 1f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
             stiffness = Spring.StiffnessMediumLow,
         ),
         label = "pipeline_icon_scale",
     )
+    val iconContainerColor by animateColorAsState(
+        targetValue = if (isActive) {
+            colorScheme.primaryContainer
+        } else {
+            colorScheme.surfaceContainerHighest.copy(alpha = 0.65f)
+        },
+        animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing),
+        label = "pipeline_icon_bg",
+    )
     val iconTint by animateColorAsState(
         targetValue = when {
             isActive -> colorScheme.primary
             isPassed -> colorScheme.primary.copy(alpha = 0.72f)
-            else -> colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
+            else -> colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
         },
-        animationSpec = tween(durationMillis = 480, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing),
         label = "pipeline_icon_tint",
-    )
-    val glowAlpha by animateFloatAsState(
-        targetValue = if (isActive) 0.22f else 0f,
-        animationSpec = tween(durationMillis = 520, easing = FastOutSlowInEasing),
-        label = "pipeline_icon_glow",
     )
     val titleColor by animateColorAsState(
         targetValue = if (isActive) colorScheme.primary else colorScheme.onSurfaceVariant,
@@ -705,12 +708,13 @@ private fun AudioPipelineStageRow(
     )
     val connectorFill by animateFloatAsState(
         targetValue = if (isPassed || isActive) 1f else 0f,
-        animationSpec = tween(durationMillis = 700, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 650, easing = FastOutSlowInEasing),
         label = "pipeline_connector_fill",
     )
 
     val railBaseColor = colorScheme.outlineVariant.copy(alpha = 0.35f)
     val railActiveColor = colorScheme.primary.copy(alpha = 0.65f)
+    val iconTileShape = RoundedCornerShape(10.dp)
 
     Row(
         modifier = Modifier
@@ -718,24 +722,27 @@ private fun AudioPipelineStageRow(
             .height(IntrinsicSize.Min),
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        // Clean borderless icon with soft ambient radial glow + smooth cascading rail
+        // Compact borderless icon tile with scoped Grain Dissolve light-up + smooth cascading rail
         Column(
             modifier = Modifier
-                .width(28.dp)
+                .width(32.dp)
                 .fillMaxHeight(),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Box(
                 modifier = Modifier
-                    .size(28.dp)
-                    .background(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                colorScheme.primary.copy(alpha = glowAlpha),
-                                Color.Transparent,
-                            )
-                        ),
-                        shape = CircleShape,
+                    .size(32.dp)
+                    .graphicsLayer {
+                        scaleX = iconScale
+                        scaleY = iconScale
+                    }
+                    .clip(iconTileShape)
+                    .background(iconContainerColor)
+                    .grainDissolveContainer(
+                        controller = iconGrainController,
+                        durationMillis = 1050,
+                        intensity = 0.85f,
+                        surfaceWaveTint = colorScheme.primary,
                     ),
                 contentAlignment = Alignment.Center,
             ) {
@@ -743,12 +750,7 @@ private fun AudioPipelineStageRow(
                     painter = painterResource(stage.iconRes),
                     contentDescription = null,
                     tint = iconTint,
-                    modifier = Modifier
-                        .size(20.dp)
-                        .graphicsLayer {
-                            scaleX = iconScale
-                            scaleY = iconScale
-                        },
+                    modifier = Modifier.size(18.dp),
                 )
             }
 
