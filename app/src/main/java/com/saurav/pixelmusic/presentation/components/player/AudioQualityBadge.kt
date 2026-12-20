@@ -4,27 +4,32 @@ import android.content.Context
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Build
-import androidx.annotation.DrawableRes
-import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -43,20 +48,29 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
@@ -66,17 +80,17 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.saurav.pixelmusic.R
 import com.saurav.pixelmusic.data.service.player.LosslessUpgradeStatus
 import com.saurav.pixelmusic.presentation.components.SmoothModalBottomSheet
-import com.saurav.pixelmusic.presentation.components.grainDissolveContainer
 import com.saurav.pixelmusic.presentation.components.grainDissolveOnInteract
-import com.saurav.pixelmusic.presentation.components.rememberGrainDissolveController
 import com.saurav.pixelmusic.ui.theme.GoogleSansRounded
-import kotlinx.coroutines.delay
 import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 data class AudioQualityDetails(
     val label: String,
@@ -362,14 +376,16 @@ private fun formatKhz(hz: Int): String {
     }
 }
 
+private enum class PipelineNodeIcon { FILE, CHIP, SLIDERS, WAVE, SPEAKER }
+
 private data class PipelineField(
     val label: String,
     val value: String,
 )
 
 private data class PipelineStage(
+    val icon: PipelineNodeIcon,
     val title: String,
-    @DrawableRes val iconRes: Int,
     val fields: List<PipelineField>,
 )
 
@@ -488,28 +504,34 @@ private fun AudioQualityDetailsSheet(
 
     val stages = remember(trackInfoFields, decoderFields, resamplerFields, dspFields, outputFields) {
         listOf(
-            PipelineStage("TRACK INFO", R.drawable.ic_pipeline_track, trackInfoFields),
-            PipelineStage("DECODER", R.drawable.ic_pipeline_decoder, decoderFields),
-            PipelineStage("RESAMPLER", R.drawable.ic_pipeline_resampler, resamplerFields),
-            PipelineStage("DSP", R.drawable.ic_pipeline_dsp, dspFields),
-            PipelineStage("OUTPUT DEVICE", R.drawable.ic_pipeline_output, outputFields),
+            PipelineStage(PipelineNodeIcon.FILE, "TRACK INFO", trackInfoFields),
+            PipelineStage(PipelineNodeIcon.CHIP, "DECODER", decoderFields),
+            PipelineStage(PipelineNodeIcon.SLIDERS, "RESAMPLER", resamplerFields),
+            PipelineStage(PipelineNodeIcon.WAVE, "DSP", dspFields),
+            PipelineStage(PipelineNodeIcon.SPEAKER, "OUTPUT DEVICE", outputFields),
         )
     }
 
-    // Step smoothly through each pipeline stage so each icon tile lights up one by one
-    // with PixelMusic's AGSL Grain Dissolve shimmer while keeping all text completely crisp.
-    var activeStageIndex by remember { mutableIntStateOf(0) }
-    var stagePulseTick by remember { mutableIntStateOf(0) }
-    LaunchedEffect(stages.size) {
-        delay(180L)
-        while (true) {
-            for (idx in stages.indices) {
-                activeStageIndex = idx
-                stagePulseTick += 1
-                delay(1150L)
-            }
-        }
+    // Intro: vertical line draws top -> bottom on open.
+    val intro = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        intro.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(durationMillis = 1500, easing = FastOutSlowInEasing),
+        )
     }
+
+    // Signal dot: travels down the pipeline repeatedly once intro finishes.
+    val infinite = rememberInfiniteTransition(label = "audio_pipeline_signal")
+    val signalProgress by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2800, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "audio_pipeline_signal_progress",
+    )
 
     SmoothModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -526,7 +548,6 @@ private fun AudioQualityDetailsSheet(
                 .padding(bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            // Centered Header matching Audio Pipeline layout
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -574,7 +595,6 @@ private fun AudioQualityDetailsSheet(
                 )
             }
 
-            // Live lossless upgrade status banner when searching/buffering
             if (searchStatusText != null) {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
@@ -607,26 +627,21 @@ private fun AudioQualityDetailsSheet(
                 }
             }
 
-            // 5-Stage Animated Pipeline Card (clean text, per-icon Grain Dissolve light-up)
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(24.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
             ) {
-                Column(
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 18.dp, vertical = 18.dp),
                 ) {
-                    stages.forEachIndexed { index, stage ->
-                        AudioPipelineStageRow(
-                            stage = stage,
-                            isActive = index == activeStageIndex,
-                            isPassed = index < activeStageIndex,
-                            pulseTick = if (index == activeStageIndex) stagePulseTick else 0,
-                            isLast = index == stages.lastIndex,
-                        )
-                    }
+                    AudioPipelineTimeline(
+                        stages = stages,
+                        introProgress = intro.value,
+                        signalProgress = signalProgress,
+                    )
                 }
             }
 
@@ -660,160 +675,318 @@ private fun AudioQualityDetailsSheet(
 }
 
 @Composable
-private fun AudioPipelineStageRow(
-    stage: PipelineStage,
-    isActive: Boolean,
-    isPassed: Boolean,
-    pulseTick: Int,
-    isLast: Boolean,
+private fun AudioPipelineTimeline(
+    stages: List<PipelineStage>,
+    introProgress: Float,
+    signalProgress: Float,
 ) {
     val colorScheme = MaterialTheme.colorScheme
-    val iconGrainController = rememberGrainDissolveController()
-    LaunchedEffect(pulseTick) {
-        if (pulseTick > 0) {
-            iconGrainController.trigger(Offset(0.5f, 0.5f))
-        }
+    val lineTrackColor = colorScheme.outlineVariant.copy(alpha = 0.55f)
+    val accentColor = colorScheme.onSurface
+    val signalColor = colorScheme.primary
+    val nodeFillColor = colorScheme.surfaceContainerLowest
+    val nodeStrokeColor = colorScheme.outlineVariant
+    val nodeIconColor = colorScheme.onSurface
+
+    val density = LocalDensity.current
+    val nodeSizePx = with(density) { 38.dp.toPx() }
+    val lineXPx = with(density) { 19.dp.toPx() }
+
+    val nodeCenters = remember(stages.size) {
+        mutableStateListOf<Float>().apply { repeat(stages.size) { add(-1f) } }
     }
+    var containerWindowTopY by remember { mutableFloatStateOf(0f) }
 
-    val iconScale by animateFloatAsState(
-        targetValue = if (isActive) 1.08f else 1f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMediumLow,
-        ),
-        label = "pipeline_icon_scale",
-    )
-    val iconContainerColor by animateColorAsState(
-        targetValue = if (isActive) {
-            colorScheme.primaryContainer
-        } else {
-            colorScheme.surfaceContainerHighest.copy(alpha = 0.65f)
-        },
-        animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing),
-        label = "pipeline_icon_bg",
-    )
-    val iconTint by animateColorAsState(
-        targetValue = when {
-            isActive -> colorScheme.primary
-            isPassed -> colorScheme.primary.copy(alpha = 0.72f)
-            else -> colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
-        },
-        animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing),
-        label = "pipeline_icon_tint",
-    )
-    val titleColor by animateColorAsState(
-        targetValue = if (isActive) colorScheme.primary else colorScheme.onSurfaceVariant,
-        animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing),
-        label = "pipeline_title_color",
-    )
-    val connectorFill by animateFloatAsState(
-        targetValue = if (isPassed || isActive) 1f else 0f,
-        animationSpec = tween(durationMillis = 650, easing = FastOutSlowInEasing),
-        label = "pipeline_connector_fill",
-    )
+    val firstY = nodeCenters.firstOrNull { it >= 0f } ?: 0f
+    val lastY = nodeCenters.lastOrNull { it >= 0f } ?: 0f
+    val span = (lastY - firstY).coerceAtLeast(1f)
+    val measured = nodeCenters.all { it >= 0f } && stages.size > 1 && lastY > firstY
 
-    val railBaseColor = colorScheme.outlineVariant.copy(alpha = 0.35f)
-    val railActiveColor = colorScheme.primary.copy(alpha = 0.65f)
-    val iconTileShape = RoundedCornerShape(10.dp)
+    fun fractionOf(index: Int): Float =
+        if (measured) ((nodeCenters[index] - firstY) / span).coerceIn(0f, 1f)
+        else if (stages.size <= 1) 0f else index.toFloat() / (stages.size - 1)
 
-    Row(
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(IntrinsicSize.Min),
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
+            .onGloballyPositioned { coords ->
+                containerWindowTopY = coords.positionInWindow().y
+            },
     ) {
-        // Compact borderless icon tile with scoped Grain Dissolve light-up + smooth cascading rail
-        Column(
-            modifier = Modifier
-                .width(32.dp)
-                .fillMaxHeight(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(32.dp)
-                    .graphicsLayer {
-                        scaleX = iconScale
-                        scaleY = iconScale
-                    }
-                    .clip(iconTileShape)
-                    .background(iconContainerColor)
-                    .grainDissolveContainer(
-                        controller = iconGrainController,
-                        durationMillis = 1050,
-                        intensity = 0.85f,
-                        surfaceWaveTint = colorScheme.primary,
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    painter = painterResource(stage.iconRes),
-                    contentDescription = null,
-                    tint = iconTint,
-                    modifier = Modifier.size(18.dp),
+        if (measured) {
+            Canvas(Modifier.matchParentSize()) {
+                val x = lineXPx
+                drawLine(
+                    color = lineTrackColor,
+                    start = Offset(x, firstY),
+                    end = Offset(x, lastY),
+                    strokeWidth = 2f,
+                    cap = StrokeCap.Round,
                 )
-            }
-
-            if (!isLast) {
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(vertical = 5.dp)
-                        .width(1.5.dp)
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(
-                            Brush.verticalGradient(
-                                0f to if (connectorFill > 0.05f) railActiveColor else railBaseColor,
-                                connectorFill.coerceIn(0.01f, 0.99f) to if (isActive) railActiveColor.copy(alpha = 0.45f) else if (isPassed) railActiveColor else railBaseColor,
-                                1f to if (isPassed) railActiveColor else railBaseColor,
-                            )
-                        )
-                )
+                val drawnEnd = firstY + span * introProgress
+                if (drawnEnd > firstY) {
+                    drawLine(
+                        brush = Brush.verticalGradient(
+                            colors = listOf(accentColor, signalColor),
+                            startY = firstY,
+                            endY = lastY,
+                        ),
+                        start = Offset(x, firstY),
+                        end = Offset(x, drawnEnd),
+                        strokeWidth = 3f,
+                        cap = StrokeCap.Round,
+                    )
+                }
+                if (introProgress >= 1f) {
+                    val edgeFade = (1f - abs(signalProgress - 0.5f) * 2f).coerceIn(0f, 1f)
+                    val dotY = firstY + span * signalProgress
+                    drawCircle(
+                        color = signalColor.copy(alpha = 0.22f * edgeFade),
+                        radius = 14f,
+                        center = Offset(x, dotY),
+                    )
+                    drawCircle(
+                        color = signalColor.copy(alpha = 0.45f * edgeFade),
+                        radius = 8f,
+                        center = Offset(x, dotY),
+                    )
+                    drawCircle(
+                        color = signalColor.copy(alpha = edgeFade),
+                        radius = 4.5f,
+                        center = Offset(x, dotY),
+                    )
+                }
             }
         }
 
-        // Right stage heading + key/value metadata rows
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .padding(bottom = if (isLast) 0.dp else 16.dp),
-            verticalArrangement = Arrangement.spacedBy(3.dp),
-        ) {
-            Text(
-                text = stage.title,
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontFamily = GoogleSansRounded,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.8.sp,
-                ),
-                color = titleColor,
-                modifier = Modifier.padding(bottom = 2.dp),
-            )
-            stage.fields.forEach { field ->
-                Text(
-                    text = buildAnnotatedString {
-                        withStyle(
-                            SpanStyle(
-                                color = colorScheme.onSurfaceVariant,
-                                fontWeight = FontWeight.Normal,
-                            )
-                        ) {
-                            append("${field.label}: ")
-                        }
-                        withStyle(
-                            SpanStyle(
-                                color = colorScheme.onSurface,
-                                fontWeight = FontWeight.Medium,
-                            )
-                        ) {
-                            append(field.value)
-                        }
-                    },
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        lineHeight = 18.sp,
+        Column {
+            stages.forEachIndexed { index, stage ->
+                val threshold = fractionOf(index)
+                val reached = introProgress >= threshold
+
+                val nodeScale by animateFloatAsState(
+                    targetValue = if (reached) 1f else 0.3f,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                        stiffness = Spring.StiffnessMediumLow,
                     ),
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
+                    label = "nodeScale$index",
+                )
+                val nodeAlpha by animateFloatAsState(
+                    targetValue = if (reached) 1f else 0f,
+                    animationSpec = tween(220),
+                    label = "nodeAlpha$index",
+                )
+                val textProgress by animateFloatAsState(
+                    targetValue = if (reached) 1f else 0f,
+                    animationSpec = tween(420, delayMillis = 90, easing = FastOutSlowInEasing),
+                    label = "textProgress$index",
+                )
+                val pulse = if (introProgress >= 1f) {
+                    val distance = abs(signalProgress - threshold)
+                    (1f - (distance / 0.09f)).coerceIn(0f, 1f)
+                } else {
+                    0f
+                }
+
+                Row(Modifier.fillMaxWidth()) {
+                    Box(
+                        modifier = Modifier
+                            .width(38.dp)
+                            .onGloballyPositioned { coords ->
+                                val centerY = (coords.positionInWindow().y - containerWindowTopY) + nodeSizePx / 2f
+                                if (centerY >= 0f && abs(nodeCenters[index] - centerY) > 0.5f) {
+                                    nodeCenters[index] = centerY
+                                }
+                            },
+                        contentAlignment = Alignment.TopCenter,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .scale(nodeScale * (1f + 0.16f * pulse))
+                                .alpha(nodeAlpha)
+                                .shadow(
+                                    elevation = (3 + 8 * pulse).dp,
+                                    shape = CircleShape,
+                                    ambientColor = signalColor,
+                                    spotColor = signalColor,
+                                )
+                                .clip(CircleShape)
+                                .background(nodeFillColor)
+                                .border(
+                                    width = if (pulse > 0.05f) 2.dp else 1.dp,
+                                    color = if (pulse > 0.05f) {
+                                        signalColor.copy(alpha = 0.35f + 0.65f * pulse)
+                                    } else {
+                                        nodeStrokeColor
+                                    },
+                                    shape = CircleShape,
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            PipelineNodeGlyph(
+                                icon = stage.icon,
+                                color = if (pulse > 0.05f) signalColor else nodeIconColor,
+                                knobCenterColor = nodeFillColor,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.width(16.dp))
+
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .alpha(textProgress)
+                            .offset {
+                                IntOffset(
+                                    x = ((1f - textProgress) * 28f).roundToInt(),
+                                    y = 0,
+                                )
+                            }
+                            .padding(bottom = if (index == stages.lastIndex) 2.dp else 18.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = stage.title,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = GoogleSansRounded,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.7.sp,
+                            ),
+                            color = if (pulse > 0.05f) signalColor else colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(bottom = 2.dp),
+                        )
+                        stage.fields.forEach { field ->
+                            Text(
+                                text = buildAnnotatedString {
+                                    withStyle(
+                                        SpanStyle(
+                                            color = colorScheme.onSurfaceVariant,
+                                            fontWeight = FontWeight.Normal,
+                                        )
+                                    ) {
+                                        append("${field.label}: ")
+                                    }
+                                    withStyle(
+                                        SpanStyle(
+                                            color = colorScheme.onSurface,
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
+                                    ) {
+                                        append(field.value)
+                                    }
+                                },
+                                style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PipelineNodeGlyph(
+    icon: PipelineNodeIcon,
+    color: Color,
+    knobCenterColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    Canvas(modifier) {
+        val w = size.width
+        val h = size.height
+        val stroke = Stroke(width = w * 0.09f, cap = StrokeCap.Round)
+        when (icon) {
+            PipelineNodeIcon.FILE -> {
+                val left = w * 0.24f
+                val right = w * 0.76f
+                val top = h * 0.10f
+                val bottom = h * 0.90f
+                val fold = w * 0.20f
+                drawLine(color, Offset(left, top), Offset(right - fold, top), stroke.width, StrokeCap.Round)
+                drawLine(color, Offset(right - fold, top), Offset(right, top + fold), stroke.width, StrokeCap.Round)
+                drawLine(color, Offset(right, top + fold), Offset(right, bottom), stroke.width, StrokeCap.Round)
+                drawLine(color, Offset(right, bottom), Offset(left, bottom), stroke.width, StrokeCap.Round)
+                drawLine(color, Offset(left, bottom), Offset(left, top), stroke.width, StrokeCap.Round)
+                drawLine(color, Offset(left + w * 0.12f, h * 0.48f), Offset(right - w * 0.12f, h * 0.48f), stroke.width, StrokeCap.Round)
+                drawLine(color, Offset(left + w * 0.12f, h * 0.66f), Offset(right - w * 0.12f, h * 0.66f), stroke.width, StrokeCap.Round)
+            }
+            PipelineNodeIcon.CHIP -> {
+                val inset = w * 0.26f
+                drawRect(
+                    color = color,
+                    topLeft = Offset(inset, inset),
+                    size = Size(w - inset * 2, h - inset * 2),
+                    style = stroke,
+                )
+                drawRect(
+                    color = color,
+                    topLeft = Offset(w * 0.42f, h * 0.42f),
+                    size = Size(w * 0.16f, h * 0.16f),
+                    style = stroke,
+                )
+                val pinPositions = listOf(0.36f, 0.5f, 0.64f)
+                pinPositions.forEach { p ->
+                    drawLine(color, Offset(w * p, h * 0.10f), Offset(w * p, inset), stroke.width, StrokeCap.Round)
+                    drawLine(color, Offset(w * p, h - inset), Offset(w * p, h * 0.90f), stroke.width, StrokeCap.Round)
+                    drawLine(color, Offset(w * 0.10f, h * p), Offset(inset, h * p), stroke.width, StrokeCap.Round)
+                    drawLine(color, Offset(w - inset, h * p), Offset(w * 0.90f, h * p), stroke.width, StrokeCap.Round)
+                }
+            }
+            PipelineNodeIcon.SLIDERS -> {
+                val rows = listOf(0.28f to 0.68f, 0.50f to 0.36f, 0.72f to 0.58f)
+                rows.forEach { (yFrac, knobFrac) ->
+                    val y = h * yFrac
+                    drawLine(color, Offset(w * 0.14f, y), Offset(w * 0.86f, y), stroke.width, StrokeCap.Round)
+                    drawCircle(color, radius = w * 0.10f, center = Offset(w * knobFrac, y))
+                    drawCircle(knobCenterColor, radius = w * 0.045f, center = Offset(w * knobFrac, y))
+                }
+            }
+            PipelineNodeIcon.WAVE -> {
+                val heights = listOf(0.30f, 0.58f, 0.92f, 0.58f, 0.30f)
+                heights.forEachIndexed { i, frac ->
+                    val x = w * (0.18f + i * 0.16f)
+                    val half = h * frac / 2f
+                    drawLine(
+                        color,
+                        Offset(x, h / 2f - half),
+                        Offset(x, h / 2f + half),
+                        stroke.width * 1.15f,
+                        StrokeCap.Round,
+                    )
+                }
+            }
+            PipelineNodeIcon.SPEAKER -> {
+                val cy = h / 2f
+                drawLine(color, Offset(w * 0.14f, cy - h * 0.14f), Offset(w * 0.34f, cy - h * 0.14f), stroke.width, StrokeCap.Round)
+                drawLine(color, Offset(w * 0.34f, cy - h * 0.14f), Offset(w * 0.58f, cy - h * 0.34f), stroke.width, StrokeCap.Round)
+                drawLine(color, Offset(w * 0.58f, cy - h * 0.34f), Offset(w * 0.58f, cy + h * 0.34f), stroke.width, StrokeCap.Round)
+                drawLine(color, Offset(w * 0.58f, cy + h * 0.34f), Offset(w * 0.34f, cy + h * 0.14f), stroke.width, StrokeCap.Round)
+                drawLine(color, Offset(w * 0.34f, cy + h * 0.14f), Offset(w * 0.14f, cy + h * 0.14f), stroke.width, StrokeCap.Round)
+                drawLine(color, Offset(w * 0.14f, cy + h * 0.14f), Offset(w * 0.14f, cy - h * 0.14f), stroke.width, StrokeCap.Round)
+                drawArc(
+                    color = color,
+                    startAngle = -52f,
+                    sweepAngle = 104f,
+                    useCenter = false,
+                    topLeft = Offset(w * 0.52f, cy - h * 0.26f),
+                    size = Size(w * 0.34f, h * 0.52f),
+                    style = stroke,
+                )
+                drawArc(
+                    color = color,
+                    startAngle = -52f,
+                    sweepAngle = 104f,
+                    useCenter = false,
+                    topLeft = Offset(w * 0.60f, cy - h * 0.38f),
+                    size = Size(w * 0.34f, h * 0.76f),
+                    style = stroke,
                 )
             }
         }
