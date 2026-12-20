@@ -2028,6 +2028,44 @@ class PlayerViewModel @Inject constructor(
     }
 
     private var pendingTimelineUpdateDuringTransition = false
+    private var losslessMetadataRecheckJob: Job? = null
+
+    private fun isLosslessPlaybackMetadata(meta: PlaybackAudioMetadata): Boolean {
+        if (!meta.addonFormat.isNullOrBlank()) return true
+        val mime = meta.mimeType?.lowercase(Locale.US).orEmpty()
+        return mime.contains("flac") ||
+            mime.contains("alac") ||
+            mime.contains("wav") ||
+            mime.contains("aiff") ||
+            mime.contains("pcm")
+    }
+
+    private fun scheduleLosslessMetadataRecheck(expectedMediaId: String?) {
+        losslessMetadataRecheckJob?.cancel()
+        losslessMetadataRecheckJob = viewModelScope.launch(Dispatchers.Main.immediate) {
+            val delays = longArrayOf(250L, 500L, 900L, 1400L, 2000L, 2500L, 2500L, 2500L, 2500L)
+            for ((attempt, waitMs) in delays.withIndex()) {
+                kotlinx.coroutines.delay(waitMs)
+                val master = dualPlayerEngine.masterPlayer
+                val currentId = master.currentMediaItem?.mediaId
+                if (expectedMediaId != null && currentId != null && currentId != expectedMediaId) {
+                    break
+                }
+                refreshPlaybackAudioMetadata(master, master.currentTracks)
+                if (isLosslessPlaybackMetadata(_playbackAudioMetadata.value)) {
+                    break
+                }
+                val status = dualPlayerEngine.losslessUpgradeState.value.status
+                if (attempt >= 2 &&
+                    status != com.saurav.pixelmusic.data.service.player.LosslessUpgradeStatus.UPGRADED &&
+                    status != com.saurav.pixelmusic.data.service.player.LosslessUpgradeStatus.BUFFERING &&
+                    status != com.saurav.pixelmusic.data.service.player.LosslessUpgradeStatus.SEARCHING
+                ) {
+                    break
+                }
+            }
+        }
+    }
 
     private val dualEngineSwapListener: (Player) -> Unit = { newPlayer ->
         viewModelScope.launch(Dispatchers.Main.immediate) {
@@ -2039,6 +2077,7 @@ class PlayerViewModel @Inject constructor(
                 syncDisplayedMediaItemIfChanged(newPlayer)
             }
             refreshPlaybackAudioMetadata(newPlayer, newPlayer.currentTracks)
+            scheduleLosslessMetadataRecheck(newPlayer.currentMediaItem?.mediaId)
             startProgressUpdates()
         }
     }
@@ -2046,6 +2085,7 @@ class PlayerViewModel @Inject constructor(
     private val dualEngineDisplayListener: (Player) -> Unit = { incomingPlayer ->
         viewModelScope.launch(Dispatchers.Main.immediate) {
             syncDisplayedMediaItemIfChanged(incomingPlayer)
+            refreshPlaybackAudioMetadata(incomingPlayer, incomingPlayer.currentTracks)
             startProgressUpdates()
         }
     }
@@ -2065,6 +2105,11 @@ class PlayerViewModel @Inject constructor(
                     playWhenReady = ctrl.playWhenReady
                 )
             }
+            val master = dualPlayerEngine.masterPlayer
+            refreshPlaybackAudioMetadata(master, master.currentTracks)
+            if (!isLosslessPlaybackMetadata(_playbackAudioMetadata.value)) {
+                scheduleLosslessMetadataRecheck(master.currentMediaItem?.mediaId)
+            }
             if (ctrl.isPlaying || ctrl.playWhenReady) {
                 startProgressUpdates()
             }
@@ -2081,8 +2126,21 @@ class PlayerViewModel @Inject constructor(
         dualPlayerEngine.addTransitionFinishedListener(dualEngineFinishedListener)
         viewModelScope.launch(Dispatchers.Main.immediate) {
             dualPlayerEngine.losslessUpgradeState.collect { upgradeState ->
-                if (upgradeState.status == com.saurav.pixelmusic.data.service.player.LosslessUpgradeStatus.UPGRADED) {
-                    refreshPlaybackAudioMetadata(dualPlayerEngine.masterPlayer)
+                when (upgradeState.status) {
+                    com.saurav.pixelmusic.data.service.player.LosslessUpgradeStatus.UPGRADED -> {
+                        val master = dualPlayerEngine.masterPlayer
+                        refreshPlaybackAudioMetadata(master, master.currentTracks)
+                        if (!isLosslessPlaybackMetadata(_playbackAudioMetadata.value)) {
+                            scheduleLosslessMetadataRecheck(master.currentMediaItem?.mediaId ?: upgradeState.mediaId)
+                        }
+                    }
+                    com.saurav.pixelmusic.data.service.player.LosslessUpgradeStatus.BUFFERING,
+                    com.saurav.pixelmusic.data.service.player.LosslessUpgradeStatus.SEARCHING -> {
+                        scheduleLosslessMetadataRecheck(
+                            dualPlayerEngine.masterPlayer.currentMediaItem?.mediaId ?: upgradeState.mediaId
+                        )
+                    }
+                    else -> Unit
                 }
             }
         }
@@ -3820,21 +3878,36 @@ class PlayerViewModel @Inject constructor(
             val addonQuality = editionHooks.getAddonStreamQuality(mediaId, uriString)
                 ?: extraYtId?.let { editionHooks.getAddonStreamQuality(it, uriString) }
             val current = _playbackAudioMetadata.value.takeIf { it.mediaId == mediaId }
+            val upgradeState = dualPlayerEngine.losslessUpgradeState.value
+            val upgradeMatchesCurrent = upgradeState.status == com.saurav.pixelmusic.data.service.player.LosslessUpgradeStatus.UPGRADED &&
+                (upgradeState.mediaId == null || upgradeState.mediaId == mediaId || upgradeState.mediaId == extraYtId)
+            val resolvedAddonFormat = addonQuality?.format
+                ?: if (upgradeMatchesCurrent) upgradeState.formatLabel?.takeIf { it.isNotBlank() } else null
+            val resolvedAddonSource = addonQuality?.sourceName
+                ?: if (upgradeMatchesCurrent) upgradeState.sourceName?.takeIf { it.isNotBlank() } else null
+            val resolvedMime = selectedAudioFormat?.sampleMimeType
+                ?: selectedAudioFormat?.containerMimeType
+                ?: current?.mimeType
+            val isNowLossless = resolvedAddonFormat != null ||
+                resolvedMime?.contains("flac", ignoreCase = true) == true ||
+                resolvedMime?.contains("alac", ignoreCase = true) == true ||
+                resolvedMime?.contains("wav", ignoreCase = true) == true ||
+                resolvedMime?.contains("aiff", ignoreCase = true) == true
+            val wasLossless = current != null && isLosslessPlaybackMetadata(current)
+            val resolvedBitrate = selectedAudioFormat?.bitrate?.takeIf { it > 0 }
+                ?: if (isNowLossless && !wasLossless) null else current?.bitrate
             val metadata = PlaybackAudioMetadata(
                 mediaId = mediaId,
-                mimeType = selectedAudioFormat?.sampleMimeType
-                    ?: selectedAudioFormat?.containerMimeType
-                    ?: current?.mimeType,
-                bitrate = selectedAudioFormat?.bitrate?.takeIf { it > 0 }
-                    ?: current?.bitrate,
+                mimeType = resolvedMime,
+                bitrate = resolvedBitrate,
                 sampleRate = selectedAudioFormat?.sampleRate?.takeIf { it > 0 }
                     ?: current?.sampleRate,
                 channelCount = selectedAudioFormat?.channelCount?.takeIf { it > 0 } ?: current?.channelCount,
                 bitDepth = selectedAudioFormat?.pcmEncoding?.let(::extractBitDepthFromPcmEncoding) ?: current?.bitDepth,
-                addonFormat = addonQuality?.format,
+                addonFormat = resolvedAddonFormat,
                 addonBitDepth = addonQuality?.bitDepth,
                 addonSampleRate = addonQuality?.sampleRate,
-                addonSourceName = addonQuality?.sourceName
+                addonSourceName = resolvedAddonSource
             )
 
             _playbackAudioMetadata.value = metadata
