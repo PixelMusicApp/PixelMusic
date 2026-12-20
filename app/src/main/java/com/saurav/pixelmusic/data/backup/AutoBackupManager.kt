@@ -76,8 +76,24 @@ class AutoBackupManager @Inject constructor(
         const val AUTO_BACKUP_FILENAME = "pixelmusic_auto_backup.pxpl"
         const val BACKUP_SUBDIR = "PixelMusic"
         const val DEFAULT_LOCATION_LABEL = "Hidden storage (.PixelMusic)"
-        private const val SETTINGS_DEBOUNCE_MS = 10_000L
+        private const val SETTINGS_DEBOUNCE_MS = 30_000L
+        private const val MIN_AUTO_BACKUP_INTERVAL_MS = 2L * 60L * 1000L
         private const val STARTUP_INITIAL_CHECK_DELAY_MS = 4_500L
+
+        /**
+         * Lean section set for automatic background backups: preserves all user settings,
+         * playlists, favorites, equalizer, transitions, custom genres, and stats while
+         * skipping large re-fetchable caches (lyrics, artist images, playback timeline, logs).
+         */
+        private val AUTO_BACKUP_SECTIONS: Set<BackupSection> = setOf(
+            BackupSection.GLOBAL_SETTINGS,
+            BackupSection.PLAYLISTS,
+            BackupSection.FAVORITES,
+            BackupSection.EQUALIZER,
+            BackupSection.TRANSITIONS,
+            BackupSection.QUICK_FILL,
+            BackupSection.ENGAGEMENT_STATS
+        )
 
         private fun hasDirectExternalStorageAccess(): Boolean {
             return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -166,7 +182,13 @@ class AutoBackupManager @Inject constructor(
                 .debounce(SETTINGS_DEBOUNCE_MS)
                 .collect {
                     if (shouldRunAutomaticBackup()) {
-                        runAutoBackupNow()
+                        val lastTime = runCatching {
+                            userPreferencesRepository.autoBackupLastTimeMsFlow.first()
+                        }.getOrDefault(0L)
+                        val elapsed = System.currentTimeMillis() - lastTime
+                        if (lastTime == 0L || elapsed >= MIN_AUTO_BACKUP_INTERVAL_MS) {
+                            runAutoBackupNow()
+                        }
                     }
                 }
         }
@@ -227,7 +249,7 @@ class AutoBackupManager @Inject constructor(
                 val tempUri = Uri.fromFile(tempFile)
                 backupManager.export(
                     uri = tempUri,
-                    sections = BackupSection.defaultSelection,
+                    sections = AUTO_BACKUP_SECTIONS,
                     onProgress = {}
                 ).getOrThrow()
 

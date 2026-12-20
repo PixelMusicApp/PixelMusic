@@ -10,6 +10,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.security.MessageDigest
+import java.util.zip.Deflater
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import javax.inject.Inject
@@ -51,8 +52,9 @@ class BackupWriter @Inject constructor(
                 // Write PXPL magic bytes first
                 rawOutput.write(BackupFormatDetector.PXPL_MAGIC)
 
-                // Write ZIP archive
+                // Write ZIP archive with maximum compression to keep .pxpl backups compact
                 ZipOutputStream(rawOutput).use { zip ->
+                    zip.setLevel(Deflater.BEST_COMPRESSION)
                     // Write manifest
                     zip.putNextEntry(ZipEntry(BackupManifest.MANIFEST_FILENAME))
                     zip.write(manifestJson.toByteArray(Charsets.UTF_8))

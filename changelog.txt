@@ -1,13 +1,14 @@
 **What's New in PixelMusic**
 
-* 🎉 **Pixel Wrapped & Listening Stats:** A full year-in-review story with 11 animated slides, artist quiz, shareable bento card, highlight audio reels, streaks, and daily deltas—available in both Online and Offline editions, with backup merge support.
-* 🔄 **YouTube Music Account Parity:** Your YouTube Music account is now the source of truth—full library sync reconciliation, real likes and playlist edits, subscriptions, album/playlist save toggles, podcast sync, pull-to-refresh sync, and your real channel profile in Settings.
-* 📈 **Better Recommendations & Play History:** Plays inside PixelMusic now report directly to your real YouTube Music history for more accurate recommendations and mixes.
-* 🎧 **Rebuilt Last.fm & Smart Mixes:** Rebuilt as a login-only web client without API key limits, plus automatic YouTube playlist upload with local deduplication for Smart Mix and AI playlists.
-* 🚗 **Android Auto Upgrade:** Full Car App Library interface with tabs, grids, synced lyrics, voice search, playback resumption, cloud playlists, and Queue in place of Favorites.
-* 🤝 **PixelJam Sync Restored:** Restored full host queue broadcasting, track sync, and session state across PixelJam rooms.
-* ✅ **Multi-Select & Batch Downloads:** Select multiple tracks across Queue, Playlists, Albums, Artists, Search, Charts, Daily Mix, and Recently Played for batch actions and downloads.
-* ✨ **Thinking Orbs & Source Sync Beacon:** New zero-allocation Thinking Orbs for AI/Smart Mix generation, particle morphing on the music-recognition orb, and an AGSL Source Sync Beacon animation across sheets (Android 15+).
-* 🔐 **YouTube Sign-In Gate:** YTM edition now guides sign-in cleanly with reliable manual token and cookie login, while pointing offline-only users to the Offline edition.
-* ✂️ **Offline Edition Upgrades:** Built-in Ringtone Trimmer with set-as-ringtone, online cover-art fetcher in the song editor, local artists in the Library Artists tab, and automatic ringtone exclusion from scans.
-* 📝 **Lyrics & Visual Identity:** Distinct visual identities per lyrics style, smoother Focus Drift animation, and a new header red-dot What's New card stack.
+* 🎧 **Lossless, Rebuilt Around Sources:** A new Library & Sources hub brings together the built-in Lossless Proxy, Monochrome, Telegram, and custom add-on sources with drag-to-reorder priority, saved matches, quality routing, and live lossless search status.
+* ⚡ **Instant Play, Seamless Lossless Upgrade:** Tracks start playing immediately and upgrade to lossless in the background once a verified match is ready, with smooth morphing on the quality pill, instant-lossless caching on repeat plays, and far fewer stalls.
+* 🤝 **Community Lossless:** Opt-in Telegram contribution lets you share lossless tracks with the community collection — including 0-MB contributions for tracks already on Telegram — while already-available tracks skip upload prompts. All Telegram toggles are off by default.
+* 🪟 **Liquid Glass:** A refreshed Android 15+ Liquid Glass experience across the navigation bar, mini player, side panel, toggles, sliders, segmented controls, sheets, and player controls, with frosted sheets, Grain Dissolve touch waves, Energy Glow, and a clean Material You fallback on older Android versions.
+* 🎚️ **Audio Lab, Audio Pass & CrossMix:** Inspect your live signal path with the redesigned Audio Pipeline sheet, USB DAC/AAudio output, precision audio processing, ReplayGain normalization, and beat-aware CrossMix transitions.
+* 🧩 **Widget Studio:** Build your own home-screen widget with live lyrics, adaptive layouts, drag resizing, tap-to-morph shapes, named presets, per-widget editing, and a library of Material 3 Expressive styles.
+* 📝 **More Lyrics, Better Sync:** Added BetterLyrics Portato, YouTube Captions, YouTube Music, and Genius providers alongside upgraded word-by-word sync, artist/word delimiter controls, and embedded lyrics for contributed FLAC files.
+* 🔔 **Activity & Notifications:** A full-screen Activity panel for YouTube Music notifications, artist releases, song picks, related artists, and source alerts, paired with a top notification sheet.
+* 📻 **Scrobble Everywhere:** Last.fm now joins new Libre.fm and ListenBrainz integrations with multi-service scrobbling, Now Playing updates, and likes sync.
+* 💾 **Automatic Backup & Restore:** Keep a lightweight, persistent automatic backup that updates only when settings change and restores right from the Setup Wizard when switching phones or reinstalling.
+* ✨ **Explore & Library Refresh:** Expressive hero redesigns for Explore, Albums, Artists, New Releases, Charts, and Moods & Genres, plus suggested artists, leaf-shaped Quick Picks, richer Stats & Wrapped cards, and playlists, albums, and recently played inside the Songs tab.
+* 🚀 **Faster & More Reliable:** Parallel segmented downloads for FLAC, offline tracks, and app updates; Cloudflare DoH and HTTP/SOCKS5 proxy support; smaller per-ABI APKs; a Remove Animations toggle for low-end devices; and fixes for freezes, crossfade skips, stuck progress, playlist creation, and update checks.
