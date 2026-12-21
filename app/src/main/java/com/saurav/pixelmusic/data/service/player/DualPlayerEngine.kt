@@ -1398,6 +1398,9 @@ class DualPlayerEngine @Inject constructor(
         val isGooglePixel = manufacturer == "google" && brand == "google"
         if (isGooglePixel && Build.VERSION.SDK_INT >= 34) return true
 
+        val isSamsung = manufacturer == "samsung" || brand == "samsung"
+        if (isSamsung) return true
+
         return false
     }
 

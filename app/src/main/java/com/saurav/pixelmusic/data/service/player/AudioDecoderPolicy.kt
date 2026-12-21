@@ -20,8 +20,16 @@ internal object AudioDecoderPolicy {
         return extensionOnlyMimeTypes.any { it.equals(mimeType, ignoreCase = true) }
     }
 
-    fun <T> selectPlatformDecoders(mimeType: String, decoderInfos: List<T>): List<T> {
-        return decoderInfos
+    fun <T> selectPlatformDecoders(
+        mimeType: String,
+        decoderInfos: List<T>,
+        nameOf: (T) -> String = { (it as? MediaCodecInfo)?.name ?: it.toString() }
+    ): List<T> {
+        if (decoderInfos.size <= 1) return decoderInfos
+        val (samsungVendor, others) = decoderInfos.partition { isSamsungVendorDecoder(nameOf(it)) }
+        if (samsungVendor.isEmpty() || others.isEmpty()) return decoderInfos
+        val (standard, rest) = others.partition { isStandardSoftwareDecoder(nameOf(it)) }
+        return standard + rest + samsungVendor
     }
 
     fun isLikelyHardwareDecoder(decoderName: String): Boolean {
