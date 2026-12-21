@@ -140,6 +140,7 @@ fun LoudnessPicture(settings: LoudnessSettings, fx: AudioFxService) {
 fun SpatialPicture(settings: SpatialSettings) {
     val on by animateFloatAsState(if (settings.enabled) settings.amount else 0f, tween(400), label = "on")
     val speakers by animateFloatAsState(if (settings.mode == SpatialMode.Speakers) 1f else 0f, tween(500), label = "mode")
+    val resonance by animateFloatAsState(if (settings.mode == SpatialMode.Resonance) 1f else 0f, tween(500), label = "res")
     val angle by animateFloatAsState(settings.speakerAngle, spring(dampingRatio = 0.8f, stiffness = 140f), label = "angle")
     val feed by animateFloatAsState(settings.feedDb, tween(300), label = "feed")
     val ink = LabColors.Primary
@@ -168,8 +169,9 @@ fun SpatialPicture(settings: SpatialSettings) {
         }
 
         val ring = min(w * 0.36f, h * 0.55f)
-        val crossfeedAmount = on * (1f - speakers)
+        val crossfeedAmount = on * (1f - speakers) * (1f - resonance)
         val speakerAmount = on * speakers
+        val resonanceAmount = on * resonance
         val rad = Math.toRadians(angle.toDouble())
         val spL = Offset(head.x - (sin(rad) * ring).toFloat(), head.y - (cos(rad) * ring).toFloat())
         val spR = Offset(head.x + (sin(rad) * ring).toFloat(), head.y - (cos(rad) * ring).toFloat())
@@ -197,6 +199,49 @@ fun SpatialPicture(settings: SpatialSettings) {
             }
             drawCircle(Color(0xFF6BBAF2).copy(alpha = 0.8f * crossfeedAmount), 5.dp.toPx() + 2.dp.toPx() * pulse, Offset(earL.x - 10.dp.toPx(), earL.y))
             drawCircle(Color(0xFFF28BA8).copy(alpha = 0.8f * crossfeedAmount), 5.dp.toPx() + 2.dp.toPx() * pulse, Offset(earR.x + 10.dp.toPx(), earR.y))
+        }
+        if (resonanceAmount > 0.01f) {
+            val roomRx = w * 0.34f
+            val roomRy = h * 0.36f
+            val roomCenter = Offset(head.x, head.y - h * 0.06f)
+            // Unified sub-bass (< 120 Hz) halo around both ears
+            drawCircle(
+                Color(0xFFF4B860).copy(alpha = (0.14f + 0.16f * pulse) * resonanceAmount),
+                r * (1.55f + 0.35f * pulse),
+                head,
+                style = Stroke(2.dp.toPx())
+            )
+            // Outer 7.1.2 room boundary
+            drawOval(
+                ink.copy(alpha = 0.22f * resonanceAmount),
+                Offset(roomCenter.x - roomRx, roomCenter.y - roomRy),
+                Size(roomRx * 2f, roomRy * 2f),
+                style = Stroke(1.2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx())))
+            )
+            // 7 bed speakers around the listener
+            val bedAngles = listOf(-35f, 35f, 0f, -95f, 95f, -140f, 140f)
+            bedAngles.forEachIndexed { idx, az ->
+                val a = Math.toRadians(az.toDouble() - 90.0)
+                val p = Offset(roomCenter.x + (cos(a) * roomRx).toFloat(), roomCenter.y + (sin(a) * roomRy).toFloat())
+                val color = when {
+                    az < -1f -> Color(0xFF6BBAF2)
+                    az > 1f -> Color(0xFFF28BA8)
+                    else -> Color(0xFFF4B860)
+                }
+                if (idx < 3) {
+                    flowLine(p, if (az < 0f) earL else if (az > 0f) earR else head, color.copy(alpha = 0.65f * resonanceAmount), t + idx * 0.12f, 0.75f)
+                }
+                drawCircle(color.copy(alpha = 0.9f * resonanceAmount), 3.6.dp.toPx(), p)
+            }
+            // .2 overhead height channels
+            listOf(-48f, 48f).forEach { az ->
+                val a = Math.toRadians(az.toDouble() - 90.0)
+                val p = Offset(
+                    roomCenter.x + (cos(a) * roomRx * 0.56f).toFloat(),
+                    roomCenter.y + (sin(a) * roomRy * 0.56f).toFloat() - 8.dp.toPx()
+                )
+                drawCircle(Color(0xFF8FD98B).copy(alpha = 0.9f * resonanceAmount), 3.2.dp.toPx() + 1.2.dp.toPx() * pulse, p)
+            }
         }
     }
 }

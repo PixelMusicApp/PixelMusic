@@ -16,7 +16,7 @@ import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.tanh
 
-enum class SpatialMode { Crossfeed, Speakers }
+enum class SpatialMode { Crossfeed, Speakers, Resonance }
 
 data class SpatialParams(
     val enabled: Boolean = false,
@@ -42,6 +42,7 @@ class SpatialAudioProcessor(private val service: AudioFxService) : BaseAudioProc
     private var crossfeed: Crossfeed? = null
     private var head: HeadRenderer? = null
     private var headAngle = Float.NaN
+    private var resonance: ResonanceRenderer? = null
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
         val params = service.spatial
@@ -152,6 +153,23 @@ class SpatialAudioProcessor(private val service: AudioFxService) : BaseAudioProc
                     out.putShort(toPcm(r + (renderer.right * SpeakerGain - r) * amount))
                 }
             }
+            SpatialMode.Resonance -> {
+                val res = resonance ?: ResonanceRenderer(sampleRate).also { resonance = it }
+                for (f in 0 until frames) {
+                    var l = input.getShort() * scale
+                    var r = input.getShort() * scale
+                    monoAmount = glide(monoAmount, monoTarget, step)
+                    if (monoAmount > 0f) {
+                        val m = (l + r) * 0.5f
+                        l += (m - l) * monoAmount
+                        r += (m - r) * monoAmount
+                    }
+                    amount = glide(amount, target, step)
+                    res.process(l, r)
+                    out.putShort(toPcm(l + (res.left - l) * amount))
+                    out.putShort(toPcm(r + (res.right - r) * amount))
+                }
+            }
         }
         out.flip()
     }
@@ -172,9 +190,11 @@ class SpatialAudioProcessor(private val service: AudioFxService) : BaseAudioProc
             crossfeed = null
             head = null
             headAngle = Float.NaN
+            resonance = null
         }
         crossfeed?.clear()
         head?.clear()
+        resonance?.clear()
         val params = service.spatial
         amount = if (params.enabled && !service.stage.enabled) params.amount.coerceIn(0f, 1f) else 0f
         monoAmount = if (params.mono) 1f else 0f
@@ -187,6 +207,7 @@ class SpatialAudioProcessor(private val service: AudioFxService) : BaseAudioProc
         crossfeed = null
         head = null
         headAngle = Float.NaN
+        resonance = null
     }
 
     private class Crossfeed(sampleRate: Int, private val cutoff: Float, private val feed: Float, previous: Crossfeed?) {
@@ -343,6 +364,146 @@ class SpatialAudioProcessor(private val service: AudioFxService) : BaseAudioProc
             private const val SpeedOfSound = 343.0
             private const val AlphaMin = 0.1
             private const val ThetaMin = 150.0 * PI / 180.0
+        }
+    }
+
+    /**
+     * Virtual 7.1.2 headphone spatializer:
+     * - Mono-summed LFE (< 120 Hz) delivered equally to both ears for unified room sub-bass
+     * - Wide front stage (±35°) + anchored center (0°)
+     * - Decorrelated side (±95°) and low-passed rear (±140°) early reflections for room depth
+     * - High-passed overhead height pair (±48°, > 2.2 kHz) for vertical lift
+     */
+    private class ResonanceRenderer(sampleRate: Int) {
+        private val head = HeadRenderer(
+            sampleRate,
+            floatArrayOf(
+                -35f, 35f,      // Front L/R (wide stage)
+                0f,             // Center (locked vocal anchor)
+                Float.NaN,      // LFE (< 120 Hz, phase-aligned to both ears)
+                -95f, 95f,      // Side surrounds
+                -140f, 140f,    // Rear surrounds (room depth)
+                -48f, 48f,      // Top height L/R (.2 overhead)
+            )
+        )
+        private val frame = FloatArray(10)
+
+        private val lfeCoef = (1.0 - exp(-2.0 * PI * 120.0 / sampleRate)).toFloat()
+        private val rearLpCoef = (1.0 - exp(-2.0 * PI * 3200.0 / sampleRate)).toFloat()
+        private val heightHpCoef = exp(-2.0 * PI * 2200.0 / sampleRate).toFloat()
+
+        private var lfeState = 0f
+        private var rearLpL = 0f
+        private var rearLpR = 0f
+        private var hpPrevInL = 0f
+        private var hpPrevInR = 0f
+        private var hpPrevOutL = 0f
+        private var hpPrevOutR = 0f
+
+        private val dSideL = (sampleRate * 0.0115f).roundToInt().coerceIn(1, MaxDelay - 1)
+        private val dSideR = (sampleRate * 0.0138f).roundToInt().coerceIn(1, MaxDelay - 1)
+        private val dRearL = (sampleRate * 0.0215f).roundToInt().coerceIn(1, MaxDelay - 1)
+        private val dRearR = (sampleRate * 0.0247f).roundToInt().coerceIn(1, MaxDelay - 1)
+        private val dTopL = (sampleRate * 0.0085f).roundToInt().coerceIn(1, MaxDelay - 1)
+        private val dTopR = (sampleRate * 0.0102f).roundToInt().coerceIn(1, MaxDelay - 1)
+
+        private val bufSize = (maxOf(dSideL, dSideR, dRearL, dRearR, dTopL, dTopR) + 2)
+        private val sideDelayL = FloatArray(bufSize)
+        private val sideDelayR = FloatArray(bufSize)
+        private val rearDelayL = FloatArray(bufSize)
+        private val rearDelayR = FloatArray(bufSize)
+        private val topDelayL = FloatArray(bufSize)
+        private val topDelayR = FloatArray(bufSize)
+        private var writeIdx = 0
+
+        var left = 0f
+            private set
+        var right = 0f
+            private set
+
+        fun process(l: Float, r: Float) {
+            val monoIn = (l + r) * 0.5f
+            lfeState += lfeCoef * (monoIn - lfeState)
+            val sub = lfeState
+
+            val hiL = l - sub
+            val hiR = r - sub
+            val mid = (hiL + hiR) * 0.5f
+            val side = (hiL - hiR) * 0.5f
+
+            val rearInL = hiL * 0.40f + side * 0.60f
+            val rearInR = hiR * 0.40f - side * 0.60f
+            rearLpL += rearLpCoef * (rearInL - rearLpL)
+            rearLpR += rearLpCoef * (rearInR - rearLpR)
+
+            val topInL = hiL * 0.55f + side * 0.45f
+            val topInR = hiR * 0.55f - side * 0.45f
+            val airL = heightHpCoef * (hpPrevOutL + topInL - hpPrevInL)
+            val airR = heightHpCoef * (hpPrevOutR + topInR - hpPrevInR)
+            hpPrevInL = topInL
+            hpPrevInR = topInR
+            hpPrevOutL = airL
+            hpPrevOutR = airR
+
+            sideDelayL[writeIdx] = side
+            sideDelayR[writeIdx] = -side
+            rearDelayL[writeIdx] = rearLpL
+            rearDelayR[writeIdx] = rearLpR
+            topDelayL[writeIdx] = airL
+            topDelayR[writeIdx] = airR
+
+            val sL = sideDelayL[readIdx(dSideL)]
+            val sR = sideDelayR[readIdx(dSideR)]
+            val rL = rearDelayL[readIdx(dRearL)]
+            val rR = rearDelayR[readIdx(dRearR)]
+            val tL = topDelayL[readIdx(dTopL)]
+            val tR = topDelayR[readIdx(dTopR)]
+
+            writeIdx = if (writeIdx + 1 == bufSize) 0 else writeIdx + 1
+
+            frame[0] = hiL * 0.72f + side * 0.16f
+            frame[1] = hiR * 0.72f - side * 0.16f
+            frame[2] = mid * 0.42f
+            frame[3] = sub * 1.15f
+            frame[4] = sL * 0.34f
+            frame[5] = sR * 0.34f
+            frame[6] = rL * 0.26f
+            frame[7] = rR * 0.26f
+            frame[8] = tL * 0.28f
+            frame[9] = tR * 0.28f
+
+            head.render(frame)
+            left = head.left * ResonanceGain
+            right = head.right * ResonanceGain
+        }
+
+        private fun readIdx(delaySamples: Int): Int {
+            var idx = writeIdx - delaySamples
+            if (idx < 0) idx += bufSize
+            return idx
+        }
+
+        fun clear() {
+            head.clear()
+            lfeState = 0f
+            rearLpL = 0f
+            rearLpR = 0f
+            hpPrevInL = 0f
+            hpPrevInR = 0f
+            hpPrevOutL = 0f
+            hpPrevOutR = 0f
+            sideDelayL.fill(0f)
+            sideDelayR.fill(0f)
+            rearDelayL.fill(0f)
+            rearDelayR.fill(0f)
+            topDelayL.fill(0f)
+            topDelayR.fill(0f)
+            writeIdx = 0
+        }
+
+        companion object {
+            private const val MaxDelay = 4096
+            private const val ResonanceGain = 0.66f
         }
     }
 

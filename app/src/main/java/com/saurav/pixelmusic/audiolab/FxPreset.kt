@@ -46,6 +46,11 @@ object FxPresets {
             spatial = SpatialSettings(enabled = true, mode = SpatialMode.Speakers, speakerAngle = 30f, amount = 0.85f),
         ),
         FxPreset(
+            id = "builtin_fx_resonance",
+            name = "Resonance 7.1.2",
+            spatial = SpatialSettings(enabled = true, mode = SpatialMode.Resonance, amount = 0.9f),
+        ),
+        FxPreset(
             id = "builtin_fx_night",
             name = "Night",
             loudness = LoudnessSettings(enabled = true, boostDb = 3f, compression = 0.85f),
