@@ -116,6 +116,7 @@
     <string name="fx_low_cut">Low cut</string>
     <string name="fx_mix">Mix</string>
     <string name="fx_mode_crossfeed">Crossfeed</string>
+    <string name="fx_mode_resonance">Resonance</string>
     <string name="fx_mode_speakers">Speakers</string>
     <string name="fx_mono_sub">Both ears hear the whole mix: for one earbud, or hearing in one ear</string>
     <string name="fx_mono_title">Mono audio</string>
@@ -147,6 +148,7 @@
     <string name="fx_spatial_sub">Takes stereo out of your head and puts it in front of you</string>
     <string name="fx_spatial_title">Spatial audio</string>
     <string name="fx_speaker_angle">Speaker angle</string>
+    <string name="fx_resonance_note">Virtual 7.1.2 room for headphones: wider front stage, overhead height air, deeper room reflections, and sub-bass below 120 Hz delivered to both ears together.</string>
     <string name="fx_speakers_note">Two virtual speakers in front of a modelled head: the far ear hears each one a little later and darker, as in a room. 30° is a studio pair.</string>
     <string name="fx_speed">Speed</string>
     <string name="fx_speed_nightcore">Nightcore</string>

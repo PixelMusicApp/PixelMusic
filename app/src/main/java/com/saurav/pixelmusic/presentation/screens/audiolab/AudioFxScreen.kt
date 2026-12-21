@@ -241,42 +241,63 @@ private fun SpatialCard(viewModel: AudioLabViewModel) {
         expanded = spatial.enabled,
         options = {
             LabSegmented(
-                options = listOf(stringResource(R.string.fx_mode_crossfeed), stringResource(R.string.fx_mode_speakers)),
-                selectedIndex = if (spatial.mode == SpatialMode.Crossfeed) 0 else 1,
-                onSelect = { i -> viewModel.updateSpatial { it.copy(mode = if (i == 0) SpatialMode.Crossfeed else SpatialMode.Speakers) } },
+                options = listOf(
+                    stringResource(R.string.fx_mode_crossfeed),
+                    stringResource(R.string.fx_mode_speakers),
+                    stringResource(R.string.fx_mode_resonance),
+                ),
+                selectedIndex = spatial.mode.ordinal,
+                onSelect = { i ->
+                    val next = SpatialMode.entries.getOrElse(i) { SpatialMode.Crossfeed }
+                    viewModel.updateSpatial { it.copy(mode = next) }
+                },
                 height = 42.dp,
             )
             Spacer(Modifier.height(10.dp))
-            if (spatial.mode == SpatialMode.Crossfeed) {
-                LabChips(
-                    chips = CrossfeedLevels.map { LabChip(it.key, stringResource(it.label)) },
-                    selectedKey = CrossfeedLevels.firstOrNull { it.cutoff == spatial.cutoffHz && it.feed == spatial.feedDb }?.key,
-                    onSelect = { key ->
-                        CrossfeedLevels.firstOrNull { it.key == key }?.let { l ->
-                            viewModel.updateSpatial { it.copy(cutoffHz = l.cutoff, feedDb = l.feed) }
-                        }
-                    },
-                )
-                Spacer(Modifier.height(10.dp))
-                LabPanel {
-                    LabSlider(stringResource(R.string.fx_head_shadow), "${spatial.cutoffHz.roundToInt()} Hz", spatial.cutoffHz,
-                        { v -> viewModel.updateSpatial { it.copy(cutoffHz = (v / 10).roundToInt() * 10f) } }, 300f..1500f)
-                    LabSlider(stringResource(R.string.fx_mode_crossfeed), "−${String.format("%.1f", spatial.feedDb)} dB", 16f - spatial.feedDb,
-                        { v -> viewModel.updateSpatial { it.copy(feedDb = ((16f - v) * 2).roundToInt() / 2f) } }, 1f..15f)
-                    LabSlider(stringResource(R.string.fx_amount), pct(spatial.amount), spatial.amount,
-                        { v -> viewModel.updateSpatial { it.copy(amount = v) } }, 0f..1f)
-                }
-            } else {
-                LabPanel {
-                    LabSlider(stringResource(R.string.fx_speaker_angle), "±${spatial.speakerAngle.roundToInt()}°", spatial.speakerAngle,
-                        { v -> viewModel.updateSpatial { it.copy(speakerAngle = v.roundToInt().toFloat()) } }, 10f..90f)
-                    LabSlider(stringResource(R.string.fx_amount), pct(spatial.amount), spatial.amount,
-                        { v -> viewModel.updateSpatial { it.copy(amount = v) } }, 0f..1f)
-                    Text(
-                        stringResource(R.string.fx_speakers_note),
-                        fontFamily = InterFontFamily, fontSize = 12.sp, lineHeight = 16.sp, color = LabColors.Secondary,
-                        modifier = Modifier.padding(top = 4.dp),
+            when (spatial.mode) {
+                SpatialMode.Crossfeed -> {
+                    LabChips(
+                        chips = CrossfeedLevels.map { LabChip(it.key, stringResource(it.label)) },
+                        selectedKey = CrossfeedLevels.firstOrNull { it.cutoff == spatial.cutoffHz && it.feed == spatial.feedDb }?.key,
+                        onSelect = { key ->
+                            CrossfeedLevels.firstOrNull { it.key == key }?.let { l ->
+                                viewModel.updateSpatial { it.copy(cutoffHz = l.cutoff, feedDb = l.feed) }
+                            }
+                        },
                     )
+                    Spacer(Modifier.height(10.dp))
+                    LabPanel {
+                        LabSlider(stringResource(R.string.fx_head_shadow), "${spatial.cutoffHz.roundToInt()} Hz", spatial.cutoffHz,
+                            { v -> viewModel.updateSpatial { it.copy(cutoffHz = (v / 10).roundToInt() * 10f) } }, 300f..1500f)
+                        LabSlider(stringResource(R.string.fx_mode_crossfeed), "−${String.format("%.1f", spatial.feedDb)} dB", 16f - spatial.feedDb,
+                            { v -> viewModel.updateSpatial { it.copy(feedDb = ((16f - v) * 2).roundToInt() / 2f) } }, 1f..15f)
+                        LabSlider(stringResource(R.string.fx_amount), pct(spatial.amount), spatial.amount,
+                            { v -> viewModel.updateSpatial { it.copy(amount = v) } }, 0f..1f)
+                    }
+                }
+                SpatialMode.Speakers -> {
+                    LabPanel {
+                        LabSlider(stringResource(R.string.fx_speaker_angle), "±${spatial.speakerAngle.roundToInt()}°", spatial.speakerAngle,
+                            { v -> viewModel.updateSpatial { it.copy(speakerAngle = v.roundToInt().toFloat()) } }, 10f..90f)
+                        LabSlider(stringResource(R.string.fx_amount), pct(spatial.amount), spatial.amount,
+                            { v -> viewModel.updateSpatial { it.copy(amount = v) } }, 0f..1f)
+                        Text(
+                            stringResource(R.string.fx_speakers_note),
+                            fontFamily = InterFontFamily, fontSize = 12.sp, lineHeight = 16.sp, color = LabColors.Secondary,
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
+                    }
+                }
+                SpatialMode.Resonance -> {
+                    LabPanel {
+                        LabSlider(stringResource(R.string.fx_amount), pct(spatial.amount), spatial.amount,
+                            { v -> viewModel.updateSpatial { it.copy(amount = v) } }, 0f..1f)
+                        Text(
+                            stringResource(R.string.fx_resonance_note),
+                            fontFamily = InterFontFamily, fontSize = 12.sp, lineHeight = 16.sp, color = LabColors.Secondary,
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
+                    }
                 }
             }
         },
