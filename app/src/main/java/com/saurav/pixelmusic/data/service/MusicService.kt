@@ -289,7 +289,10 @@ class MusicService : MediaLibraryService() {
         val oldUnderlying = (oldPlayer as? com.saurav.pixelmusic.data.service.player.TransportFadingPlayer)?.wrappedPlayer ?: oldPlayer
         val newUnderlying = (wrapped as? com.saurav.pixelmusic.data.service.player.TransportFadingPlayer)?.wrappedPlayer ?: wrapped
         if (oldUnderlying !== newUnderlying || oldPlayer.javaClass != wrapped.javaClass) {
-            oldPlayer.removeListener(playerListener)
+            runCatching { oldPlayer.removeListener(playerListener) }
+            if (oldUnderlying !== oldPlayer) {
+                runCatching { oldUnderlying.removeListener(playerListener) }
+            }
             session.player = wrapped
             wrapped.addListener(playerListener)
             editionHooks.onServicePlayerChanged(newUnderlying)
@@ -301,7 +304,7 @@ class MusicService : MediaLibraryService() {
             startLiveProgressTracker()
         }
         requestWidgetFullUpdate(force = true)
-        refreshMediaSessionUi(session)
+        refreshMediaSessionUi(session, force = true)
     }
 
     private fun prepareReplayGainForTransitionPlayer(player: Player) {
@@ -426,8 +429,6 @@ class MusicService : MediaLibraryService() {
         userSelectedVolume = engine.masterPlayer.volume.coerceIn(0f, 1f)
         AodScreenOffTrigger.register(this, serviceScope, userPreferencesRepository) { engine.masterPlayer.isPlaying }
         syncLocalListeningStatsFromPlayer(engine.masterPlayer)
-
-        engine.masterPlayer.addListener(playerListener)
 
         // ArchiveTune Strategy: Force a PARTIAL_WAKE_LOCK so Funtouch OS doesn't sleep the CPU on swipe
         (engine.masterPlayer as? androidx.media3.exoplayer.ExoPlayer)?.setWakeMode(C.WAKE_MODE_LOCAL)
@@ -969,10 +970,12 @@ class MusicService : MediaLibraryService() {
             }
         }
 
-        mediaSession = MediaLibrarySession.Builder(this, wrapSessionPlayer(engine.masterPlayer), callback)
+        val initialSessionPlayer = wrapSessionPlayer(engine.masterPlayer)
+        mediaSession = MediaLibrarySession.Builder(this, initialSessionPlayer, callback)
             .setSessionActivity(getOpenAppPendingIntent())
             .setBitmapLoader(CoilBitmapLoader(this, serviceScope))
             .build()
+        initialSessionPlayer.addListener(playerListener)
 
         var lastAutoQueueEnabled: Boolean? = null
         serviceScope.launch {
@@ -3647,7 +3650,14 @@ class MusicService : MediaLibraryService() {
         try {
             super.onUpdateNotification(session, shouldStartInForeground)
         } catch (e: Exception) {
-            Timber.tag(TAG).w(e, "onUpdateNotification suppressed: ${e.message}")
+            Timber.tag(TAG).w(e, "onUpdateNotification(foreground=%b) failed: %s", shouldStartInForeground, e.message)
+            if (shouldStartInForeground) {
+                // Still post the non-foreground notification update so metadata and controls never freeze.
+                runCatching { super.onUpdateNotification(session, false) }
+                    .onFailure { fallbackErr ->
+                        Timber.tag(TAG).w(fallbackErr, "onUpdateNotification fallback suppressed: ${fallbackErr.message}")
+                    }
+            }
         }
     }
 
@@ -3699,7 +3709,7 @@ class MusicService : MediaLibraryService() {
             }
 
             val latestSignature = buildMediaButtonPreferencesSignature(session)
-            if (latestSignature == lastAppliedMediaButtonSignature) {
+            if (!force && latestSignature == lastAppliedMediaButtonSignature) {
                 return@launch
             }
 
@@ -3792,7 +3802,9 @@ class MusicService : MediaLibraryService() {
                 }
             } finally {
                 kotlinx.coroutines.withContext(Dispatchers.Main) {
-                    stopSelf()
+                    if (isPlaybackUnloadInProgress && !engine.masterPlayer.playWhenReady) {
+                        stopSelf()
+                    }
                 }
             }
         }

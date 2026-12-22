@@ -1453,32 +1453,42 @@ class DualPlayerEngine @Inject constructor(
         val pauseAtEnd = playerA.pauseAtEndOfMediaItems
         val playbackParameters: PlaybackParameters = playerA.playbackParameters
 
-        playerA.removeListener(masterPlayerListener)
-        playerA.removeAnalyticsListener(masterPlayerListener)
-        onPlayerAboutToBeReleasedListener?.invoke(playerA)
-        equalizerService.release()
-        playerA.release()
+        val oldPlayer = playerA
+        oldPlayer.removeListener(masterPlayerListener)
+        oldPlayer.removeAnalyticsListener(masterPlayerListener)
         releasePlayerBNow()
 
-        playerA = buildPlayer(enableOffload = audioOffloadEnabled)
+        val nextPlayer = buildPlayer(enableOffload = audioOffloadEnabled)
+        playerA = nextPlayer
 
-        playerA.addListener(masterPlayerListener)
-        playerA.addAnalyticsListener(masterPlayerListener)
-        playerA.volume = volume
-        playerA.pauseAtEndOfMediaItems = pauseAtEnd
-        playerA.playbackParameters = playbackParameters
+        nextPlayer.addListener(masterPlayerListener)
+        nextPlayer.addAnalyticsListener(masterPlayerListener)
+        nextPlayer.volume = volume
+        nextPlayer.pauseAtEndOfMediaItems = pauseAtEnd
+        nextPlayer.playbackParameters = playbackParameters
 
         if (mediaItems.isNotEmpty()) {
-            playerA.setMediaItems(mediaItems, currentIndex, positionMs)
-            playerA.repeatMode = repeatMode
-            playerA.shuffleModeEnabled = shuffleMode
-            playerA.prepare()
-            playerA.playWhenReady = desiredPlayWhenReady
+            nextPlayer.setMediaItems(mediaItems, currentIndex, positionMs)
+            nextPlayer.repeatMode = repeatMode
+            nextPlayer.shuffleModeEnabled = shuffleMode
+            nextPlayer.prepare()
+            nextPlayer.playWhenReady = desiredPlayWhenReady
             applyWakeModeForCurrentItem()
         }
 
-        _activeAudioSessionId.value = playerA.audioSessionId
-        onPlayerSwappedListeners.forEach { it(playerA) }
+        _activeAudioSessionId.value = nextPlayer.audioSessionId
+        // Swap MediaSession onto the live replacement BEFORE releasing oldPlayer,
+        // otherwise MediaSession.setPlayer() detaches from an already-released ExoPlayer
+        // and leaves the system media notification frozen and unresponsive.
+        onPlayerSwappedListeners.forEach { it(nextPlayer) }
+
+        onPlayerAboutToBeReleasedListener?.invoke(oldPlayer)
+        equalizerService.release()
+        runCatching {
+            oldPlayer.pause()
+            oldPlayer.stop()
+            oldPlayer.release()
+        }
 
         Timber.tag("DualPlayerEngine").d(logMessage)
     }
