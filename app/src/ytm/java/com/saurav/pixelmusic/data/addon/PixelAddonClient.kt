@@ -1924,45 +1924,50 @@ class PixelAddonClient @Inject constructor(
         youtubeId: String,
         trackId: String
     ): AddonStreamResult? {
-        if (trackId.isBlank() ||
-            !zarzSessionManager.hasActiveSession(ZarzProvider.TIDAL) ||
-            zarzSessionManager.isInCooldown(ZarzProvider.TIDAL)
-        ) return null
-        val qualities = listOf("HI_RES_LOSSLESS", "LOSSLESS")
+        if (trackId.isBlank()) return null
+        return zarzSessionManager.withDownloadLock(ZarzProvider.TIDAL) {
+            if (!zarzSessionManager.hasActiveSession(ZarzProvider.TIDAL) ||
+                zarzSessionManager.isInCooldown(ZarzProvider.TIDAL)
+            ) return@withDownloadLock null
+            val qualities = listOf("HI_RES_LOSSLESS", "LOSSLESS")
 
-        for (quality in qualities) {
-            val ticket = zarzSessionManager.requestDownloadTicket(ZarzProvider.TIDAL, trackId) ?: return null
-            val payload = JSONObject().apply {
-                put("id", trackId)
-                put("quality", quality)
-            }.toString()
+            for (quality in qualities) {
+                val ticket = zarzSessionManager.requestDownloadTicket(ZarzProvider.TIDAL, trackId)
+                    ?: return@withDownloadLock null
+                val payload = JSONObject().apply {
+                    put("id", trackId)
+                    put("quality", quality)
+                }.toString()
 
-            val response = zarzSessionManager.signedRequest(
-                provider = ZarzProvider.TIDAL,
-                method = "POST",
-                url = ZARZ_TIDAL_DL_URL,
-                jsonBody = payload,
-                extraHeaders = mapOf("X-Zarz-Ticket" to ticket)
-            ) ?: return null
+                val response = zarzSessionManager.signedRequest(
+                    provider = ZarzProvider.TIDAL,
+                    method = "POST",
+                    url = ZARZ_TIDAL_DL_URL,
+                    jsonBody = payload,
+                    extraHeaders = mapOf("X-Zarz-Ticket" to ticket)
+                ) ?: return@withDownloadLock null
 
-            if (!response.isSuccessful || response.body.isBlank()) {
-                Log.w(TAG, "Tidal /v2/dl/tid ($quality) failed for $trackId: HTTP ${response.code}")
-                if (response.code == 401 || response.code == 428 || response.code == 429 || response.code == 503) {
-                    return null
+                if (!response.isSuccessful || response.body.isBlank()) {
+                    Log.w(TAG, "Tidal /v2/dl/tid ($quality) failed for $trackId: HTTP ${response.code}")
+                    if (response.code == 401 || response.code == 428 || response.code == 429 || response.code == 503) {
+                        return@withDownloadLock null
+                    }
+                    continue
                 }
-                continue
-            }
-            val root = runCatching { JSONObject(response.body) }.getOrNull() ?: continue
-            val data = root.optJSONObject("data") ?: root
+                val root = runCatching { JSONObject(response.body) }.getOrNull() ?: continue
+                val data = root.optJSONObject("data") ?: root
 
-            val presentation = data.optString("assetPresentation").trim()
-            if (presentation.equals("PREVIEW", ignoreCase = true)) {
-                Log.i(TAG, "Tidal returned PREVIEW for track $trackId, skipping")
-                return null
-            }
+                val presentation = data.optString("assetPresentation").trim()
+                if (presentation.equals("PREVIEW", ignoreCase = true)) {
+                    Log.i(TAG, "Tidal returned PREVIEW for track $trackId, skipping")
+                    return@withDownloadLock null
+                }
 
-            val manifestB64 = data.optString("manifest").trim()
-            if (manifestB64.isBlank()) continue
+                val manifestB64 = data.optString("manifest").trim()
+                if (manifestB64.isBlank()) {
+                    Log.w(TAG, "Tidal /v2/dl/tid ($quality) returned 200 without manifest for $trackId: ${response.body.take(300)}")
+                    continue
+                }
             val decoded = runCatching {
                 String(Base64.decode(manifestB64, Base64.DEFAULT), Charsets.UTF_8).trim()
             }.getOrNull()?.takeIf { it.isNotBlank() } ?: continue
@@ -1981,7 +1986,7 @@ class PixelAddonClient @Inject constructor(
                 when (val probe = probeLosslessStream(directUrl, emptyMap())) {
                     is LosslessProbeResult.Success -> {
                         Log.i(TAG, "Tidal resolved $trackId ($quality): ${bitDepth ?: probe.info.bitDepth}bit/${sampleRate ?: probe.info.sampleRate}Hz")
-                        return AddonStreamResult(
+                        return@withDownloadLock AddonStreamResult(
                             playableUri = directUrl,
                             mimeType = probe.info.mimeType,
                             format = probe.info.format,
@@ -2002,7 +2007,7 @@ class PixelAddonClient @Inject constructor(
             } else if (decoded.startsWith("<")) {
                 val mpdUri = writeDashManifestFile(source.id, youtubeId, trackId, decoded) ?: continue
                 Log.i(TAG, "Tidal resolved DASH $trackId ($quality): ${bitDepth}bit/${sampleRate}Hz")
-                return AddonStreamResult(
+                return@withDownloadLock AddonStreamResult(
                     playableUri = mpdUri,
                     mimeType = MimeTypes.APPLICATION_MPD,
                     format = "FLAC",
@@ -2015,8 +2020,9 @@ class PixelAddonClient @Inject constructor(
                     isDashManifest = true
                 )
             }
+            }
+            null
         }
-        return null
     }
 
     private fun checkTidalHealth(): SourceHealthResult {
@@ -2124,79 +2130,127 @@ class PixelAddonClient @Inject constructor(
         }.getOrNull()
     }
 
-    private suspend fun fetchQobuzStream(source: AddonSource, trackId: String): AddonStreamResult? {
-        if (trackId.isBlank() ||
-            !zarzSessionManager.hasActiveSession(ZarzProvider.QOBUZ) ||
-            zarzSessionManager.isInCooldown(ZarzProvider.QOBUZ)
-        ) return null
-        val trackUrl = "https://open.qobuz.com/track/$trackId"
-        val qualities = listOf("hi-res-max", "hi-res", "cd")
-
-        for (quality in qualities) {
-            val ticket = zarzSessionManager.requestDownloadTicket(ZarzProvider.QOBUZ, trackUrl) ?: return null
-            val payload = JSONObject().apply {
-                put("quality", quality)
-                put("upload_to_r2", false)
-                put("id", trackId)
-                put("type", "track")
-                put("url", trackUrl)
-            }.toString()
-
-            val response = zarzSessionManager.signedRequest(
-                provider = ZarzProvider.QOBUZ,
-                method = "POST",
-                url = ZARZ_QOBUZ_DL_URL,
-                jsonBody = payload,
-                extraHeaders = mapOf("X-Zarz-Ticket" to ticket)
-            ) ?: return null
-
-            if (!response.isSuccessful || response.body.isBlank()) {
-                Log.w(TAG, "Qobuz /v2/dl/qbz ($quality) failed for $trackId: HTTP ${response.code}")
-                if (response.code == 401 || response.code == 428 || response.code == 429 || response.code == 503) {
-                    return null
+    private fun extractZarzStreamUrl(root: JSONObject): String? {
+        val candidates = buildList {
+            root.optJSONObject("data")?.let { data ->
+                add(data)
+                listOf("result", "track", "stream", "file", "download").forEach { key ->
+                    data.optJSONObject(key)?.let(::add)
                 }
-                continue
             }
-            val root = runCatching { JSONObject(response.body) }.getOrNull() ?: continue
-            val data = root.optJSONObject("data") ?: root
-
-            if (data.optBoolean("sample", false) || data.optBoolean("is_sample", false)) {
-                Log.i(TAG, "Qobuz returned sample/preview for track $trackId, skipping")
-                return null
+            add(root)
+            listOf("result", "track", "stream", "file", "download").forEach { key ->
+                root.optJSONObject(key)?.let(::add)
             }
-
-            val directUrl = data.optString("url").trim()
-            if (!directUrl.startsWith("http://") && !directUrl.startsWith("https://")) continue
-
-            val rawRate = data.optDouble("sampling_rate", 0.0).takeIf { !it.isNaN() && it > 0.0 }
-                ?: data.optDouble("sampleRate", 0.0).takeIf { !it.isNaN() && it > 0.0 }
-            val sampleRate = rawRate?.let { if (it < 1000.0) (it * 1000.0).toInt() else it.toInt() }
-            val bitDepth = data.optInt("bit_depth", 0).takeIf { it > 0 }
-                ?: data.optInt("bitDepth", 0).takeIf { it > 0 }
-
-            when (val probe = probeLosslessStream(directUrl, emptyMap())) {
-                is LosslessProbeResult.Success -> {
-                    Log.i(TAG, "Qobuz resolved $trackId ($quality): ${bitDepth ?: probe.info.bitDepth}bit/${sampleRate ?: probe.info.sampleRate}Hz")
-                    return AddonStreamResult(
-                        playableUri = directUrl,
-                        mimeType = probe.info.mimeType,
-                        format = probe.info.format,
-                        bitDepth = bitDepth ?: probe.info.bitDepth,
-                        sampleRate = sampleRate ?: probe.info.sampleRate,
-                        bitrate = null,
-                        headers = emptyMap(),
-                        sourceId = source.id,
-                        sourceName = source.name,
-                        isDashManifest = false
-                    )
-                }
-                else -> {
-                    Log.w(TAG, "Qobuz probe failed for $trackId ($quality)")
-                    continue
+        }
+        val urlKeys = listOf(
+            "url",
+            "download_url",
+            "downloadUrl",
+            "stream_url",
+            "streamUrl",
+            "file_url",
+            "fileUrl",
+            "direct_url",
+            "directUrl",
+            "audio_url",
+            "audioUrl",
+            "link",
+            "href"
+        )
+        for (obj in candidates) {
+            for (key in urlKeys) {
+                val value = obj.optString(key).trim()
+                if ((value.startsWith("http://") || value.startsWith("https://")) &&
+                    !value.contains("open.qobuz.com/track/", ignoreCase = true) &&
+                    !value.contains("tidal.com/browse/", ignoreCase = true)
+                ) {
+                    return value
                 }
             }
         }
         return null
+    }
+
+    private suspend fun fetchQobuzStream(source: AddonSource, trackId: String): AddonStreamResult? {
+        if (trackId.isBlank()) return null
+        return zarzSessionManager.withDownloadLock(ZarzProvider.QOBUZ) {
+            if (!zarzSessionManager.hasActiveSession(ZarzProvider.QOBUZ) ||
+                zarzSessionManager.isInCooldown(ZarzProvider.QOBUZ)
+            ) return@withDownloadLock null
+            val trackUrl = "https://open.qobuz.com/track/$trackId"
+            val qualities = listOf("hi-res-max", "hi-res", "cd")
+
+            for (quality in qualities) {
+                val ticket = zarzSessionManager.requestDownloadTicket(ZarzProvider.QOBUZ, trackUrl)
+                    ?: return@withDownloadLock null
+                val payload = JSONObject().apply {
+                    put("quality", quality)
+                    put("upload_to_r2", false)
+                    put("id", trackId)
+                    put("type", "track")
+                    put("url", trackUrl)
+                }.toString()
+
+                val response = zarzSessionManager.signedRequest(
+                    provider = ZarzProvider.QOBUZ,
+                    method = "POST",
+                    url = ZARZ_QOBUZ_DL_URL,
+                    jsonBody = payload,
+                    extraHeaders = mapOf("X-Zarz-Ticket" to ticket)
+                ) ?: return@withDownloadLock null
+
+                if (!response.isSuccessful || response.body.isBlank()) {
+                    Log.w(TAG, "Qobuz /v2/dl/qbz ($quality) failed for $trackId: HTTP ${response.code}")
+                    if (response.code == 401 || response.code == 428 || response.code == 429 || response.code == 503) {
+                        return@withDownloadLock null
+                    }
+                    continue
+                }
+                val root = runCatching { JSONObject(response.body) }.getOrNull() ?: continue
+                val data = root.optJSONObject("data") ?: root
+
+                if (data.optBoolean("sample", false) || data.optBoolean("is_sample", false)) {
+                    Log.i(TAG, "Qobuz returned sample/preview for track $trackId, skipping")
+                    return@withDownloadLock null
+                }
+
+                val directUrl = extractZarzStreamUrl(root)
+                if (directUrl == null) {
+                    Log.w(TAG, "Qobuz /v2/dl/qbz ($quality) returned 200 without stream URL for $trackId: ${response.body.take(300)}")
+                    return@withDownloadLock null
+                }
+
+                val rawRate = data.optDouble("sampling_rate", 0.0).takeIf { !it.isNaN() && it > 0.0 }
+                    ?: data.optDouble("sampleRate", 0.0).takeIf { !it.isNaN() && it > 0.0 }
+                val sampleRate = rawRate?.let { if (it < 1000.0) (it * 1000.0).toInt() else it.toInt() }
+                val bitDepth = data.optInt("bit_depth", 0).takeIf { it > 0 }
+                    ?: data.optInt("bitDepth", 0).takeIf { it > 0 }
+
+                when (val probe = probeLosslessStream(directUrl, emptyMap())) {
+                    is LosslessProbeResult.Success -> {
+                        Log.i(TAG, "Qobuz resolved $trackId ($quality): ${bitDepth ?: probe.info.bitDepth}bit/${sampleRate ?: probe.info.sampleRate}Hz")
+                        return@withDownloadLock AddonStreamResult(
+                            playableUri = directUrl,
+                            mimeType = probe.info.mimeType,
+                            format = probe.info.format,
+                            bitDepth = bitDepth ?: probe.info.bitDepth,
+                            sampleRate = sampleRate ?: probe.info.sampleRate,
+                            bitrate = null,
+                            headers = emptyMap(),
+                            sourceId = source.id,
+                            sourceName = source.name,
+                            isDashManifest = false
+                        )
+                    }
+                    else -> {
+                        Log.w(TAG, "Qobuz probe failed for $trackId ($quality)")
+                        continue
+                    }
+                }
+            }
+            null
+        }
     }
 
     private fun checkQobuzHealth(): SourceHealthResult {
