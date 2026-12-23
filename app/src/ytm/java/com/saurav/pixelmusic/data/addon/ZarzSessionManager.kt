@@ -240,7 +240,7 @@ class ZarzSessionManager @Inject constructor(
     }
 
     fun triggerBackgroundPrewarm(provider: ZarzProvider, forceRefresh: Boolean = false) {
-        if (!forceRefresh && hasActiveSession(provider)) return
+        if (hasActiveSession(provider)) return
         if (forceRefresh) {
             silentBlockedUntilMs.remove(provider)
         } else {
@@ -251,7 +251,7 @@ class ZarzSessionManager @Inject constructor(
 
         backgroundScope.launch {
             try {
-                val bootstrapState = bootstrap(provider, force = forceRefresh)
+                val bootstrapState = bootstrap(provider, force = false)
                 if (bootstrapState is ZarzSessionState.NeedsVerification) {
                     Log.i(TAG, "Starting silent background verification for ${provider.id}")
                     stateFlows.getValue(provider).value = ZarzSessionState.Verifying

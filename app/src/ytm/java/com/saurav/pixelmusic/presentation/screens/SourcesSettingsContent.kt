@@ -148,15 +148,21 @@ fun SourcesSettingsContent(
         sources.any { it.id == AddonSourcesStore.BUILTIN_QOBUZ_SOURCE_ID && it.enabled }
     }
 
-    LaunchedEffect(isTidalEnabled, isQobuzEnabled) {
-        val needsTidal = isTidalEnabled &&
+    LaunchedEffect(isTidalEnabled) {
+        if (isTidalEnabled &&
             tidalSessionState !is ZarzSessionState.Active &&
             tidalSessionState !is ZarzSessionState.Verifying
-        val needsQobuz = isQobuzEnabled &&
+        ) {
+            addonClient.prewarmZarzSessionIfNeeded(ZarzProvider.TIDAL, force = true)
+        }
+    }
+
+    LaunchedEffect(isQobuzEnabled) {
+        if (isQobuzEnabled &&
             qobuzSessionState !is ZarzSessionState.Active &&
             qobuzSessionState !is ZarzSessionState.Verifying
-        if (needsTidal || needsQobuz) {
-            addonClient.prewarmZarzSessionsIfNeeded(force = true)
+        ) {
+            addonClient.prewarmZarzSessionIfNeeded(ZarzProvider.QOBUZ, force = true)
         }
     }
 
@@ -537,7 +543,7 @@ fun SourcesSettingsContent(
                                     } else if (isMonochrome) {
                                         showMonochromeVerification = false
                                     } else if (zarzProvider != null && enabled) {
-                                        addonClient.prewarmZarzSessionsIfNeeded(force = true)
+                                        addonClient.prewarmZarzSessionIfNeeded(zarzProvider, force = true)
                                     } else if (zarzProvider != null && activeZarzVerification?.first == zarzProvider) {
                                         activeZarzVerification = null
                                     }
