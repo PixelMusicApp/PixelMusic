@@ -397,6 +397,7 @@ class YtmEditionHooks @Inject constructor(
                     mobileQuality == com.saurav.pixelmusic.data.preferences.StreamingAudioQuality.LOSSLESS
                 if (addonOn && losslessSelected) {
                     pixelAddonClient.prewarmMonochromeSessionIfNeeded()
+                    pixelAddonClient.prewarmZarzSessionsIfNeeded()
                 }
             }
         }
@@ -563,6 +564,7 @@ class YtmEditionHooks @Inject constructor(
     ) {
         if (isPlaying && isLosslessStreamingActive()) {
             pixelAddonClient.prewarmMonochromeSessionIfNeeded()
+            pixelAddonClient.prewarmZarzSessionsIfNeeded()
         }
         if (!pixelJamManager.isActive()) {
             scrobbleManager?.onPlayerStateChanged(isPlaying, mediaItem, durationMs)

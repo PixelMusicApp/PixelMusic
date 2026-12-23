@@ -141,6 +141,25 @@ fun SourcesSettingsContent(
         }
     }
 
+    val isTidalEnabled = remember(sources) {
+        sources.any { it.id == AddonSourcesStore.BUILTIN_TIDAL_SOURCE_ID && it.enabled }
+    }
+    val isQobuzEnabled = remember(sources) {
+        sources.any { it.id == AddonSourcesStore.BUILTIN_QOBUZ_SOURCE_ID && it.enabled }
+    }
+
+    LaunchedEffect(isTidalEnabled, isQobuzEnabled) {
+        val needsTidal = isTidalEnabled &&
+            tidalSessionState !is ZarzSessionState.Active &&
+            tidalSessionState !is ZarzSessionState.Verifying
+        val needsQobuz = isQobuzEnabled &&
+            qobuzSessionState !is ZarzSessionState.Active &&
+            qobuzSessionState !is ZarzSessionState.Verifying
+        if (needsTidal || needsQobuz) {
+            addonClient.prewarmZarzSessionsIfNeeded(force = true)
+        }
+    }
+
     LaunchedEffect(displayedSources, draggingKey) {
         if (draggingKey == null) {
             localOrder = displayedSources
@@ -518,12 +537,7 @@ fun SourcesSettingsContent(
                                     } else if (isMonochrome) {
                                         showMonochromeVerification = false
                                     } else if (zarzProvider != null && enabled) {
-                                        coroutineScope.launch {
-                                            val result = addonClient.bootstrapZarzSession(zarzProvider)
-                                            if (result is ZarzSessionState.NeedsVerification) {
-                                                activeZarzVerification = zarzProvider to result.authUrl
-                                            }
-                                        }
+                                        addonClient.prewarmZarzSessionsIfNeeded(force = true)
                                     } else if (zarzProvider != null && activeZarzVerification?.first == zarzProvider) {
                                         activeZarzVerification = null
                                     }
