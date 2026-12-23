@@ -229,14 +229,19 @@ class PixelAddonClient @Inject constructor(
         monochromeSessionManager.triggerBackgroundPrewarm(forceRefresh = force)
     }
 
+    fun prewarmZarzSessionIfNeeded(provider: ZarzProvider, force: Boolean = false) {
+        val targetId = when (provider) {
+            ZarzProvider.TIDAL -> BUILTIN_TIDAL_SOURCE_ID
+            ZarzProvider.QOBUZ -> BUILTIN_QOBUZ_SOURCE_ID
+        }
+        val enabled = sourcesStore.getEnabledAddonSources().any { it.id == targetId }
+        if (!enabled) return
+        zarzSessionManager.triggerBackgroundPrewarm(provider, forceRefresh = force)
+    }
+
     fun prewarmZarzSessionsIfNeeded(force: Boolean = false) {
-        val enabledIds = sourcesStore.getEnabledAddonSources().mapTo(HashSet()) { it.id }
-        if (BUILTIN_TIDAL_SOURCE_ID in enabledIds) {
-            zarzSessionManager.triggerBackgroundPrewarm(ZarzProvider.TIDAL, forceRefresh = force)
-        }
-        if (BUILTIN_QOBUZ_SOURCE_ID in enabledIds) {
-            zarzSessionManager.triggerBackgroundPrewarm(ZarzProvider.QOBUZ, forceRefresh = force)
-        }
+        prewarmZarzSessionIfNeeded(ZarzProvider.TIDAL, force = force)
+        prewarmZarzSessionIfNeeded(ZarzProvider.QOBUZ, force = force)
     }
 
     suspend fun completeMonochromeVerification(token: String): Result<String> {
