@@ -29,6 +29,7 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
@@ -98,6 +99,7 @@ class ZarzSessionManager @Inject constructor(
 
     private val secureRandom = SecureRandom()
     private val providerMutexes = ZarzProvider.entries.associateWith { Mutex() }
+    private val cooldownUntilMs = ConcurrentHashMap<ZarzProvider, Long>()
 
     private val httpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
@@ -145,6 +147,36 @@ class ZarzSessionManager @Inject constructor(
         return stored.expiresAtMs > System.currentTimeMillis()
     }
 
+    fun isInCooldown(provider: ZarzProvider): Boolean {
+        val until = cooldownUntilMs[provider] ?: return false
+        if (System.currentTimeMillis() >= until) {
+            cooldownUntilMs.remove(provider, until)
+            return false
+        }
+        return true
+    }
+
+    private fun applyCooldown(provider: ZarzProvider, retryAfterMs: Long) {
+        val target = System.currentTimeMillis() + retryAfterMs
+        cooldownUntilMs.compute(provider) { _, existing ->
+            if (existing != null && existing > target) existing else target
+        }
+    }
+
+    private fun parseRetryAfterMs(body: String, defaultSeconds: Long): Long {
+        val seconds = runCatching {
+            val root = JSONObject(body)
+            val data = root.optJSONObject("data")
+            listOf(
+                root.optLong("retry_after_seconds", 0L),
+                root.optLong("retry_after", 0L),
+                data?.optLong("retry_after_seconds", 0L) ?: 0L,
+                data?.optLong("retry_after", 0L) ?: 0L
+            ).firstOrNull { it > 0L }
+        }.getOrNull() ?: defaultSeconds
+        return seconds.coerceIn(3L, 120L) * 1000L
+    }
+
     private fun getOrCreateInstallId(provider: ZarzProvider): String {
         val key = "install_id_${provider.id}"
         val existing = prefs.getString(key, null)?.trim()
@@ -168,10 +200,12 @@ class ZarzSessionManager @Inject constructor(
             .putString("session_secret_${provider.id}", session.sessionSecret)
             .putLong("expires_at_${provider.id}", session.expiresAtMs)
             .apply()
+        cooldownUntilMs.remove(provider)
         stateFlows.getValue(provider).value = ZarzSessionState.Active(session.expiresAtMs)
     }
 
     fun clearSession(provider: ZarzProvider) {
+        cooldownUntilMs.remove(provider)
         prefs.edit()
             .remove("session_id_${provider.id}")
             .remove("session_secret_${provider.id}")
@@ -280,6 +314,7 @@ class ZarzSessionManager @Inject constructor(
         }
 
     suspend fun requestDownloadTicket(provider: ZarzProvider, resourceIdentifier: String): String? {
+        if (isInCooldown(provider)) return null
         val resourceHash = sha256Hex("${provider.ticketProvider}:track:${resourceIdentifier.lowercase(Locale.US)}")
         val payload = JSONObject().apply {
             put("capability", "download_ticket")
@@ -318,16 +353,34 @@ class ZarzSessionManager @Inject constructor(
         jsonBody: String? = null,
         extraHeaders: Map<String, String> = emptyMap()
     ): ZarzHttpResponse? = withContext(Dispatchers.IO) {
+        if (isInCooldown(provider)) return@withContext null
         val session = ensureFreshSession(provider) ?: return@withContext null
         val response = executeSignedRequest(provider, session, method, url, jsonBody, extraHeaders)
             ?: return@withContext null
 
-        if (response.code == 401) {
-            Log.w(TAG, "Signed request got HTTP 401 for ${provider.id} on ${url.substringBefore('?')}; invalidating session")
-            clearSession(provider)
-            stateFlows.getValue(provider).value = ZarzSessionState.Failed("Session expired")
-        } else if (!response.isSuccessful) {
-            Log.w(TAG, "Signed $method ${url.substringBefore('?')} failed for ${provider.id}: HTTP ${response.code} ${response.body.take(180)}")
+        when {
+            response.code == 401 -> {
+                Log.w(TAG, "Signed request got HTTP 401 for ${provider.id} on ${url.substringBefore('?')}; invalidating session")
+                clearSession(provider)
+                stateFlows.getValue(provider).value = ZarzSessionState.Failed("Session expired")
+            }
+            response.code == 428 || (!response.isSuccessful && response.body.contains("VERIFY_REQUIRED", ignoreCase = true)) -> {
+                Log.w(TAG, "Signed request got HTTP ${response.code} (VERIFY_REQUIRED) for ${provider.id} on ${url.substringBefore('?')}; invalidating session")
+                clearSession(provider)
+                stateFlows.getValue(provider).value = ZarzSessionState.Failed("Verification required")
+            }
+            response.code == 429 || response.code == 503 -> {
+                val defaultSec = if (response.code == 503) 10L else 8L
+                val retryAfterMs = parseRetryAfterMs(response.body, defaultSec)
+                applyCooldown(provider, retryAfterMs)
+                Log.w(
+                    TAG,
+                    "Signed $method ${url.substringBefore('?')} throttled/unavailable for ${provider.id}: HTTP ${response.code} (cooldown ${retryAfterMs / 1000L}s) ${response.body.take(180)}"
+                )
+            }
+            !response.isSuccessful -> {
+                Log.w(TAG, "Signed $method ${url.substringBefore('?')} failed for ${provider.id}: HTTP ${response.code} ${response.body.take(180)}")
+            }
         }
         response
     }
