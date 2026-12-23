@@ -966,8 +966,25 @@ private fun ZarzVerificationDialog(
     onDismiss: () -> Unit,
     onGrantReceived: (String) -> Unit
 ) {
-    var isLoading by remember { mutableStateOf(true) }
+    var statusText by remember { mutableStateOf("Connecting to ${provider.displayName} check…") }
+    var isWorking by remember { mutableStateOf(true) }
     var handledGrant by remember { mutableStateOf(false) }
+
+    val compactTurnstileJs = remember {
+        """
+        (function() {
+          try {
+            var style = document.createElement('style');
+            style.textContent = [
+              'html, body { margin: 0 !important; padding: 0 !important; min-height: 0 !important; background: transparent !important; overflow: hidden !important; display: flex !important; align-items: center !important; justify-content: center !important; height: 100vh !important; }',
+              'header, footer, nav, section:not(:has(.cf-turnstile)):not(:has([id*="turnstile"])), .donations, .projects, .copy-fallback, h1, h2, p, .hero-icon, .brand-shape { display: none !important; }',
+              '.cf-turnstile, [id*="turnstile"] { margin: 0 auto !important; display: flex !important; justify-content: center !important; align-items: center !important; }'
+            ].join('\n');
+            document.head.appendChild(style);
+          } catch (e) {}
+        })();
+        """.trimIndent()
+    }
 
     Dialog(onDismissRequest = onDismiss) {
         Surface(
@@ -993,89 +1010,131 @@ private fun ZarzVerificationDialog(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(340.dp)
-                        .clip(RoundedCornerShape(18.dp)),
-                    contentAlignment = Alignment.Center
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    AndroidView(
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(340.dp),
-                        factory = { ctx ->
-                            WebView(ctx).apply {
-                                layoutParams = ViewGroup.LayoutParams(
-                                    ViewGroup.LayoutParams.MATCH_PARENT,
-                                    ViewGroup.LayoutParams.MATCH_PARENT
-                                )
+                            .height(112.dp)
+                            .clip(RoundedCornerShape(16.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        AndroidView(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(112.dp),
+                            factory = { ctx ->
+                                WebView(ctx).apply {
+                                    layoutParams = ViewGroup.LayoutParams(
+                                        ViewGroup.LayoutParams.MATCH_PARENT,
+                                        ViewGroup.LayoutParams.MATCH_PARENT
+                                    )
+                                    setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                                    runCatching {
+                                        val cm = CookieManager.getInstance()
+                                        cm.setAcceptCookie(true)
+                                        cm.setAcceptThirdPartyCookies(this, true)
+                                    }
+                                    settings.apply {
+                                        javaScriptEnabled = true
+                                        domStorageEnabled = true
+                                        loadWithOverviewMode = true
+                                        useWideViewPort = true
+                                        cacheMode = WebSettings.LOAD_DEFAULT
+                                    }
+                                    webViewClient = object : WebViewClient() {
+                                        private fun tryHandleGrant(url: String?): Boolean {
+                                            if (url.isNullOrBlank()) return false
+                                            if (!url.startsWith(ZarzSessionManager.CALLBACK_SCHEME_PREFIX, ignoreCase = true)) {
+                                                return false
+                                            }
+                                            val grant = runCatching {
+                                                Uri.parse(url).getQueryParameter("grant")
+                                            }.getOrNull()?.trim().orEmpty()
+                                            if (grant.isNotBlank() && !handledGrant) {
+                                                handledGrant = true
+                                                post {
+                                                    statusText = "Verified! Unlocking session…"
+                                                    isWorking = true
+                                                    onGrantReceived(grant)
+                                                }
+                                            }
+                                            return true
+                                        }
+
+                                        override fun shouldOverrideUrlLoading(
+                                            view: WebView?,
+                                            request: WebResourceRequest?
+                                        ): Boolean {
+                                            return tryHandleGrant(request?.url?.toString())
+                                        }
+
+                                        override fun onPageStarted(
+                                            view: WebView?,
+                                            url: String?,
+                                            favicon: android.graphics.Bitmap?
+                                        ) {
+                                            if (!tryHandleGrant(url)) {
+                                                super.onPageStarted(view, url, favicon)
+                                            }
+                                        }
+
+                                        override fun onPageFinished(view: WebView?, url: String?) {
+                                            super.onPageFinished(view, url)
+                                            view?.evaluateJavascript(compactTurnstileJs, null)
+                                            postDelayed({
+                                                if (!handledGrant) {
+                                                    isWorking = false
+                                                    statusText = "Checking automatically — tap above if prompted"
+                                                }
+                                            }, 700L)
+                                        }
+                                    }
+                                    loadUrl(authUrl)
+                                }
+                            },
+                            onRelease = { wv ->
                                 runCatching {
-                                    val cm = CookieManager.getInstance()
-                                    cm.setAcceptCookie(true)
-                                    cm.setAcceptThirdPartyCookies(this, true)
+                                    wv.stopLoading()
+                                    wv.loadUrl("about:blank")
+                                    wv.post { runCatching { wv.destroy() } }
                                 }
-                                settings.apply {
-                                    javaScriptEnabled = true
-                                    domStorageEnabled = true
-                                    loadWithOverviewMode = true
-                                    useWideViewPort = true
-                                    cacheMode = WebSettings.LOAD_DEFAULT
-                                }
-                                webViewClient = object : WebViewClient() {
-                                    private fun tryHandleGrant(url: String?): Boolean {
-                                        if (url.isNullOrBlank()) return false
-                                        if (!url.startsWith(ZarzSessionManager.CALLBACK_SCHEME_PREFIX, ignoreCase = true)) {
-                                            return false
-                                        }
-                                        val grant = runCatching {
-                                            Uri.parse(url).getQueryParameter("grant")
-                                        }.getOrNull()?.trim().orEmpty()
-                                        if (grant.isNotBlank() && !handledGrant) {
-                                            handledGrant = true
-                                            post { onGrantReceived(grant) }
-                                        }
-                                        return true
-                                    }
-
-                                    override fun shouldOverrideUrlLoading(
-                                        view: WebView?,
-                                        request: WebResourceRequest?
-                                    ): Boolean {
-                                        return tryHandleGrant(request?.url?.toString())
-                                    }
-
-                                    override fun onPageStarted(
-                                        view: WebView?,
-                                        url: String?,
-                                        favicon: android.graphics.Bitmap?
-                                    ) {
-                                        if (!tryHandleGrant(url)) {
-                                            super.onPageStarted(view, url, favicon)
-                                        }
-                                    }
-
-                                    override fun onPageFinished(view: WebView?, url: String?) {
-                                        super.onPageFinished(view, url)
-                                        post { isLoading = false }
-                                    }
-                                }
-                                loadUrl(authUrl)
                             }
-                        },
-                        onRelease = { wv ->
-                            runCatching {
-                                wv.stopLoading()
-                                wv.loadUrl("about:blank")
-                                wv.post { runCatching { wv.destroy() } }
+                        )
+                        if (isWorking) {
+                            Box(
+                                modifier = Modifier
+                                    .matchParentSize()
+                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(18.dp),
+                                        strokeWidth = 2.dp,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    Text(
+                                        text = statusText,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
                         }
-                    )
-                    if (isLoading) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(24.dp),
-                            strokeWidth = 2.5.dp,
-                            color = MaterialTheme.colorScheme.primary
+                    }
+
+                    if (!isWorking) {
+                        Text(
+                            text = statusText,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }

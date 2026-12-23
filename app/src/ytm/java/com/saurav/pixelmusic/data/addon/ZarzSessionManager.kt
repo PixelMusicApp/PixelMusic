@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.net.Uri
 import android.util.Base64
+import android.util.Log
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -292,7 +293,7 @@ class ZarzSessionManager @Inject constructor(
         ) ?: return null
 
         if (!response.isSuccessful) {
-            Timber.tag(TAG).w("Ticket request failed for %s: HTTP %d %s", provider.id, response.code, response.body.take(200))
+            Log.w(TAG, "Ticket request failed for ${provider.id}: HTTP ${response.code} ${response.body.take(180)}")
             return null
         }
 
@@ -320,9 +321,11 @@ class ZarzSessionManager @Inject constructor(
             ?: return@withContext null
 
         if (response.code == 401) {
-            Timber.tag(TAG).w("Signed request got HTTP 401 for %s; invalidating session", provider.id)
+            Log.w(TAG, "Signed request got HTTP 401 for ${provider.id} on ${url.substringBefore('?')}; invalidating session")
             clearSession(provider)
             stateFlows.getValue(provider).value = ZarzSessionState.Failed("Session expired")
+        } else if (!response.isSuccessful) {
+            Log.w(TAG, "Signed $method ${url.substringBefore('?')} failed for ${provider.id}: HTTP ${response.code} ${response.body.take(180)}")
         }
         response
     }

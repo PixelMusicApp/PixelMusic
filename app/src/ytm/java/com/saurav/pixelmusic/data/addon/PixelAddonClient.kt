@@ -3,6 +3,7 @@ package com.saurav.pixelmusic.data.addon
 import android.content.Context
 import android.net.Uri
 import android.util.Base64
+import android.util.Log
 import android.util.LruCache
 import androidx.media3.common.MimeTypes
 import com.saurav.pixelmusic.BuildConfig
@@ -94,15 +95,17 @@ class PixelAddonClient @Inject constructor(
         private const val TIDAL_SEARCH_URL = "https://api.tidal.com/v1/search/tracks"
         private const val TIDAL_CLIENT_ID = "txNoH4kkV41MfH25"
         private const val TIDAL_CLIENT_SECRET = "dQjy0MinCEvxi1O4UmxvxWnDjt4cgHBPw8ll6nYBk98="
-        private const val ZARZ_TIDAL_DL_URL = "https://api.zarz.moe/v1/dl/tid2"
+        private const val ZARZ_TIDAL_DL_URL = "https://api.zarz.moe/v2/dl/tid"
         private const val ZARZ_QOBUZ_SEARCH_URL = "https://api.zarz.moe/v2/qbz/track/search"
         private const val ZARZ_QOBUZ_DL_URL = "https://api.zarz.moe/v2/dl/qbz"
         private const val QOBUZ_PUBLIC_SEARCH_URL = "https://www.qobuz.com/api.json/0.2/track/search"
         private const val QOBUZ_PUBLIC_APP_ID = "798273057"
+        private const val QOBUZ_WIDGET_APP_ID = "735532640"
         private const val STREAM_CACHE_TTL_MS = 30 * 60 * 1000L
         private const val FAILED_COOLDOWN_MS = 10 * 60 * 1000L
-        private const val PLAYBACK_RESOLUTION_BUDGET_MS = 12_000L
+        private const val PLAYBACK_RESOLUTION_BUDGET_MS = 15_000L
         private const val PER_SOURCE_TIMEOUT_MS = 5_500L
+        private const val ZARZ_PER_SOURCE_TIMEOUT_MS = 12_000L
         private const val HIGHER_PRIORITY_GRACE_MS = 1_200L
         private const val CIRCUIT_BREAKER_THRESHOLD = 3
         private const val CIRCUIT_BREAKER_COOLDOWN_MS = 5 * 60 * 1000L
@@ -459,6 +462,13 @@ class PixelAddonClient @Inject constructor(
     private fun providerFor(source: AddonSource): AudioSourceProvider =
         providers.first { it.supports(source) }
 
+    private fun perSourceTimeoutMs(source: AddonSource): Long =
+        if (source.id == BUILTIN_TIDAL_SOURCE_ID || source.id == BUILTIN_QOBUZ_SOURCE_ID) {
+            ZARZ_PER_SOURCE_TIMEOUT_MS
+        } else {
+            PER_SOURCE_TIMEOUT_MS
+        }
+
     private fun isCircuitOpen(storageKey: String): Boolean {
         val state = sourceCircuitStates[storageKey] ?: return false
         if (state.openUntilMs <= 0L) return false
@@ -697,7 +707,7 @@ class PixelAddonClient @Inject constructor(
             .trim()
 
         val result = runCatching {
-            withTimeoutOrNull(PER_SOURCE_TIMEOUT_MS) {
+            withTimeoutOrNull(perSourceTimeoutMs(source)) {
                 resolveFromSource(
                     source = source,
                     youtubeId = cleanId,
@@ -785,7 +795,7 @@ class PixelAddonClient @Inject constructor(
         if (sequential) {
             for (source in enabledSources) {
                 val result = runCatching {
-                    withTimeoutOrNull(PER_SOURCE_TIMEOUT_MS) {
+                    withTimeoutOrNull(perSourceTimeoutMs(source)) {
                         resolveFromSource(
                             source = source,
                             youtubeId = cleanId,
@@ -828,7 +838,7 @@ class PixelAddonClient @Inject constructor(
             val jobs: List<Pair<AddonSource, Deferred<AddonStreamResult?>>> = enabledSources.map { source ->
                 source to async(Dispatchers.IO) {
                     runCatching {
-                        withTimeoutOrNull(PER_SOURCE_TIMEOUT_MS) {
+                        withTimeoutOrNull(perSourceTimeoutMs(source)) {
                             resolveFromSource(
                                 source = source,
                                 youtubeId = cleanId,
@@ -1915,10 +1925,10 @@ class PixelAddonClient @Inject constructor(
         trackId: String
     ): AddonStreamResult? {
         if (trackId.isBlank() || !zarzSessionManager.hasActiveSession(ZarzProvider.TIDAL)) return null
-        val ticket = zarzSessionManager.requestDownloadTicket(ZarzProvider.TIDAL, trackId) ?: return null
         val qualities = listOf("HI_RES_LOSSLESS", "LOSSLESS")
 
         for (quality in qualities) {
+            val ticket = zarzSessionManager.requestDownloadTicket(ZarzProvider.TIDAL, trackId) ?: return null
             val payload = JSONObject().apply {
                 put("id", trackId)
                 put("quality", quality)
@@ -1932,13 +1942,16 @@ class PixelAddonClient @Inject constructor(
                 extraHeaders = mapOf("X-Zarz-Ticket" to ticket)
             ) ?: continue
 
-            if (!response.isSuccessful || response.body.isBlank()) continue
+            if (!response.isSuccessful || response.body.isBlank()) {
+                Log.w(TAG, "Tidal /v2/dl/tid ($quality) failed for $trackId: HTTP ${response.code}")
+                continue
+            }
             val root = runCatching { JSONObject(response.body) }.getOrNull() ?: continue
             val data = root.optJSONObject("data") ?: root
 
             val presentation = data.optString("assetPresentation").trim()
             if (presentation.equals("PREVIEW", ignoreCase = true)) {
-                Timber.tag(TAG).d("Tidal returned PREVIEW for track %s, skipping", trackId)
+                Log.i(TAG, "Tidal returned PREVIEW for track $trackId, skipping")
                 return null
             }
 
@@ -1961,6 +1974,7 @@ class PixelAddonClient @Inject constructor(
 
                 when (val probe = probeLosslessStream(directUrl, emptyMap())) {
                     is LosslessProbeResult.Success -> {
+                        Log.i(TAG, "Tidal resolved $trackId ($quality): ${bitDepth ?: probe.info.bitDepth}bit/${sampleRate ?: probe.info.sampleRate}Hz")
                         return AddonStreamResult(
                             playableUri = directUrl,
                             mimeType = probe.info.mimeType,
@@ -1974,10 +1988,14 @@ class PixelAddonClient @Inject constructor(
                             isDashManifest = false
                         )
                     }
-                    else -> continue
+                    else -> {
+                        Log.w(TAG, "Tidal probe failed for $trackId ($quality)")
+                        continue
+                    }
                 }
             } else if (decoded.startsWith("<")) {
                 val mpdUri = writeDashManifestFile(source.id, youtubeId, trackId, decoded) ?: continue
+                Log.i(TAG, "Tidal resolved DASH $trackId ($quality): ${bitDepth}bit/${sampleRate}Hz")
                 return AddonStreamResult(
                     playableUri = mpdUri,
                     mimeType = MimeTypes.APPLICATION_MPD,
@@ -2016,6 +2034,7 @@ class PixelAddonClient @Inject constructor(
                 .addQueryParameter("query", query)
                 .addQueryParameter("limit", "10")
                 .addQueryParameter("offset", "0")
+                .addQueryParameter("app_id", QOBUZ_PUBLIC_APP_ID)
                 .build()
                 .toString()
             zarzSessionManager.signedRequest(
@@ -2030,16 +2049,21 @@ class PixelAddonClient @Inject constructor(
                 .addQueryParameter("query", query)
                 .addQueryParameter("limit", "10")
                 .addQueryParameter("offset", "0")
-                .addQueryParameter("app_id", QOBUZ_PUBLIC_APP_ID)
                 .build()
             val request = Request.Builder()
                 .url(publicUrl)
                 .header("Accept", "application/json")
+                .header("X-App-Id", QOBUZ_WIDGET_APP_ID)
                 .get()
                 .build()
             runCatching {
                 playbackHttpClient.newCall(request).execute().use { response ->
-                    if (!response.isSuccessful) null else response.body.string().trim()
+                    if (!response.isSuccessful) {
+                        Log.w(TAG, "Qobuz public search failed: HTTP ${response.code}")
+                        null
+                    } else {
+                        response.body.string().trim()
+                    }
                 }
             }.getOrNull()
         }
@@ -2097,10 +2121,10 @@ class PixelAddonClient @Inject constructor(
     private suspend fun fetchQobuzStream(source: AddonSource, trackId: String): AddonStreamResult? {
         if (trackId.isBlank() || !zarzSessionManager.hasActiveSession(ZarzProvider.QOBUZ)) return null
         val trackUrl = "https://open.qobuz.com/track/$trackId"
-        val ticket = zarzSessionManager.requestDownloadTicket(ZarzProvider.QOBUZ, trackUrl) ?: return null
         val qualities = listOf("hi-res-max", "hi-res", "cd")
 
         for (quality in qualities) {
+            val ticket = zarzSessionManager.requestDownloadTicket(ZarzProvider.QOBUZ, trackUrl) ?: return null
             val payload = JSONObject().apply {
                 put("quality", quality)
                 put("upload_to_r2", false)
@@ -2117,12 +2141,15 @@ class PixelAddonClient @Inject constructor(
                 extraHeaders = mapOf("X-Zarz-Ticket" to ticket)
             ) ?: continue
 
-            if (!response.isSuccessful || response.body.isBlank()) continue
+            if (!response.isSuccessful || response.body.isBlank()) {
+                Log.w(TAG, "Qobuz /v2/dl/qbz ($quality) failed for $trackId: HTTP ${response.code}")
+                continue
+            }
             val root = runCatching { JSONObject(response.body) }.getOrNull() ?: continue
             val data = root.optJSONObject("data") ?: root
 
             if (data.optBoolean("sample", false) || data.optBoolean("is_sample", false)) {
-                Timber.tag(TAG).d("Qobuz returned sample/preview for track %s, skipping", trackId)
+                Log.i(TAG, "Qobuz returned sample/preview for track $trackId, skipping")
                 return null
             }
 
@@ -2137,6 +2164,7 @@ class PixelAddonClient @Inject constructor(
 
             when (val probe = probeLosslessStream(directUrl, emptyMap())) {
                 is LosslessProbeResult.Success -> {
+                    Log.i(TAG, "Qobuz resolved $trackId ($quality): ${bitDepth ?: probe.info.bitDepth}bit/${sampleRate ?: probe.info.sampleRate}Hz")
                     return AddonStreamResult(
                         playableUri = directUrl,
                         mimeType = probe.info.mimeType,
@@ -2150,7 +2178,10 @@ class PixelAddonClient @Inject constructor(
                         isDashManifest = false
                     )
                 }
-                else -> continue
+                else -> {
+                    Log.w(TAG, "Qobuz probe failed for $trackId ($quality)")
+                    continue
+                }
             }
         }
         return null
@@ -2161,11 +2192,11 @@ class PixelAddonClient @Inject constructor(
         val url = QOBUZ_PUBLIC_SEARCH_URL.toHttpUrlOrNull()!!.newBuilder()
             .addQueryParameter("query", "test")
             .addQueryParameter("limit", "1")
-            .addQueryParameter("app_id", QOBUZ_PUBLIC_APP_ID)
             .build()
         val request = Request.Builder()
             .url(url)
             .header("Accept", "application/json")
+            .header("X-App-Id", QOBUZ_WIDGET_APP_ID)
             .get()
             .build()
         return runCatching {
