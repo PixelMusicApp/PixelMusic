@@ -1859,8 +1859,8 @@ class PixelAddonClient @Inject constructor(
                 }
                 if (!response.isSuccessful) return@use null
                 val root = JSONObject(response.body.string().trim())
-                val items = root.optJSONArray("items") ?: return@use emptyList()
-                buildList {
+                val items = root.optJSONArray("items") ?: return@use emptyList<AddonSearchTrack>()
+                buildList<AddonSearchTrack> {
                     for (i in 0 until items.length()) {
                         val item = items.optJSONObject(i) ?: continue
                         if (item.has("allowStreaming") && !item.optBoolean("allowStreaming", true)) continue
@@ -2051,9 +2051,9 @@ class PixelAddonClient @Inject constructor(
             val tracksObj = data.optJSONObject("tracks") ?: root.optJSONObject("tracks")
             val items = tracksObj?.optJSONArray("items")
                 ?: data.optJSONArray("items")
-                ?: return@runCatching emptyList()
+                ?: return@runCatching emptyList<AddonSearchTrack>()
 
-            buildList {
+            buildList<AddonSearchTrack> {
                 for (i in 0 until items.length()) {
                     val item = items.optJSONObject(i) ?: continue
                     if (item.has("streamable") && !item.optBoolean("streamable", true)) continue
