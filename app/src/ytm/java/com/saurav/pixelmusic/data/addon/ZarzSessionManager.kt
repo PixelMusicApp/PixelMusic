@@ -637,13 +637,21 @@ class ZarzSessionManager @Inject constructor(
         var response = executeSignedRequest(provider, session, method, url, jsonBody, extraHeaders)
             ?: return@withContext null
 
-        if (isRetryableSameOperation503(response)) {
-            val waitMs = parseRetryAfterMs(response.body, 10L).coerceIn(2_000L, 12_000L)
+        val retryWaitMs = when {
+            isRetryableSameOperation503(response) ->
+                parseRetryAfterMs(response.body, 10L).coerceIn(2_000L, 12_000L)
+            response.code == 429 && response.body.contains("V2_BUSY", ignoreCase = true) -> {
+                val parsed = parseRetryAfterMs(response.body, 5L)
+                if (parsed <= 10_000L) parsed.coerceAtLeast(2_000L) else null
+            }
+            else -> null
+        }
+        if (retryWaitMs != null) {
             Log.w(
                 TAG,
-                "Signed $method ${url.substringBefore('?')} got retryable 503 for ${provider.id}; retrying same_operation in ${waitMs / 1000L}s"
+                "Signed $method ${url.substringBefore('?')} got retryable HTTP ${response.code} for ${provider.id}; retrying in ${retryWaitMs / 1000L}s"
             )
-            delay(waitMs)
+            delay(retryWaitMs)
             val latestSession = ensureFreshSession(provider) ?: session
             response = executeSignedRequest(provider, latestSession, method, url, jsonBody, extraHeaders)
                 ?: return@withContext null
