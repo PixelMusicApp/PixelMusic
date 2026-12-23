@@ -25,6 +25,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -609,6 +610,21 @@ class ZarzSessionManager @Inject constructor(
         }.getOrNull()
     }
 
+    private fun isRetryableSameOperation503(response: ZarzHttpResponse): Boolean {
+        if (response.code != 503 || response.body.isBlank()) return false
+        return runCatching {
+            val root = JSONObject(response.body)
+            val code = root.optString("code").trim()
+            val origin = root.optString("origin").trim()
+            val retryable = root.optBoolean("retryable", false)
+            val retryMode = root.optString("retry_mode").trim()
+            code.equals("PROVIDER_UNAVAILABLE", ignoreCase = true) &&
+                origin.equals("provider", ignoreCase = true) &&
+                retryable &&
+                retryMode.equals("same_operation", ignoreCase = true)
+        }.getOrDefault(false)
+    }
+
     suspend fun signedRequest(
         provider: ZarzProvider,
         method: String,
@@ -618,8 +634,20 @@ class ZarzSessionManager @Inject constructor(
     ): ZarzHttpResponse? = withContext(Dispatchers.IO) {
         if (isInCooldown(provider)) return@withContext null
         val session = ensureFreshSession(provider) ?: return@withContext null
-        val response = executeSignedRequest(provider, session, method, url, jsonBody, extraHeaders)
+        var response = executeSignedRequest(provider, session, method, url, jsonBody, extraHeaders)
             ?: return@withContext null
+
+        if (isRetryableSameOperation503(response)) {
+            val waitMs = parseRetryAfterMs(response.body, 10L).coerceIn(2_000L, 12_000L)
+            Log.w(
+                TAG,
+                "Signed $method ${url.substringBefore('?')} got retryable 503 for ${provider.id}; retrying same_operation in ${waitMs / 1000L}s"
+            )
+            delay(waitMs)
+            val latestSession = ensureFreshSession(provider) ?: session
+            response = executeSignedRequest(provider, latestSession, method, url, jsonBody, extraHeaders)
+                ?: return@withContext null
+        }
 
         when {
             response.code == 401 -> {

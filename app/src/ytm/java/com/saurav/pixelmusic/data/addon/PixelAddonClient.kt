@@ -103,9 +103,9 @@ class PixelAddonClient @Inject constructor(
         private const val QOBUZ_WIDGET_APP_ID = "735532640"
         private const val STREAM_CACHE_TTL_MS = 30 * 60 * 1000L
         private const val FAILED_COOLDOWN_MS = 10 * 60 * 1000L
-        private const val PLAYBACK_RESOLUTION_BUDGET_MS = 15_000L
+        private const val PLAYBACK_RESOLUTION_BUDGET_MS = 30_000L
         private const val PER_SOURCE_TIMEOUT_MS = 5_500L
-        private const val ZARZ_PER_SOURCE_TIMEOUT_MS = 12_000L
+        private const val ZARZ_PER_SOURCE_TIMEOUT_MS = 28_000L
         private const val HIGHER_PRIORITY_GRACE_MS = 1_200L
         private const val CIRCUIT_BREAKER_THRESHOLD = 3
         private const val CIRCUIT_BREAKER_COOLDOWN_MS = 5 * 60 * 1000L
