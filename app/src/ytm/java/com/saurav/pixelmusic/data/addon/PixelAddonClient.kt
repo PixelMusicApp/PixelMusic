@@ -24,6 +24,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.time.LocalDate
 import java.time.ZoneOffset
+import okhttp3.FormBody
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -49,6 +50,7 @@ class PixelAddonClient @Inject constructor(
     private val sourcesStore: AddonSourcesStore,
     private val matchStore: AddonMatchStore,
     private val monochromeSessionManager: MonochromeSessionManager,
+    private val zarzSessionManager: ZarzSessionManager,
     private val userPreferencesRepository: com.saurav.pixelmusic.data.preferences.UserPreferencesRepository
 ) {
     @Volatile
@@ -84,8 +86,19 @@ class PixelAddonClient @Inject constructor(
         private const val MONOCHROME_SOURCE_ID = "monochrome-tracks"
         private const val MONOCHROME_API_ROOT = "https://apiv2.monochrome.st"
         private const val BUILTIN_MUZO_SOURCE_ID = AddonSourcesStore.BUILTIN_MUZO_SOURCE_ID
+        private const val BUILTIN_TIDAL_SOURCE_ID = AddonSourcesStore.BUILTIN_TIDAL_SOURCE_ID
+        private const val BUILTIN_QOBUZ_SOURCE_ID = AddonSourcesStore.BUILTIN_QOBUZ_SOURCE_ID
         private const val MUZO_DATA_API_SOURCE_ID = AddonSourcesStore.MUZO_DATA_API_SOURCE_ID
         private const val MUZO_DATA_API_ROOT = AddonSourcesStore.MUZO_DATA_API_ROOT_URL
+        private const val TIDAL_OAUTH_URL = "https://auth.tidal.com/v1/oauth2/token"
+        private const val TIDAL_SEARCH_URL = "https://api.tidal.com/v1/search/tracks"
+        private const val TIDAL_CLIENT_ID = "txNoH4kkV41MfH25"
+        private const val TIDAL_CLIENT_SECRET = "dQjy0MinCEvxi1O4UmxvxWnDjt4cgHBPw8ll6nYBk98="
+        private const val ZARZ_TIDAL_DL_URL = "https://api.zarz.moe/v1/dl/tid2"
+        private const val ZARZ_QOBUZ_SEARCH_URL = "https://api.zarz.moe/v2/qbz/track/search"
+        private const val ZARZ_QOBUZ_DL_URL = "https://api.zarz.moe/v2/dl/qbz"
+        private const val QOBUZ_PUBLIC_SEARCH_URL = "https://www.qobuz.com/api.json/0.2/track/search"
+        private const val QOBUZ_PUBLIC_APP_ID = "798273057"
         private const val STREAM_CACHE_TTL_MS = 30 * 60 * 1000L
         private const val FAILED_COOLDOWN_MS = 10 * 60 * 1000L
         private const val PLAYBACK_RESOLUTION_BUDGET_MS = 12_000L
@@ -191,6 +204,19 @@ class PixelAddonClient @Inject constructor(
     }
 
     val monochromeSessionState = monochromeSessionManager.sessionState
+    val tidalSessionState = zarzSessionManager.stateFlow(ZarzProvider.TIDAL)
+    val qobuzSessionState = zarzSessionManager.stateFlow(ZarzProvider.QOBUZ)
+
+    @Volatile
+    private var cachedTidalToken: String? = null
+    @Volatile
+    private var cachedTidalTokenExpiresAtMs: Long = 0L
+
+    suspend fun bootstrapZarzSession(provider: ZarzProvider, force: Boolean = false): ZarzSessionState =
+        zarzSessionManager.bootstrap(provider, force)
+
+    suspend fun completeZarzVerification(provider: ZarzProvider, grant: String): ZarzSessionState =
+        zarzSessionManager.completeGrant(provider, grant)
 
     fun prewarmMonochromeSessionIfNeeded(force: Boolean = false) {
         val monochromeEnabled = sourcesStore.getEnabledAddonSources().any { it.id == MONOCHROME_SOURCE_ID }
@@ -399,6 +425,24 @@ class PixelAddonClient @Inject constructor(
                     fetchMuzoApiStream(source, youtubeId)
                 override suspend fun healthCheck(source: AddonSource): SourceHealthResult =
                     checkMuzoApiHealth(source)
+            },
+            object : AudioSourceProvider {
+                override fun supports(source: AddonSource): Boolean = source.id == BUILTIN_TIDAL_SOURCE_ID
+                override suspend fun searchTracks(source: AddonSource, query: String): List<AddonSearchTrack>? =
+                    searchTidalTracks(query)
+                override suspend fun fetchStream(source: AddonSource, youtubeId: String, trackId: String): AddonStreamResult? =
+                    fetchTidalStream(source, youtubeId, trackId)
+                override suspend fun healthCheck(source: AddonSource): SourceHealthResult =
+                    checkTidalHealth()
+            },
+            object : AudioSourceProvider {
+                override fun supports(source: AddonSource): Boolean = source.id == BUILTIN_QOBUZ_SOURCE_ID
+                override suspend fun searchTracks(source: AddonSource, query: String): List<AddonSearchTrack>? =
+                    searchQobuzTracks(query)
+                override suspend fun fetchStream(source: AddonSource, youtubeId: String, trackId: String): AddonStreamResult? =
+                    fetchQobuzStream(source, trackId)
+                override suspend fun healthCheck(source: AddonSource): SourceHealthResult =
+                    checkQobuzHealth()
             },
             object : AudioSourceProvider {
                 override fun supports(source: AddonSource): Boolean = true
@@ -1759,6 +1803,387 @@ class PixelAddonClient @Inject constructor(
                 continue
             }
             return null
+        }
+    }
+
+    private fun getTidalClientToken(): String? {
+        val now = System.currentTimeMillis()
+        val cached = cachedTidalToken
+        if (!cached.isNullOrBlank() && now < cachedTidalTokenExpiresAtMs) {
+            return cached
+        }
+        val formBody = FormBody.Builder()
+            .add("client_id", TIDAL_CLIENT_ID)
+            .add("client_secret", TIDAL_CLIENT_SECRET)
+            .add("grant_type", "client_credentials")
+            .build()
+        val request = Request.Builder()
+            .url(TIDAL_OAUTH_URL)
+            .header("Accept", "application/json")
+            .post(formBody)
+            .build()
+        return runCatching {
+            playbackHttpClient.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return@use null
+                val obj = JSONObject(response.body.string().trim())
+                val token = obj.optString("access_token").trim()
+                if (token.isBlank()) return@use null
+                val expiresInSec = obj.optLong("expires_in", 3600L).coerceAtLeast(120L)
+                cachedTidalToken = token
+                cachedTidalTokenExpiresAtMs = System.currentTimeMillis() + (expiresInSec - 60L) * 1000L
+                token
+            }
+        }.getOrNull()
+    }
+
+    private fun searchTidalTracks(query: String): List<AddonSearchTrack>? {
+        val token = getTidalClientToken() ?: return null
+        val url = TIDAL_SEARCH_URL.toHttpUrlOrNull()!!.newBuilder()
+            .addQueryParameter("query", query)
+            .addQueryParameter("limit", "10")
+            .addQueryParameter("offset", "0")
+            .addQueryParameter("countryCode", "US")
+            .build()
+        val request = Request.Builder()
+            .url(url)
+            .header("Accept", "application/json")
+            .header("Authorization", "Bearer $token")
+            .get()
+            .build()
+        return runCatching {
+            playbackHttpClient.newCall(request).execute().use { response ->
+                if (response.code == 401) {
+                    cachedTidalToken = null
+                    cachedTidalTokenExpiresAtMs = 0L
+                    return@use null
+                }
+                if (!response.isSuccessful) return@use null
+                val root = JSONObject(response.body.string().trim())
+                val items = root.optJSONArray("items") ?: return@use emptyList()
+                buildList {
+                    for (i in 0 until items.length()) {
+                        val item = items.optJSONObject(i) ?: continue
+                        if (item.has("allowStreaming") && !item.optBoolean("allowStreaming", true)) continue
+                        val id = item.optString("id").trim()
+                        if (id.isBlank()) continue
+                        val rawTitle = item.optString("title").trim()
+                        if (rawTitle.isBlank()) continue
+                        val version = item.optString("version").trim().takeIf { it.isNotBlank() && it != "null" }
+                        val title = if (version != null && !rawTitle.contains(version, ignoreCase = true)) {
+                            "$rawTitle ($version)"
+                        } else {
+                            rawTitle
+                        }
+                        val artistNames = buildList {
+                            val artists = item.optJSONArray("artists")
+                            if (artists != null) {
+                                for (idx in 0 until artists.length()) {
+                                    artists.optJSONObject(idx)?.optString("name")?.trim()
+                                        ?.takeIf { it.isNotBlank() }?.let(::add)
+                                }
+                            }
+                            if (isEmpty()) {
+                                item.optJSONObject("artist")?.optString("name")?.trim()
+                                    ?.takeIf { it.isNotBlank() }?.let(::add)
+                            }
+                        }
+                        val album = item.optJSONObject("album")?.optString("title")?.trim()
+                            ?.takeIf { it.isNotBlank() }
+                        val durationSec = item.optInt("duration", -1).takeIf { it > 0 }
+                        val isrc = item.optString("isrc").trim().takeIf { it.isNotBlank() && it != "null" }
+                        add(
+                            AddonSearchTrack(
+                                id = id,
+                                title = title,
+                                artist = artistNames.joinToString(", ").takeIf { it.isNotBlank() },
+                                artists = artistNames,
+                                album = album,
+                                durationSec = durationSec,
+                                format = "FLAC",
+                                isrc = isrc
+                            )
+                        )
+                    }
+                }
+            }
+        }.getOrNull()
+    }
+
+    private suspend fun fetchTidalStream(
+        source: AddonSource,
+        youtubeId: String,
+        trackId: String
+    ): AddonStreamResult? {
+        if (trackId.isBlank() || !zarzSessionManager.hasActiveSession(ZarzProvider.TIDAL)) return null
+        val ticket = zarzSessionManager.requestDownloadTicket(ZarzProvider.TIDAL, trackId) ?: return null
+        val qualities = listOf("HI_RES_LOSSLESS", "LOSSLESS")
+
+        for (quality in qualities) {
+            val payload = JSONObject().apply {
+                put("id", trackId)
+                put("quality", quality)
+            }.toString()
+
+            val response = zarzSessionManager.signedRequest(
+                provider = ZarzProvider.TIDAL,
+                method = "POST",
+                url = ZARZ_TIDAL_DL_URL,
+                jsonBody = payload,
+                extraHeaders = mapOf("X-Zarz-Ticket" to ticket)
+            ) ?: continue
+
+            if (!response.isSuccessful || response.body.isBlank()) continue
+            val root = runCatching { JSONObject(response.body) }.getOrNull() ?: continue
+            val data = root.optJSONObject("data") ?: root
+
+            val presentation = data.optString("assetPresentation").trim()
+            if (presentation.equals("PREVIEW", ignoreCase = true)) {
+                Timber.tag(TAG).d("Tidal returned PREVIEW for track %s, skipping", trackId)
+                return null
+            }
+
+            val manifestB64 = data.optString("manifest").trim()
+            if (manifestB64.isBlank()) continue
+            val decoded = runCatching {
+                String(Base64.decode(manifestB64, Base64.DEFAULT), Charsets.UTF_8).trim()
+            }.getOrNull()?.takeIf { it.isNotBlank() } ?: continue
+
+            val sampleRate = data.optInt("sampleRate", 0).takeIf { it > 0 }
+            val bitDepth = data.optInt("bitDepth", 0).takeIf { it > 0 }
+
+            if (decoded.startsWith("{")) {
+                val bts = runCatching { JSONObject(decoded) }.getOrNull() ?: continue
+                val enc = bts.optString("encryptionType").trim()
+                if (enc.isNotBlank() && !enc.equals("NONE", ignoreCase = true)) continue
+                val urls = bts.optJSONArray("urls")
+                val directUrl = urls?.optString(0)?.trim().orEmpty()
+                if (!directUrl.startsWith("http://") && !directUrl.startsWith("https://")) continue
+
+                when (val probe = probeLosslessStream(directUrl, emptyMap())) {
+                    is LosslessProbeResult.Success -> {
+                        return AddonStreamResult(
+                            playableUri = directUrl,
+                            mimeType = probe.info.mimeType,
+                            format = probe.info.format,
+                            bitDepth = bitDepth ?: probe.info.bitDepth,
+                            sampleRate = sampleRate ?: probe.info.sampleRate,
+                            bitrate = null,
+                            headers = emptyMap(),
+                            sourceId = source.id,
+                            sourceName = source.name,
+                            isDashManifest = false
+                        )
+                    }
+                    else -> continue
+                }
+            } else if (decoded.startsWith("<")) {
+                val mpdUri = writeDashManifestFile(source.id, youtubeId, trackId, decoded) ?: continue
+                return AddonStreamResult(
+                    playableUri = mpdUri,
+                    mimeType = MimeTypes.APPLICATION_MPD,
+                    format = "FLAC",
+                    bitDepth = bitDepth,
+                    sampleRate = sampleRate,
+                    bitrate = null,
+                    headers = emptyMap(),
+                    sourceId = source.id,
+                    sourceName = source.name,
+                    isDashManifest = true
+                )
+            }
+        }
+        return null
+    }
+
+    private fun checkTidalHealth(): SourceHealthResult {
+        val start = System.currentTimeMillis()
+        val token = getTidalClientToken()
+        val latency = System.currentTimeMillis() - start
+        if (token == null) {
+            return SourceHealthResult(ok = false, latencyMs = latency, message = "Tidal auth failed")
+        }
+        val sessionNote = if (zarzSessionManager.hasActiveSession(ZarzProvider.TIDAL)) {
+            "session active"
+        } else {
+            "verification required"
+        }
+        return SourceHealthResult(ok = true, latencyMs = latency, message = "OK • ${latency}ms ($sessionNote)")
+    }
+
+    private suspend fun searchQobuzTracks(query: String): List<AddonSearchTrack>? {
+        val body: String? = if (zarzSessionManager.hasActiveSession(ZarzProvider.QOBUZ)) {
+            val signedUrl = ZARZ_QOBUZ_SEARCH_URL.toHttpUrlOrNull()!!.newBuilder()
+                .addQueryParameter("query", query)
+                .addQueryParameter("limit", "10")
+                .addQueryParameter("offset", "0")
+                .build()
+                .toString()
+            zarzSessionManager.signedRequest(
+                provider = ZarzProvider.QOBUZ,
+                method = "GET",
+                url = signedUrl
+            )?.takeIf { it.isSuccessful && it.body.isNotBlank() }?.body
+        } else {
+            null
+        } ?: run {
+            val publicUrl = QOBUZ_PUBLIC_SEARCH_URL.toHttpUrlOrNull()!!.newBuilder()
+                .addQueryParameter("query", query)
+                .addQueryParameter("limit", "10")
+                .addQueryParameter("offset", "0")
+                .addQueryParameter("app_id", QOBUZ_PUBLIC_APP_ID)
+                .build()
+            val request = Request.Builder()
+                .url(publicUrl)
+                .header("Accept", "application/json")
+                .get()
+                .build()
+            runCatching {
+                playbackHttpClient.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) null else response.body.string().trim()
+                }
+            }.getOrNull()
+        }
+
+        if (body.isNullOrBlank()) return null
+        return runCatching {
+            val root = JSONObject(body)
+            val data = root.optJSONObject("data") ?: root
+            val tracksObj = data.optJSONObject("tracks") ?: root.optJSONObject("tracks")
+            val items = tracksObj?.optJSONArray("items")
+                ?: data.optJSONArray("items")
+                ?: return@runCatching emptyList()
+
+            buildList {
+                for (i in 0 until items.length()) {
+                    val item = items.optJSONObject(i) ?: continue
+                    if (item.has("streamable") && !item.optBoolean("streamable", true)) continue
+                    val id = item.optString("id").trim()
+                    if (id.isBlank()) continue
+                    val rawTitle = item.optString("title").trim()
+                    if (rawTitle.isBlank()) continue
+                    val version = item.optString("version").trim().takeIf { it.isNotBlank() && it != "null" }
+                    val title = if (version != null && !rawTitle.contains(version, ignoreCase = true)) {
+                        "$rawTitle ($version)"
+                    } else {
+                        rawTitle
+                    }
+                    val artistName = item.optJSONObject("performer")?.optString("name")?.trim()
+                        ?.takeIf { it.isNotBlank() }
+                        ?: item.optJSONObject("album")?.optJSONObject("artist")?.optString("name")?.trim()
+                            ?.takeIf { it.isNotBlank() }
+                        ?: item.optJSONObject("artist")?.optString("name")?.trim()
+                            ?.takeIf { it.isNotBlank() }
+                    val album = item.optJSONObject("album")?.optString("title")?.trim()
+                        ?.takeIf { it.isNotBlank() }
+                    val durationSec = item.optInt("duration", -1).takeIf { it > 0 }
+                    val isrc = item.optString("isrc").trim().takeIf { it.isNotBlank() && it != "null" }
+                    add(
+                        AddonSearchTrack(
+                            id = id,
+                            title = title,
+                            artist = artistName,
+                            artists = listOfNotNull(artistName),
+                            album = album,
+                            durationSec = durationSec,
+                            format = "FLAC",
+                            isrc = isrc
+                        )
+                    )
+                }
+            }
+        }.getOrNull()
+    }
+
+    private suspend fun fetchQobuzStream(source: AddonSource, trackId: String): AddonStreamResult? {
+        if (trackId.isBlank() || !zarzSessionManager.hasActiveSession(ZarzProvider.QOBUZ)) return null
+        val trackUrl = "https://open.qobuz.com/track/$trackId"
+        val ticket = zarzSessionManager.requestDownloadTicket(ZarzProvider.QOBUZ, trackUrl) ?: return null
+        val qualities = listOf("hi-res-max", "hi-res", "cd")
+
+        for (quality in qualities) {
+            val payload = JSONObject().apply {
+                put("quality", quality)
+                put("upload_to_r2", false)
+                put("id", trackId)
+                put("type", "track")
+                put("url", trackUrl)
+            }.toString()
+
+            val response = zarzSessionManager.signedRequest(
+                provider = ZarzProvider.QOBUZ,
+                method = "POST",
+                url = ZARZ_QOBUZ_DL_URL,
+                jsonBody = payload,
+                extraHeaders = mapOf("X-Zarz-Ticket" to ticket)
+            ) ?: continue
+
+            if (!response.isSuccessful || response.body.isBlank()) continue
+            val root = runCatching { JSONObject(response.body) }.getOrNull() ?: continue
+            val data = root.optJSONObject("data") ?: root
+
+            if (data.optBoolean("sample", false) || data.optBoolean("is_sample", false)) {
+                Timber.tag(TAG).d("Qobuz returned sample/preview for track %s, skipping", trackId)
+                return null
+            }
+
+            val directUrl = data.optString("url").trim()
+            if (!directUrl.startsWith("http://") && !directUrl.startsWith("https://")) continue
+
+            val rawRate = data.optDouble("sampling_rate", 0.0).takeIf { !it.isNaN() && it > 0.0 }
+                ?: data.optDouble("sampleRate", 0.0).takeIf { !it.isNaN() && it > 0.0 }
+            val sampleRate = rawRate?.let { if (it < 1000.0) (it * 1000.0).toInt() else it.toInt() }
+            val bitDepth = data.optInt("bit_depth", 0).takeIf { it > 0 }
+                ?: data.optInt("bitDepth", 0).takeIf { it > 0 }
+
+            when (val probe = probeLosslessStream(directUrl, emptyMap())) {
+                is LosslessProbeResult.Success -> {
+                    return AddonStreamResult(
+                        playableUri = directUrl,
+                        mimeType = probe.info.mimeType,
+                        format = probe.info.format,
+                        bitDepth = bitDepth ?: probe.info.bitDepth,
+                        sampleRate = sampleRate ?: probe.info.sampleRate,
+                        bitrate = null,
+                        headers = emptyMap(),
+                        sourceId = source.id,
+                        sourceName = source.name,
+                        isDashManifest = false
+                    )
+                }
+                else -> continue
+            }
+        }
+        return null
+    }
+
+    private fun checkQobuzHealth(): SourceHealthResult {
+        val start = System.currentTimeMillis()
+        val url = QOBUZ_PUBLIC_SEARCH_URL.toHttpUrlOrNull()!!.newBuilder()
+            .addQueryParameter("query", "test")
+            .addQueryParameter("limit", "1")
+            .addQueryParameter("app_id", QOBUZ_PUBLIC_APP_ID)
+            .build()
+        val request = Request.Builder()
+            .url(url)
+            .header("Accept", "application/json")
+            .get()
+            .build()
+        return runCatching {
+            testHttpClient.newCall(request).execute().use { response ->
+                val latency = System.currentTimeMillis() - start
+                if (response.isSuccessful) {
+                    val sessionNote = if (zarzSessionManager.hasActiveSession(ZarzProvider.QOBUZ)) {
+                        "session active"
+                    } else {
+                        "verification required"
+                    }
+                    SourceHealthResult(ok = true, latencyMs = latency, message = "OK • ${latency}ms ($sessionNote)")
+                } else {
+                    SourceHealthResult(ok = false, latencyMs = latency, message = "HTTP ${response.code}")
+                }
+            }
+        }.getOrElse {
+            SourceHealthResult(ok = false, latencyMs = System.currentTimeMillis() - start, message = it.message ?: "Error")
         }
     }
 
