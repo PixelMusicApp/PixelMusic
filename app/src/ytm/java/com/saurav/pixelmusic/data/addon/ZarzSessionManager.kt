@@ -207,6 +207,7 @@ class ZarzSessionManager @Inject constructor(
                 val request = Request.Builder()
                     .url(url)
                     .header("Accept", "application/json")
+                    .header("User-Agent", "Mornye/${provider.appVersion}")
                     .get()
                     .build()
 
@@ -249,6 +250,7 @@ class ZarzSessionManager @Inject constructor(
                 val request = Request.Builder()
                     .url("$API_V2_ROOT/session/exchange")
                     .header("Accept", "application/json")
+                    .header("User-Agent", "Mornye/${provider.appVersion}")
                     .post(payload.toRequestBody(JSON_MEDIA_TYPE))
                     .build()
 
@@ -422,6 +424,7 @@ class ZarzSessionManager @Inject constructor(
         val requestBuilder = Request.Builder()
             .url(httpUrl)
             .header("Accept", "application/json")
+            .header("User-Agent", "Mornye/${provider.appVersion}")
             .header("X-Zarz-Session", session.sessionId)
             .header("X-Zarz-Timestamp", timestamp)
             .header("X-Zarz-Nonce", nonce)
