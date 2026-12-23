@@ -1924,7 +1924,10 @@ class PixelAddonClient @Inject constructor(
         youtubeId: String,
         trackId: String
     ): AddonStreamResult? {
-        if (trackId.isBlank() || !zarzSessionManager.hasActiveSession(ZarzProvider.TIDAL)) return null
+        if (trackId.isBlank() ||
+            !zarzSessionManager.hasActiveSession(ZarzProvider.TIDAL) ||
+            zarzSessionManager.isInCooldown(ZarzProvider.TIDAL)
+        ) return null
         val qualities = listOf("HI_RES_LOSSLESS", "LOSSLESS")
 
         for (quality in qualities) {
@@ -1940,10 +1943,13 @@ class PixelAddonClient @Inject constructor(
                 url = ZARZ_TIDAL_DL_URL,
                 jsonBody = payload,
                 extraHeaders = mapOf("X-Zarz-Ticket" to ticket)
-            ) ?: continue
+            ) ?: return null
 
             if (!response.isSuccessful || response.body.isBlank()) {
                 Log.w(TAG, "Tidal /v2/dl/tid ($quality) failed for $trackId: HTTP ${response.code}")
+                if (response.code == 401 || response.code == 428 || response.code == 429 || response.code == 503) {
+                    return null
+                }
                 continue
             }
             val root = runCatching { JSONObject(response.body) }.getOrNull() ?: continue
@@ -2119,7 +2125,10 @@ class PixelAddonClient @Inject constructor(
     }
 
     private suspend fun fetchQobuzStream(source: AddonSource, trackId: String): AddonStreamResult? {
-        if (trackId.isBlank() || !zarzSessionManager.hasActiveSession(ZarzProvider.QOBUZ)) return null
+        if (trackId.isBlank() ||
+            !zarzSessionManager.hasActiveSession(ZarzProvider.QOBUZ) ||
+            zarzSessionManager.isInCooldown(ZarzProvider.QOBUZ)
+        ) return null
         val trackUrl = "https://open.qobuz.com/track/$trackId"
         val qualities = listOf("hi-res-max", "hi-res", "cd")
 
@@ -2139,10 +2148,13 @@ class PixelAddonClient @Inject constructor(
                 url = ZARZ_QOBUZ_DL_URL,
                 jsonBody = payload,
                 extraHeaders = mapOf("X-Zarz-Ticket" to ticket)
-            ) ?: continue
+            ) ?: return null
 
             if (!response.isSuccessful || response.body.isBlank()) {
                 Log.w(TAG, "Qobuz /v2/dl/qbz ($quality) failed for $trackId: HTTP ${response.code}")
+                if (response.code == 401 || response.code == 428 || response.code == 429 || response.code == 503) {
+                    return null
+                }
                 continue
             }
             val root = runCatching { JSONObject(response.body) }.getOrNull() ?: continue

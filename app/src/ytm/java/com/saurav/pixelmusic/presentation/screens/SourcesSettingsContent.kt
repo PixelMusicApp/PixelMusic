@@ -668,7 +668,7 @@ private fun AddonSourceRow(
                                 is ZarzSessionState.Active -> "FLAC / Hi-Res • Session active"
                                 ZarzSessionState.Verifying -> "FLAC / Hi-Res • Verifying session…"
                                 is ZarzSessionState.NeedsVerification -> "Verification required for FLAC streaming"
-                                is ZarzSessionState.Failed -> "Session check failed • Tap Verify to retry"
+                                is ZarzSessionState.Failed -> "${zarzSessionState.message.ifBlank { "Session check failed" }} • Tap Verify to retry"
                                 else -> "FLAC / Hi-Res • Tap Verify to activate"
                             }
                             isZarz -> "FLAC / Hi-Res • Turned off"
