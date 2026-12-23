@@ -99,6 +99,7 @@ class ZarzSessionManager @Inject constructor(
 
     private val secureRandom = SecureRandom()
     private val providerMutexes = ZarzProvider.entries.associateWith { Mutex() }
+    private val downloadMutexes = ZarzProvider.entries.associateWith { Mutex() }
     private val cooldownUntilMs = ConcurrentHashMap<ZarzProvider, Long>()
 
     private val httpClient: OkHttpClient by lazy {
@@ -155,6 +156,9 @@ class ZarzSessionManager @Inject constructor(
         }
         return true
     }
+
+    suspend fun <T> withDownloadLock(provider: ZarzProvider, block: suspend () -> T): T =
+        downloadMutexes.getValue(provider).withLock { block() }
 
     private fun applyCooldown(provider: ZarzProvider, retryAfterMs: Long) {
         val target = System.currentTimeMillis() + retryAfterMs
