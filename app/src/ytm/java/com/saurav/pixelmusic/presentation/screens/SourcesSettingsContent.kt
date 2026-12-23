@@ -1,6 +1,7 @@
 package com.saurav.pixelmusic.presentation.screens
 
 import android.annotation.SuppressLint
+import android.net.Uri
 import android.util.Log
 import android.view.ViewGroup
 import android.webkit.CookieManager
@@ -81,6 +82,9 @@ import com.saurav.pixelmusic.data.addon.MonochromeChallengeBridge
 import com.saurav.pixelmusic.data.addon.MonochromeSessionManager
 import com.saurav.pixelmusic.data.addon.MonochromeSessionState
 import com.saurav.pixelmusic.data.addon.PixelAddonClient
+import com.saurav.pixelmusic.data.addon.ZarzProvider
+import com.saurav.pixelmusic.data.addon.ZarzSessionManager
+import com.saurav.pixelmusic.data.addon.ZarzSessionState
 import com.saurav.pixelmusic.data.telegram.TelegramAuthState
 import com.saurav.pixelmusic.data.telegram.TelegramClientManager
 import com.saurav.pixelmusic.data.telegram.TelegramPreferencesStore
@@ -95,12 +99,15 @@ fun SourcesSettingsContent(
 ) {
     val sources by sourcesStore.sourcesFlow.collectAsStateWithLifecycle()
     val monochromeSessionState by addonClient.monochromeSessionState.collectAsStateWithLifecycle()
+    val tidalSessionState by addonClient.tidalSessionState.collectAsStateWithLifecycle()
+    val qobuzSessionState by addonClient.qobuzSessionState.collectAsStateWithLifecycle()
     val telegramAuthState by telegramClientManager.authState.collectAsStateWithLifecycle()
     val telegramStreamingEnabled by telegramPreferencesStore.streamingEnabled.collectAsStateWithLifecycle()
     val isTelegramLoggedIn = telegramAuthState is TelegramAuthState.Ready
     val haptics = LocalHapticFeedback.current
     val coroutineScope = rememberCoroutineScope()
     var showMonochromeVerification by remember { mutableStateOf(false) }
+    var activeZarzVerification by remember { mutableStateOf<Pair<ZarzProvider, String>?>(null) }
 
     val displayedSources = remember(sources, isTelegramLoggedIn, telegramStreamingEnabled) {
         sources.mapNotNull { source ->
@@ -402,12 +409,24 @@ fun SourcesSettingsContent(
                             bottomEnd = bottomCorner
                         )
 
+                        val zarzProvider = when (source.storageKey) {
+                            AddonSourcesStore.BUILTIN_TIDAL_STORAGE_KEY -> ZarzProvider.TIDAL
+                            AddonSourcesStore.BUILTIN_QOBUZ_STORAGE_KEY -> ZarzProvider.QOBUZ
+                            else -> null
+                        }
+                        val zarzState = when (zarzProvider) {
+                            ZarzProvider.TIDAL -> tidalSessionState
+                            ZarzProvider.QOBUZ -> qobuzSessionState
+                            null -> null
+                        }
+
                         AddonSourceRow(
                             source = source,
                             shape = itemShape,
                             isDragging = isDragging,
                             isTelegram = isTelegram,
                             monochromeSessionState = if (isMonochrome) monochromeSessionState else null,
+                            zarzSessionState = zarzState,
                             modifier = Modifier
                                 .zIndex(if (isDragging) 10f else 0f)
                                 .graphicsLayer {
@@ -475,7 +494,18 @@ fun SourcesSettingsContent(
                                         }
                                     )
                                 },
-                            onRequestVerify = { showMonochromeVerification = true },
+                            onRequestVerify = {
+                                if (zarzProvider != null) {
+                                    coroutineScope.launch {
+                                        val result = addonClient.bootstrapZarzSession(zarzProvider, force = true)
+                                        if (result is ZarzSessionState.NeedsVerification) {
+                                            activeZarzVerification = zarzProvider to result.authUrl
+                                        }
+                                    }
+                                } else {
+                                    showMonochromeVerification = true
+                                }
+                            },
                             onToggle = { enabled ->
                                 if (isTelegram) {
                                     telegramPreferencesStore.setStreamingEnabled(enabled)
@@ -487,6 +517,15 @@ fun SourcesSettingsContent(
                                         addonClient.prewarmMonochromeSessionIfNeeded()
                                     } else if (isMonochrome) {
                                         showMonochromeVerification = false
+                                    } else if (zarzProvider != null && enabled) {
+                                        coroutineScope.launch {
+                                            val result = addonClient.bootstrapZarzSession(zarzProvider)
+                                            if (result is ZarzSessionState.NeedsVerification) {
+                                                activeZarzVerification = zarzProvider to result.authUrl
+                                            }
+                                        }
+                                    } else if (zarzProvider != null && activeZarzVerification?.first == zarzProvider) {
+                                        activeZarzVerification = null
                                     }
                                 }
                             },
@@ -513,6 +552,20 @@ fun SourcesSettingsContent(
             }
         )
     }
+
+    activeZarzVerification?.let { (provider, authUrl) ->
+        ZarzVerificationDialog(
+            provider = provider,
+            authUrl = authUrl,
+            onDismiss = { activeZarzVerification = null },
+            onGrantReceived = { grant ->
+                activeZarzVerification = null
+                coroutineScope.launch {
+                    addonClient.completeZarzVerification(provider, grant)
+                }
+            }
+        )
+    }
 }
 
 @Composable
@@ -522,6 +575,7 @@ private fun AddonSourceRow(
     isDragging: Boolean,
     isTelegram: Boolean,
     monochromeSessionState: MonochromeSessionState?,
+    zarzSessionState: ZarzSessionState?,
     modifier: Modifier = Modifier,
     onRequestVerify: () -> Unit,
     onToggle: (Boolean) -> Unit,
@@ -529,6 +583,9 @@ private fun AddonSourceRow(
 ) {
     val isBuiltInProxy = source.storageKey == AddonSourcesStore.BUILTIN_MUZO_STORAGE_KEY
     val isMonochrome = source.storageKey == AddonSourcesStore.BUILTIN_MONOCHROME_STORAGE_KEY
+    val isTidal = source.storageKey == AddonSourcesStore.BUILTIN_TIDAL_STORAGE_KEY
+    val isQobuz = source.storageKey == AddonSourcesStore.BUILTIN_QOBUZ_STORAGE_KEY
+    val isZarz = isTidal || isQobuz
     val cardColor by animateColorAsState(
         targetValue = if (isDragging) {
             MaterialTheme.colorScheme.surfaceContainerHighest
@@ -592,6 +649,8 @@ private fun AddonSourceRow(
                         text = when {
                             isTelegram -> "Telegram Cloud"
                             isBuiltInProxy -> "Built-in Lossless Proxy"
+                            isTidal -> "Built-in Tidal Lossless"
+                            isQobuz -> "Built-in Qobuz Lossless"
                             else -> AddonSourcesStore.maskUrlForDisplay(source.rootUrl)
                         },
                         style = MaterialTheme.typography.bodySmall,
@@ -605,6 +664,14 @@ private fun AddonSourceRow(
                             isTelegram -> "FLAC / ALAC • Turned off"
                             isBuiltInProxy && source.enabled -> "FLAC / Hi-Res • Direct proxy stream"
                             isBuiltInProxy -> "FLAC / Hi-Res • Turned off"
+                            isZarz && source.enabled -> when (zarzSessionState) {
+                                is ZarzSessionState.Active -> "FLAC / Hi-Res • Session active"
+                                ZarzSessionState.Verifying -> "FLAC / Hi-Res • Verifying session…"
+                                is ZarzSessionState.NeedsVerification -> "Verification required for FLAC streaming"
+                                is ZarzSessionState.Failed -> "Session check failed • Tap Verify to retry"
+                                else -> "FLAC / Hi-Res • Tap Verify to activate"
+                            }
+                            isZarz -> "FLAC / Hi-Res • Turned off"
                             isMonochrome && source.enabled -> when (monochromeSessionState) {
                                 is MonochromeSessionState.Active -> "FLAC • 16-bit / 44.1 kHz • Session active"
                                 MonochromeSessionState.Verifying -> "FLAC • Verifying playback session…"
@@ -616,9 +683,12 @@ private fun AddonSourceRow(
                             else -> source.resources.joinToString(" • ")
                         }
                         val subtitleColor = if (
-                            isMonochrome && source.enabled &&
-                            (monochromeSessionState is MonochromeSessionState.NeedsVerification ||
-                                monochromeSessionState is MonochromeSessionState.Failed)
+                            (isMonochrome && source.enabled &&
+                                (monochromeSessionState is MonochromeSessionState.NeedsVerification ||
+                                    monochromeSessionState is MonochromeSessionState.Failed)) ||
+                            (isZarz && source.enabled &&
+                                (zarzSessionState is ZarzSessionState.NeedsVerification ||
+                                    zarzSessionState is ZarzSessionState.Failed))
                         ) {
                             MaterialTheme.colorScheme.error
                         } else {
@@ -654,10 +724,13 @@ private fun AddonSourceRow(
                 }
             }
 
-            if (isMonochrome && source.enabled &&
+            val needsMonochromeVerify = isMonochrome && source.enabled &&
                 (monochromeSessionState is MonochromeSessionState.NeedsVerification ||
                     monochromeSessionState is MonochromeSessionState.Failed)
-            ) {
+            val needsZarzVerify = isZarz && source.enabled &&
+                zarzSessionState !is ZarzSessionState.Active &&
+                zarzSessionState !is ZarzSessionState.Verifying
+            if (needsMonochromeVerify || needsZarzVerify) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End
@@ -881,6 +954,140 @@ private fun MonochromeChallengeWebView(
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.error
             )
+        }
+    }
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun ZarzVerificationDialog(
+    provider: ZarzProvider,
+    authUrl: String,
+    onDismiss: () -> Unit,
+    onGrantReceived: (String) -> Unit
+) {
+    var isLoading by remember { mutableStateOf(true) }
+    var handledGrant by remember { mutableStateOf(false) }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(28.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = 6.dp
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = "Verify ${provider.displayName} Session",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = "Complete the quick check below to unlock ${provider.displayName} lossless streaming.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(340.dp)
+                        .clip(RoundedCornerShape(18.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    AndroidView(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(340.dp),
+                        factory = { ctx ->
+                            WebView(ctx).apply {
+                                layoutParams = ViewGroup.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                    ViewGroup.LayoutParams.MATCH_PARENT
+                                )
+                                runCatching {
+                                    val cm = CookieManager.getInstance()
+                                    cm.setAcceptCookie(true)
+                                    cm.setAcceptThirdPartyCookies(this, true)
+                                }
+                                settings.apply {
+                                    javaScriptEnabled = true
+                                    domStorageEnabled = true
+                                    loadWithOverviewMode = true
+                                    useWideViewPort = true
+                                    cacheMode = WebSettings.LOAD_DEFAULT
+                                }
+                                webViewClient = object : WebViewClient() {
+                                    private fun tryHandleGrant(url: String?): Boolean {
+                                        if (url.isNullOrBlank()) return false
+                                        if (!url.startsWith(ZarzSessionManager.CALLBACK_SCHEME_PREFIX, ignoreCase = true)) {
+                                            return false
+                                        }
+                                        val grant = runCatching {
+                                            Uri.parse(url).getQueryParameter("grant")
+                                        }.getOrNull()?.trim().orEmpty()
+                                        if (grant.isNotBlank() && !handledGrant) {
+                                            handledGrant = true
+                                            post { onGrantReceived(grant) }
+                                        }
+                                        return true
+                                    }
+
+                                    override fun shouldOverrideUrlLoading(
+                                        view: WebView?,
+                                        request: WebResourceRequest?
+                                    ): Boolean {
+                                        return tryHandleGrant(request?.url?.toString())
+                                    }
+
+                                    override fun onPageStarted(
+                                        view: WebView?,
+                                        url: String?,
+                                        favicon: android.graphics.Bitmap?
+                                    ) {
+                                        if (!tryHandleGrant(url)) {
+                                            super.onPageStarted(view, url, favicon)
+                                        }
+                                    }
+
+                                    override fun onPageFinished(view: WebView?, url: String?) {
+                                        super.onPageFinished(view, url)
+                                        post { isLoading = false }
+                                    }
+                                }
+                                loadUrl(authUrl)
+                            }
+                        },
+                        onRelease = { wv ->
+                            runCatching {
+                                wv.stopLoading()
+                                wv.loadUrl("about:blank")
+                                wv.post { runCatching { wv.destroy() } }
+                            }
+                        }
+                    )
+                    if (isLoading) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(24.dp),
+                            strokeWidth = 2.5.dp,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    TextButton(onClick = onDismiss) {
+                        Text("Cancel")
+                    }
+                }
+            }
         }
     }
 }

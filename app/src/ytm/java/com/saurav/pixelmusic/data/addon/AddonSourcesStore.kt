@@ -30,7 +30,11 @@ class AddonSourcesStore @Inject constructor(
         const val BUILTIN_MONOCHROME_STORAGE_KEY = "builtin::monochrome"
         const val BUILTIN_TELEGRAM_STORAGE_KEY = "builtin::telegram"
         const val BUILTIN_MUZO_STORAGE_KEY = "builtin::muzo"
+        const val BUILTIN_TIDAL_STORAGE_KEY = "builtin::tidal"
+        const val BUILTIN_QOBUZ_STORAGE_KEY = "builtin::qobuz"
         const val BUILTIN_MUZO_SOURCE_ID = "muzo-builtin"
+        const val BUILTIN_TIDAL_SOURCE_ID = "tidal-builtin"
+        const val BUILTIN_QOBUZ_SOURCE_ID = "qobuz-builtin"
         const val TELEGRAM_SOURCE_ID = "telegram-cloud"
         const val MUZO_DATA_API_SOURCE_ID = "muzo-data-api"
         const val MUZO_DATA_API_STORAGE_KEY = "direct::muzo-data-api"
@@ -60,6 +64,16 @@ class AddonSourcesStore @Inject constructor(
                 source.id.equals(BUILTIN_MUZO_SOURCE_ID, ignoreCase = true)
             ) {
                 return BUILTIN_MUZO_STORAGE_KEY
+            }
+            if (source.storageKey == BUILTIN_TIDAL_STORAGE_KEY ||
+                source.id.equals(BUILTIN_TIDAL_SOURCE_ID, ignoreCase = true)
+            ) {
+                return BUILTIN_TIDAL_STORAGE_KEY
+            }
+            if (source.storageKey == BUILTIN_QOBUZ_STORAGE_KEY ||
+                source.id.equals(BUILTIN_QOBUZ_SOURCE_ID, ignoreCase = true)
+            ) {
+                return BUILTIN_QOBUZ_STORAGE_KEY
             }
             if (source.id.equals(MUZO_DATA_API_SOURCE_ID, ignoreCase = true)) {
                 return MUZO_DATA_API_STORAGE_KEY
@@ -100,6 +114,28 @@ class AddonSourcesStore @Inject constructor(
             version = "Built-in",
             resources = listOf("FLAC", "ALAC", "Cloud Library"),
             rootUrl = "tg://cloud",
+            enabled = enabled,
+            isBuiltIn = true
+        )
+
+        private fun createBuiltInTidalSource(enabled: Boolean = false) = AddonSource(
+            storageKey = BUILTIN_TIDAL_STORAGE_KEY,
+            id = BUILTIN_TIDAL_SOURCE_ID,
+            name = "Tidal",
+            version = "Built-in",
+            resources = listOf("FLAC", "Hi-Res"),
+            rootUrl = "https://tidal.com",
+            enabled = enabled,
+            isBuiltIn = true
+        )
+
+        private fun createBuiltInQobuzSource(enabled: Boolean = false) = AddonSource(
+            storageKey = BUILTIN_QOBUZ_STORAGE_KEY,
+            id = BUILTIN_QOBUZ_SOURCE_ID,
+            name = "Qobuz",
+            version = "Built-in",
+            resources = listOf("FLAC", "Hi-Res"),
+            rootUrl = "https://open.qobuz.com",
             enabled = enabled,
             isBuiltIn = true
         )
@@ -402,6 +438,14 @@ class AddonSourcesStore @Inject constructor(
             it.storageKey == BUILTIN_MONOCHROME_STORAGE_KEY ||
                 it.id.equals("monochrome-tracks", ignoreCase = true)
         }
+        val hasSavedTidal = saved.any {
+            it.storageKey == BUILTIN_TIDAL_STORAGE_KEY ||
+                it.id.equals(BUILTIN_TIDAL_SOURCE_ID, ignoreCase = true)
+        }
+        val hasSavedQobuz = saved.any {
+            it.storageKey == BUILTIN_QOBUZ_STORAGE_KEY ||
+                it.id.equals(BUILTIN_QOBUZ_SOURCE_ID, ignoreCase = true)
+        }
         val deduped = LinkedHashMap<String, AddonSource>()
         if (!hasSavedBuiltInMuzo && hasBundledMuzoCredentials()) {
             deduped[BUILTIN_MUZO_STORAGE_KEY] = createBuiltInMuzoSource(enabled = true)
@@ -440,6 +484,12 @@ class AddonSourcesStore @Inject constructor(
                 item.storageKey == BUILTIN_MONOCHROME_STORAGE_KEY ||
                     item.id.equals("monochrome-tracks", ignoreCase = true) ->
                     createBuiltInMonochromeSource(enabled = item.enabled)
+                item.storageKey == BUILTIN_TIDAL_STORAGE_KEY ||
+                    item.id.equals(BUILTIN_TIDAL_SOURCE_ID, ignoreCase = true) ->
+                    createBuiltInTidalSource(enabled = item.enabled)
+                item.storageKey == BUILTIN_QOBUZ_STORAGE_KEY ||
+                    item.id.equals(BUILTIN_QOBUZ_SOURCE_ID, ignoreCase = true) ->
+                    createBuiltInQobuzSource(enabled = item.enabled)
                 else -> item
             }
             val identityKey = canonicalIdentityKey(normalized)
@@ -453,6 +503,12 @@ class AddonSourcesStore @Inject constructor(
                     deduped[identityKey] = normalized
                 }
             }
+        }
+        if (!hasSavedTidal) {
+            deduped[BUILTIN_TIDAL_STORAGE_KEY] = createBuiltInTidalSource(enabled = false)
+        }
+        if (!hasSavedQobuz) {
+            deduped[BUILTIN_QOBUZ_STORAGE_KEY] = createBuiltInQobuzSource(enabled = false)
         }
         val result = deduped.values.toList()
         if (removedDuplicates) {
