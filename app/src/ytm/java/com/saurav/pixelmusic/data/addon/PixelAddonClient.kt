@@ -214,6 +214,8 @@ class PixelAddonClient @Inject constructor(
     private var cachedTidalToken: String? = null
     @Volatile
     private var cachedTidalTokenExpiresAtMs: Long = 0L
+    @Volatile
+    private var tidalHiResCooldownUntilMs: Long = 0L
 
     suspend fun bootstrapZarzSession(provider: ZarzProvider, force: Boolean = false): ZarzSessionState =
         zarzSessionManager.bootstrap(provider, force)
@@ -225,6 +227,16 @@ class PixelAddonClient @Inject constructor(
         val monochromeEnabled = sourcesStore.getEnabledAddonSources().any { it.id == MONOCHROME_SOURCE_ID }
         if (!monochromeEnabled) return
         monochromeSessionManager.triggerBackgroundPrewarm(forceRefresh = force)
+    }
+
+    fun prewarmZarzSessionsIfNeeded(force: Boolean = false) {
+        val enabledIds = sourcesStore.getEnabledAddonSources().mapTo(HashSet()) { it.id }
+        if (BUILTIN_TIDAL_SOURCE_ID in enabledIds) {
+            zarzSessionManager.triggerBackgroundPrewarm(ZarzProvider.TIDAL, forceRefresh = force)
+        }
+        if (BUILTIN_QOBUZ_SOURCE_ID in enabledIds) {
+            zarzSessionManager.triggerBackgroundPrewarm(ZarzProvider.QOBUZ, forceRefresh = force)
+        }
     }
 
     suspend fun completeMonochromeVerification(token: String): Result<String> {
@@ -1929,9 +1941,14 @@ class PixelAddonClient @Inject constructor(
             if (!zarzSessionManager.hasActiveSession(ZarzProvider.TIDAL) ||
                 zarzSessionManager.isInCooldown(ZarzProvider.TIDAL)
             ) return@withDownloadLock null
-            val qualities = listOf("HI_RES_LOSSLESS", "LOSSLESS")
+            val now = System.currentTimeMillis()
+            val qualities = if (now < tidalHiResCooldownUntilMs) {
+                listOf("LOSSLESS")
+            } else {
+                listOf("HI_RES_LOSSLESS", "LOSSLESS")
+            }
 
-            for (quality in qualities) {
+            for ((index, quality) in qualities.withIndex()) {
                 val ticket = zarzSessionManager.requestDownloadTicket(ZarzProvider.TIDAL, trackId)
                     ?: return@withDownloadLock null
                 val payload = JSONObject().apply {
@@ -1949,7 +1966,16 @@ class PixelAddonClient @Inject constructor(
 
                 if (!response.isSuccessful || response.body.isBlank()) {
                     Log.w(TAG, "Tidal /v2/dl/tid ($quality) failed for $trackId: HTTP ${response.code}")
-                    if (response.code == 401 || response.code == 428 || response.code == 429 || response.code == 503) {
+                    if (response.code == 401 || response.code == 428 || response.code == 429) {
+                        return@withDownloadLock null
+                    }
+                    if (response.code == 503) {
+                        if (quality == "HI_RES_LOSSLESS" && index < qualities.lastIndex) {
+                            tidalHiResCooldownUntilMs = System.currentTimeMillis() + 2 * 60_000L
+                            Log.w(TAG, "Tidal HI_RES_LOSSLESS unavailable (503); falling back to LOSSLESS")
+                            continue
+                        }
+                        zarzSessionManager.applyProviderCooldown(ZarzProvider.TIDAL, response.body, defaultSeconds = 10L)
                         return@withDownloadLock null
                     }
                     continue
@@ -2181,7 +2207,7 @@ class PixelAddonClient @Inject constructor(
             val trackUrl = "https://open.qobuz.com/track/$trackId"
             val qualities = listOf("hi-res-max", "hi-res", "cd")
 
-            for (quality in qualities) {
+            for ((index, quality) in qualities.withIndex()) {
                 val ticket = zarzSessionManager.requestDownloadTicket(ZarzProvider.QOBUZ, trackUrl)
                     ?: return@withDownloadLock null
                 val payload = JSONObject().apply {
@@ -2202,7 +2228,14 @@ class PixelAddonClient @Inject constructor(
 
                 if (!response.isSuccessful || response.body.isBlank()) {
                     Log.w(TAG, "Qobuz /v2/dl/qbz ($quality) failed for $trackId: HTTP ${response.code}")
-                    if (response.code == 401 || response.code == 428 || response.code == 429 || response.code == 503) {
+                    if (response.code == 401 || response.code == 428 || response.code == 429) {
+                        return@withDownloadLock null
+                    }
+                    if (response.code == 503) {
+                        if (index < qualities.lastIndex) {
+                            continue
+                        }
+                        zarzSessionManager.applyProviderCooldown(ZarzProvider.QOBUZ, response.body, defaultSeconds = 10L)
                         return@withDownloadLock null
                     }
                     continue

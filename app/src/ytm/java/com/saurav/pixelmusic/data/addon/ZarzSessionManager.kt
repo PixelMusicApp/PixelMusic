@@ -1,20 +1,39 @@
 package com.saurav.pixelmusic.data.addon
 
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.app.Application
 import android.content.Context
 import android.content.SharedPreferences
+import android.graphics.Color
 import android.net.Uri
+import android.os.Bundle
 import android.util.Base64
 import android.util.Log
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.CookieManager
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.FrameLayout
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -27,14 +46,17 @@ import java.security.SecureRandom
 import java.time.Instant
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
+import java.lang.ref.WeakReference
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.coroutines.resume
 
 enum class ZarzProvider(
     val id: String,
@@ -84,6 +106,8 @@ class ZarzSessionManager @Inject constructor(
         private const val TIME_WINDOW_SECONDS = 300L
         private const val REFRESH_THRESHOLD_MS = 60 * 60 * 1000L // 1 hour before expiry
         private const val DEFAULT_SESSION_TTL_MS = 24 * 60 * 60 * 1000L
+        private const val SILENT_CHALLENGE_TIMEOUT_MS = 18_000L
+        private const val SILENT_RETRY_COOLDOWN_MS = 5 * 60 * 1000L
         const val CALLBACK_SCHEME_PREFIX = "mornye://session-grant"
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
         private val UTC_FORMATTER: DateTimeFormatter =
@@ -98,9 +122,58 @@ class ZarzSessionManager @Inject constructor(
     )
 
     private val secureRandom = SecureRandom()
+    private val backgroundScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val providerMutexes = ZarzProvider.entries.associateWith { Mutex() }
     private val downloadMutexes = ZarzProvider.entries.associateWith { Mutex() }
     private val cooldownUntilMs = ConcurrentHashMap<ZarzProvider, Long>()
+    private val silentBlockedUntilMs = ConcurrentHashMap<ZarzProvider, Long>()
+    private val silentInFlight = ZarzProvider.entries.associateWith { AtomicBoolean(false) }
+    private val pendingActivityRetry = ZarzProvider.entries.associateWith { AtomicBoolean(false) }
+
+    @Volatile
+    private var currentActivityRef: WeakReference<Activity>? = null
+
+    init {
+        (context.applicationContext as? Application)?.registerActivityLifecycleCallbacks(
+            object : Application.ActivityLifecycleCallbacks {
+                override fun onActivityResumed(activity: Activity) {
+                    currentActivityRef = WeakReference(activity)
+                    ZarzProvider.entries.forEach { provider ->
+                        if (pendingActivityRetry.getValue(provider).compareAndSet(true, false) &&
+                            !hasActiveSession(provider)
+                        ) {
+                            triggerBackgroundPrewarm(provider, forceRefresh = true)
+                        }
+                    }
+                }
+
+                override fun onActivityPaused(activity: Activity) {
+                    if (currentActivityRef?.get() === activity) {
+                        currentActivityRef = null
+                    }
+                }
+
+                override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {
+                    if (currentActivityRef?.get() == null) {
+                        currentActivityRef = WeakReference(activity)
+                    }
+                }
+
+                override fun onActivityStarted(activity: Activity) {
+                    currentActivityRef = WeakReference(activity)
+                }
+
+                override fun onActivityStopped(activity: Activity) {}
+                override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) {}
+
+                override fun onActivityDestroyed(activity: Activity) {
+                    if (currentActivityRef?.get() === activity) {
+                        currentActivityRef = null
+                    }
+                }
+            }
+        )
+    }
 
     private val httpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
@@ -159,6 +232,192 @@ class ZarzSessionManager @Inject constructor(
 
     suspend fun <T> withDownloadLock(provider: ZarzProvider, block: suspend () -> T): T =
         downloadMutexes.getValue(provider).withLock { block() }
+
+    fun applyProviderCooldown(provider: ZarzProvider, body: String, defaultSeconds: Long = 10L) {
+        val retryAfterMs = parseRetryAfterMs(body, defaultSeconds)
+        applyCooldown(provider, retryAfterMs)
+    }
+
+    fun triggerBackgroundPrewarm(provider: ZarzProvider, forceRefresh: Boolean = false) {
+        if (!forceRefresh && hasActiveSession(provider)) return
+        if (forceRefresh) {
+            silentBlockedUntilMs.remove(provider)
+        } else {
+            val blockedUntil = silentBlockedUntilMs[provider] ?: 0L
+            if (System.currentTimeMillis() < blockedUntil) return
+        }
+        if (!silentInFlight.getValue(provider).compareAndSet(false, true)) return
+
+        backgroundScope.launch {
+            try {
+                val bootstrapState = bootstrap(provider, force = forceRefresh)
+                if (bootstrapState is ZarzSessionState.NeedsVerification) {
+                    Log.i(TAG, "Starting silent background verification for ${provider.id}")
+                    stateFlows.getValue(provider).value = ZarzSessionState.Verifying
+                    val grant = solveSilentChallenge(provider, bootstrapState.authUrl)
+                    if (!grant.isNullOrBlank()) {
+                        Log.i(TAG, "Silent verification obtained grant for ${provider.id}")
+                        completeGrant(provider, grant)
+                    } else {
+                        Log.w(TAG, "Silent verification did not complete for ${provider.id}; manual verify available")
+                        silentBlockedUntilMs[provider] = System.currentTimeMillis() + SILENT_RETRY_COOLDOWN_MS
+                        stateFlows.getValue(provider).value = bootstrapState
+                    }
+                }
+            } catch (error: Throwable) {
+                Log.w(TAG, "Background prewarm error for ${provider.id}: ${error.message}")
+            } finally {
+                silentInFlight.getValue(provider).set(false)
+            }
+        }
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private suspend fun solveSilentChallenge(provider: ZarzProvider, authUrl: String): String? {
+        return withTimeoutOrNull(SILENT_CHALLENGE_TIMEOUT_MS) {
+            withContext(Dispatchers.Main) {
+                suspendCancellableCoroutine { cont ->
+                    val finished = AtomicBoolean(false)
+                    var webView: WebView? = null
+
+                    fun finish(grant: String?) {
+                        if (!finished.compareAndSet(false, true)) return
+                        val viewToDestroy = webView
+                        webView = null
+                        if (viewToDestroy != null) {
+                            destroyWebViewSafely(viewToDestroy)
+                        }
+                        if (cont.isActive) {
+                            cont.resume(grant)
+                        }
+                    }
+
+                    val activeActivity = currentActivityRef?.get()
+                        ?.takeIf { !it.isFinishing && !it.isDestroyed }
+                    val hostDecorView = activeActivity?.window?.decorView as? ViewGroup
+                    val attachedToWindow = hostDecorView != null
+                    if (!attachedToWindow) {
+                        pendingActivityRetry.getValue(provider).set(true)
+                    }
+
+                    val created = runCatching { WebView(activeActivity ?: context) }.getOrElse {
+                        finish(null)
+                        return@suspendCancellableCoroutine
+                    }
+                    webView = created
+
+                    cont.invokeOnCancellation {
+                        val viewToDestroy = webView
+                        webView = null
+                        if (viewToDestroy != null) {
+                            viewToDestroy.post { destroyWebViewSafely(viewToDestroy) }
+                        }
+                    }
+
+                    runCatching {
+                        val cm = CookieManager.getInstance()
+                        cm.setAcceptCookie(true)
+                        cm.setAcceptThirdPartyCookies(created, true)
+                    }
+
+                    created.setBackgroundColor(Color.TRANSPARENT)
+                    created.isFocusable = false
+                    created.isFocusableInTouchMode = false
+                    created.isClickable = false
+                    created.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                    created.setOnTouchListener { _, _ -> false }
+
+                    if (hostDecorView != null) {
+                        created.alpha = 0.01f
+                        val density = activeActivity.resources.displayMetrics.density
+                        val lp = FrameLayout.LayoutParams(
+                            (320 * density).toInt().coerceAtLeast(320),
+                            (96 * density).toInt().coerceAtLeast(96)
+                        )
+                        runCatching { hostDecorView.addView(created, lp) }
+                            .onFailure {
+                                created.layout(0, 0, 360, 120)
+                                pendingActivityRetry.getValue(provider).set(true)
+                            }
+                    } else {
+                        created.layout(0, 0, 360, 120)
+                    }
+                    created.onResume()
+
+                    created.settings.apply {
+                        javaScriptEnabled = true
+                        domStorageEnabled = true
+                        cacheMode = WebSettings.LOAD_NO_CACHE
+                        loadWithOverviewMode = true
+                        useWideViewPort = true
+                        allowContentAccess = true
+                        allowFileAccess = true
+                        javaScriptCanOpenWindowsAutomatically = true
+                    }
+
+                    fun tryHandleCallback(url: String?): Boolean {
+                        if (url.isNullOrBlank()) return false
+                        if (!url.startsWith(CALLBACK_SCHEME_PREFIX, ignoreCase = true)) return false
+                        val grant = runCatching { Uri.parse(url).getQueryParameter("grant") }
+                            .getOrNull()
+                            ?.trim()
+                            ?.takeIf { it.isNotBlank() }
+                        finish(grant)
+                        return true
+                    }
+
+                    created.webViewClient = object : WebViewClient() {
+                        override fun shouldOverrideUrlLoading(
+                            view: WebView?,
+                            request: WebResourceRequest?
+                        ): Boolean = tryHandleCallback(request?.url?.toString())
+
+                        override fun onPageStarted(
+                            view: WebView?,
+                            url: String?,
+                            favicon: android.graphics.Bitmap?
+                        ) {
+                            if (tryHandleCallback(url)) {
+                                view?.stopLoading()
+                            }
+                        }
+
+                        override fun onReceivedError(
+                            view: WebView?,
+                            request: WebResourceRequest?,
+                            error: WebResourceError?
+                        ) {
+                            if (request?.isForMainFrame == true) {
+                                val failingUrl = request.url?.toString().orEmpty()
+                                if (!failingUrl.startsWith(CALLBACK_SCHEME_PREFIX, ignoreCase = true)) {
+                                    Log.w(TAG, "Silent WebView error for ${provider.id}: ${error?.description}")
+                                    if (!attachedToWindow) {
+                                        pendingActivityRetry.getValue(provider).set(true)
+                                    }
+                                    finish(null)
+                                }
+                            }
+                        }
+                    }
+
+                    created.postDelayed({
+                        if (!finished.get() && webView === created) {
+                            created.loadUrl(authUrl)
+                        }
+                    }, 120L)
+                }
+            }
+        }
+    }
+
+    private fun destroyWebViewSafely(webView: WebView) {
+        runCatching {
+            (webView.parent as? ViewGroup)?.removeView(webView)
+            webView.stopLoading()
+            webView.loadUrl("about:blank")
+            webView.destroy()
+        }
+    }
 
     private fun applyCooldown(provider: ZarzProvider, retryAfterMs: Long) {
         val target = System.currentTimeMillis() + retryAfterMs
@@ -367,19 +626,26 @@ class ZarzSessionManager @Inject constructor(
                 Log.w(TAG, "Signed request got HTTP 401 for ${provider.id} on ${url.substringBefore('?')}; invalidating session")
                 clearSession(provider)
                 stateFlows.getValue(provider).value = ZarzSessionState.Failed("Session expired")
+                triggerBackgroundPrewarm(provider, forceRefresh = false)
             }
             response.code == 428 || (!response.isSuccessful && response.body.contains("VERIFY_REQUIRED", ignoreCase = true)) -> {
                 Log.w(TAG, "Signed request got HTTP ${response.code} (VERIFY_REQUIRED) for ${provider.id} on ${url.substringBefore('?')}; invalidating session")
                 clearSession(provider)
                 stateFlows.getValue(provider).value = ZarzSessionState.Failed("Verification required")
+                triggerBackgroundPrewarm(provider, forceRefresh = false)
             }
-            response.code == 429 || response.code == 503 -> {
-                val defaultSec = if (response.code == 503) 10L else 8L
-                val retryAfterMs = parseRetryAfterMs(response.body, defaultSec)
+            response.code == 429 -> {
+                val retryAfterMs = parseRetryAfterMs(response.body, 8L)
                 applyCooldown(provider, retryAfterMs)
                 Log.w(
                     TAG,
-                    "Signed $method ${url.substringBefore('?')} throttled/unavailable for ${provider.id}: HTTP ${response.code} (cooldown ${retryAfterMs / 1000L}s) ${response.body.take(180)}"
+                    "Signed $method ${url.substringBefore('?')} throttled for ${provider.id}: HTTP 429 (cooldown ${retryAfterMs / 1000L}s) ${response.body.take(180)}"
+                )
+            }
+            response.code == 503 -> {
+                Log.w(
+                    TAG,
+                    "Signed $method ${url.substringBefore('?')} unavailable for ${provider.id}: HTTP 503 ${response.body.take(180)}"
                 )
             }
             !response.isSuccessful -> {
