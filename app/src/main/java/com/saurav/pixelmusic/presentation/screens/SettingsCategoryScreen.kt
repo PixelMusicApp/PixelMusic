@@ -901,7 +901,8 @@ fun SettingsCategoryScreen(
                                             description = stringResource(R.string.setcat_ai_gen_animation_style_desc),
                                             options = linkedMapOf(
                                                 com.saurav.pixelmusic.data.preferences.AiGenerationAnimationStyle.DEFAULT.name to stringResource(R.string.setcat_ai_gen_animation_default),
-                                                com.saurav.pixelmusic.data.preferences.AiGenerationAnimationStyle.THINKING_ORBS.name to stringResource(R.string.setcat_ai_gen_animation_thinking_orbs)
+                                                com.saurav.pixelmusic.data.preferences.AiGenerationAnimationStyle.THINKING_ORBS.name to stringResource(R.string.setcat_ai_gen_animation_thinking_orbs),
+                                                com.saurav.pixelmusic.data.preferences.AiGenerationAnimationStyle.ENERGY_SHADER.name to stringResource(R.string.setcat_ai_gen_animation_energy_shader)
                                             ),
                                             selectedKey = uiState.aiGenerationAnimationStyle.name,
                                             onSelectionChanged = { key ->

@@ -70,7 +70,8 @@ import com.saurav.pixelmusic.presentation.components.ExpressiveTopSeedTriggerCar
 import com.saurav.pixelmusic.presentation.components.expressiveListItemScrollAnimation
 import com.saurav.pixelmusic.presentation.components.MiniPlayerHeight
 import com.saurav.pixelmusic.presentation.components.aiSoftSurfaceGlow
-import com.saurav.pixelmusic.presentation.components.geminiEnergyGlow
+import com.saurav.pixelmusic.presentation.components.canRenderEnergyPillShader
+import com.saurav.pixelmusic.presentation.components.createMyWidgetEnergyPill
 import com.saurav.pixelmusic.utils.AndroidVersionCompat
 import com.saurav.pixelmusic.presentation.components.drawAiMorphShape
 import com.saurav.pixelmusic.presentation.components.resolveNavBarOccupiedHeight
@@ -725,6 +726,7 @@ private fun SmartMixConfigurator(
                     ),
                 contentAlignment = Alignment.Center
             ) {
+                val useEnergyPill = isGenerateEnabled && canRenderEnergyPillShader()
                 Surface(
                     onClick = {
                         if (isGenerateEnabled) {
@@ -736,7 +738,7 @@ private fun SmartMixConfigurator(
                     enabled = isGenerateEnabled,
                     interactionSource = genInteraction,
                     shape = AbsoluteSmoothCornerShape(genCorner, 60),
-                    color = genContainer,
+                    color = if (useEnergyPill) Color.Transparent else genContainer,
                     contentColor = genContent,
                     shadowElevation = 0.dp,
                     modifier = Modifier
@@ -748,10 +750,10 @@ private fun SmartMixConfigurator(
                         }
                         .then(
                             if (AndroidVersionCompat.supportsInteractiveAgslButtonEffects) {
-                                Modifier.geminiEnergyGlow(
+                                Modifier.createMyWidgetEnergyPill(
                                     enabled = isGenerateEnabled,
                                     cornerRadius = genCorner,
-                                    spread = 18.dp,
+                                    spread = 32.dp,
                                     isDark = isDark
                                 )
                             } else {

@@ -222,7 +222,7 @@ interface AiHeroArtworkEntryPoint {
 }
 
 @Composable
-private fun rememberAiGenerationAnimationStyle(): com.saurav.pixelmusic.data.preferences.AiGenerationAnimationStyle {
+internal fun rememberAiGenerationAnimationStyle(): com.saurav.pixelmusic.data.preferences.AiGenerationAnimationStyle {
     if (!isThinkingOrbsSupported()) {
         return com.saurav.pixelmusic.data.preferences.AiGenerationAnimationStyle.DEFAULT
     }
@@ -863,13 +863,16 @@ private fun CreateAiPlaylistSheetContent(
 
     // Keep both Main Tune and Refine views persistently composed & measured inside a shared ambient canvas
     // so that all glows and shadows are already present before opening the sheet AND when returning from Refine.
-    val isThinkingOrbsActive = rememberAiGenerationAnimationStyle() == com.saurav.pixelmusic.data.preferences.AiGenerationAnimationStyle.THINKING_ORBS
+    val aiAnimStyle = rememberAiGenerationAnimationStyle()
+    val hideAmbientBlobs =
+        aiAnimStyle == com.saurav.pixelmusic.data.preferences.AiGenerationAnimationStyle.THINKING_ORBS ||
+            aiAnimStyle == com.saurav.pixelmusic.data.preferences.AiGenerationAnimationStyle.ENERGY_SHADER
     val smoothDismiss = LocalSmoothDismiss.current
     Layout(
         modifier = Modifier
             .fillMaxWidth()
             .drawWithCache {
-                if (isThinkingOrbsActive) {
+                if (hideAmbientBlobs) {
                     return@drawWithCache onDrawBehind {}
                 }
                 // Unit-radius gradients are built once per colour and only translated/scaled per frame,
@@ -2627,6 +2630,16 @@ internal fun AiLibraryIndicatorsAnimation(
     val animationStyle = rememberAiGenerationAnimationStyle()
     if (animationStyle == com.saurav.pixelmusic.data.preferences.AiGenerationAnimationStyle.THINKING_ORBS) {
         ThinkingOrbStage(
+            isGenerating = isGenerating,
+            isSuccess = isSuccess,
+            status = status,
+            externalSuccessProgress = externalSuccessProgress,
+            modifier = modifier
+        )
+        return
+    }
+    if (animationStyle == com.saurav.pixelmusic.data.preferences.AiGenerationAnimationStyle.ENERGY_SHADER) {
+        EnergyShaderStage(
             isGenerating = isGenerating,
             isSuccess = isSuccess,
             status = status,
