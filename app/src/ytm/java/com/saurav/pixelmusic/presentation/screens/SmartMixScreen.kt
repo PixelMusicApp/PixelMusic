@@ -687,13 +687,19 @@ private fun SmartMixConfigurator(
             val genInteraction = remember { MutableInteractionSource() }
             val isGenPressed by genInteraction.collectIsPressedAsState()
             val genScale by animateFloatAsState(
-                targetValue = if (isGenPressed) 0.94f else 1f,
-                animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+                targetValue = if (isGenPressed) 0.985f else 1f,
+                animationSpec = tween(
+                    durationMillis = if (isGenPressed) 260 else 440,
+                    easing = FastOutSlowInEasing
+                ),
                 label = "sm_gen_scale"
             )
             val genCorner by animateDpAsState(
-                targetValue = if (isGenPressed) 18.dp else 28.dp,
-                animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow),
+                targetValue = if (isGenPressed) 25.dp else 28.dp,
+                animationSpec = tween(
+                    durationMillis = if (isGenPressed) 280 else 460,
+                    easing = FastOutSlowInEasing
+                ),
                 label = "sm_gen_corner"
             )
             val genContainer by animateColorAsState(

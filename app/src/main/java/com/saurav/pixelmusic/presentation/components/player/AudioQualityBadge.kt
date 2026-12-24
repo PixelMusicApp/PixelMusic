@@ -89,8 +89,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.saurav.pixelmusic.R
 import com.saurav.pixelmusic.data.service.player.LosslessUpgradeStatus
+import com.saurav.pixelmusic.presentation.components.EnergyShaderNodeBadge
 import com.saurav.pixelmusic.presentation.components.SmoothModalBottomSheet
+import com.saurav.pixelmusic.presentation.components.canRenderEnergyPillShader
+import com.saurav.pixelmusic.presentation.components.createMyWidgetEnergyPill
 import com.saurav.pixelmusic.presentation.components.grainDissolveOnInteract
+import com.saurav.pixelmusic.utils.AndroidVersionCompat
 import com.saurav.pixelmusic.ui.theme.GoogleSansRounded
 import java.util.Locale
 import kotlin.math.PI
@@ -697,30 +701,39 @@ private fun AudioQualityDetailsSheet(
                 }
             }
 
-            Button(
+            val isDarkSheet = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+            val useEnergyDonePill = canRenderEnergyPillShader()
+            Surface(
                 onClick = onDismiss,
+                shape = RoundedCornerShape(28.dp),
+                color = if (useEnergyDonePill) Color.Transparent else MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                shadowElevation = 0.dp,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(48.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .grainDissolveOnInteract(
-                        durationMillis = 1050,
-                        intensity = 0.9f,
-                        waveTint = MaterialTheme.colorScheme.primary,
+                    .height(52.dp)
+                    .then(
+                        if (AndroidVersionCompat.supportsInteractiveAgslButtonEffects) {
+                            Modifier.createMyWidgetEnergyPill(
+                                enabled = true,
+                                cornerRadius = 28.dp,
+                                spread = 32.dp,
+                                isDark = isDarkSheet,
+                            )
+                        } else {
+                            Modifier
+                        }
                     ),
-                shape = RoundedCornerShape(16.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.onSurface,
-                    contentColor = MaterialTheme.colorScheme.surface,
-                ),
             ) {
-                Text(
-                    text = "Done",
-                    style = MaterialTheme.typography.labelLarge.copy(
-                        fontFamily = GoogleSansRounded,
-                        fontWeight = FontWeight.SemiBold,
-                    ),
-                )
+                Box(contentAlignment = Alignment.Center) {
+                    Text(
+                        text = "Done",
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontFamily = GoogleSansRounded,
+                            fontWeight = FontWeight.Bold,
+                        ),
+                    )
+                }
             }
         }
     }
@@ -783,11 +796,14 @@ private fun AudioPipelineTimeline(
     }
 
     val density = LocalDensity.current
-    val nodeSizePx = with(density) { 38.dp.toPx() }
+    val nodeSizeDp = 42.dp
+    val nodeSizePx = with(density) { nodeSizeDp.toPx() }
     val nodeRadiusPx = nodeSizePx / 2f
-    val segmentInsetPx = nodeRadiusPx - with(density) { 0.5.dp.toPx() }
+    val segmentInsetPx = nodeRadiusPx - with(density) { 1.dp.toPx() }
     val lineXPx = nodeRadiusPx
-    val pulseRadiusPx = with(density) { 24.dp.toPx() }
+    val pulseRadiusPx = with(density) { 42.dp.toPx() }
+    val glyphColor = if (isLight) colorScheme.onPrimary else colorScheme.onPrimaryContainer
+    val glyphKnobCenterColor = colorScheme.primary
 
     val nodeWindowCenterYs = remember(stages.size) {
         mutableStateListOf<Float>().apply { repeat(stages.size) { add(Float.NaN) } }
@@ -957,56 +973,6 @@ private fun AudioPipelineTimeline(
                 }
             }
 
-            // Per-node radial halo, solid tonal fill, and pulsing ring borders.
-            val haloExtraPx = 5.dp.toPx()
-            val bloomRadiusPx = nodeRadiusPx + 1.2.dp.toPx()
-            val bloomStroke = Stroke(width = 2.dp.toPx())
-            val baseRingStroke = Stroke(width = 1.dp.toPx())
-            val activeRingStroke = Stroke(width = 1.5.dp.toPx())
-            centers.forEachIndexed { index, cy ->
-                val center = Offset(lineXPx, cy)
-                val pulse = nodePulse(index)
-                val haloRadius = nodeRadiusPx + haloExtraPx
-                val haloAlpha = 0.12f + 0.28f * pulse * flowAlpha
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        0f to glowColor.copy(alpha = haloAlpha * 0.4f),
-                        0.45f to glowColor.copy(alpha = haloAlpha),
-                        1f to Color.Transparent,
-                        center = center,
-                        radius = haloRadius,
-                    ),
-                    radius = haloRadius,
-                    center = center,
-                )
-                drawCircle(
-                    color = nodeFillColor,
-                    radius = nodeRadiusPx,
-                    center = center,
-                )
-                if (flowAlpha > 0f && pulse > 0.02f) {
-                    drawCircle(
-                        color = glowColor.copy(alpha = 0.25f * pulse * flowAlpha),
-                        radius = bloomRadiusPx,
-                        center = center,
-                        style = bloomStroke,
-                    )
-                }
-                drawCircle(
-                    color = baseInkColor.copy(alpha = (0.30f + pulse * 0.55f * flowAlpha).coerceIn(0f, 1f)),
-                    radius = nodeRadiusPx,
-                    center = center,
-                    style = baseRingStroke,
-                )
-                if (flowAlpha > 0f && pulse > 0.05f) {
-                    drawCircle(
-                        color = glowColor.copy(alpha = pulse * 0.65f * flowAlpha),
-                        radius = nodeRadiusPx,
-                        center = center,
-                        style = activeRingStroke,
-                    )
-                }
-            }
         }
 
         Column {
@@ -1014,7 +980,7 @@ private fun AudioPipelineTimeline(
                 Row(Modifier.fillMaxWidth()) {
                     Box(
                         modifier = Modifier
-                            .width(38.dp)
+                            .width(nodeSizeDp)
                             .onGloballyPositioned { coords ->
                                 val centerY = coords.positionInWindow().y + nodeRadiusPx
                                 if (nodeWindowCenterYs[index].isNaN() ||
@@ -1025,20 +991,20 @@ private fun AudioPipelineTimeline(
                             },
                         contentAlignment = Alignment.TopCenter,
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .graphicsLayer {
-                                    alpha = (0.80f + nodePulse(index) * 0.20f).coerceIn(0f, 1f)
-                                },
-                            contentAlignment = Alignment.Center,
+                        EnergyShaderNodeBadge(
+                            nodeIndex = index,
+                            pulse = { nodePulse(index) },
+                            modifier = Modifier.size(nodeSizeDp),
                         ) {
                             PipelineNodeGlyph(
                                 icon = stage.icon,
-                                color = nodeIconColor,
-                                knobCenterColor = nodeFillColor,
-                                modifier = Modifier.size(20.dp),
+                                color = glyphColor,
+                                knobCenterColor = glyphKnobCenterColor,
+                                modifier = Modifier
+                                    .size(20.dp)
+                                    .graphicsLayer {
+                                        alpha = (0.88f + nodePulse(index) * 0.12f).coerceIn(0f, 1f)
+                                    },
                             )
                         }
                     }
