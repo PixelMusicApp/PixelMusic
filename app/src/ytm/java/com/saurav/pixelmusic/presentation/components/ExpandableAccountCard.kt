@@ -76,7 +76,7 @@ fun ExpandableAccountCard(
     val userProfile = uiState.userProfile
     val hasYtSession = uiState.ytUsername.isNotBlank() || accounts.isNotEmpty()
     val effectiveYtName = uiState.ytUsername.ifBlank {
-        accounts.firstOrNull { it.isActive }?.name?.takeIf { it.isNotBlank() }
+        accounts.firstOrNull { it.isActive }?.username?.takeIf { it.isNotBlank() }
             ?: if (accounts.isNotEmpty()) "YouTube Music" else ""
     }
     val nameText = userProfile.effectiveDisplayName(effectiveYtName, "Guest User")
@@ -166,7 +166,7 @@ fun ExpandableAccountCard(
     if (showProfileSheet) {
         ProfileOverviewBottomSheet(
             displayName = nameText,
-            channelHandle = if (hasYtAccount) uiState.ytHandle.ifBlank { uiState.ytUsername } else "",
+            channelHandle = if (hasYtSession) uiState.ytHandle.ifBlank { uiState.ytUsername } else "",
             avatarSpec = avatarSpec,
             avatarCacheKey = userProfile.updatedAt,
             hasProfileRing = hasProfile,
