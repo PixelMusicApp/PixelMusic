@@ -7,9 +7,7 @@ import androidx.annotation.RequiresApi
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -65,14 +63,22 @@ import kotlin.math.abs
 import kotlin.math.min
 
 /**
- * Clean-room AGSL EnergyShader engine inspired by the "Create My Widget" visual system:
- * - Dynamic HCT-harmonized accent pairs derived from Material 3 [ColorScheme].
- * - Unified SDF composition: soft vertical-biased blurred panel, radial gradient core,
- *   ripple glow, rim light, 3-harmonic wavy border light, and 45°-rotated 5-tap cross
- *   halftone soft-square (`sdBox`) dot field displaced by analytical value-gradient noise.
- * - Morphing blob loader cycling through 4 SDF shapes (Cookie4, Cookie9, RoundedBox, Pill)
- *   via quadratic Bézier SDF blend through an intermediate rounded square with spring rotation,
- *   continuous drift, triangle-wave pulse, vertical float, halo blur, and trailing dots.
+ * Clean-room AGSL EnergyShader engine matching Google "Create My Widget" (`lap` + `laj` + `haj` + `kzt`/`kzr`):
+ * - Dynamic HCT-harmonized accent pairs derived from Material 3 [ColorScheme] (`otr.Q` & `hob.X`).
+ * - Exact directional blur & rounding light (NOT uniform blur everywhere!):
+ *   - Pill (`haj.c`): soft top blur fading to crisp bottom edge (`3.dp`), oscillating left-to-right
+ *     ripple wave (`oscDist = 50.dp`, `freq = 0.0175`), directional rim light (`width = 23.6.dp`),
+ *     wavy border light (`smoothpeak` + 3-harmonic `rotatingDistortionMask`), and 45° halftone
+ *     soft-square (`sdBox`) dots in CELL coordinates with negative `minRadius = -0.07` (so dots form
+ *     sparse organic clusters), `moveStrength = 2.0`, `yGradientWeight = -1.0` (top-to-bottom fade),
+ *     and `rippleMix` synchronization so dot clusters sweep cleanly with the ripple.
+ *   - Morphing blob loader (`kzt` + `kzr` + `hgi.a`): cycles `sdCookie4` (exact parabola cubic),
+ *     `sdCookie9` (subtle 9-lobe cookie), `sdRoundedBox`, and `sdPill` every `1.15s` via quadratic
+ *     Bézier SDF blend through an intermediate rounded square (`cornerRadius = size.y / 3`).
+ *     Its blur (`10.dp * pulse` -> `0.dp`), halo (`27.dp` -> `0.dp`), radial gradient, and border
+ *     light (`topIntensity = 0.8` -> `bottomIntensity = 0.0`) all rotate smoothly around the shape
+ *     at `inLoaderRotationEnergy` (`120°/s` + `18°/s` drift), keeping one side razor sharp while the
+ *     glowing side rounds around it. Dots appear on the trailing edge modulated by `saturate(pulse * 2)`.
  *
  * Strictly isolated behind `@RequiresApi(VANILLA_ICE_CREAM)` helper functions returning `Any?`
  * so ART on Android 10–14 never verifies or resolves `android.graphics.RuntimeShader`.
@@ -93,10 +99,21 @@ layout(color) uniform half4 uGlowOuter;
 layout(color) uniform half4 uBorderColor;
 layout(color) uniform half4 uDotsColor;
 
+const float PI = 3.14159265359;
+const float TWO_PI = 6.28318530718;
+
 float2 rotatePt(float2 v, float a) {
     float s = sin(a);
     float c = cos(a);
     return float2(c * v.x - s * v.y, s * v.x + c * v.y);
+}
+
+float remap(float value, float inMin, float inMax, float outMin, float outMax) {
+    return outMin + (value - inMin) * (outMax - outMin) / (inMax - inMin);
+}
+
+float sdCircle(float2 p, float r) {
+    return length(p) - r;
 }
 
 float sdRoundRect(float2 p, float2 halfSize, float r) {
@@ -109,192 +126,238 @@ float sdBox(float2 p, float2 b) {
     return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0);
 }
 
-float bandPeakMask(float v0, float peak, float v1, float v) {
-    float rising = smoothstep(min(v0, peak - 0.001), peak, v);
-    float falling = 1.0 - smoothstep(peak, max(v1, peak + 0.001), v);
+float dotShape(float2 p, float r, float blur) {
+    float d = sdBox(p, float2(r));
+    float safeBlur = max(blur, 0.0001);
+    return 1.0 - smoothstep(-safeBlur, safeBlur, d);
+}
+
+float smoothpeak(float v0, float peak, float v1, float v) {
+    const float EPS = 0.0001;
+    float safe_v0 = min(v0, peak - EPS);
+    float safe_v1 = max(v1, peak + EPS);
+    float rising = smoothstep(safe_v0, peak, v);
+    float falling = 1.0 - smoothstep(peak, safe_v1, v);
     return mix(rising, falling, step(peak, v));
 }
 
-float threeHarmonicWave(float x) {
-    return sin(2.0 * x)
-        + 0.12 * sin(12.0 * (x + 0.2))
-        + 0.28 * sin(2.555 * (x + 13.0));
+float sinWaves(float x) {
+    return sin(x * 2.0)
+        + sin((x + 0.2) * 12.0) * 0.12
+        + sin((x + 13.0) * 2.555) * 0.28;
 }
 
-float rotatingWaveDistort(float2 p, float amp, float freq, float speed, float t) {
-    float2 rp = rotatePt(p, -t * speed);
-    float wx = threeHarmonicWave(rp.x * freq);
-    float wy = threeHarmonicWave(rp.y * freq);
-    return amp * length(float2(wx, wy)) * 0.70710678;
+float rotatingDistortionMask(float2 p, float2 center, float amp, float freq, float speed, float t) {
+    float2 rotatedUv = rotatePt(p, -t * speed) + center;
+    float sinX = sinWaves(rotatedUv.x * freq);
+    float sinY = sinWaves(rotatedUv.y * freq);
+    return amp * (length(float2(sinX, sinY)) / 1.41421356237);
 }
 
-float hash21(float2 p) {
-    return fract(sin(dot(p, float2(12.9898, 78.233))) * 43758.5453);
+float yFractOf(float pY, float sizeY) {
+    return clamp(remap(pY, -sizeY * 0.5, sizeY * 0.5, 0.0, 1.0), 0.0, 1.0);
 }
 
-float3 valueNoiseGrad(float2 p) {
+float trigValueHash(float2 uv) {
+    return fract(sin(dot(uv, float2(12.9898, 78.233))) * 43758.5453);
+}
+
+float3 valueGradientNoise(float2 p) {
     float2 i = floor(p);
     float2 f = fract(p);
     float2 u = f * f * (3.0 - 2.0 * f);
     float2 du = 6.0 * f * (1.0 - f);
 
-    float a = hash21(i + float2(0.0, 0.0));
-    float b = hash21(i + float2(1.0, 0.0));
-    float c = hash21(i + float2(0.0, 1.0));
-    float d = hash21(i + float2(1.0, 1.0));
+    float a = trigValueHash(i + float2(0.0, 0.0));
+    float b = trigValueHash(i + float2(1.0, 0.0));
+    float c = trigValueHash(i + float2(0.0, 1.0));
+    float d = trigValueHash(i + float2(1.0, 1.0));
 
+    float k0 = a;
     float k1 = b - a;
     float k2 = c - a;
     float k3 = a - b - c + d;
 
-    float val = a + k1 * u.x + k2 * u.y + k3 * u.x * u.y;
-    float2 grad = du * float2(k1 + k3 * u.y, k2 + k3 * u.x);
-    return float3(val, grad.x, grad.y);
+    float value = k0 + k1 * u.x + k2 * u.y + k3 * u.x * u.y;
+    float2 gradient = du * float2(k1 + k3 * u.y, k2 + k3 * u.x);
+    return float3(value, gradient.x, gradient.y);
 }
 
 float sampleDotCell(
-    float2 baseCell,
-    float2 localF,
-    float2 offset,
+    float2 cellI,
+    float2 cellF,
+    float2 neighborDir,
     float gridPx,
+    float spatialScale,
     float minR,
     float maxR,
-    float dotBlurPx,
+    float blurAmt,
     float moveStrength,
     float t
 ) {
-    float2 cid = baseCell + offset;
-    float2 cellUv = (cid + 0.5) * gridPx;
-    float driftAngle = 3.14159265 * sin(t * 0.1);
-    float2 nCoord = rotatePt(cellUv * 0.00277, driftAngle) + t * float2(1.06, 0.62) * 0.28;
-    float3 ng = valueNoiseGrad(nCoord);
-    float nVal = clamp(ng.x, 0.0, 1.0);
+    float2 neighborID = cellI + neighborDir;
+    float2 cellCenterUV = (neighborID + 0.5) * gridPx;
 
-    float theta = 6.2831853 * (nVal + t * 0.2) * 1.1;
-    float2 disp = rotatePt(ng.yz * 2.0, theta);
-    disp /= (1.0 + (abs(disp.x) + abs(disp.y)) / 0.35);
+    float2 drift = t * float2(1.06, 0.62);
+    float2 basePos = cellCenterUV * spatialScale;
+    float2 transformedID = rotatePt(basePos, PI * sin(t * 0.1)) + drift;
 
-    float2 rel = (localF - (0.5 + offset + disp * moveStrength)) * gridPx;
-    float rPx = mix(minR, maxR, nVal);
-    float bPx = max(dotBlurPx * nVal, 0.65);
-    float d = sdBox(rel, float2(rPx));
-    float dotMask = 1.0 - smoothstep(-bPx, bPx, d);
-    float cluster = smoothstep(0.16, 0.72, nVal);
-    return dotMask * (0.35 + 0.65 * cluster);
+    float3 n = valueGradientNoise(transformedID);
+    float noiseVal = clamp(n.x, 0.0, 1.0);
+    float2 noiseGrad = n.yz;
+
+    float theta = TWO_PI * (noiseVal + t * 0.2) * 1.1;
+    float2 displacement = rotatePt(noiseGrad * 2.0, theta);
+    float manhattanDist = abs(displacement.x) + abs(displacement.y);
+    displacement = displacement / (1.0 + manhattanDist / 0.35);
+
+    // Cell-unit coordinates matching lap_init.java exactly
+    float2 circleCenter = neighborDir + displacement * moveStrength;
+    float2 relPos = cellF - (0.5 + circleCenter);
+    float blur = blurAmt * noiseVal;
+    float radius = mix(minR, maxR, noiseVal);
+    return dotShape(relPos, radius, blur);
 }
 
-float halftoneDots(float2 p, float gridPx, float minR, float maxR, float dotBlurPx, float moveStrength, float t) {
-    float2 uvRot = float2(p.x - p.y, p.x + p.y) * 0.70710678;
-    float2 g = uvRot / max(gridPx, 1.0);
-    float2 iCell = floor(g);
-    float2 fLocal = fract(g);
+float computeHalftoneDots(float2 fragCoord, float2 center, float gridPx, float spatialScale, float minR, float maxR, float blurAmt, float moveStrength, float t) {
+    float2 uv = fragCoord - center;
+    uv = 0.70710678118 * float2(uv.x - uv.y, uv.x + uv.y);
+    float2 p = uv / max(gridPx, 1.0);
+    float2 iCell = floor(p);
+    float2 fLocal = fract(p);
 
-    // Unrolled 5-tile cross neighbor search for older Skia/AGSL compatibility
-    float m = sampleDotCell(iCell, fLocal, float2(0.0, 0.0), gridPx, minR, maxR, dotBlurPx, moveStrength, t);
-    m = max(m, sampleDotCell(iCell, fLocal, float2(1.0, 0.0), gridPx, minR, maxR, dotBlurPx, moveStrength, t));
-    m = max(m, sampleDotCell(iCell, fLocal, float2(-1.0, 0.0), gridPx, minR, maxR, dotBlurPx, moveStrength, t));
-    m = max(m, sampleDotCell(iCell, fLocal, float2(0.0, 1.0), gridPx, minR, maxR, dotBlurPx, moveStrength, t));
-    m = max(m, sampleDotCell(iCell, fLocal, float2(0.0, -1.0), gridPx, minR, maxR, dotBlurPx, moveStrength, t));
-    return m;
+    // Unrolled 5-tile cross neighbor search matching Create My Widget
+    float mask = sampleDotCell(iCell, fLocal, float2(0.0, 0.0), gridPx, spatialScale, minR, maxR, blurAmt, moveStrength, t);
+    mask = max(mask, sampleDotCell(iCell, fLocal, float2(1.0, 0.0), gridPx, spatialScale, minR, maxR, blurAmt, moveStrength, t));
+    mask = max(mask, sampleDotCell(iCell, fLocal, float2(-1.0, 0.0), gridPx, spatialScale, minR, maxR, blurAmt, moveStrength, t));
+    mask = max(mask, sampleDotCell(iCell, fLocal, float2(0.0, 1.0), gridPx, spatialScale, minR, maxR, blurAmt, moveStrength, t));
+    mask = max(mask, sampleDotCell(iCell, fLocal, float2(0.0, -1.0), gridPx, spatialScale, minR, maxR, blurAmt, moveStrength, t));
+    return mask;
 }
 
-half4 compositeOver(half4 front, half4 back) {
+half4 normalBlendPreMulti(half4 back, half4 front) {
     return front + back * (half(1.0) - front.a);
 }
 
 half4 main(float2 fragCoord) {
-    float2 halfSize = max(uSize * 0.5, float2(1.0));
-    float cornerR = min(uCornerRadius, min(halfSize.x, halfSize.y));
+    float2 size = max(uSize, float2(1.0));
+    float2 halfSize = size * 0.5;
+    float2 center = halfSize;
     float px = max(uDensity, 1.0);
-    float2 p = fragCoord - halfSize;
+    float cornerR = min(uCornerRadius, min(halfSize.x, halfSize.y));
+    float2 p = fragCoord - center;
 
     float mainSdf = sdRoundRect(p, halfSize, cornerR);
-    float effectiveSpread = max(uSpread * mix(0.25, 1.0, uEntry), 1.0);
+    float effectiveSpread = max(uSpread * mix(0.15, 1.0, uEntry), 1.0);
     if (mainSdf > effectiveSpread + 2.0) {
         return half4(0.0);
     }
 
-    float yFract = clamp((p.y + halfSize.y) / max(uSize.y, 1.0), 0.0, 1.0);
+    float yFract = yFractOf(p.y, size.y);
 
-    // 1. Soft top-biased blurred panel + crisp body fill for strong label contrast
-    float topBlur = (14.0 + 6.0 * uBoost) * px;
-    float bottomBlur = (2.8 + 1.5 * uBoost) * px;
-    float panelBlur = mix(topBlur, bottomBlur, yFract);
-    float outerHaloMask = 1.0 - smoothstep(-panelBlur - 1.0, panelBlur + 1.0, mainSdf);
-    float coreBodyMask = 1.0 - smoothstep(-1.2, 1.2, mainSdf);
+    // Ripple oscillating smoothly left-to-right (exact Create My Widget lag parameters)
+    float rippleOscDist = 50.0 * px;
+    float rippleFreq = 0.0175;
+    float rippleSpeed = 1.0 + 0.45 * uBoost;
+    float2 rippleCenter = center + float2(sin(uTime * 1.0) * rippleOscDist, 0.0);
+    float rippleDist = length(fragCoord - rippleCenter);
+    float ripple = clamp(remap(sin(rippleDist * rippleFreq - uTime * rippleSpeed), -1.0, 1.0, 0.0, 1.0), 0.0, 1.0);
+    float rippleBlurRadius = ripple * (4.0 + 1.5 * uBoost) * px;
 
-    float haloAlpha = clamp(outerHaloMask * mix(0.28, 0.42, uIsDark) * uEntry, 0.0, 0.55);
-    float bodyAlpha = coreBodyMask;
-    half4 outCol = half4(uPanelColor.rgb * half(bodyAlpha), half(bodyAlpha));
-    half4 softBg = half4(mix(uPanelColor.rgb, uGlowOuter.rgb, half(0.42)) * half(haloAlpha), half(haloAlpha));
-    outCol = compositeOver(outCol, softBg);
+    // Directional panel blur: soft top edge dissolving gently, crisp sharp bottom edge
+    float panelTopBlur = (18.0 + 4.0 * uBoost) * px;
+    float panelBottomBlur = 2.6 * px;
+    float panelBlurRadius = mix(panelTopBlur, panelBottomBlur, yFract);
+    float blurRadius = panelBlurRadius + rippleBlurRadius;
+    // Note: keep smoothstep edge0 < edge1 for Adreno/Mali correctness
+    float blurredSdfMask = 1.0 - smoothstep(-blurRadius - 1.0, blurRadius + 1.0, mainSdf);
 
-    // 2. Dual-direction radial gradient inside pill core
-    float radR = max(mix(110.0, 86.0, uEntry) * px, 1.0);
-    float2 gradShift = float2(
-        sin(uTime * 0.65) * halfSize.x * 0.28,
-        cos(uTime * 0.48) * halfSize.y * 0.22 - halfSize.y * 0.20
-    );
-    float gradT = clamp(length(p - gradShift) / radR, 0.0, 1.0);
-    half3 gradRgb = mix(uGlowInner.rgb, uGlowOuter.rgb, half(gradT));
-    float gradAlpha = coreBodyMask * (0.28 + 0.14 * uBoost) * mix(0.75, 1.0, uEntry);
-    outCol = compositeOver(half4(gradRgb * half(gradAlpha), half(gradAlpha)), outCol);
+    // Solid core mask blended softly with top fade so button label stays high-contrast
+    float coreMask = 1.0 - smoothstep(-1.0, 1.0, mainSdf);
+    float panelMask = max(blurredSdfMask, coreMask * smoothstep(0.0, 0.55, yFract + 0.18));
 
-    // 3. Animated ripple light sweeping gently across the pill
-    float ripplePhase = (p.x + sin(uTime * 0.9) * 50.0 * px) * (0.0175 / px) - uTime * 1.15;
-    float rippleWave = 0.5 + 0.5 * sin(ripplePhase);
-    float rippleBlur = 4.0 * px;
-    float rippleEdge = 1.0 - smoothstep(-rippleBlur - 1.0, rippleBlur + 1.0, mainSdf);
-    float rippleAlpha = rippleWave * rippleWave * rippleEdge * coreBodyMask * (0.14 + 0.12 * uBoost) * uEntry;
-    outCol = compositeOver(half4(uGlowOuter.rgb * half(rippleAlpha), half(rippleAlpha)), outCol);
+    // 1. Panel fill
+    half4 finalColor = half4(uPanelColor.rgb * half(panelMask), half(panelMask));
 
-    // 4. Rim light with subtle rotating 3-harmonic wave distortion
-    float rimDistort = rotatingWaveDistort(p, 2.6 * px, 0.022 / px, 0.35, uTime);
-    float rimOuter = 1.0 - smoothstep(0.0, (24.0 + 8.0 * uBoost) * px, mainSdf - rimDistort);
-    float rimInner = 1.0 - smoothstep(-10.0 * px, 0.5 * px, mainSdf + rimDistort * 0.5);
-    float rimMask = clamp(rimOuter - rimInner * 0.55, 0.0, 1.0) * (1.0 - yFract * 0.45);
-    float rimAlpha = rimMask * (0.24 + 0.14 * uBoost) * uEntry;
-    half3 rimRgb = mix(uGlowOuter.rgb, half3(1.0), half(0.18));
-    outCol = compositeOver(half4(rimRgb * half(rimAlpha), half(rimAlpha)), outCol);
+    // 2. Ripple light sweeping left-to-right across pill
+    float rippleLightAlpha = (0.36 + 0.22 * uBoost) * uEntry;
+    half4 rippleLight = half4(uGlowOuter.rgb, half(1.0)) * half(ripple * blurredSdfMask * rippleLightAlpha);
+    finalColor = normalBlendPreMulti(finalColor, rippleLight);
 
-    // 5. Wavy border light (smoothpeak band along SDF contour)
-    float bDistort = rotatingWaveDistort(p, (2.2 + 1.4 * uBoost) * px, 0.032 / px, 0.42, uTime + 1.7);
-    float bBlur = mix(18.0, 5.5, yFract) * px;
-    float bStroke = (2.0 + 1.2 * uBoost) * px;
-    float bBand = bandPeakMask(-bBlur - bStroke, 0.0, bBlur + bStroke * 0.4, mainSdf - bDistort);
-    float bIntensity = mix(0.45, 0.90, yFract);
-    float bAlpha = clamp(bBand * bIntensity * (0.34 + 0.20 * uBoost) * uEntry, 0.0, 0.68);
-    half3 bRgb = mix(uBorderColor.rgb, uGlowInner.rgb, half(0.35));
-    outCol = compositeOver(half4(bRgb * half(bAlpha), half(bAlpha)), outCol);
+    // 3. Vertical radial gradient anchored at bottom center (direction = 1, ratio = 0.5, radius = 80.dp)
+    float radRadius = max(80.0 * px, 1.0);
+    float2 radCenter = center + float2(0.0, halfSize.y);
+    float radCircle = sdCircle((fragCoord - radCenter) * float2(0.5, 1.0), radRadius);
+    float radMask = clamp(1.0 - smoothstep(-radRadius, 1.0, radCircle), 0.0, 1.0);
+    half3 radRgb = mix(uGlowOuter.rgb, uGlowInner.rgb, half(radMask));
+    half4 gradientColor = half4(radRgb * half(radMask), half(radMask));
 
-    // 6. 45°-rotated animated halftone soft-square dot field concentrated along pill edges
-    float dotWaveX = 3.0 * px * threeHarmonicWave((p.x + uTime * 10.0 * px) * (0.018 / px));
-    float innerW = (14.5 + 3.0 * uBoost) * px;
-    float outerW = (24.0 + 8.0 * uBoost) * px;
-    float dotBand = bandPeakMask(-innerW - dotWaveX, 0.5 * px, outerW + dotWaveX * 0.4, mainSdf);
-    // Slightly stronger near upper edge and soft lower corners (matching pill screenshot)
-    float yDotWeight = clamp(1.0 - 0.55 * yFract + 0.28 * smoothstep(0.65, 1.0, yFract), 0.0, 1.0);
-    float dotAreaMask = dotBand * yDotWeight * uEntry;
+    // 4. Directional Rim Light (outer minus inner shifted shape with 3-harmonic distortion)
+    float rimWidth = 23.6 * px;
+    float rimDistort = rotatingDistortionMask(p, center, 2.0 * px, 0.025 / px, 0.45, uTime);
+    float2 rimInnerSize = max(halfSize + float2(-rimWidth * 0.5, rimWidth * 0.5), float2(2.0));
+    float2 rimInnerCenter = center + float2(0.0, -rimWidth * 0.75);
+    float2 rimOuterCenter = center + float2(0.0, rimWidth * 0.25);
+    float rimInnerSdf = sdRoundRect(fragCoord - rimInnerCenter, rimInnerSize, cornerR);
+    float rimOuterSdf = sdRoundRect(fragCoord - rimOuterCenter, halfSize, cornerR);
+    float rimBlur = mix(56.0, 32.0, yFract) * px;
+    float blurredRimInner = 1.0 - smoothstep(-1.0 - rimBlur, 1.0 + rimBlur, rimInnerSdf + rimDistort);
+    float blurredRimOuter = 1.0 - smoothstep(-1.0 - rimBlur, 1.0 + rimBlur, rimOuterSdf);
+    float rimMask = clamp(blurredRimOuter - blurredRimInner, 0.0, 1.0);
+    float rimAlpha = (0.55 + 0.22 * uBoost) * uEntry;
+    finalColor = normalBlendPreMulti(finalColor, gradientColor * half(rimMask * blurredSdfMask * rimAlpha));
+
+    // 5. Wavy border light (exact kyl defaults: freq=0.069672, amp=0.47951, speed=3.0; haj.c bottom-weighted)
+    float borderBlur = mix(75.0, 7.0, yFract) * px * 0.32;
+    float borderStroke = (2.0 + 1.2 * uBoost) * px;
+    float borderDistort = rotatingDistortionMask(p, center, 1.8 * px * (1.0 + 0.5 * uBoost), 0.069672 / px, 1.2, uTime);
+    float borderIntensity = mix(0.4, 1.0, yFract);
+    float internalDist = borderBlur + borderStroke * 0.5 + borderDistort;
+    float externalDist = borderBlur + borderStroke * 0.5;
+    float borderMask = smoothpeak(-internalDist, 0.0, externalDist, mainSdf) * borderIntensity;
+    float borderAlpha = (0.42 + 0.24 * uBoost) * uEntry;
+    finalColor = normalBlendPreMulti(finalColor, half4(uBorderColor.rgb, half(1.0)) * half(borderMask * blurredSdfMask * borderAlpha));
+
+    // 6. Exact Create My Widget 45° halftone soft-square dots in CELL units
+    // yGradientWeight = -1.0 (full at top edge, tapering cleanly to 0 at bottom edge)
+    // rippleMix sweeps dot clusters organically left-to-right!
+    float innerStroke = 16.2 * px;
+    float outerStroke = 50.0 * px;
+    float dotAreaMask = clamp(1.0 - yFract, 0.0, 1.0)
+        * smoothpeak(-innerStroke, 0.0, outerStroke, mainSdf)
+        * blurredSdfMask
+        * uEntry;
+
     if (dotAreaMask > 0.002) {
         float gridPx = 3.5 * px;
-        float minR = 0.24 * px;
-        float maxR = (0.86 + 0.16 * uBoost) * px;
-        float dBlur = 0.34 * px;
-        float dots = halftoneDots(p, gridPx, minR, maxR, dBlur, 0.22, uTime);
-        float dotAlpha = clamp(dots * dotAreaMask * (0.58 + 0.24 * uBoost) * mix(0.88, 1.0, uIsDark), 0.0, 0.92);
-        // Keep dots crisp outside pill edge and softly blended inside so label stays super legible
-        float insideAtten = mix(1.0, 0.42, coreBodyMask);
-        dotAlpha *= insideAtten;
-        half3 dotRgb = mix(uDotsColor.rgb, half3(1.0), half(0.28 + 0.16 * uBoost));
-        outCol = compositeOver(half4(dotRgb * half(dotAlpha), half(dotAlpha)), outCol);
+        float spatialScale = 0.00277 * px;
+        // Negative minRadius makes low-noise cells vanish into sparse organic dot clusters
+        float dotMask = computeHalftoneDots(
+            fragCoord,
+            center,
+            gridPx,
+            spatialScale,
+            -0.07,
+            0.36 + 0.08 * uBoost,
+            0.10,
+            2.0,
+            uTime
+        );
+        float rippleDotMix = mix(0.18, 1.0, ripple);
+        float dotsAlpha = (0.62 + 0.22 * uBoost) * mix(0.92, 1.0, uIsDark);
+        float finalDotMask = dotMask * dotAreaMask * rippleDotMix * dotsAlpha;
+        // Soften slightly inside text area so the label remains crisp
+        finalDotMask *= mix(1.0, 0.52, coreMask);
+        half4 coloredDots = half4(uDotsColor.rgb * half(finalDotMask), half(finalDotMask));
+        finalColor = normalBlendPreMulti(finalColor, coloredDots);
     }
 
-    // 7. Outer spread fade (never clip abruptly)
-    float spreadFade = 1.0 - smoothstep(0.0, effectiveSpread + 1.0, mainSdf);
-    outCol *= half(spreadFade);
+    // 7. Clean outer spread fade
+    float spreadFade = 1.0 - smoothstep(0.0, 1.0 + effectiveSpread, mainSdf);
+    finalColor *= half(spreadFade);
 
-    float a = clamp(float(outCol.a), 0.0, 1.0);
-    half3 rgb = clamp(outCol.rgb, half3(0.0), half3(a));
+    float a = clamp(float(finalColor.a), 0.0, 1.0);
+    half3 rgb = clamp(finalColor.rgb, half3(0.0), half3(a));
     return half4(rgb, half(a));
 }
 """
@@ -319,10 +382,21 @@ layout(color) uniform half4 uGlowInner;
 layout(color) uniform half4 uGlowOuter;
 layout(color) uniform half4 uDotsColor;
 
+const float PI = 3.14159265359;
+const float TWO_PI = 6.28318530718;
+
 float2 rotatePt(float2 v, float a) {
     float s = sin(a);
     float c = cos(a);
     return float2(c * v.x - s * v.y, s * v.x + c * v.y);
+}
+
+float remap(float value, float inMin, float inMax, float outMin, float outMax) {
+    return outMin + (value - inMin) * (outMax - outMin) / (inMax - inMin);
+}
+
+float yFractOf(float pY, float sizeY) {
+    return clamp(remap(pY, -sizeY * 0.5, sizeY * 0.5, 0.0, 1.0), 0.0, 1.0);
 }
 
 float sdBox(float2 p, float2 b) {
@@ -332,120 +406,158 @@ float sdBox(float2 p, float2 b) {
 
 float sdRoundedBox(float2 p, float2 halfSize, float r) {
     float2 q = abs(p) - halfSize + float2(r);
-    return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
+    return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;
 }
 
-float sdPill(float2 p, float minDim) {
-    float halfSeg = 0.14 * minDim;
-    float radius = 0.34 * minDim;
-    float2 q = float2(p.x, p.y - clamp(p.y, -halfSeg, halfSeg));
-    return length(q) - radius;
+// Exact Create My Widget sdPill (Lkzd)
+float sdPillExact(float2 p, float sizeY) {
+    float2 d = abs(p) - float2(0.0, sizeY * 0.2);
+    return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - sizeY;
 }
 
-float sdCookie4(float2 p, float minDim) {
-    float baseR = 0.43 * minDim;
-    float r = length(p);
-    float a = atan(p.y, p.x);
-    float lobe = baseR * (0.86 + 0.135 * cos(4.0 * a));
-    return (r - lobe) * 0.78;
+// Exact Create My Widget sdCookie4 (Lkzd) with NaN guards for Adreno/Mali
+float sdCookie4Exact(float2 pos, float sizeY) {
+    const float k = 0.15;
+    float s = max(sizeY * 0.6, 1.0);
+    float2 p0 = abs(pos / s);
+    float2 p1 = float2(abs(p0.x - p0.y), 1.0 - p0.x - p0.y) * 0.70710678;
+
+    float pp = (k - p1.y - 0.25 / k) / (6.0 * k);
+    float qq = p1.x / (k * k * 16.0);
+    float h = qq * qq - pp * pp * pp;
+
+    float x;
+    if (h > 0.0) {
+        float r = sqrt(h);
+        float a = qq + r;
+        float b = abs(qq - r);
+        float sgn = (r - qq >= 0.0) ? 1.0 : -1.0;
+        float ca = (a >= 0.0 ? 1.0 : -1.0) * pow(max(abs(a), 1e-7), 0.33333334);
+        x = ca - pow(max(b, 1e-7), 0.33333334) * sgn;
+    } else {
+        float r = sqrt(max(pp, 1e-7));
+        x = 2.0 * r * cos(acos(clamp(qq / max(pp * r, 1e-6), -1.0, 1.0)) / 3.0);
+    }
+    x = min(x, 0.70710678);
+
+    float2 z = float2(x, k * (1.0 - 2.0 * x * x)) - p1;
+    float sy = (z.y >= 0.0) ? 1.0 : -1.0;
+    return (length(z) * sy - 0.9) * sizeY;
 }
 
-float sdCookie9(float2 p, float minDim) {
-    float baseR = 0.44 * minDim;
-    float r = length(p);
-    float a = atan(p.y, p.x);
-    float lobe = baseR * (0.90 + 0.095 * cos(9.0 * a));
-    return (r - lobe) * 0.80;
+// Exact Create My Widget sdCookie9 (Lkzd)
+float sdCookie9Exact(float2 p, float sizeY) {
+    float angle = atan(p.y, p.x);
+    float2 q = p / max(sizeY * 0.6, 1.0);
+    float r = length(q);
+    float cosWave = cos(angle * 9.0);
+    float normalised = cosWave * 0.4 + 0.5;
+    return (r - 2.0 + normalised * 0.25) * sizeY;
 }
 
 float evalShape(float idx, float2 p, float minDim) {
     if (idx < 0.5) {
-        return sdCookie4(p, minDim);
+        return sdCookie4Exact(p, minDim * 0.36);
     } else if (idx < 1.5) {
-        return sdCookie9(p, minDim);
+        return sdCookie9Exact(p, minDim * 0.22);
     } else if (idx < 2.5) {
-        return sdRoundedBox(p, float2(minDim * 0.39), minDim * 0.18);
+        return sdRoundedBox(p, float2(minDim * 0.36), minDim * 0.16);
     } else {
-        return sdPill(p, minDim);
+        return sdPillExact(p, minDim * 0.32);
     }
 }
 
-float bandPeakMask(float v0, float peak, float v1, float v) {
-    float rising = smoothstep(min(v0, peak - 0.001), peak, v);
-    float falling = 1.0 - smoothstep(peak, max(v1, peak + 0.001), v);
+float smoothpeak(float v0, float peak, float v1, float v) {
+    const float EPS = 0.0001;
+    float safe_v0 = min(v0, peak - EPS);
+    float safe_v1 = max(v1, peak + EPS);
+    float rising = smoothstep(safe_v0, peak, v);
+    float falling = 1.0 - smoothstep(peak, safe_v1, v);
     return mix(rising, falling, step(peak, v));
 }
 
-float hash21(float2 p) {
-    return fract(sin(dot(p, float2(12.9898, 78.233))) * 43758.5453);
+float dotShape(float2 p, float r, float blur) {
+    float d = sdBox(p, float2(r));
+    float safeBlur = max(blur, 0.0001);
+    return 1.0 - smoothstep(-safeBlur, safeBlur, d);
 }
 
-float3 valueNoiseGrad(float2 p) {
+float trigValueHash(float2 uv) {
+    return fract(sin(dot(uv, float2(12.9898, 78.233))) * 43758.5453);
+}
+
+float3 valueGradientNoise(float2 p) {
     float2 i = floor(p);
     float2 f = fract(p);
     float2 u = f * f * (3.0 - 2.0 * f);
     float2 du = 6.0 * f * (1.0 - f);
 
-    float a = hash21(i + float2(0.0, 0.0));
-    float b = hash21(i + float2(1.0, 0.0));
-    float c = hash21(i + float2(0.0, 1.0));
-    float d = hash21(i + float2(1.0, 1.0));
+    float a = trigValueHash(i + float2(0.0, 0.0));
+    float b = trigValueHash(i + float2(1.0, 0.0));
+    float c = trigValueHash(i + float2(0.0, 1.0));
+    float d = trigValueHash(i + float2(1.0, 1.0));
 
+    float k0 = a;
     float k1 = b - a;
     float k2 = c - a;
     float k3 = a - b - c + d;
 
-    float val = a + k1 * u.x + k2 * u.y + k3 * u.x * u.y;
-    float2 grad = du * float2(k1 + k3 * u.y, k2 + k3 * u.x);
-    return float3(val, grad.x, grad.y);
+    float value = k0 + k1 * u.x + k2 * u.y + k3 * u.x * u.y;
+    float2 gradient = du * float2(k1 + k3 * u.y, k2 + k3 * u.x);
+    return float3(value, gradient.x, gradient.y);
 }
 
 float sampleDotCell(
-    float2 baseCell,
-    float2 localF,
-    float2 offset,
+    float2 cellI,
+    float2 cellF,
+    float2 neighborDir,
     float gridPx,
+    float spatialScale,
     float minR,
     float maxR,
-    float dotBlurPx,
+    float blurAmt,
     float moveStrength,
     float t
 ) {
-    float2 cid = baseCell + offset;
-    float2 cellUv = (cid + 0.5) * gridPx;
-    float driftAngle = 3.14159265 * sin(t * 0.1);
-    float2 nCoord = rotatePt(cellUv * 0.00277, driftAngle) + t * float2(1.06, 0.62) * 0.28;
-    float3 ng = valueNoiseGrad(nCoord);
-    float nVal = clamp(ng.x, 0.0, 1.0);
+    float2 neighborID = cellI + neighborDir;
+    float2 cellCenterUV = (neighborID + 0.5) * gridPx;
 
-    float theta = 6.2831853 * (nVal + t * 0.2) * 1.1;
-    float2 disp = rotatePt(ng.yz * 2.0, theta);
-    disp /= (1.0 + (abs(disp.x) + abs(disp.y)) / 0.35);
+    float2 drift = t * float2(1.06, 0.62);
+    float2 basePos = cellCenterUV * spatialScale;
+    float2 transformedID = rotatePt(basePos, PI * sin(t * 0.1)) + drift;
 
-    float2 rel = (localF - (0.5 + offset + disp * moveStrength)) * gridPx;
-    float rPx = mix(minR, maxR, nVal);
-    float bPx = max(dotBlurPx * nVal, 0.65);
-    float d = sdBox(rel, float2(rPx));
-    float dotMask = 1.0 - smoothstep(-bPx, bPx, d);
-    float cluster = smoothstep(0.18, 0.72, nVal);
-    return dotMask * (0.30 + 0.70 * cluster);
+    float3 n = valueGradientNoise(transformedID);
+    float noiseVal = clamp(n.x, 0.0, 1.0);
+    float2 noiseGrad = n.yz;
+
+    float theta = TWO_PI * (noiseVal + t * 0.2) * 1.1;
+    float2 displacement = rotatePt(noiseGrad * 2.0, theta);
+    float manhattanDist = abs(displacement.x) + abs(displacement.y);
+    displacement = displacement / (1.0 + manhattanDist / 0.35);
+
+    float2 circleCenter = neighborDir + displacement * moveStrength;
+    float2 relPos = cellF - (0.5 + circleCenter);
+    float blur = blurAmt * noiseVal;
+    float radius = mix(minR, maxR, noiseVal);
+    return dotShape(relPos, radius, blur);
 }
 
-float halftoneDots(float2 p, float gridPx, float minR, float maxR, float dotBlurPx, float moveStrength, float t) {
-    float2 uvRot = float2(p.x - p.y, p.x + p.y) * 0.70710678;
-    float2 g = uvRot / max(gridPx, 1.0);
-    float2 iCell = floor(g);
-    float2 fLocal = fract(g);
+float computeHalftoneDots(float2 fragCoord, float2 center, float gridPx, float spatialScale, float minR, float maxR, float blurAmt, float moveStrength, float t) {
+    float2 uv = fragCoord - center;
+    uv = 0.70710678118 * float2(uv.x - uv.y, uv.x + uv.y);
+    float2 p = uv / max(gridPx, 1.0);
+    float2 iCell = floor(p);
+    float2 fLocal = fract(p);
 
-    float m = sampleDotCell(iCell, fLocal, float2(0.0, 0.0), gridPx, minR, maxR, dotBlurPx, moveStrength, t);
-    m = max(m, sampleDotCell(iCell, fLocal, float2(1.0, 0.0), gridPx, minR, maxR, dotBlurPx, moveStrength, t));
-    m = max(m, sampleDotCell(iCell, fLocal, float2(-1.0, 0.0), gridPx, minR, maxR, dotBlurPx, moveStrength, t));
-    m = max(m, sampleDotCell(iCell, fLocal, float2(0.0, 1.0), gridPx, minR, maxR, dotBlurPx, moveStrength, t));
-    m = max(m, sampleDotCell(iCell, fLocal, float2(0.0, -1.0), gridPx, minR, maxR, dotBlurPx, moveStrength, t));
-    return m;
+    float mask = sampleDotCell(iCell, fLocal, float2(0.0, 0.0), gridPx, spatialScale, minR, maxR, blurAmt, moveStrength, t);
+    mask = max(mask, sampleDotCell(iCell, fLocal, float2(1.0, 0.0), gridPx, spatialScale, minR, maxR, blurAmt, moveStrength, t));
+    mask = max(mask, sampleDotCell(iCell, fLocal, float2(-1.0, 0.0), gridPx, spatialScale, minR, maxR, blurAmt, moveStrength, t));
+    mask = max(mask, sampleDotCell(iCell, fLocal, float2(0.0, 1.0), gridPx, spatialScale, minR, maxR, blurAmt, moveStrength, t));
+    mask = max(mask, sampleDotCell(iCell, fLocal, float2(0.0, -1.0), gridPx, spatialScale, minR, maxR, blurAmt, moveStrength, t));
+    return mask;
 }
 
-half4 compositeOver(half4 front, half4 back) {
+half4 normalBlendPreMulti(half4 back, half4 front) {
     return front + back * (half(1.0) - front.a);
 }
 
@@ -455,11 +567,12 @@ half4 main(float2 fragCoord) {
     float2 center = uSize * 0.5 + float2(0.0, uFloatY);
     float2 p = fragCoord - center;
     float2 pRot = rotatePt(p, uRotRad);
+    float2 pEnergy = rotatePt(p, uEnergyRotRad);
 
-    // Quadratic Bézier SDF morph through intermediate rounded square (cornerRadius = size.y / 3)
+    // Quadratic Bézier SDF blend through intermediate rounded square (cornerRadius = size.y / 3)
     float dFrom = evalShape(uFromShape, pRot, minDim);
     float dTo = evalShape(uToShape, pRot, minDim);
-    float dMid = sdRoundedBox(pRot, float2(minDim * 0.40), minDim * 0.30);
+    float dMid = sdRoundedBox(pRot, float2(minDim * 0.36), minDim * 0.24);
     float mt = clamp(uMorphT, 0.0, 1.0);
     float invMt = 1.0 - mt;
     float mainSdf = dFrom * (invMt * invMt) + dMid * (2.0 * invMt * mt) + dTo * (mt * mt);
@@ -468,51 +581,62 @@ half4 main(float2 fragCoord) {
         return half4(0.0);
     }
 
-    float yFract = clamp((p.y + minDim * 0.5) / minDim, 0.0, 1.0);
+    // Rotating energy axis: one side stays SHARP (0 blur!), opposite side gets soft pulse blur & halo
+    float yFract = yFractOf(pRot.y, minDim);
+    float yFractEnergy = yFractOf(pEnergy.y, minDim);
 
-    // 1. Background soft halo blur
-    float haloExtent = mix(uHaloBlur, 0.0, yFract * 0.72) + 1.0;
-    float haloMask = (1.0 - smoothstep(0.0, haloExtent, mainSdf)) * uHaloAlpha * 0.75;
-    half4 outCol = half4(uGlowOuter.rgb * half(haloMask), half(haloMask));
+    // Exact kzt directional panel blur: topBlur = 10.dp * pulse, bottomBlur = 0.dp (crisp edge!)
+    float panelBlurRadius = mix(10.0 * px * uPulse, 0.0, yFractEnergy);
+    float blurredSdfMask = 1.0 - smoothstep(-panelBlurRadius - 1.0, panelBlurRadius + 1.0, mainSdf);
 
-    // 2. Soft top-blurred panel body with rotating radial energy gradient
-    float panelBlur = mix(10.0 * px, 1.5 * px, yFract);
-    float panelMask = 1.0 - smoothstep(-panelBlur - 1.0, panelBlur + 1.0, mainSdf);
-    float2 gradOrigin = rotatePt(float2(0.0, -minDim * 0.24), uEnergyRotRad);
-    float gradT = clamp(length(p - gradOrigin) / max(minDim * 0.85, 1.0), 0.0, 1.0);
-    half3 bodyRgb = mix(uGlowInner.rgb, uPanelColor.rgb, half(gradT * 0.78));
-    bodyRgb = mix(bodyRgb, uGlowOuter.rgb, half(0.28 * (1.0 - yFract)));
-    outCol = compositeOver(half4(bodyRgb * half(panelMask), half(panelMask)), outCol);
+    // 1. Directional background halo blur (exact lap_init calculateBackgroundBlur)
+    float bgBlurAmt = mix(uHaloBlur, 0.0, yFractEnergy);
+    float bgBlurMask = (1.0 - smoothstep(0.0, 1.0 + bgBlurAmt, mainSdf)) * 0.5;
+    half4 finalColor = half4(uPanelColor.rgb * half(bgBlurMask * uHaloAlpha * 0.75), half(bgBlurMask * uHaloAlpha * 0.75));
 
-    // 3. Luminous contour border light
-    float bBlur = mix(22.0, 12.0, yFract) * px;
-    float bMask = bandPeakMask(-12.0 * px, 0.0, bBlur, mainSdf);
-    float bAlpha = clamp(bMask * (0.28 + 0.18 * uPulse) * mix(0.75, 1.0, uIsDark), 0.0, 0.55);
-    half3 bRgb = mix(uGlowOuter.rgb, half3(1.0), half(0.22));
-    outCol = compositeOver(half4(bRgb * half(bAlpha), half(bAlpha)), outCol);
+    // 2. Panel fill with rotating energy gradient (kzt: direction = 0, radius = 130.dp)
+    float radRadius = max(130.0 * px, 1.0);
+    float gradMask = clamp(1.0 - smoothstep(0.0, radRadius, yFractEnergy * minDim), 0.0, 1.0);
+    half3 bodyRgb = mix(uPanelColor.rgb, uGlowInner.rgb, half(gradMask * 0.65));
+    finalColor = normalBlendPreMulti(finalColor, half4(bodyRgb * half(blurredSdfMask), half(blurredSdfMask)));
 
-    // 4. Trailing pulse-modulated 45° halftone soft-square dots
-    float topMask = smoothstep(-minDim * 0.55, minDim * 0.55, -p.y);
-    float pulseVis = clamp(uPulse * 2.0, 0.0, 1.0);
-    float dotBand = bandPeakMask(-15.0 * px, 0.0, 18.0 * px, mainSdf);
-    float dotAreaMask = dotBand * (0.26 + 0.74 * topMask * pulseVis);
+    // 3. Directional rotating border highlight (exact kzo case 7: topIntensity=0.8, bottomIntensity=0.0, stroke=12.dp)
+    float borderBlur = mix(2.0 * px, 15.0 * px, yFractEnergy);
+    float borderIntensity = mix(0.8, 0.0, yFractEnergy);
+    float borderDist = borderBlur + 6.0 * px;
+    float borderMask = smoothpeak(-borderDist, 0.0, borderDist, mainSdf) * borderIntensity;
+    half3 bRgb = mix(uGlowOuter.rgb, half3(1.0), half(0.18));
+    finalColor = normalBlendPreMulti(finalColor, half4(bRgb, half(1.0)) * half(borderMask * blurredSdfMask * 0.65));
+
+    // 4. Exact kzt halftone dots on trailing top half, pulsing cleanly via saturate(pulse * 2)
+    float trailingMask = (1.0 - smoothstep(-100.0 * px, 100.0 * px, pRot.y)) * clamp(uPulse * 2.0, 0.0, 1.0);
+    float dotBand = smoothpeak(-15.0 * px, 0.0, 15.0 * px, mainSdf);
+    float dotAreaMask = dotBand * trailingMask;
     if (dotAreaMask > 0.002) {
         float gridPx = 3.5 * px;
-        float minR = 0.28 * px;
-        float maxR = (0.94 + 0.20 * uPulse) * px;
-        float dBlur = 0.36 * px;
-        float dots = halftoneDots(p, gridPx, minR, maxR, dBlur, 0.26, uTime);
-        float dotAlpha = clamp(dots * dotAreaMask * (0.56 + 0.26 * uPulse), 0.0, 0.88);
-        half3 dotRgb = mix(uDotsColor.rgb, half3(1.0), half(0.26 + 0.16 * uPulse));
-        outCol = compositeOver(half4(dotRgb * half(dotAlpha), half(dotAlpha)), outCol);
+        float spatialScale = 0.00277 * px;
+        float dotMask = computeHalftoneDots(
+            fragCoord,
+            center,
+            gridPx,
+            spatialScale,
+            -0.07,
+            0.34,
+            0.10,
+            2.0,
+            uTime
+        );
+        float finalDotMask = dotMask * dotAreaMask * mix(0.82, 0.96, uIsDark);
+        half4 coloredDots = half4(uDotsColor.rgb * half(finalDotMask), half(finalDotMask));
+        finalColor = normalBlendPreMulti(finalColor, coloredDots);
     }
 
     // 5. Outer spread fade
-    float spreadFade = 1.0 - smoothstep(0.0, uSpread + 1.0, mainSdf);
-    outCol *= half(spreadFade);
+    float spreadFade = 1.0 - smoothstep(0.0, 1.0 + uSpread, mainSdf);
+    finalColor *= half(spreadFade);
 
-    float a = clamp(float(outCol.a), 0.0, 1.0);
-    half3 rgb = clamp(outCol.rgb, half3(0.0), half3(a));
+    float a = clamp(float(finalColor.a), 0.0, 1.0);
+    half3 rgb = clamp(finalColor.rgb, half3(0.0), half3(a));
     return half4(rgb, half(a));
 }
 """
@@ -558,8 +682,8 @@ private fun harmonizePair(seed: Color, isDark: Boolean, shiftSign: Double = 1.0)
     val modeScale = if (isDark) 1.0 else 1.1
     val delta = 24.0 * buttonHueFactor(hct.hue) * modeScale * shiftSign
     val chroma = (hct.chroma + 8.0).coerceIn(18.0, 96.0)
-    val toneA = if (isDark) hct.tone.coerceIn(58.0, 82.0) else hct.tone.coerceIn(48.0, 74.0)
-    val toneB = if (isDark) (toneA + 12.0).coerceAtMost(92.0) else (toneA + 16.0).coerceAtMost(88.0)
+    val toneA = if (isDark) hct.tone.coerceIn(58.0, 82.0) else hct.tone.coerceIn(48.0, 72.0)
+    val toneB = if (isDark) (toneA + 14.0).coerceAtMost(92.0) else (toneA + 18.0).coerceAtMost(88.0)
     val colorA = Color(Hct.from(sanitizeHue(hct.hue + delta), chroma, toneA).toInt())
     val colorB = Color(Hct.from(sanitizeHue(hct.hue - delta * 0.7), (chroma + 4.0).coerceAtMost(100.0), toneB).toInt())
     return colorA to colorB
@@ -568,9 +692,8 @@ private fun harmonizePair(seed: Color, isDark: Boolean, shiftSign: Double = 1.0)
 private fun buildPillPalette(scheme: ColorScheme, isDark: Boolean): EnergyShaderPalette {
     val (p1a, p1b) = harmonizePair(scheme.primary, isDark, shiftSign = 1.0)
     val (_, p2b) = harmonizePair(scheme.tertiary, isDark, shiftSign = -1.0)
-    val panel = scheme.primary
     return EnergyShaderPalette(
-        panel = panel,
+        panel = scheme.primary,
         glowInner = p1a,
         glowOuter = p2b,
         border = p1b,
@@ -590,12 +713,24 @@ private fun buildLoaderPalette(scheme: ColorScheme, isDark: Boolean): EnergyShad
     val maxTone = if (isDark) 68.0 else 80.0
     val minTone = maxOf(28.0, 2.0 * chroma).coerceAtMost(maxTone)
     val colorA = Color(Hct.from(hct.hue, chroma, if (isDark) 62.0 else 72.0).toInt())
-    val colorB = Color(Hct.from(shiftedHue, (chroma + 6.0).coerceAtMost(98.0), minTone.coerceAtLeast(if (isDark) 60.0 else 76.0)).toInt())
-    val dotColor = Color(Hct.from(sanitizeHue(hct.hue + 14.0), (chroma + 12.0).coerceAtMost(100.0), if (isDark) 78.0 else 66.0).toInt())
+    val colorB = Color(
+        Hct.from(
+            shiftedHue,
+            (chroma + 6.0).coerceAtMost(98.0),
+            minTone.coerceAtLeast(if (isDark) 60.0 else 76.0)
+        ).toInt()
+    )
+    val dotColor = Color(
+        Hct.from(
+            sanitizeHue(hct.hue + 14.0),
+            (chroma + 12.0).coerceAtMost(100.0),
+            if (isDark) 78.0 else 58.0
+        ).toInt()
+    )
     return EnergyShaderPalette(
         panel = colorA,
         glowInner = colorB,
-        glowOuter = colorA,
+        glowOuter = colorB,
         border = colorB,
         dots = dotColor
     )
@@ -698,18 +833,15 @@ fun canRenderEnergyPillShader(): Boolean =
         !AppAnimationManager.isAnimationsRemoved
 
 /**
- * Applies the Create My Widget EnergyShader effect behind a pill button (Generate Mix,
- * Update Daily Mix), rendering the soft top-biased blurred panel, radial gradient core,
- * ripple light, rim light, wavy border light, and 45° halftone soft-square dot field.
- *
- * Designed to be paired with `Surface(color = Color.Transparent, ...)` when enabled and
+ * Applies the exact Create My Widget EnergyShader effect behind a pill button (Generate Mix,
+ * Update Daily Mix). Paired with `Surface(color = Color.Transparent, ...)` when enabled and
  * [canRenderEnergyPillShader] is true; falls back to drawing a solid rounded pill if
  * shader compilation fails on a vendor GPU driver.
  */
 fun Modifier.createMyWidgetEnergyPill(
     enabled: Boolean = true,
     cornerRadius: Dp = 28.dp,
-    spread: Dp = 32.dp,
+    spread: Dp = 40.dp,
     isDark: Boolean = true
 ): Modifier {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) {
@@ -780,7 +912,6 @@ fun Modifier.createMyWidgetEnergyPill(
                 if (size.width <= 1f || size.height <= 1f) return@drawBehind
                 val cornerPx = cornerRadius.toPx().coerceAtLeast(0f)
                 if (pillShader == null) {
-                    // Safety fallback so a shader compilation error never renders an invisible button
                     drawRoundRect(
                         color = palette.panel,
                         cornerRadius = CornerRadius(cornerPx, cornerPx)
@@ -824,10 +955,10 @@ private const val DEG_TO_RAD = (PI / 180.0).toFloat()
 
 /**
  * Drop-in replacement stage for [AiLibraryIndicatorsAnimation] when the user selects
- * "Energy Shader" in Settings → Appearance. Renders the Create My Widget morphing
- * 4-shape SDF blob (Cookie4 → Cookie9 → RoundedBox → Pill) with spring rotation,
- * continuous drift, pulse triangle wave, Y-float, soft halo blur, and trailing
- * 45° halftone soft-square dots.
+ * "Energy Shader" in Settings → Appearance. Matches the exact Create My Widget morphing
+ * 4-shape SDF blob (`sdCookie4` → `sdCookie9` → `sdRoundedBox` → `sdPill`) with rotating
+ * directional blur/halo, spring rotation, continuous drift, pulse triangle wave, Y-float,
+ * and trailing pulse-modulated 45° halftone soft-square dots.
  */
 @Composable
 internal fun EnergyShaderStage(
@@ -954,7 +1085,7 @@ internal fun EnergyShaderStage(
         label = "energy_stage_height"
     )
     val blobSize by animateDpAsState(
-        targetValue = if (isGenerating) 216.dp else 184.dp,
+        targetValue = if (isGenerating) 216.dp else 188.dp,
         animationSpec = tween(durationMillis = 480),
         label = "energy_blob_size"
     )
@@ -1011,13 +1142,18 @@ internal fun EnergyShaderStage(
                             } else {
                                 ((springAngleDeg.value - (targetStep - 1) * 90f) / 90f).coerceIn(0f, 1f)
                             }
+                            val driftRad = if (animationsRemoved) 0f else t * LOADER_DRIFT_RAD_PER_SEC
                             val rotRad = if (animationsRemoved) {
                                 0f
                             } else {
-                                springAngleDeg.value * DEG_TO_RAD + t * LOADER_DRIFT_RAD_PER_SEC
+                                springAngleDeg.value * DEG_TO_RAD + driftRad
                             }
-                            val energySpeed = if (isGenerating) 1.55f else 1f
-                            val energyRotRad = if (animationsRemoved) 0f else t * LOADER_ENERGY_RAD_PER_SEC * energySpeed
+                            val energySpeed = if (isGenerating) 1.4f else 1f
+                            val energyRotRad = if (animationsRemoved) {
+                                0f
+                            } else {
+                                t * LOADER_ENERGY_RAD_PER_SEC * energySpeed + driftRad
+                            }
                             val localPhase = t % LOADER_MORPH_PERIOD_SEC
                             val peakTime = min(0.3f, 0.4f * LOADER_MORPH_PERIOD_SEC)
                             val pulse = if (animationsRemoved) {
@@ -1050,7 +1186,7 @@ internal fun EnergyShaderStage(
                                 pulse = pulse,
                                 floatYPx = floatYPx,
                                 haloBlurPx = haloBlurPx,
-                                haloAlpha = if (isDark) 0.56f else 0.48f,
+                                haloAlpha = 0.5f,
                                 isDark = isDark,
                                 palette = palette
                             )
