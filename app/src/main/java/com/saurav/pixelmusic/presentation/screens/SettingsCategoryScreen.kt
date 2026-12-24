@@ -586,23 +586,6 @@ fun SettingsCategoryScreen(
                                     )
                                 }
 
-                                SettingsSubsection(title = "Lossless Add-on Sources") {
-                                    SwitchSettingItem(
-                                        title = "Enable Lossless Add-ons",
-                                        subtitle = "Unlock Lossless in streaming & download quality settings and manage free lossless add-on sources.",
-                                        checked = uiState.addonSourcesEnabled,
-                                        onCheckedChange = { settingsViewModel.setAddonSourcesEnabled(it) },
-                                        leadingIcon = {
-                                            Icon(painterResource(R.drawable.outline_high_quality_24), null, tint = MaterialTheme.colorScheme.secondary)
-                                        }
-                                    )
-                                }
-
-                                if (uiState.addonSourcesEnabled) {
-                                    Box(modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)) {
-                                        playerViewModel.editionUiBridge.SourcesSettingsHost()
-                                    }
-                                }
                                 }
 
                                 SettingsSubsection(title = stringResource(R.string.setcat_filtering)) {
@@ -1545,6 +1528,24 @@ fun SettingsCategoryScreen(
                                             Icon(painterResource(R.drawable.round_favorite_border_24), null, tint = MaterialTheme.colorScheme.secondary)
                                         }
                                     )
+                                }
+
+                                SettingsSubsection(title = "Lossless Add-on Sources") {
+                                    SwitchSettingItem(
+                                        title = "Enable Lossless Add-ons",
+                                        subtitle = "Unlock Lossless in streaming & download quality settings and manage free lossless add-on sources.",
+                                        checked = uiState.addonSourcesEnabled,
+                                        onCheckedChange = { settingsViewModel.setAddonSourcesEnabled(it) },
+                                        leadingIcon = {
+                                            Icon(painterResource(R.drawable.outline_high_quality_24), null, tint = MaterialTheme.colorScheme.secondary)
+                                        }
+                                    )
+                                }
+
+                                if (uiState.addonSourcesEnabled) {
+                                    Box(modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)) {
+                                        playerViewModel.editionUiBridge.SourcesSettingsHost()
+                                    }
                                 }
 
                                 SettingsSubsection(title = "Network & Proxy") {
