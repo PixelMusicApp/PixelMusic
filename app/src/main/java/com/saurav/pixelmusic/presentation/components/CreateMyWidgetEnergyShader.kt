@@ -255,32 +255,30 @@ half4 main(float2 fragCoord) {
 
     float yFract = yFractOf(p.y, size.y);
 
-    // Ripple oscillating smoothly left-to-right (exact Create My Widget lag parameters)
+    // Calm, silky left-to-right ripple oscillation (slowed for smooth ambient feel)
+    float slowTime = uTime * 0.55;
     float rippleOscDist = 50.0 * px;
     float rippleFreq = 0.0175;
-    float rippleSpeed = 1.0 + 0.45 * uBoost;
-    float2 rippleCenter = center + float2(sin(uTime * 1.0) * rippleOscDist, 0.0);
+    float rippleSpeed = 0.62 + 0.40 * uBoost;
+    float2 rippleCenter = center + float2(sin(slowTime) * rippleOscDist, 0.0);
     float rippleDist = length(fragCoord - rippleCenter);
     float ripple = clamp(remap(sin(rippleDist * rippleFreq - uTime * rippleSpeed), -1.0, 1.0, 0.0, 1.0), 0.0, 1.0);
-    float rippleBlurRadius = ripple * (4.0 + 1.5 * uBoost) * px;
+    float rippleBlurRadius = ripple * (4.5 + 1.5 * uBoost) * px;
 
-    // Directional panel blur: soft top edge dissolving gently, crisp sharp bottom edge
-    float panelTopBlur = (18.0 + 4.0 * uBoost) * px;
-    float panelBottomBlur = 2.6 * px;
+    // Pure continuous directional panel blur (no hard coreMask seam on rounded shoulders!)
+    // Richer blur matching Create My Widget (32.dp top dissolving softly -> 6.dp plush bottom edge)
+    float panelTopBlur = (32.0 + 5.0 * uBoost) * px;
+    float panelBottomBlur = (6.0 + 1.5 * uBoost) * px;
     float panelBlurRadius = mix(panelTopBlur, panelBottomBlur, yFract);
     float blurRadius = panelBlurRadius + rippleBlurRadius;
     // Note: keep smoothstep edge0 < edge1 for Adreno/Mali correctness
     float blurredSdfMask = 1.0 - smoothstep(-blurRadius - 1.0, blurRadius + 1.0, mainSdf);
 
-    // Solid core mask blended softly with top fade so button label stays high-contrast
-    float coreMask = 1.0 - smoothstep(-1.0, 1.0, mainSdf);
-    float panelMask = max(blurredSdfMask, coreMask * smoothstep(0.0, 0.55, yFract + 0.18));
+    // 1. Panel fill (single continuous blurred SDF mask so left/right caps never clip sharply)
+    half4 finalColor = half4(uPanelColor.rgb * half(blurredSdfMask), half(blurredSdfMask));
 
-    // 1. Panel fill
-    half4 finalColor = half4(uPanelColor.rgb * half(panelMask), half(panelMask));
-
-    // 2. Ripple light sweeping left-to-right across pill
-    float rippleLightAlpha = (0.36 + 0.22 * uBoost) * uEntry;
+    // 2. Ripple light sweeping gently left-to-right across pill
+    float rippleLightAlpha = (0.34 + 0.22 * uBoost) * uEntry;
     half4 rippleLight = half4(uGlowOuter.rgb, half(1.0)) * half(ripple * blurredSdfMask * rippleLightAlpha);
     finalColor = normalBlendPreMulti(finalColor, rippleLight);
 
@@ -292,62 +290,61 @@ half4 main(float2 fragCoord) {
     half3 radRgb = mix(uGlowOuter.rgb, uGlowInner.rgb, half(radMask));
     half4 gradientColor = half4(radRgb * half(radMask), half(radMask));
 
-    // 4. Directional Rim Light (outer minus inner shifted shape with 3-harmonic distortion)
-    float rimWidth = 23.6 * px;
-    float rimDistort = rotatingDistortionMask(p, center, 2.0 * px, 0.025 / px, 0.45, uTime);
+    // 4. Soft directional Rim Light (outer minus inner shifted shape with gentle wave distortion)
+    float rimWidth = 22.0 * px;
+    float rimDistort = rotatingDistortionMask(p, center, 1.8 * px, 0.022 / px, 0.26, uTime);
     float2 rimInnerSize = max(halfSize + float2(-rimWidth * 0.5, rimWidth * 0.5), float2(2.0));
-    float2 rimInnerCenter = center + float2(0.0, -rimWidth * 0.75);
-    float2 rimOuterCenter = center + float2(0.0, rimWidth * 0.25);
+    float2 rimInnerCenter = center + float2(0.0, -rimWidth * 0.65);
+    float2 rimOuterCenter = center + float2(0.0, rimWidth * 0.12);
     float rimInnerSdf = sdRoundRect(fragCoord - rimInnerCenter, rimInnerSize, cornerR);
     float rimOuterSdf = sdRoundRect(fragCoord - rimOuterCenter, halfSize, cornerR);
-    float rimBlur = mix(56.0, 32.0, yFract) * px;
+    float rimBlur = mix(56.0, 28.0, yFract) * px;
     float blurredRimInner = 1.0 - smoothstep(-1.0 - rimBlur, 1.0 + rimBlur, rimInnerSdf + rimDistort);
     float blurredRimOuter = 1.0 - smoothstep(-1.0 - rimBlur, 1.0 + rimBlur, rimOuterSdf);
     float rimMask = clamp(blurredRimOuter - blurredRimInner, 0.0, 1.0);
-    float rimAlpha = (0.55 + 0.22 * uBoost) * uEntry;
+    float rimAlpha = (0.42 + 0.20 * uBoost) * uEntry;
     finalColor = normalBlendPreMulti(finalColor, gradientColor * half(rimMask * blurredSdfMask * rimAlpha));
 
-    // 5. Wavy border light (exact kyl defaults: freq=0.069672, amp=0.47951, speed=3.0; haj.c bottom-weighted)
-    float borderBlur = mix(75.0, 7.0, yFract) * px * 0.32;
+    // 5. Soft wavy border light (bottom-weighted, calm wave speed)
+    float borderBlur = mix(58.0, 10.0, yFract) * px * 0.38;
     float borderStroke = (2.0 + 1.2 * uBoost) * px;
-    float borderDistort = rotatingDistortionMask(p, center, 1.8 * px * (1.0 + 0.5 * uBoost), 0.069672 / px, 1.2, uTime);
-    float borderIntensity = mix(0.4, 1.0, yFract);
+    float borderDistort = rotatingDistortionMask(p, center, 1.6 * px * (1.0 + 0.4 * uBoost), 0.069672 / px, 0.48, uTime);
+    float borderIntensity = mix(0.42, 0.92, yFract);
     float internalDist = borderBlur + borderStroke * 0.5 + borderDistort;
     float externalDist = borderBlur + borderStroke * 0.5;
     float borderMask = smoothpeak(-internalDist, 0.0, externalDist, mainSdf) * borderIntensity;
-    float borderAlpha = (0.42 + 0.24 * uBoost) * uEntry;
+    float borderAlpha = (0.38 + 0.22 * uBoost) * uEntry;
     finalColor = normalBlendPreMulti(finalColor, half4(uBorderColor.rgb, half(1.0)) * half(borderMask * blurredSdfMask * borderAlpha));
 
-    // 6. Exact Create My Widget 45° halftone soft-square dots in CELL units
-    // yGradientWeight = -1.0 (full at top edge, tapering cleanly to 0 at bottom edge)
-    // rippleMix sweeps dot clusters organically left-to-right!
-    float innerStroke = 16.2 * px;
-    float outerStroke = 50.0 * px;
-    float dotAreaMask = clamp(1.0 - yFract, 0.0, 1.0)
+    // 6. Create My Widget 45° halftone soft-square dots in CELL units
+    // Positioned visibly along the upper blurred aura and rounded ends, sweeping with the ripple
+    float innerStroke = 18.0 * px;
+    float outerStroke = 44.0 * px;
+    float yDotWeight = clamp(1.0 - yFract * 0.92, 0.0, 1.0);
+    float dotAreaMask = yDotWeight
         * smoothpeak(-innerStroke, 0.0, outerStroke, mainSdf)
-        * blurredSdfMask
+        * (0.38 + 0.62 * blurredSdfMask)
         * uEntry;
 
     if (dotAreaMask > 0.002) {
         float gridPx = 3.5 * px;
-        float spatialScale = 0.00277 * px;
-        // Negative minRadius makes low-noise cells vanish into sparse organic dot clusters
+        float spatialScale = 0.0020 * px;
         float dotMask = computeHalftoneDots(
             fragCoord,
             center,
             gridPx,
             spatialScale,
             -0.07,
-            0.36 + 0.08 * uBoost,
+            0.39 + 0.08 * uBoost,
             0.10,
             2.0,
-            uTime
+            uTime * 0.55
         );
-        float rippleDotMix = mix(0.18, 1.0, ripple);
-        float dotsAlpha = (0.62 + 0.22 * uBoost) * mix(0.92, 1.0, uIsDark);
-        float finalDotMask = dotMask * dotAreaMask * rippleDotMix * dotsAlpha;
-        // Soften slightly inside text area so the label remains crisp
-        finalDotMask *= mix(1.0, 0.52, coreMask);
+        float rippleDotMix = mix(0.28, 1.0, ripple);
+        // Gently soften dots directly behind the center label so typography stays razor sharp
+        float labelClear = 0.45 + 0.55 * smoothstep(4.0 * px, 18.0 * px, abs(p.y));
+        float dotsAlpha = (0.90 + 0.16 * uBoost) * mix(0.95, 1.0, uIsDark);
+        float finalDotMask = clamp(dotMask * dotAreaMask * rippleDotMix * labelClear * dotsAlpha, 0.0, 0.95);
         half4 coloredDots = half4(uDotsColor.rgb * half(finalDotMask), half(finalDotMask));
         finalColor = normalBlendPreMulti(finalColor, coloredDots);
     }
@@ -692,12 +689,21 @@ private fun harmonizePair(seed: Color, isDark: Boolean, shiftSign: Double = 1.0)
 private fun buildPillPalette(scheme: ColorScheme, isDark: Boolean): EnergyShaderPalette {
     val (p1a, p1b) = harmonizePair(scheme.primary, isDark, shiftSign = 1.0)
     val (_, p2b) = harmonizePair(scheme.tertiary, isDark, shiftSign = -1.0)
+    val pHct = Hct.fromInt(scheme.primary.toArgb())
+    // Keep halftone dots clearly legible against both light cream and dark surfaces
+    val dotColor = Color(
+        Hct.from(
+            sanitizeHue(pHct.hue + 22.0 * buttonHueFactor(pHct.hue)),
+            (pHct.chroma + 14.0).coerceIn(28.0, 100.0),
+            if (isDark) 82.0 else 50.0
+        ).toInt()
+    )
     return EnergyShaderPalette(
         panel = scheme.primary,
         glowInner = p1a,
         glowOuter = p2b,
         border = p1b,
-        dots = p2b
+        dots = dotColor
     )
 }
 
@@ -946,11 +952,11 @@ fun Modifier.createMyWidgetEnergyPill(
     }
 }
 
-private const val LOADER_MORPH_PERIOD_SEC = 1.15f
+private const val LOADER_MORPH_PERIOD_SEC = 1.85f
 private const val LOADER_SHAPE_COUNT = 4
-private const val LOADER_DRIFT_RAD_PER_SEC = (2.0 * PI / 20.0).toFloat()
-private const val LOADER_ENERGY_RAD_PER_SEC = (2.0 * PI / 3.0).toFloat()
-private const val LOADER_FLOAT_HALF_PERIOD_SEC = 2.5f
+private const val LOADER_DRIFT_RAD_PER_SEC = (2.0 * PI / 32.0).toFloat()
+private const val LOADER_ENERGY_RAD_PER_SEC = (2.0 * PI / 8.5).toFloat()
+private const val LOADER_FLOAT_HALF_PERIOD_SEC = 3.2f
 private const val DEG_TO_RAD = (PI / 180.0).toFloat()
 
 /**
@@ -1036,8 +1042,8 @@ internal fun EnergyShaderStage(
                     springAngleDeg.animateTo(
                         targetValue = nextStep * 90f,
                         animationSpec = spring(
-                            dampingRatio = 0.5f,
-                            stiffness = 200f,
+                            dampingRatio = 0.64f,
+                            stiffness = 135f,
                             visibilityThreshold = 0.01f
                         )
                     )
@@ -1148,7 +1154,7 @@ internal fun EnergyShaderStage(
                             } else {
                                 springAngleDeg.value * DEG_TO_RAD + driftRad
                             }
-                            val energySpeed = if (isGenerating) 1.4f else 1f
+                            val energySpeed = if (isGenerating) 1.2f else 1f
                             val energyRotRad = if (animationsRemoved) {
                                 0f
                             } else {
