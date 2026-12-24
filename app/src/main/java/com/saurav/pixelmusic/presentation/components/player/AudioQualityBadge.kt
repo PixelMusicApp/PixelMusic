@@ -4,11 +4,17 @@ import android.content.Context
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Build
+import android.provider.Settings
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -20,7 +26,6 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -47,6 +52,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -59,9 +65,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
@@ -84,7 +93,12 @@ import com.saurav.pixelmusic.presentation.components.SmoothModalBottomSheet
 import com.saurav.pixelmusic.presentation.components.grainDissolveOnInteract
 import com.saurav.pixelmusic.ui.theme.GoogleSansRounded
 import java.util.Locale
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.min
+import kotlinx.coroutines.isActive
 
 data class AudioQualityDetails(
     val label: String,
@@ -101,6 +115,7 @@ data class AudioQualityDetails(
     val losslessSearchStatus: LosslessUpgradeStatus = LosslessUpgradeStatus.IDLE,
     val losslessSearchSource: String? = null,
     val losslessSearchFormat: String? = null,
+    val isPlaying: Boolean = true,
 )
 
 val LocalAudioQualityDetails = staticCompositionLocalOf<AudioQualityDetails?> { null }
@@ -677,6 +692,7 @@ private fun AudioQualityDetailsSheet(
                 ) {
                     AudioPipelineTimeline(
                         stages = stages,
+                        isPlaying = details?.isPlaying ?: true,
                     )
                 }
             }
@@ -713,43 +729,283 @@ private fun AudioQualityDetailsSheet(
 @Composable
 private fun AudioPipelineTimeline(
     stages: List<PipelineStage>,
+    isPlaying: Boolean,
 ) {
+    val context = LocalContext.current
     val colorScheme = MaterialTheme.colorScheme
-    val lineColor = colorScheme.outlineVariant.copy(alpha = 0.75f)
+    val isLight = colorScheme.surfaceContainerLow.luminance() > 0.5f
     val nodeFillColor = colorScheme.surfaceContainerLowest
-    val nodeStrokeColor = colorScheme.outlineVariant
     val nodeIconColor = colorScheme.onSurface
+    val accentColor = colorScheme.primary
+    val glowColor = if (isLight) accentColor else Color.White
+    val baseInkColor = if (isLight) Color.Black else Color.White
+
+    val reduceMotion = remember(context) {
+        try {
+            Settings.Global.getFloat(
+                context.contentResolver,
+                Settings.Global.ANIMATOR_DURATION_SCALE,
+                1f,
+            ) == 0f
+        } catch (_: Exception) {
+            false
+        }
+    }
+    val flowActive = isPlaying && !reduceMotion
+    val flowAlphaState = animateFloatAsState(
+        targetValue = if (flowActive) 1f else 0f,
+        animationSpec = tween(
+            durationMillis = if (flowActive) 300 else 200,
+            easing = if (flowActive) LinearOutSlowInEasing else FastOutLinearInEasing,
+        ),
+        label = "pipelineFlowAlpha",
+    )
+    val flowPhase = remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(flowActive, reduceMotion) {
+        if (!flowActive || reduceMotion) {
+            flowPhase.floatValue = 0f
+            return@LaunchedEffect
+        }
+        flowPhase.floatValue = 0f
+        val anim = Animatable(0f, visibilityThreshold = 0.01f)
+        while (isActive) {
+            anim.snapTo(0f)
+            anim.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(
+                    durationMillis = 2400,
+                    easing = LinearEasing,
+                ),
+            ) {
+                flowPhase.floatValue = value
+            }
+        }
+    }
 
     val density = LocalDensity.current
     val nodeSizePx = with(density) { 38.dp.toPx() }
-    val lineXPx = with(density) { 19.dp.toPx() }
-    val lineStrokePx = with(density) { 1.5.dp.toPx() }
+    val nodeRadiusPx = nodeSizePx / 2f
+    val segmentInsetPx = nodeRadiusPx - with(density) { 0.5.dp.toPx() }
+    val lineXPx = nodeRadiusPx
+    val pulseRadiusPx = with(density) { 24.dp.toPx() }
 
-    val nodeCenters = remember(stages.size) {
-        mutableStateListOf<Float>().apply { repeat(stages.size) { add(-1f) } }
+    val nodeWindowCenterYs = remember(stages.size) {
+        mutableStateListOf<Float>().apply { repeat(stages.size) { add(Float.NaN) } }
     }
-    var containerWindowTopY by remember { mutableFloatStateOf(0f) }
+    var containerWindowTopY by remember { mutableFloatStateOf(Float.NaN) }
 
-    val firstY = nodeCenters.firstOrNull { it >= 0f } ?: 0f
-    val lastY = nodeCenters.lastOrNull { it >= 0f } ?: 0f
-    val measured = nodeCenters.all { it >= 0f } && stages.size > 1 && lastY > firstY
+    val nodePulse: (Int) -> Float = remember(flowAlphaState, flowPhase, nodeWindowCenterYs, pulseRadiusPx) {
+        { index ->
+            val alpha = flowAlphaState.value
+            val phase = flowPhase.floatValue
+            val topY = containerWindowTopY
+            if (alpha <= 0.001f || topY.isNaN() || stages.size < 2 ||
+                nodeWindowCenterYs.any { it.isNaN() }
+            ) {
+                0f
+            } else {
+                val firstNodeY = nodeWindowCenterYs[0] - topY
+                val lastNodeY = nodeWindowCenterYs[stages.lastIndex] - topY
+                val spanY = lastNodeY - firstNodeY
+                if (spanY <= 0f) {
+                    0f
+                } else {
+                    val travelY = if (phase <= 0.85f) {
+                        firstNodeY + (phase / 0.85f).coerceIn(0f, 1f) * spanY
+                    } else {
+                        lastNodeY
+                    }
+                    val targetY = nodeWindowCenterYs[index] - topY
+                    val dist = abs(travelY - targetY)
+                    if (dist > pulseRadiusPx) {
+                        0f
+                    } else {
+                        val bell = (0.5f - cos((1f - dist / pulseRadiusPx) * PI.toFloat()) * 0.5f)
+                            .coerceIn(0f, 1f)
+                        val endFade = if (index == stages.lastIndex && phase > 0.85f) {
+                            if (phase >= 0.95f) 0f else 1f - (phase - 0.85f) / 0.1f
+                        } else {
+                            1f
+                        }
+                        (bell * endFade * alpha).coerceIn(0f, 1f)
+                    }
+                }
+            }
+        }
+    }
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .onGloballyPositioned { coords ->
-                containerWindowTopY = coords.positionInWindow().y
+                val y = coords.positionInWindow().y
+                if (containerWindowTopY.isNaN() || abs(containerWindowTopY - y) > 0.5f) {
+                    containerWindowTopY = y
+                }
             },
     ) {
-        if (measured) {
-            Canvas(Modifier.matchParentSize()) {
-                drawLine(
-                    color = lineColor,
-                    start = Offset(lineXPx, firstY),
-                    end = Offset(lineXPx, lastY),
-                    strokeWidth = lineStrokePx,
-                    cap = StrokeCap.Round,
+        Canvas(Modifier.matchParentSize()) {
+            val topY = containerWindowTopY
+            if (stages.size < 2 || topY.isNaN() || nodeWindowCenterYs.any { it.isNaN() }) {
+                return@Canvas
+            }
+            val centers = List(stages.size) { i -> nodeWindowCenterYs[i] - topY }
+            val firstY = centers.first()
+            val lastY = centers.last()
+            val spanY = lastY - firstY
+            if (spanY <= 0f) return@Canvas
+
+            val flowAlpha = flowAlphaState.value
+            val phase = flowPhase.floatValue
+
+            // Base connector line segments between circular nodes.
+            val baseLineAlpha = if (flowAlpha > 0f) 0.22f + flowAlpha * 0.08f else 0.18f
+            val baseStrokePx = 2.dp.toPx()
+            val ambientStrokePx = 4.5.dp.toPx()
+            for (i in 0 until centers.lastIndex) {
+                val segStart = centers[i] + segmentInsetPx
+                val segEnd = centers[i + 1] - segmentInsetPx
+                if (segEnd > segStart) {
+                    drawLine(
+                        color = baseInkColor.copy(alpha = baseLineAlpha),
+                        start = Offset(lineXPx, segStart),
+                        end = Offset(lineXPx, segEnd),
+                        strokeWidth = baseStrokePx,
+                    )
+                    if (flowAlpha > 0f) {
+                        drawLine(
+                            color = glowColor.copy(alpha = flowAlpha * 0.08f),
+                            start = Offset(lineXPx, segStart),
+                            end = Offset(lineXPx, segEnd),
+                            strokeWidth = ambientStrokePx,
+                        )
+                    }
+                }
+            }
+
+            // Traveling comet pulse along the connector segments.
+            if (flowAlpha > 0f && phase <= 0.95f) {
+                val phaseFade = if (phase <= 0.85f) {
+                    1f
+                } else {
+                    (1f - (phase - 0.85f) / 0.1f).coerceIn(0f, 1f)
+                }
+                val cometAlpha = phaseFade * flowAlpha
+                if (cometAlpha > 0.01f) {
+                    val pulseY = firstY + (phase / 0.85f).coerceIn(0f, 1f) * spanY
+                    val gradTop = pulseY - 38.dp.toPx()
+                    val gradBottom = pulseY + 8.dp.toPx()
+                    val outerStrokePx = 6.dp.toPx()
+                    val coreStrokePx = 2.25.dp.toPx()
+                    val headGlowRadiusPx = 7.dp.toPx()
+                    val headDotRadiusPx = 1.75.dp.toPx()
+                    for (i in 0 until centers.lastIndex) {
+                        val segStart = centers[i] + segmentInsetPx
+                        val segEnd = centers[i + 1] - segmentInsetPx
+                        if (segEnd <= segStart) continue
+                        val drawStart = max(segStart, gradTop)
+                        val drawEnd = min(segEnd, gradBottom)
+                        if (drawEnd <= drawStart) continue
+
+                        drawLine(
+                            brush = Brush.verticalGradient(
+                                0f to Color.Transparent,
+                                0.6f to glowColor.copy(alpha = cometAlpha * 0.18f),
+                                0.88f to glowColor.copy(alpha = cometAlpha * 0.38f),
+                                1f to Color.Transparent,
+                                startY = gradTop,
+                                endY = gradBottom,
+                            ),
+                            start = Offset(lineXPx, drawStart),
+                            end = Offset(lineXPx, drawEnd),
+                            strokeWidth = outerStrokePx,
+                        )
+                        drawLine(
+                            brush = Brush.verticalGradient(
+                                0f to Color.Transparent,
+                                0.5f to Color.White.copy(alpha = cometAlpha * 0.55f),
+                                0.86f to Color.White.copy(alpha = cometAlpha * 0.98f),
+                                1f to Color.Transparent,
+                                startY = gradTop,
+                                endY = gradBottom,
+                            ),
+                            start = Offset(lineXPx, drawStart),
+                            end = Offset(lineXPx, drawEnd),
+                            strokeWidth = coreStrokePx,
+                        )
+                        if (pulseY in segStart..segEnd) {
+                            val headCenter = Offset(lineXPx, pulseY)
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(
+                                        glowColor.copy(alpha = cometAlpha * 0.45f),
+                                        Color.Transparent,
+                                    ),
+                                    center = headCenter,
+                                    radius = headGlowRadiusPx,
+                                ),
+                                radius = headGlowRadiusPx,
+                                center = headCenter,
+                            )
+                            drawCircle(
+                                color = Color.White.copy(alpha = cometAlpha * 0.98f),
+                                radius = headDotRadiusPx,
+                                center = headCenter,
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Per-node radial halo, solid tonal fill, and pulsing ring borders.
+            val haloExtraPx = 5.dp.toPx()
+            val bloomRadiusPx = nodeRadiusPx + 1.2.dp.toPx()
+            val bloomStroke = Stroke(width = 2.dp.toPx())
+            val baseRingStroke = Stroke(width = 1.dp.toPx())
+            val activeRingStroke = Stroke(width = 1.5.dp.toPx())
+            centers.forEachIndexed { index, cy ->
+                val center = Offset(lineXPx, cy)
+                val pulse = nodePulse(index)
+                val haloRadius = nodeRadiusPx + haloExtraPx
+                val haloAlpha = 0.12f + 0.28f * pulse * flowAlpha
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        0f to glowColor.copy(alpha = haloAlpha * 0.4f),
+                        0.45f to glowColor.copy(alpha = haloAlpha),
+                        1f to Color.Transparent,
+                        center = center,
+                        radius = haloRadius,
+                    ),
+                    radius = haloRadius,
+                    center = center,
                 )
+                drawCircle(
+                    color = nodeFillColor,
+                    radius = nodeRadiusPx,
+                    center = center,
+                )
+                if (flowAlpha > 0f && pulse > 0.02f) {
+                    drawCircle(
+                        color = glowColor.copy(alpha = 0.25f * pulse * flowAlpha),
+                        radius = bloomRadiusPx,
+                        center = center,
+                        style = bloomStroke,
+                    )
+                }
+                drawCircle(
+                    color = baseInkColor.copy(alpha = (0.30f + pulse * 0.55f * flowAlpha).coerceIn(0f, 1f)),
+                    radius = nodeRadiusPx,
+                    center = center,
+                    style = baseRingStroke,
+                )
+                if (flowAlpha > 0f && pulse > 0.05f) {
+                    drawCircle(
+                        color = glowColor.copy(alpha = pulse * 0.65f * flowAlpha),
+                        radius = nodeRadiusPx,
+                        center = center,
+                        style = activeRingStroke,
+                    )
+                }
             }
         }
 
@@ -760,9 +1016,11 @@ private fun AudioPipelineTimeline(
                         modifier = Modifier
                             .width(38.dp)
                             .onGloballyPositioned { coords ->
-                                val centerY = (coords.positionInWindow().y - containerWindowTopY) + nodeSizePx / 2f
-                                if (centerY >= 0f && abs(nodeCenters[index] - centerY) > 0.5f) {
-                                    nodeCenters[index] = centerY
+                                val centerY = coords.positionInWindow().y + nodeRadiusPx
+                                if (nodeWindowCenterYs[index].isNaN() ||
+                                    abs(nodeWindowCenterYs[index] - centerY) > 0.5f
+                                ) {
+                                    nodeWindowCenterYs[index] = centerY
                                 }
                             },
                         contentAlignment = Alignment.TopCenter,
@@ -771,12 +1029,9 @@ private fun AudioPipelineTimeline(
                             modifier = Modifier
                                 .size(38.dp)
                                 .clip(CircleShape)
-                                .background(nodeFillColor)
-                                .border(
-                                    width = 1.dp,
-                                    color = nodeStrokeColor,
-                                    shape = CircleShape,
-                                ),
+                                .graphicsLayer {
+                                    alpha = (0.80f + nodePulse(index) * 0.20f).coerceIn(0f, 1f)
+                                },
                             contentAlignment = Alignment.Center,
                         ) {
                             PipelineNodeGlyph(
@@ -804,7 +1059,11 @@ private fun AudioPipelineTimeline(
                                 letterSpacing = 0.7.sp,
                             ),
                             color = colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(bottom = 2.dp),
+                            modifier = Modifier
+                                .padding(bottom = 2.dp)
+                                .graphicsLayer {
+                                    alpha = (0.65f + nodePulse(index) * 0.32f).coerceIn(0f, 1f)
+                                },
                         )
                         stage.fields.forEach { field ->
                             Text(
