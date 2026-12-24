@@ -812,11 +812,14 @@ constructor(
 
     val hiFiModeEnabledFlow: Flow<Boolean> =
         dataStore.data.map { preferences ->
-            preferences[PreferencesKeys.HI_FI_MODE_ENABLED] ?: false
-        }
+            preferences[com.saurav.pixelmusic.audiolab.HiResOutputKey]
+                ?: preferences[PreferencesKeys.HI_FI_MODE_ENABLED]
+                ?: false
+        }.distinctUntilChanged()
 
     suspend fun setHiFiModeEnabled(enabled: Boolean) {
         dataStore.edit { preferences ->
+            preferences[com.saurav.pixelmusic.audiolab.HiResOutputKey] = enabled
             preferences[PreferencesKeys.HI_FI_MODE_ENABLED] = enabled
         }
     }
