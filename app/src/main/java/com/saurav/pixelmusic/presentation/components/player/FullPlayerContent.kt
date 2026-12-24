@@ -380,6 +380,7 @@ fun FullPlayerContent(
         fullPlayerSlice.selectedRouteName,
         fullPlayerSlice.bluetoothName,
         fullPlayerSlice.isBluetoothEnabled,
+        playerState.isPlaying,
     ) {
         val isMetaForCurrent = playbackAudioMetadata.mediaId == null || playbackAudioMetadata.mediaId == song.id
         val mime = if (isMetaForCurrent) playbackAudioMetadata.mimeType ?: song.mimeType else song.mimeType
@@ -459,6 +460,7 @@ fun FullPlayerContent(
             losslessSearchStatus = if (upgradeForCurrent) losslessUpgradeState.status else com.saurav.pixelmusic.data.service.player.LosslessUpgradeStatus.IDLE,
             losslessSearchSource = if (upgradeForCurrent) losslessUpgradeState.sourceName else null,
             losslessSearchFormat = if (upgradeForCurrent) losslessUpgradeState.formatLabel else null,
+            isPlaying = playerState.isPlaying,
         )
     }
     val showPlayerFileInfo = fullPlayerSlice.showPlayerFileInfo
