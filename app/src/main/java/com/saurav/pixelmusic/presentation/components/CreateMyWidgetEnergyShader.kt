@@ -582,14 +582,14 @@ half4 main(float2 fragCoord) {
     float yFract = yFractOf(pRot.y, minDim);
     float yFractEnergy = yFractOf(pEnergy.y, minDim);
 
-    // Exact kzt directional panel blur: topBlur = 10.dp * pulse, bottomBlur = 0.dp (crisp edge!)
-    float panelBlurRadius = mix(10.0 * px * uPulse, 0.0, yFractEnergy);
+    // Directional panel blur tuned slightly higher for a softer organic edge while keeping orbiting contrast
+    float panelBlurRadius = mix(18.0 * px * (0.40 + 0.60 * uPulse), 3.0 * px, yFractEnergy);
     float blurredSdfMask = 1.0 - smoothstep(-panelBlurRadius - 1.0, panelBlurRadius + 1.0, mainSdf);
 
     // 1. Directional background halo blur (exact lap_init calculateBackgroundBlur)
-    float bgBlurAmt = mix(uHaloBlur, 0.0, yFractEnergy);
-    float bgBlurMask = (1.0 - smoothstep(0.0, 1.0 + bgBlurAmt, mainSdf)) * 0.5;
-    half4 finalColor = half4(uPanelColor.rgb * half(bgBlurMask * uHaloAlpha * 0.75), half(bgBlurMask * uHaloAlpha * 0.75));
+    float bgBlurAmt = mix(uHaloBlur, 4.0 * px, yFractEnergy);
+    float bgBlurMask = (1.0 - smoothstep(0.0, 1.0 + bgBlurAmt, mainSdf)) * 0.55;
+    half4 finalColor = half4(uPanelColor.rgb * half(bgBlurMask * uHaloAlpha * 0.80), half(bgBlurMask * uHaloAlpha * 0.80));
 
     // 2. Panel fill with rotating energy gradient (kzt: direction = 0, radius = 130.dp)
     float radRadius = max(130.0 * px, 1.0);
@@ -598,7 +598,7 @@ half4 main(float2 fragCoord) {
     finalColor = normalBlendPreMulti(finalColor, half4(bodyRgb * half(blurredSdfMask), half(blurredSdfMask)));
 
     // 3. Directional rotating border highlight (exact kzo case 7: topIntensity=0.8, bottomIntensity=0.0, stroke=12.dp)
-    float borderBlur = mix(2.0 * px, 15.0 * px, yFractEnergy);
+    float borderBlur = mix(4.0 * px, 18.0 * px, yFractEnergy);
     float borderIntensity = mix(0.8, 0.0, yFractEnergy);
     float borderDist = borderBlur + 6.0 * px;
     float borderMask = smoothpeak(-borderDist, 0.0, borderDist, mainSdf) * borderIntensity;
@@ -1140,8 +1140,8 @@ internal fun EnergyShaderStage(
                         .size(blobSize)
                         .drawBehind {
                             if (size.width <= 1f || size.height <= 1f) return@drawBehind
-                            val spreadPx = 48.dp.toPx()
-                            val haloBlurPx = 27.dp.toPx()
+                            val spreadPx = 56.dp.toPx()
+                            val haloBlurPx = 38.dp.toPx()
                             val t = timeSec
                             val morphT = if (targetStep == 0) {
                                 0f
