@@ -234,7 +234,8 @@ enum class PlayerDesignStyle {
 
 enum class AiGenerationAnimationStyle {
     DEFAULT,
-    THINKING_ORBS
+    THINKING_ORBS,
+    ENERGY_SHADER
 }
 
 enum class NowPlayingLyricsStyle {

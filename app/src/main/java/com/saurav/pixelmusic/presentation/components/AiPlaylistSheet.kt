@@ -400,10 +400,17 @@ private fun DailyMixLastFmSheetContent(
         else -> true
     }
 
+    val aiAnimStyle = rememberAiGenerationAnimationStyle()
+    val hideAmbientBlobs =
+        aiAnimStyle == com.saurav.pixelmusic.data.preferences.AiGenerationAnimationStyle.THINKING_ORBS ||
+            aiAnimStyle == com.saurav.pixelmusic.data.preferences.AiGenerationAnimationStyle.ENERGY_SHADER
     Layout(
         modifier = Modifier
             .fillMaxWidth()
             .drawWithCache {
+                if (hideAmbientBlobs) {
+                    return@drawWithCache onDrawBehind {}
+                }
                 val brushA = Brush.radialGradient(listOf(ambientA.copy(alpha = 1f), Color.Transparent), Offset.Zero, 1f)
                 val brushB = Brush.radialGradient(listOf(ambientB.copy(alpha = 1f), Color.Transparent), Offset.Zero, 1f)
                 val brushC = Brush.radialGradient(listOf(ambientC.copy(alpha = 1f), Color.Transparent), Offset.Zero, 1f)
@@ -1098,6 +1105,7 @@ private fun DailyMixLastFmMainView(
             label = "dm_gen_content"
         )
 
+        val useEnergyPill = isInputReady && canRenderEnergyPillShader()
         Surface(
             onClick = {
                 if (isInputReady) {
@@ -1108,7 +1116,7 @@ private fun DailyMixLastFmMainView(
             enabled = isInputReady,
             interactionSource = btnInteraction,
             shape = AbsoluteSmoothCornerShape(btnCorner, 60),
-            color = btnContainer,
+            color = if (useEnergyPill) Color.Transparent else btnContainer,
             contentColor = btnContent,
             shadowElevation = 0.dp,
             modifier = Modifier
@@ -1121,10 +1129,10 @@ private fun DailyMixLastFmMainView(
                 }
                 .then(
                     if (com.saurav.pixelmusic.utils.AndroidVersionCompat.supportsInteractiveAgslButtonEffects) {
-                        Modifier.geminiEnergyGlow(
+                        Modifier.createMyWidgetEnergyPill(
                             enabled = isInputReady,
                             cornerRadius = btnCorner,
-                            spread = 18.dp,
+                            spread = 32.dp,
                             isDark = isDark
                         )
                     } else {
