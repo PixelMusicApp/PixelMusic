@@ -1085,13 +1085,19 @@ private fun DailyMixLastFmMainView(
         val btnInteraction = remember { MutableInteractionSource() }
         val isBtnPressed by btnInteraction.collectIsPressedAsState()
         val btnScale by animateFloatAsState(
-            targetValue = if (isBtnPressed) 0.94f else 1f,
-            animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+            targetValue = if (isBtnPressed) 0.985f else 1f,
+            animationSpec = tween(
+                durationMillis = if (isBtnPressed) 260 else 440,
+                easing = FastOutSlowInEasing
+            ),
             label = "dm_gen_scale"
         )
         val btnCorner by animateDpAsState(
-            targetValue = if (isBtnPressed) 18.dp else 28.dp,
-            animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow),
+            targetValue = if (isBtnPressed) 25.dp else 28.dp,
+            animationSpec = tween(
+                durationMillis = if (isBtnPressed) 280 else 460,
+                easing = FastOutSlowInEasing
+            ),
             label = "dm_gen_corner"
         )
         val btnContainer by animateColorAsState(

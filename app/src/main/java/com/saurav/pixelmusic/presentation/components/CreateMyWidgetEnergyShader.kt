@@ -901,15 +901,15 @@ fun Modifier.createMyWidgetEnergyPill(
                     )
                     coroutineScope.launch {
                         pressBoost.animateTo(
-                            targetValue = 1f,
-                            animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing)
+                            targetValue = 0.5f,
+                            animationSpec = tween(durationMillis = 340, easing = FastOutSlowInEasing)
                         )
                     }
                     waitForUpOrCancellation(pass = PointerEventPass.Initial)
                     coroutineScope.launch {
                         pressBoost.animateTo(
                             targetValue = 0f,
-                            animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing)
+                            animationSpec = tween(durationMillis = 720, easing = FastOutSlowInEasing)
                         )
                     }
                 }
@@ -1086,12 +1086,12 @@ internal fun EnergyShaderStage(
     }
 
     val containerHeight by animateDpAsState(
-        targetValue = if (isGenerating) 340.dp else 252.dp,
+        targetValue = if (isGenerating) 372.dp else 284.dp,
         animationSpec = tween(durationMillis = 480),
         label = "energy_stage_height"
     )
     val blobSize by animateDpAsState(
-        targetValue = if (isGenerating) 216.dp else 188.dp,
+        targetValue = if (isGenerating) 256.dp else 224.dp,
         animationSpec = tween(durationMillis = 480),
         label = "energy_blob_size"
     )
@@ -1140,8 +1140,8 @@ internal fun EnergyShaderStage(
                         .size(blobSize)
                         .drawBehind {
                             if (size.width <= 1f || size.height <= 1f) return@drawBehind
-                            val spreadPx = 56.dp.toPx()
-                            val haloBlurPx = 38.dp.toPx()
+                            val spreadPx = 62.dp.toPx()
+                            val haloBlurPx = 42.dp.toPx()
                             val t = timeSec
                             val morphT = if (targetStep == 0) {
                                 0f
@@ -1227,5 +1227,136 @@ internal fun EnergyShaderStage(
                 }
             }
         }
+    }
+}
+
+/**
+ * Compact AGSL EnergyShader icon container used by the Audio Pipeline timeline.
+ * Morphs through the Create My Widget SDF shapes (`sdCookie4` → `sdCookie9` → `sdRoundedBox` → `sdPill`)
+ * when [pulse] peaks as the traveling signal dot reaches this node.
+ */
+@Composable
+internal fun EnergyShaderNodeBadge(
+    nodeIndex: Int,
+    pulse: () -> Float,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    val scheme = MaterialTheme.colorScheme
+    val isDark = scheme.surface.luminance() < 0.5f
+    val palette = remember(scheme.primary, isDark) {
+        buildLoaderPalette(scheme, isDark)
+    }
+    val densityValue = LocalDensity.current.density
+    val animationsRemoved = AppAnimationManager.isAnimationsRemoved
+    val supportsAgsl = AndroidVersionCompat.supportsInteractiveAgslButtonEffects
+
+    val nodeShader = remember(supportsAgsl) {
+        if (supportsAgsl && Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            createEnergyLoaderShader()
+        } else {
+            null
+        }
+    }
+    val nodePaint = remember { AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG) }
+
+    var timeSec by remember { mutableFloatStateOf(nodeIndex * 0.65f) }
+    LaunchedEffect(animationsRemoved, nodeShader != null) {
+        if (animationsRemoved || nodeShader == null) return@LaunchedEffect
+        var lastNanos = 0L
+        while (true) {
+            withFrameNanos { frameNanos ->
+                if (lastNanos != 0L) {
+                    val dt = ((frameNanos - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
+                    timeSec = (timeSec + dt) % 3600f
+                }
+                lastNanos = frameNanos
+            }
+        }
+    }
+
+    val baseShape = nodeIndex % LOADER_SHAPE_COUNT
+    val nextShape = (nodeIndex + 1) % LOADER_SHAPE_COUNT
+
+    Box(
+        modifier = modifier
+            .graphicsLayer {
+                val p = pulse().coerceIn(0f, 1f)
+                val s = 1f + p * 0.14f
+                scaleX = s
+                scaleY = s
+            }
+            .drawBehind {
+                if (size.width <= 1f || size.height <= 1f) return@drawBehind
+                val p = pulse().coerceIn(0f, 1f)
+                if (nodeShader != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+                    val spreadPx = (14f + p * 12f) * densityValue
+                    val haloBlurPx = (6f + p * 10f) * densityValue
+                    val t = timeSec
+                    val driftRad = if (animationsRemoved) 0f else t * LOADER_DRIFT_RAD_PER_SEC
+                    val rotRad = if (animationsRemoved) {
+                        0f
+                    } else {
+                        driftRad + nodeIndex * 0.45f + p * (PI.toFloat() * 0.35f)
+                    }
+                    val energyRotRad = if (animationsRemoved) {
+                        0f
+                    } else {
+                        t * LOADER_ENERGY_RAD_PER_SEC * (0.65f + p * 0.75f) + nodeIndex * 1.1f
+                    }
+                    val morphT = FastOutSlowInEasing.transform(p)
+
+                    updateEnergyLoaderPaint(
+                        shader = nodeShader,
+                        paint = nodePaint,
+                        width = size.width,
+                        height = size.height,
+                        spreadPx = spreadPx,
+                        density = densityValue,
+                        timeSec = t,
+                        rotRad = rotRad,
+                        energyRotRad = energyRotRad,
+                        fromShape = baseShape,
+                        toShape = nextShape,
+                        morphT = morphT,
+                        pulse = (0.18f + p * 0.82f).coerceIn(0f, 1f),
+                        floatYPx = 0f,
+                        haloBlurPx = haloBlurPx,
+                        haloAlpha = (0.28f + p * 0.55f).coerceIn(0f, 1f),
+                        isDark = isDark,
+                        palette = palette
+                    )
+                    drawIntoCanvas { canvas ->
+                        canvas.nativeCanvas.drawRect(
+                            -spreadPx,
+                            -spreadPx,
+                            size.width + spreadPx,
+                            size.height + spreadPx,
+                            nodePaint
+                        )
+                    }
+                } else {
+                    val r = size.minDimension * 0.5f
+                    val corner = size.minDimension * (0.5f - p * 0.22f)
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                palette.glowInner.copy(alpha = 0.25f + p * 0.35f),
+                                Color.Transparent
+                            ),
+                            radius = r * (1.25f + p * 0.35f)
+                        )
+                    )
+                    drawRoundRect(
+                        brush = Brush.linearGradient(listOf(palette.glowInner, palette.panel)),
+                        topLeft = Offset.Zero,
+                        size = size,
+                        cornerRadius = CornerRadius(corner, corner)
+                    )
+                }
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        content()
     }
 }
