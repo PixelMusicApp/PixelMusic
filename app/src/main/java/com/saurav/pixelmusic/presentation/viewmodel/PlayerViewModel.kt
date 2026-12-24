@@ -1383,11 +1383,11 @@ class PlayerViewModel @Inject constructor(
                 Pair(Triple(queue, index, sourcePref), isMetered)
             }
             .collect { (params, isMetered) ->
-                // Skip background lyrics pre-caching on metered networks to save data; current song lyrics are fetched on demand
-                if (isMetered) return@collect
                 val (queue, index, sourcePref) = params
                 if (index in queue.indices) {
-                    val preloadSize = 1 
+                    // Lyrics payloads are tiny text (~2-5 KB): pre-prepare 2 upcoming tracks (B, C)
+                    // on metered networks and 3 upcoming tracks (B, C, D) on unmetered networks.
+                    val preloadSize = if (isMetered) 2 else 3
                     val nextSongs = mutableListOf<Song>()
                     val qSize = queue.size
                     if (qSize > 1) {
@@ -6354,34 +6354,49 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
-// Song IDs currently being pre-cached. Used to dedupe duplicate requests and
-// to prevent track-skip from cancelling in-flight fetches for the *next*
-// tracks in the queue.
+// Song keys currently being pre-cached or already prepared for the active source preference.
+// Used to dedupe duplicate requests and prevent track-skip from cancelling in-flight fetches
+// for upcoming tracks in the queue.
 private val preCachedLyricsIds: MutableSet<String> =
+    java.util.Collections.synchronizedSet(mutableSetOf<String>())
+private val completedPreCacheLyricsKeys: MutableSet<String> =
     java.util.Collections.synchronizedSet(mutableSetOf<String>())
 
 private fun preCacheLyricsForSongs(songs: List<Song>, sourcePref: LyricsSourcePreference) {
-    // Never cancel a previous job — cancellation was killing fetches for
-    // upcoming tracks every time the user skipped. Instead, only launch
-    // fetches for songs we are not already fetching.
-    val toFetch = songs.filterNot { preCachedLyricsIds.contains(it.id) }
+    val toFetch = songs.filter { song ->
+        val key = "${song.id}|${sourcePref.name}"
+        !preCachedLyricsIds.contains(key) && !completedPreCacheLyricsKeys.contains(key)
+    }
     if (toFetch.isEmpty()) return
 
-    preCachedLyricsIds.addAll(toFetch.map { it.id })
+    val keys = toFetch.map { "${it.id}|${sourcePref.name}" }
+    preCachedLyricsIds.addAll(keys)
 
     // Deliberately launching in viewModelScope (not a track-scoped scope) so
-    // that skipping the current track does not abort the fetch for the next
-    // one. When the ViewModel is cleared, this coroutine is cancelled.
+    // that skipping the current track does not abort the fetch for upcoming
+    // tracks. Fetch upcoming songs in parallel so B, C (and D) are ready quickly.
     viewModelScope.launch(Dispatchers.IO) {
-        toFetch.forEach { song ->
-            try {
-                musicRepository.getLyrics(song = song, sourcePreference = sourcePref)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.w("PlayerViewModel", "Failed to pre-cache lyrics for song ${song.title}: ${e.message}")
-            } finally {
-                preCachedLyricsIds.remove(song.id)
+        kotlinx.coroutines.coroutineScope {
+            toFetch.forEach { song ->
+                val key = "${song.id}|${sourcePref.name}"
+                launch {
+                    try {
+                        val repoLyrics = musicRepository.getLyrics(song = song, sourcePreference = sourcePref)
+                        if (repoLyrics == null || repoLyrics.synced.isNullOrEmpty()) {
+                            lyricsStateHolder.preCacheYouTubeLyrics(song)
+                        }
+                        if (completedPreCacheLyricsKeys.size >= 250) {
+                            completedPreCacheLyricsKeys.clear()
+                        }
+                        completedPreCacheLyricsKeys.add(key)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.w("PlayerViewModel", "Failed to pre-cache lyrics for song ${song.title}: ${e.message}")
+                    } finally {
+                        preCachedLyricsIds.remove(key)
+                    }
+                }
             }
         }
     }
