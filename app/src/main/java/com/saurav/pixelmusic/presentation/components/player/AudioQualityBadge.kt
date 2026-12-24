@@ -697,17 +697,40 @@ private fun AudioQualityDetailsSheet(
                     AudioPipelineTimeline(
                         stages = stages,
                         isPlaying = details?.isPlaying ?: true,
+                        isLossless = isLossless,
                     )
                 }
             }
 
             val isDarkSheet = MaterialTheme.colorScheme.surface.luminance() < 0.5f
             val useEnergyDonePill = canRenderEnergyPillShader()
+            val doneFallbackContainer by animateColorAsState(
+                targetValue = if (isLossless) {
+                    MaterialTheme.colorScheme.primary
+                } else if (isDarkSheet) {
+                    Color(0xFFF2F2F2)
+                } else {
+                    Color(0xFF1A1A1A)
+                },
+                animationSpec = tween(durationMillis = 900, easing = FastOutSlowInEasing),
+                label = "pipelineDoneContainer",
+            )
+            val doneContentColor by animateColorAsState(
+                targetValue = if (isLossless) {
+                    MaterialTheme.colorScheme.onPrimary
+                } else if (isDarkSheet) {
+                    Color(0xFF141414)
+                } else {
+                    Color.White
+                },
+                animationSpec = tween(durationMillis = 900, easing = FastOutSlowInEasing),
+                label = "pipelineDoneContent",
+            )
             Surface(
                 onClick = onDismiss,
                 shape = RoundedCornerShape(28.dp),
-                color = if (useEnergyDonePill) Color.Transparent else MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
+                color = if (useEnergyDonePill) Color.Transparent else doneFallbackContainer,
+                contentColor = doneContentColor,
                 shadowElevation = 0.dp,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -719,6 +742,7 @@ private fun AudioQualityDetailsSheet(
                                 cornerRadius = 28.dp,
                                 spread = 32.dp,
                                 isDark = isDarkSheet,
+                                useColor = isLossless,
                             )
                         } else {
                             Modifier
@@ -743,14 +767,21 @@ private fun AudioQualityDetailsSheet(
 private fun AudioPipelineTimeline(
     stages: List<PipelineStage>,
     isPlaying: Boolean,
+    isLossless: Boolean,
 ) {
     val context = LocalContext.current
     val colorScheme = MaterialTheme.colorScheme
     val isLight = colorScheme.surfaceContainerLow.luminance() > 0.5f
-    val nodeFillColor = colorScheme.surfaceContainerLowest
-    val nodeIconColor = colorScheme.onSurface
     val accentColor = colorScheme.primary
-    val glowColor = if (isLight) accentColor else Color.White
+    val glowColor by animateColorAsState(
+        targetValue = if (isLossless) {
+            if (isLight) accentColor else Color.White
+        } else {
+            if (isLight) Color(0xFF424242) else Color(0xFFE0E0E0)
+        },
+        animationSpec = tween(durationMillis = 900, easing = FastOutSlowInEasing),
+        label = "pipelineGlowColor",
+    )
     val baseInkColor = if (isLight) Color.Black else Color.White
 
     val reduceMotion = remember(context) {
@@ -773,27 +804,6 @@ private fun AudioPipelineTimeline(
         ),
         label = "pipelineFlowAlpha",
     )
-    val flowPhase = remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(flowActive, reduceMotion) {
-        if (!flowActive || reduceMotion) {
-            flowPhase.floatValue = 0f
-            return@LaunchedEffect
-        }
-        flowPhase.floatValue = 0f
-        val anim = Animatable(0f, visibilityThreshold = 0.01f)
-        while (isActive) {
-            anim.snapTo(0f)
-            anim.animateTo(
-                targetValue = 1f,
-                animationSpec = tween(
-                    durationMillis = 2400,
-                    easing = LinearEasing,
-                ),
-            ) {
-                flowPhase.floatValue = value
-            }
-        }
-    }
 
     val density = LocalDensity.current
     val nodeSizeDp = 42.dp
@@ -801,14 +811,76 @@ private fun AudioPipelineTimeline(
     val nodeRadiusPx = nodeSizePx / 2f
     val segmentInsetPx = nodeRadiusPx - with(density) { 1.dp.toPx() }
     val lineXPx = nodeRadiusPx
-    val pulseRadiusPx = with(density) { 42.dp.toPx() }
-    val glyphColor = if (isLight) colorScheme.onPrimary else colorScheme.onPrimaryContainer
-    val glyphKnobCenterColor = colorScheme.primary
+    val pulseRadiusPx = with(density) { 20.dp.toPx() }
+    val touchLeadPx = with(density) { 6.dp.toPx() }
+
+    val glyphColor by animateColorAsState(
+        targetValue = if (isLossless) {
+            if (isLight) colorScheme.onPrimary else colorScheme.onPrimaryContainer
+        } else {
+            if (isLight) Color(0xFF1A1A1A) else Color(0xFFF5F5F5)
+        },
+        animationSpec = tween(durationMillis = 900, easing = FastOutSlowInEasing),
+        label = "pipelineGlyphColor",
+    )
+    val glyphKnobCenterColor by animateColorAsState(
+        targetValue = if (isLossless) {
+            colorScheme.primary
+        } else {
+            if (isLight) Color(0xFFFFFFFF) else Color(0xFF262626)
+        },
+        animationSpec = tween(durationMillis = 900, easing = FastOutSlowInEasing),
+        label = "pipelineGlyphKnobCenter",
+    )
 
     val nodeWindowCenterYs = remember(stages.size) {
         mutableStateListOf<Float>().apply { repeat(stages.size) { add(Float.NaN) } }
     }
+    val nodeTouchCounts = remember(stages.size) {
+        mutableStateListOf<Int>().apply { repeat(stages.size) { add(0) } }
+    }
     var containerWindowTopY by remember { mutableFloatStateOf(Float.NaN) }
+
+    val flowPhase = remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(flowActive, reduceMotion, stages.size) {
+        if (!flowActive || reduceMotion) {
+            flowPhase.floatValue = 0f
+            return@LaunchedEffect
+        }
+        flowPhase.floatValue = 0f
+        val anim = Animatable(0f, visibilityThreshold = 0.005f)
+        val touchedInCycle = BooleanArray(stages.size)
+        while (isActive) {
+            touchedInCycle.fill(false)
+            anim.snapTo(0f)
+            anim.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(
+                    durationMillis = 4800,
+                    easing = LinearEasing,
+                ),
+            ) {
+                flowPhase.floatValue = value
+                val topY = containerWindowTopY
+                if (value <= 0.85f && !topY.isNaN() && stages.size >= 2 &&
+                    nodeWindowCenterYs.none { it.isNaN() }
+                ) {
+                    val firstNodeY = nodeWindowCenterYs[0] - topY
+                    val lastNodeY = nodeWindowCenterYs[stages.lastIndex] - topY
+                    val spanY = lastNodeY - firstNodeY
+                    if (spanY > 0f) {
+                        val travelY = firstNodeY + (value / 0.85f).coerceIn(0f, 1f) * spanY
+                        for (i in stages.indices) {
+                            if (!touchedInCycle[i] && travelY >= (nodeWindowCenterYs[i] - topY) - touchLeadPx) {
+                                touchedInCycle[i] = true
+                                nodeTouchCounts[i] = nodeTouchCounts[i] + 1
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     val nodePulse: (Int) -> Float = remember(flowAlphaState, flowPhase, nodeWindowCenterYs, pulseRadiusPx) {
         { index ->
@@ -993,7 +1065,9 @@ private fun AudioPipelineTimeline(
                     ) {
                         EnergyShaderNodeBadge(
                             nodeIndex = index,
+                            touchCount = nodeTouchCounts[index],
                             pulse = { nodePulse(index) },
+                            useColor = isLossless,
                             modifier = Modifier.size(nodeSizeDp),
                         ) {
                             PipelineNodeGlyph(

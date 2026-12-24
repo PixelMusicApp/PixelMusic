@@ -8,6 +8,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -43,6 +44,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
@@ -456,7 +458,7 @@ float evalShape(float idx, float2 p, float minDim) {
     if (idx < 0.5) {
         return sdCookie4Exact(p, minDim * 0.36);
     } else if (idx < 1.5) {
-        return sdCookie9Exact(p, minDim * 0.22);
+        return sdCookie9Exact(p, minDim * 0.30);
     } else if (idx < 2.5) {
         return sdRoundedBox(p, float2(minDim * 0.36), minDim * 0.16);
     } else {
@@ -686,6 +688,59 @@ private fun harmonizePair(seed: Color, isDark: Boolean, shiftSign: Double = 1.0)
     return colorA to colorB
 }
 
+private fun lerpPalette(
+    start: EnergyShaderPalette,
+    stop: EnergyShaderPalette,
+    fraction: Float
+): EnergyShaderPalette {
+    val f = fraction.coerceIn(0f, 1f)
+    return EnergyShaderPalette(
+        panel = lerp(start.panel, stop.panel, f),
+        glowInner = lerp(start.glowInner, stop.glowInner, f),
+        glowOuter = lerp(start.glowOuter, stop.glowOuter, f),
+        border = lerp(start.border, stop.border, f),
+        dots = lerp(start.dots, stop.dots, f)
+    )
+}
+
+private fun buildMonochromePillPalette(isDark: Boolean): EnergyShaderPalette =
+    if (isDark) {
+        EnergyShaderPalette(
+            panel = Color(0xFFF2F2F2),
+            glowInner = Color(0xFFDCDCDC),
+            glowOuter = Color(0xFFC4C4C4),
+            border = Color(0xFFFFFFFF),
+            dots = Color(0xFFD8D8D8)
+        )
+    } else {
+        EnergyShaderPalette(
+            panel = Color(0xFF1A1A1A),
+            glowInner = Color(0xFF363636),
+            glowOuter = Color(0xFF525252),
+            border = Color(0xFF6B6B6B),
+            dots = Color(0xFF2B2B2B)
+        )
+    }
+
+private fun buildMonochromeLoaderPalette(isDark: Boolean): EnergyShaderPalette =
+    if (isDark) {
+        EnergyShaderPalette(
+            panel = Color(0xFF262626),
+            glowInner = Color(0xFF4A4A4A),
+            glowOuter = Color(0xFF6E6E6E),
+            border = Color(0xFF7A7A7A),
+            dots = Color(0xFFD8D8D8)
+        )
+    } else {
+        EnergyShaderPalette(
+            panel = Color(0xFFFFFFFF),
+            glowInner = Color(0xFFE6E6E6),
+            glowOuter = Color(0xFFD4D4D4),
+            border = Color(0xFFC4C4C4),
+            dots = Color(0xFF4A4A4A)
+        )
+    }
+
 private fun buildPillPalette(scheme: ColorScheme, isDark: Boolean): EnergyShaderPalette {
     val (p1a, p1b) = harmonizePair(scheme.primary, isDark, shiftSign = 1.0)
     val (_, p2b) = harmonizePair(scheme.tertiary, isDark, shiftSign = -1.0)
@@ -848,7 +903,8 @@ fun Modifier.createMyWidgetEnergyPill(
     enabled: Boolean = true,
     cornerRadius: Dp = 28.dp,
     spread: Dp = 40.dp,
-    isDark: Boolean = true
+    isDark: Boolean = true,
+    useColor: Boolean = true
 ): Modifier {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) {
         return this
@@ -859,9 +915,18 @@ fun Modifier.createMyWidgetEnergyPill(
         }
 
         val scheme = MaterialTheme.colorScheme
-        val palette = remember(scheme.primary, scheme.tertiary, isDark) {
+        val colorPalette = remember(scheme.primary, scheme.tertiary, isDark) {
             buildPillPalette(scheme, isDark)
         }
+        val monoPalette = remember(isDark) {
+            buildMonochromePillPalette(isDark)
+        }
+        val colorMix by animateFloatAsState(
+            targetValue = if (useColor) 1f else 0f,
+            animationSpec = tween(durationMillis = 900, easing = FastOutSlowInEasing),
+            label = "energy_pill_color_mix"
+        )
+        val palette = lerpPalette(monoPalette, colorPalette, colorMix)
         val densityValue = LocalDensity.current.density
         val pillShader = remember { createEnergyPillShader() }
         val pillPaint = remember { AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG) }
@@ -1230,23 +1295,40 @@ internal fun EnergyShaderStage(
     }
 }
 
+private const val NODE_DRIFT_RAD_PER_SEC = (2.0 * PI / 48.0).toFloat()
+private const val NODE_ENERGY_RAD_PER_SEC = (2.0 * PI / 16.0).toFloat()
+
 /**
  * Compact AGSL EnergyShader icon container used by the Audio Pipeline timeline.
- * Morphs through the Create My Widget SDF shapes (`sdCookie4` → `sdCookie9` → `sdRoundedBox` → `sdPill`)
- * when [pulse] peaks as the traveling signal dot reaches this node.
+ * Steps smoothly to the next SDF shape (`sdCookie4` → `sdCookie9` → `sdRoundedBox` → `sdPill`)
+ * each time [touchCount] increments as the traveling signal dot passes this node.
+ * Uses monochrome black/white tones for lossy streams and smoothly transitions to theme accent
+ * colors when [useColor] is true (lossless upgraded).
  */
 @Composable
 internal fun EnergyShaderNodeBadge(
     nodeIndex: Int,
+    touchCount: Int,
     pulse: () -> Float,
+    useColor: Boolean,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
     val scheme = MaterialTheme.colorScheme
     val isDark = scheme.surface.luminance() < 0.5f
-    val palette = remember(scheme.primary, isDark) {
+    val colorPalette = remember(scheme.primary, isDark) {
         buildLoaderPalette(scheme, isDark)
     }
+    val monoPalette = remember(isDark) {
+        buildMonochromeLoaderPalette(isDark)
+    }
+    val colorMix by animateFloatAsState(
+        targetValue = if (useColor) 1f else 0f,
+        animationSpec = tween(durationMillis = 900, easing = FastOutSlowInEasing),
+        label = "node_color_mix"
+    )
+    val palette = lerpPalette(monoPalette, colorPalette, colorMix)
+
     val densityValue = LocalDensity.current.density
     val animationsRemoved = AppAnimationManager.isAnimationsRemoved
     val supportsAgsl = AndroidVersionCompat.supportsInteractiveAgslButtonEffects
@@ -1275,36 +1357,51 @@ internal fun EnergyShaderNodeBadge(
         }
     }
 
-    val baseShape = nodeIndex % LOADER_SHAPE_COUNT
-    val nextShape = (nodeIndex + 1) % LOADER_SHAPE_COUNT
+    var fromShape by remember { mutableIntStateOf(nodeIndex % LOADER_SHAPE_COUNT) }
+    var toShape by remember { mutableIntStateOf(nodeIndex % LOADER_SHAPE_COUNT) }
+    val morphAnim = remember { Animatable(1f) }
+    val stepAngleDeg = remember { Animatable(0f) }
+
+    LaunchedEffect(touchCount, animationsRemoved) {
+        if (touchCount == 0 || animationsRemoved) return@LaunchedEffect
+        fromShape = toShape
+        toShape = (toShape + 1) % LOADER_SHAPE_COUNT
+        morphAnim.snapTo(0f)
+        launch {
+            morphAnim.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 720, easing = FastOutSlowInEasing)
+            )
+        }
+        launch {
+            stepAngleDeg.animateTo(
+                targetValue = touchCount * 45f,
+                animationSpec = tween(durationMillis = 720, easing = FastOutSlowInEasing)
+            )
+        }
+    }
 
     Box(
         modifier = modifier
-            .graphicsLayer {
-                val p = pulse().coerceIn(0f, 1f)
-                val s = 1f + p * 0.14f
-                scaleX = s
-                scaleY = s
-            }
             .drawBehind {
                 if (size.width <= 1f || size.height <= 1f) return@drawBehind
                 val p = pulse().coerceIn(0f, 1f)
                 if (nodeShader != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
-                    val spreadPx = (14f + p * 12f) * densityValue
-                    val haloBlurPx = (6f + p * 10f) * densityValue
+                    val spreadPx = (12f + p * 8f) * densityValue
+                    val haloBlurPx = (5f + p * 8f) * densityValue
                     val t = timeSec
-                    val driftRad = if (animationsRemoved) 0f else t * LOADER_DRIFT_RAD_PER_SEC
+                    val driftRad = if (animationsRemoved) 0f else t * NODE_DRIFT_RAD_PER_SEC
                     val rotRad = if (animationsRemoved) {
                         0f
                     } else {
-                        driftRad + nodeIndex * 0.45f + p * (PI.toFloat() * 0.35f)
+                        driftRad + nodeIndex * 0.45f + stepAngleDeg.value * DEG_TO_RAD
                     }
+                    // Constant slow angular speed so rotation never accelerates with elapsed time
                     val energyRotRad = if (animationsRemoved) {
                         0f
                     } else {
-                        t * LOADER_ENERGY_RAD_PER_SEC * (0.65f + p * 0.75f) + nodeIndex * 1.1f
+                        t * NODE_ENERGY_RAD_PER_SEC + nodeIndex * 1.1f
                     }
-                    val morphT = FastOutSlowInEasing.transform(p)
 
                     updateEnergyLoaderPaint(
                         shader = nodeShader,
@@ -1316,13 +1413,13 @@ internal fun EnergyShaderNodeBadge(
                         timeSec = t,
                         rotRad = rotRad,
                         energyRotRad = energyRotRad,
-                        fromShape = baseShape,
-                        toShape = nextShape,
-                        morphT = morphT,
-                        pulse = (0.18f + p * 0.82f).coerceIn(0f, 1f),
+                        fromShape = fromShape,
+                        toShape = toShape,
+                        morphT = morphAnim.value,
+                        pulse = (0.14f + p * 0.72f).coerceIn(0f, 1f),
                         floatYPx = 0f,
                         haloBlurPx = haloBlurPx,
-                        haloAlpha = (0.28f + p * 0.55f).coerceIn(0f, 1f),
+                        haloAlpha = (0.24f + p * 0.46f).coerceIn(0f, 1f),
                         isDark = isDark,
                         palette = palette
                     )
@@ -1337,21 +1434,26 @@ internal fun EnergyShaderNodeBadge(
                     }
                 } else {
                     val r = size.minDimension * 0.5f
-                    val corner = size.minDimension * (0.5f - p * 0.22f)
+                    val cornerFrac = when (toShape) {
+                        0 -> 0.42f
+                        1 -> 0.48f
+                        2 -> 0.28f
+                        else -> 0.50f
+                    }
                     drawCircle(
                         brush = Brush.radialGradient(
                             colors = listOf(
-                                palette.glowInner.copy(alpha = 0.25f + p * 0.35f),
+                                palette.glowInner.copy(alpha = 0.22f + p * 0.30f),
                                 Color.Transparent
                             ),
-                            radius = r * (1.25f + p * 0.35f)
+                            radius = r * (1.20f + p * 0.25f)
                         )
                     )
                     drawRoundRect(
                         brush = Brush.linearGradient(listOf(palette.glowInner, palette.panel)),
                         topLeft = Offset.Zero,
                         size = size,
-                        cornerRadius = CornerRadius(corner, corner)
+                        cornerRadius = CornerRadius(size.minDimension * cornerFrac, size.minDimension * cornerFrac)
                     )
                 }
             },
