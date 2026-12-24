@@ -1,6 +1,8 @@
 package com.saurav.pixelmusic.presentation.screens
 
 import android.annotation.SuppressLint
+import android.app.Activity
+import android.content.ContextWrapper
 import android.net.Uri
 import android.util.Log
 import android.view.ViewGroup
@@ -62,6 +64,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
@@ -141,6 +144,16 @@ fun SourcesSettingsContent(
         }
     }
 
+    val hostContext = LocalContext.current
+    val hostActivity = remember(hostContext) {
+        var ctx = hostContext
+        while (ctx is ContextWrapper) {
+            if (ctx is Activity) break
+            ctx = ctx.baseContext
+        }
+        ctx as? Activity
+    }
+
     val isTidalEnabled = remember(sources) {
         sources.any { it.id == AddonSourcesStore.BUILTIN_TIDAL_SOURCE_ID && it.enabled }
     }
@@ -148,16 +161,14 @@ fun SourcesSettingsContent(
         sources.any { it.id == AddonSourcesStore.BUILTIN_QOBUZ_SOURCE_ID && it.enabled }
     }
 
-    LaunchedEffect(isTidalEnabled) {
+    LaunchedEffect(hostActivity, isTidalEnabled, isQobuzEnabled) {
+        hostActivity?.let { addonClient.registerActiveActivity(it) }
         if (isTidalEnabled &&
             tidalSessionState !is ZarzSessionState.Active &&
             tidalSessionState !is ZarzSessionState.Verifying
         ) {
             addonClient.prewarmZarzSessionIfNeeded(ZarzProvider.TIDAL, force = true)
         }
-    }
-
-    LaunchedEffect(isQobuzEnabled) {
         if (isQobuzEnabled &&
             qobuzSessionState !is ZarzSessionState.Active &&
             qobuzSessionState !is ZarzSessionState.Verifying
@@ -996,7 +1007,7 @@ private fun ZarzVerificationDialog(
           try {
             var style = document.createElement('style');
             style.textContent = [
-              'html, body { margin: 0 !important; padding: 0 !important; min-height: 0 !important; background: transparent !important; overflow: hidden !important; display: flex !important; align-items: center !important; justify-content: center !important; height: 100vh !important; }',
+              'html, body { margin: 0 !important; padding: 8px !important; min-height: 0 !important; background: transparent !important; overflow-y: auto !important; display: flex !important; flex-direction: column !important; align-items: center !important; justify-content: center !important; box-sizing: border-box !important; }',
               'header, footer, nav, section:not(:has(.cf-turnstile)):not(:has([id*="turnstile"])), .donations, .projects, .copy-fallback, h1, h2, p, .hero-icon, .brand-shape { display: none !important; }',
               '.cf-turnstile, [id*="turnstile"] { margin: 0 auto !important; display: flex !important; justify-content: center !important; align-items: center !important; }'
             ].join('\n');
@@ -1038,14 +1049,14 @@ private fun ZarzVerificationDialog(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(112.dp)
+                            .height(180.dp)
                             .clip(RoundedCornerShape(16.dp)),
                         contentAlignment = Alignment.Center
                     ) {
                         AndroidView(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(112.dp),
+                                .height(180.dp),
                             factory = { ctx ->
                                 WebView(ctx).apply {
                                     layoutParams = ViewGroup.LayoutParams(

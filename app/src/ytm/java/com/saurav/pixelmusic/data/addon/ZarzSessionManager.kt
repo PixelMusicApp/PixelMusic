@@ -12,9 +12,13 @@ import android.util.Base64
 import android.util.Log
 import android.view.View
 import android.view.ViewGroup
+import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -107,9 +111,30 @@ class ZarzSessionManager @Inject constructor(
         private const val TIME_WINDOW_SECONDS = 300L
         private const val REFRESH_THRESHOLD_MS = 60 * 60 * 1000L // 1 hour before expiry
         private const val DEFAULT_SESSION_TTL_MS = 24 * 60 * 60 * 1000L
-        private const val SILENT_CHALLENGE_TIMEOUT_MS = 18_000L
+        private const val SILENT_CHALLENGE_TIMEOUT_MS = 30_000L
         private const val SILENT_RETRY_COOLDOWN_MS = 5 * 60 * 1000L
         const val CALLBACK_SCHEME_PREFIX = "mornye://session-grant"
+        private val SILENT_FOCUS_TURNSTILE_JS = """
+            (function() {
+              try {
+                var style = document.createElement('style');
+                style.textContent = [
+                  'header, footer, nav, .donations, .projects, .copy-fallback, .hero-icon, .brand-shape { display: none !important; }'
+                ].join('\n');
+                (document.head || document.documentElement).appendChild(style);
+                function focusTurnstile() {
+                  var el = document.querySelector('.cf-turnstile, [id*="turnstile"], iframe[src*="challenges.cloudflare.com"]');
+                  if (el && typeof el.scrollIntoView === 'function') {
+                    el.scrollIntoView({ behavior: 'instant', block: 'center', inline: 'center' });
+                  }
+                }
+                focusTurnstile();
+                setTimeout(focusTurnstile, 1500);
+                setTimeout(focusTurnstile, 3500);
+                setTimeout(focusTurnstile, 6000);
+              } catch (e) {}
+            })();
+        """.trimIndent()
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
         private val UTC_FORMATTER: DateTimeFormatter =
             DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US)
@@ -126,6 +151,7 @@ class ZarzSessionManager @Inject constructor(
     private val backgroundScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val providerMutexes = ZarzProvider.entries.associateWith { Mutex() }
     private val downloadMutexes = ZarzProvider.entries.associateWith { Mutex() }
+    private val silentChallengeMutex = Mutex()
     private val cooldownUntilMs = ConcurrentHashMap<ZarzProvider, Long>()
     private val silentBlockedUntilMs = ConcurrentHashMap<ZarzProvider, Long>()
     private val silentInFlight = ZarzProvider.entries.associateWith { AtomicBoolean(false) }
@@ -133,6 +159,12 @@ class ZarzSessionManager @Inject constructor(
 
     @Volatile
     private var currentActivityRef: WeakReference<Activity>? = null
+
+    fun registerActiveActivity(activity: Activity) {
+        if (!activity.isFinishing && !activity.isDestroyed) {
+            currentActivityRef = WeakReference(activity)
+        }
+    }
 
     init {
         (context.applicationContext as? Application)?.registerActivityLifecycleCallbacks(
@@ -177,7 +209,7 @@ class ZarzSessionManager @Inject constructor(
     }
 
     private val httpClient: OkHttpClient by lazy {
-        OkHttpClient.Builder()
+        com.saurav.pixelmusic.data.network.NetworkProxyConfig.applyTo(OkHttpClient.Builder())
             .connectTimeout(12, TimeUnit.SECONDS)
             .readTimeout(18, TimeUnit.SECONDS)
             .writeTimeout(12, TimeUnit.SECONDS)
@@ -251,18 +283,21 @@ class ZarzSessionManager @Inject constructor(
 
         backgroundScope.launch {
             try {
-                val bootstrapState = bootstrap(provider, force = false)
-                if (bootstrapState is ZarzSessionState.NeedsVerification) {
-                    Log.i(TAG, "Starting silent background verification for ${provider.id}")
-                    stateFlows.getValue(provider).value = ZarzSessionState.Verifying
-                    val grant = solveSilentChallenge(provider, bootstrapState.authUrl)
-                    if (!grant.isNullOrBlank()) {
-                        Log.i(TAG, "Silent verification obtained grant for ${provider.id}")
-                        completeGrant(provider, grant)
-                    } else {
-                        Log.w(TAG, "Silent verification did not complete for ${provider.id}; manual verify available")
-                        silentBlockedUntilMs[provider] = System.currentTimeMillis() + SILENT_RETRY_COOLDOWN_MS
-                        stateFlows.getValue(provider).value = bootstrapState
+                silentChallengeMutex.withLock {
+                    if (hasActiveSession(provider)) return@withLock
+                    val bootstrapState = bootstrap(provider, force = false)
+                    if (bootstrapState is ZarzSessionState.NeedsVerification) {
+                        Log.i(TAG, "Starting silent background verification for ${provider.id}")
+                        stateFlows.getValue(provider).value = ZarzSessionState.Verifying
+                        val grant = solveSilentChallenge(provider, bootstrapState.authUrl)
+                        if (!grant.isNullOrBlank()) {
+                            Log.i(TAG, "Silent verification obtained grant for ${provider.id}")
+                            completeGrant(provider, grant)
+                        } else {
+                            Log.w(TAG, "Silent verification did not complete for ${provider.id}; manual verify available")
+                            silentBlockedUntilMs[provider] = System.currentTimeMillis() + SILENT_RETRY_COOLDOWN_MS
+                            stateFlows.getValue(provider).value = bootstrapState
+                        }
                     }
                 }
             } catch (error: Throwable) {
@@ -332,16 +367,16 @@ class ZarzSessionManager @Inject constructor(
                         created.alpha = 0.01f
                         val density = activeActivity.resources.displayMetrics.density
                         val lp = FrameLayout.LayoutParams(
-                            (320 * density).toInt().coerceAtLeast(320),
-                            (96 * density).toInt().coerceAtLeast(96)
+                            (360 * density).toInt().coerceAtLeast(360),
+                            (420 * density).toInt().coerceAtLeast(420)
                         )
                         runCatching { hostDecorView.addView(created, lp) }
                             .onFailure {
-                                created.layout(0, 0, 360, 120)
+                                created.layout(0, 0, 360, 420)
                                 pendingActivityRetry.getValue(provider).set(true)
                             }
                     } else {
-                        created.layout(0, 0, 360, 120)
+                        created.layout(0, 0, 360, 420)
                     }
                     created.onResume()
 
@@ -367,6 +402,15 @@ class ZarzSessionManager @Inject constructor(
                         return true
                     }
 
+                    created.webChromeClient = object : WebChromeClient() {
+                        override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean {
+                            if (consoleMessage != null && consoleMessage.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
+                                Log.w(TAG, "Silent WebView console error for ${provider.id}: ${consoleMessage.message()}")
+                            }
+                            return super.onConsoleMessage(consoleMessage)
+                        }
+                    }
+
                     created.webViewClient = object : WebViewClient() {
                         override fun shouldOverrideUrlLoading(
                             view: WebView?,
@@ -381,6 +425,21 @@ class ZarzSessionManager @Inject constructor(
                             if (tryHandleCallback(url)) {
                                 view?.stopLoading()
                             }
+                        }
+
+                        override fun onPageFinished(view: WebView?, url: String?) {
+                            super.onPageFinished(view, url)
+                            if (!tryHandleCallback(url)) {
+                                view?.evaluateJavascript(SILENT_FOCUS_TURNSTILE_JS, null)
+                            }
+                        }
+
+                        override fun onReceivedHttpError(
+                            view: WebView?,
+                            request: WebResourceRequest?,
+                            errorResponse: WebResourceResponse?
+                        ) {
+                            Log.w(TAG, "Silent WebView HTTP ${errorResponse?.statusCode} for ${provider.id} (${request?.url})")
                         }
 
                         override fun onReceivedError(
@@ -398,6 +457,15 @@ class ZarzSessionManager @Inject constructor(
                                     finish(null)
                                 }
                             }
+                        }
+
+                        override fun onRenderProcessGone(
+                            view: WebView?,
+                            detail: RenderProcessGoneDetail?
+                        ): Boolean {
+                            Log.w(TAG, "Silent WebView renderer crashed for ${provider.id}")
+                            finish(null)
+                            return true
                         }
                     }
 

@@ -217,6 +217,10 @@ class PixelAddonClient @Inject constructor(
     @Volatile
     private var tidalHiResCooldownUntilMs: Long = 0L
 
+    fun registerActiveActivity(activity: android.app.Activity) {
+        zarzSessionManager.registerActiveActivity(activity)
+    }
+
     suspend fun bootstrapZarzSession(provider: ZarzProvider, force: Boolean = false): ZarzSessionState =
         zarzSessionManager.bootstrap(provider, force)
 
