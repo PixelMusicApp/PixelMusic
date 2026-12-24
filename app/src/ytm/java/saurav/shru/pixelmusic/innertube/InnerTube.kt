@@ -409,7 +409,7 @@ class InnerTube {
         authState: PlaybackAuthState = currentAuthState(),
     ) = withRetry {
         val onBehalfOfUserId = if (setLogin && client.loginSupported) authState.onBehalfOfUserId else null
-        try {
+        withDataSyncIdFallback("/youtubei/v1/player", onBehalfOfUserId) { effectiveOnBehalfOfUserId ->
             executePlayerRequest(
                 client = client,
                 videoId = videoId,
@@ -419,20 +419,7 @@ class InnerTube {
                 cpn = cpn,
                 setLogin = setLogin,
                 authState = authState,
-                onBehalfOfUserId = onBehalfOfUserId,
-            )
-        } catch (failure: Throwable) {
-            if (!shouldRetryPlayerRequestWithoutDataSyncId(failure, !onBehalfOfUserId.isNullOrBlank())) throw failure
-            executePlayerRequest(
-                client = client,
-                videoId = videoId,
-                playlistId = playlistId,
-                signatureTimestamp = signatureTimestamp,
-                poToken = poToken,
-                cpn = cpn,
-                setLogin = setLogin,
-                authState = authState,
-                onBehalfOfUserId = null,
+                onBehalfOfUserId = effectiveOnBehalfOfUserId,
             )
         }
     }
@@ -484,15 +471,31 @@ class InnerTube {
         )
     }
 
-    private fun shouldRetryPlayerRequestWithoutDataSyncId(
+    private suspend fun <T> withDataSyncIdFallback(
+        endpointPath: String,
+        onBehalfOfUserId: String?,
+        block: suspend (effectiveOnBehalfOfUserId: String?) -> T,
+    ): T {
+        return try {
+            block(onBehalfOfUserId)
+        } catch (failure: Throwable) {
+            if (!shouldRetryRequestWithoutDataSyncId(failure, endpointPath, !onBehalfOfUserId.isNullOrBlank())) {
+                throw failure
+            }
+            block(null)
+        }
+    }
+
+    private fun shouldRetryRequestWithoutDataSyncId(
         failure: Throwable,
+        endpointPath: String,
         includeDataSyncId: Boolean,
     ): Boolean {
         if (!includeDataSyncId) return false
         val clientError = failure as? ClientRequestException ?: return false
         if (clientError.response.status != HttpStatusCode.BadRequest) return false
         val message = clientError.message.orEmpty()
-        if (!message.contains("/youtubei/v1/player", ignoreCase = true)) return false
+        if (!message.contains(endpointPath, ignoreCase = true)) return false
         return message.contains("INVALID_ARGUMENT", ignoreCase = true) ||
             message.contains("invalid argument", ignoreCase = true)
     }
@@ -682,19 +685,23 @@ class InnerTube {
         params: String?,
         continuation: String? = null,
     ) = withRetry {
-        httpClient.post("next") {
-            ytClient(client, setLogin = true)
-            setBody(
-                NextBody(
-                    context = client.toContext(locale, visitorData, dataSyncId),
-                    videoId = videoId,
-                    playlistId = playlistId,
-                    playlistSetVideoId = playlistSetVideoId,
-                    index = index,
-                    params = params,
-                    continuation = continuation
+        val authState = currentAuthState()
+        val onBehalfOfUserId = if (client.loginSupported) authState.onBehalfOfUserId else null
+        withDataSyncIdFallback("/youtubei/v1/next", onBehalfOfUserId) { effectiveOnBehalfOfUserId ->
+            httpClient.post("next") {
+                ytClient(client, setLogin = true, authState = authState)
+                setBody(
+                    NextBody(
+                        context = client.toContext(locale, authState.visitorData, effectiveOnBehalfOfUserId),
+                        videoId = videoId,
+                        playlistId = playlistId,
+                        playlistSetVideoId = playlistSetVideoId,
+                        index = index,
+                        params = params,
+                        continuation = continuation
+                    )
                 )
-            )
+            }
         }
     }
 
@@ -770,9 +777,11 @@ class InnerTube {
 
 
     suspend fun accountMenu(client: YouTubeClient) = withRetry {
+        val authState = currentAuthState()
+        val onBehalfOfUserId = if (client.loginSupported) authState.onBehalfOfUserId else null
         httpClient.post("account/account_menu") {
-            ytClient(client, setLogin = true)
-            setBody(AccountMenuBody(client.toContext(locale, visitorData, dataSyncId)))
+            ytClient(client, setLogin = true, authState = authState)
+            setBody(AccountMenuBody(client.toContext(locale, authState.visitorData, onBehalfOfUserId)))
         }
     }
 
@@ -901,11 +910,13 @@ class InnerTube {
         client: YouTubeClient,
         videoId: String,
     ) = withRetry {
+        val authState = currentAuthState()
+        val onBehalfOfUserId = if (client.loginSupported) authState.onBehalfOfUserId else null
         httpClient.post("like/like") {
-            ytClient(client, setLogin = true)
+            ytClient(client, setLogin = true, authState = authState)
             setBody(
                 LikeBody(
-                    context = client.toContext(locale, visitorData, dataSyncId),
+                    context = client.toContext(locale, authState.visitorData, onBehalfOfUserId),
                     target = LikeBody.Target(videoId = videoId)
                 )
             )
@@ -916,11 +927,13 @@ class InnerTube {
         client: YouTubeClient,
         videoId: String,
     ) = withRetry {
+        val authState = currentAuthState()
+        val onBehalfOfUserId = if (client.loginSupported) authState.onBehalfOfUserId else null
         httpClient.post("like/removelike") {
-            ytClient(client, setLogin = true)
+            ytClient(client, setLogin = true, authState = authState)
             setBody(
                 LikeBody(
-                    context = client.toContext(locale, visitorData, dataSyncId),
+                    context = client.toContext(locale, authState.visitorData, onBehalfOfUserId),
                     target = LikeBody.Target(videoId = videoId)
                 )
             )
@@ -931,11 +944,13 @@ class InnerTube {
         client: YouTubeClient,
         channelId: String,
     ) = withRetry {
+        val authState = currentAuthState()
+        val onBehalfOfUserId = if (client.loginSupported) authState.onBehalfOfUserId else null
         httpClient.post("subscription/subscribe") {
-            ytClient(client, setLogin = true)
+            ytClient(client, setLogin = true, authState = authState)
             setBody(
                 SubscribeBody(
-                    context = client.toContext(locale, visitorData, dataSyncId),
+                    context = client.toContext(locale, authState.visitorData, onBehalfOfUserId),
                     channelIds = listOf(channelId)
                 )
             )
@@ -946,11 +961,13 @@ class InnerTube {
         client: YouTubeClient,
         channelId: String,
     ) = withRetry {
+        val authState = currentAuthState()
+        val onBehalfOfUserId = if (client.loginSupported) authState.onBehalfOfUserId else null
         httpClient.post("subscription/unsubscribe") {
-            ytClient(client, setLogin = true)
+            ytClient(client, setLogin = true, authState = authState)
             setBody(
                 SubscribeBody(
-                    context = client.toContext(locale, visitorData, dataSyncId),
+                    context = client.toContext(locale, authState.visitorData, onBehalfOfUserId),
                     channelIds = listOf(channelId)
                 )
             )
@@ -961,11 +978,13 @@ class InnerTube {
         client: YouTubeClient,
         playlistId: String,
     ) = withRetry {
+        val authState = currentAuthState()
+        val onBehalfOfUserId = if (client.loginSupported) authState.onBehalfOfUserId else null
         httpClient.post("like/like") {
-            ytClient(client, setLogin = true)
+            ytClient(client, setLogin = true, authState = authState)
             setBody(
                 LikeBody(
-                    context = client.toContext(locale, visitorData, dataSyncId),
+                    context = client.toContext(locale, authState.visitorData, onBehalfOfUserId),
                     target = LikeBody.Target(playlistId = playlistId)
                 )
             )
@@ -976,11 +995,13 @@ class InnerTube {
         client: YouTubeClient,
         playlistId: String,
     ) = withRetry {
+        val authState = currentAuthState()
+        val onBehalfOfUserId = if (client.loginSupported) authState.onBehalfOfUserId else null
         httpClient.post("like/removelike") {
-            ytClient(client, setLogin = true)
+            ytClient(client, setLogin = true, authState = authState)
             setBody(
                 LikeBody(
-                    context = client.toContext(locale, visitorData, dataSyncId),
+                    context = client.toContext(locale, authState.visitorData, onBehalfOfUserId),
                     target = LikeBody.Target(playlistId = playlistId)
                 )
             )
@@ -992,11 +1013,13 @@ class InnerTube {
         playlistId: String,
         videoId: String,
     ) = withRetry {
+        val authState = currentAuthState()
+        val onBehalfOfUserId = if (client.loginSupported) authState.onBehalfOfUserId else null
         httpClient.post("browse/edit_playlist") {
-            ytClient(client, setLogin = true)
+            ytClient(client, setLogin = true, authState = authState)
             setBody(
                 EditPlaylistBody(
-                    context = client.toContext(locale, visitorData, dataSyncId),
+                    context = client.toContext(locale, authState.visitorData, onBehalfOfUserId),
                     playlistId = playlistId.removePrefix("VL"),
                     actions = listOf(
                         Action(action = "ACTION_ADD_VIDEO", addedVideoId = videoId)
@@ -1011,11 +1034,13 @@ class InnerTube {
         playlistId: String,
         addPlaylistId: String,
     ) = withRetry {
+        val authState = currentAuthState()
+        val onBehalfOfUserId = if (client.loginSupported) authState.onBehalfOfUserId else null
         httpClient.post("browse/edit_playlist") {
-            ytClient(client, setLogin = true)
+            ytClient(client, setLogin = true, authState = authState)
             setBody(
                 EditPlaylistBody(
-                    context = client.toContext(locale, visitorData, dataSyncId),
+                    context = client.toContext(locale, authState.visitorData, onBehalfOfUserId),
                     playlistId = playlistId.removePrefix("VL"),
                     actions = listOf(
                         Action(action = "ACTION_ADD_PLAYLIST", addedFullListId = addPlaylistId)
@@ -1031,11 +1056,13 @@ class InnerTube {
         videoId: String,
         setVideoId: String,
     ) = withRetry {
+        val authState = currentAuthState()
+        val onBehalfOfUserId = if (client.loginSupported) authState.onBehalfOfUserId else null
         httpClient.post("browse/edit_playlist") {
-            ytClient(client, setLogin = true)
+            ytClient(client, setLogin = true, authState = authState)
             setBody(
                 EditPlaylistBody(
-                    context = client.toContext(locale, visitorData, dataSyncId),
+                    context = client.toContext(locale, authState.visitorData, onBehalfOfUserId),
                     playlistId = playlistId.removePrefix("VL"),
                     actions = listOf(
                         Action(
@@ -1056,6 +1083,8 @@ class InnerTube {
         successorSetVideoId: String? = null,
         predecessorSetVideoId: String? = null,
     ) = withRetry {
+        val authState = currentAuthState()
+        val onBehalfOfUserId = if (client.loginSupported) authState.onBehalfOfUserId else null
         val action = if (successorSetVideoId != null) {
             Action(
                 action = "ACTION_MOVE_VIDEO_BEFORE",
@@ -1076,10 +1105,10 @@ class InnerTube {
             )
         }
         httpClient.post("browse/edit_playlist") {
-            ytClient(client, setLogin = true)
+            ytClient(client, setLogin = true, authState = authState)
             setBody(
                 EditPlaylistBody(
-                    context = client.toContext(locale, visitorData, dataSyncId),
+                    context = client.toContext(locale, authState.visitorData, onBehalfOfUserId),
                     playlistId = playlistId.removePrefix("VL"),
                     actions = listOf(action)
                 )
@@ -1093,11 +1122,13 @@ class InnerTube {
         videoIds: List<String>? = null,
         privacyStatus: String = CreatePlaylistBody.PrivacyStatus.PRIVATE,
     ) = withRetry {
+        val authState = currentAuthState()
+        val onBehalfOfUserId = if (client.loginSupported) authState.onBehalfOfUserId else null
         httpClient.post("playlist/create") {
-            ytClient(client, true)
+            ytClient(client, setLogin = true, authState = authState)
             setBody(
                 CreatePlaylistBody(
-                    context = client.toContext(locale, visitorData, dataSyncId),
+                    context = client.toContext(locale, authState.visitorData, onBehalfOfUserId),
                     title = title,
                     privacyStatus = privacyStatus,
                     videoIds = videoIds
@@ -1111,11 +1142,13 @@ class InnerTube {
         playlistId: String,
         name: String,
     ) = withRetry {
+        val authState = currentAuthState()
+        val onBehalfOfUserId = if (client.loginSupported) authState.onBehalfOfUserId else null
         httpClient.post("browse/edit_playlist") {
-            ytClient(client, setLogin = true)
+            ytClient(client, setLogin = true, authState = authState)
             setBody(
                 EditPlaylistBody(
-                    context = client.toContext(locale, visitorData, dataSyncId),
+                    context = client.toContext(locale, authState.visitorData, onBehalfOfUserId),
                     playlistId = playlistId.removePrefix("VL"),
                     actions = listOf(
                         Action(
@@ -1139,13 +1172,15 @@ class InnerTube {
         client: YouTubeClient,
         feedbackTokens: List<String>
     ) = withRetry {
+        val authState = currentAuthState()
+        val onBehalfOfUserId = if (client.loginSupported) authState.onBehalfOfUserId else null
         httpClient.post("feedback") {
-            ytClient(client, setLogin = true)
+            ytClient(client, setLogin = true, authState = authState)
             setBody(
                 FeedbackBody(
-                    context = client.toContext(locale, visitorData, dataSyncId),
+                    context = client.toContext(locale, authState.visitorData, onBehalfOfUserId),
                     feedbackTokens = feedbackTokens,
-                    isFeedbackTokenUnauthenticated = cookie == null
+                    isFeedbackTokenUnauthenticated = authState.cookie == null
                 )
             )
         }
@@ -1155,12 +1190,14 @@ class InnerTube {
         client: YouTubeClient,
         playlistId: String,
     ) = withRetry {
+        val authState = currentAuthState()
+        val onBehalfOfUserId = if (client.loginSupported) authState.onBehalfOfUserId else null
         httpClient.post("playlist/delete") {
             println("deleting $playlistId")
-            ytClient(client, setLogin = true)
+            ytClient(client, setLogin = true, authState = authState)
             setBody(
                 PlaylistDeleteBody(
-                    context = client.toContext(locale, visitorData, dataSyncId),
+                    context = client.toContext(locale, authState.visitorData, onBehalfOfUserId),
                     playlistId = playlistId.removePrefix("VL")
                 )
             )
