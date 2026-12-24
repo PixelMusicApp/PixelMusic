@@ -1195,10 +1195,6 @@ class DualPlayerEngine @Inject constructor(
                     stunts = prefs[CrossmixStuntsKey] ?: true,
                     alwaysMix = prefs[CrossmixAlwaysMixKey] ?: false,
                 )
-                val hiResPref = prefs[HiResOutputKey] ?: false
-                if (hiResPref != hiFiModeEnabled && ::playerA.isInitialized) {
-                    setHiFiMode(hiResPref)
-                }
                 val changed = newMode != crossmixMode || newSettings != currentCrossmixSettings
                 crossmixMode = newMode
                 currentCrossmixSettings = newSettings

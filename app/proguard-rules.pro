@@ -145,18 +145,9 @@
 # This removes the method calls at bytecode level, eliminating any overhead
 # from string concatenation or log message building.
 
--assumenosideeffects class timber.log.Timber {
-    public static void v(...);
-    public static void d(...);
-    public static void i(...);
-}
-
-# Also strip Timber.Tree methods used by custom trees (belt and suspenders)
--assumenosideeffects class timber.log.Timber$Tree {
-    public void v(...);
-    public void d(...);
-    public void i(...);
-}
+# NOTE: Timber.v/d/i are intentionally NOT stripped here so that toggling
+# Universal Logging in release builds actually captures all log levels
+# via ReleaseTree -> PixelLogger. When disabled, ReleaseTree returns immediately.
 
 # NOTE: android.util.Log is intentionally NOT stripped here.
 # PixelLogger relies on Log.d/Log.i/Log.w/Log.e to reach Logcat.
