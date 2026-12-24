@@ -74,13 +74,18 @@ fun ExpandableAccountCard(
     var showProfileSheet by remember { mutableStateOf(false) }
 
     val userProfile = uiState.userProfile
-    val hasYtAccount = uiState.ytUsername.isNotEmpty()
-    val nameText = userProfile.effectiveDisplayName(uiState.ytUsername, "Guest User")
-    val avatarSpec = userProfile.effectiveLocalAvatar(if (hasYtAccount) uiState.ytAvatarUrl else "")
-    val hasProfile = hasYtAccount || userProfile.displayName.isNotBlank() || avatarSpec.isNotBlank()
+    val hasYtSession = uiState.ytUsername.isNotBlank() || accounts.isNotEmpty()
+    val effectiveYtName = uiState.ytUsername.ifBlank {
+        accounts.firstOrNull { it.isActive }?.name?.takeIf { it.isNotBlank() }
+            ?: if (accounts.isNotEmpty()) "YouTube Music" else ""
+    }
+    val nameText = userProfile.effectiveDisplayName(effectiveYtName, "Guest User")
+    val avatarSpec = userProfile.effectiveLocalAvatar(if (hasYtSession) uiState.ytAvatarUrl else "")
+    val hasProfile = hasYtSession || userProfile.displayName.isNotBlank() || avatarSpec.isNotBlank()
     val handleText = when {
-        hasYtAccount && uiState.ytHandle.isNotBlank() -> uiState.ytHandle
-        hasYtAccount -> uiState.ytUsername
+        hasYtSession && uiState.ytHandle.isNotBlank() -> uiState.ytHandle
+        uiState.ytUsername.isNotBlank() -> uiState.ytUsername
+        hasYtSession -> "Connected • Tap to manage accounts"
         userProfile.displayName.isNotBlank() || avatarSpec.isNotBlank() -> "Tap to view profile & accounts"
         else -> "Sign in to sync"
     }
