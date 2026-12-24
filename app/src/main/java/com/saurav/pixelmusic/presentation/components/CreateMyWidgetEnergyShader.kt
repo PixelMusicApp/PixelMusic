@@ -93,12 +93,6 @@ layout(color) uniform half4 uGlowOuter;
 layout(color) uniform half4 uBorderColor;
 layout(color) uniform half4 uDotsColor;
 
-float2 rot2(float a) {
-    float s = sin(a);
-    float c = cos(a);
-    return float2(0.0); // placeholder unused
-}
-
 float2 rotatePt(float2 v, float a) {
     float s = sin(a);
     float c = cos(a);
