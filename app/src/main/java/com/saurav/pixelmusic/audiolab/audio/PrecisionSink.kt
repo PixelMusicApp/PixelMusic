@@ -40,6 +40,7 @@ class PrecisionSink(
 
     private var pending: ByteBuffer? = null
     private var pendingSource: ByteBuffer? = null
+    private var delegateBusy = false
 
     private var planes = Array(2) { FloatArray(0) }
     private var resampled = Array(2) { FloatArray(0) }
@@ -60,6 +61,7 @@ class PrecisionSink(
         this.bufferSize = specifiedBufferSize
         this.outputChannels = outputChannels
         handedFormat = null
+        delegateBusy = false
         applyConfiguration()
     }
 
@@ -106,12 +108,16 @@ class PrecisionSink(
     }
 
     override fun handleBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean {
-        if (pending == null && inputFormat != null &&
+        if (!delegateBusy && pending == null && inputFormat != null &&
             (configuredAllowed != outputs.floatAllowed || configuredTarget != outputs.fixedOutputRate || configuredCap != outputs.effectRateCap)
         ) {
             applyConfiguration()
         }
-        if (!processing) return super.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
+        if (!processing) {
+            val done = super.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
+            delegateBusy = !done
+            return done
+        }
 
         if (pending == null || pendingSource !== buffer) {
             pending = rework(buffer, inputFormat!!)
@@ -120,6 +126,7 @@ class PrecisionSink(
         }
         val reworked = pending!!
         val done = !reworked.hasRemaining() || super.handleBuffer(reworked, presentationTimeUs, encodedAccessUnitCount)
+        delegateBusy = !done
         if (done) {
             pending = null
             pendingSource = null
@@ -129,7 +136,9 @@ class PrecisionSink(
 
     override fun playToEndOfStream() {
         pending?.let { reworked ->
-            if (!reworked.hasRemaining() || super.handleBuffer(reworked, C.TIME_UNSET, 1)) {
+            val done = !reworked.hasRemaining() || super.handleBuffer(reworked, C.TIME_UNSET, 1)
+            delegateBusy = !done
+            if (done) {
                 pending = null
                 pendingSource = null
             } else {
@@ -144,6 +153,7 @@ class PrecisionSink(
     override fun flush() {
         pending = null
         pendingSource = null
+        delegateBusy = false
         resampler?.reset()
         super.flush()
     }
@@ -151,6 +161,7 @@ class PrecisionSink(
     override fun reset() {
         pending = null
         pendingSource = null
+        delegateBusy = false
         resampler?.reset()
         super.reset()
     }
