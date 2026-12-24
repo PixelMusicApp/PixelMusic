@@ -1,7 +1,8 @@
 **What's New in PixelMusic**
 
-* 📻 **YouTube Music Radio & Auto-Queue Fixed:** Fixed signed-in YouTube Music accounts getting HTTP 400 errors on radio/mix recommendations (causing downloaded songs to flood the auto-queue or showing "failed to start radio" toasts), and serialized auto-queue refills to prevent race conditions.
-* 🎚️ **Hi-Fi Audio & Resampler Stability:** Fixed an infinite playback engine rebuild loop when Hi-Fi Mode and Audio Pass 32-bit Hi-Res output had opposite settings, and resolved a crash when toggling the Pixel Music Hi-Fi resampler mid-playback.
-* 📝 **Instant Upcoming Lyrics:** Automatically pre-fetches and caches lyrics in parallel for the next 2–3 songs in your queue (2 on mobile data, 3 on Wi-Fi) so lyrics load immediately when the next track starts.
-* 🎧 **Lossless Sources in Playback Settings:** Moved **Lossless Add-on Sources** out of Library & Sources into **Playback** right below Streaming quality, and updated Settings search to match.
-* 🔐 **Improved Tidal & Qobuz Session Verification:** Fixed silent auto-verification conflicts between Tidal and Qobuz, expanded the verification viewport so Cloudflare checks aren't clipped off-screen, and improved the manual **Verify Session** dialog layout.
+* ✨ **New Energy Shader & Live Audio Pipeline:** Added the new AGSL **EnergyShader** across AI generation pills, AI cards, and the live **Audio Pipeline** sheet, complete with animated signal flow, one-by-one node morphing, and lossless-aware accents.
+* 🎧 **Built-in Tidal & Qobuz Lossless Sources:** Added built-in **Tidal** and **Qobuz** FLAC / Hi-Res providers with signed sessions, automatic fallback and retries, improved silent & manual session verification, and moved **Lossless Add-on Sources** into **Playback** settings right below Streaming quality.
+* 🌌 **Resonance 7.1.2 Spatial Audio:** Added a new **Resonance 7.1.2** virtual surround spatial audio mode and preset in Audio Lab.
+* 📝 **Instant Upcoming Lyrics:** Automatically pre-fetches and caches lyrics in parallel for the next 2–3 songs in your queue (2 on mobile data, 3 on Wi-Fi) so lyrics appear immediately as tracks switch.
+* 📻 **YouTube Music Radio & Auto-Queue Fixed:** Fixed HTTP 400 errors on YouTube Music radio/mix recommendations for signed-in accounts (stopping downloaded songs from flooding the auto-queue and fixing failed-radio toasts), and serialized auto-queue refills.
+* 🎚️ **Playback, Hi-Fi & Device Stability:** Disabled audio offload by default on Samsung devices with standard decoder preference over `c2.sec.*`, fixed stale or unresponsive media notifications after player swaps, fixed an infinite engine rebuild loop from mismatched Hi-Fi / 32-bit float settings, and resolved a crash when toggling the Hi-Fi resampler mid-playback.
