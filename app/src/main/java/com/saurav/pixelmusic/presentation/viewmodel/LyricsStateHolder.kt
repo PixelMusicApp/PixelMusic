@@ -59,8 +59,11 @@ class LyricsStateHolder @Inject constructor(
 ) {
     private var scope: CoroutineScope? = null
     private var loadingJob: Job? = null
+    private var loadingSongId: String? = null
+    private var loadingSourcePreference: LyricsSourcePreference? = null
     private var syncOffsetJob: Job? = null
     private var loadCallback: LyricsLoadCallback? = null
+    private val youtubeLyricsCache = android.util.LruCache<String, Lyrics>(64)
 
     // Sync offset per song in milliseconds
     private val _currentSongSyncOffset = MutableStateFlow(0)
@@ -118,38 +121,78 @@ class LyricsStateHolder @Inject constructor(
     private suspend fun fetchYouTubeLyrics(song: Song): String? =
         editionHooks.fetchYoutubeLyrics(song)
 
+    suspend fun preCacheYouTubeLyrics(song: Song) {
+        if (youtubeLyricsCache.get(song.id) != null) return
+        try {
+            val ytLyrics = fetchYouTubeLyrics(song) ?: return
+            val parsedYt = LyricsUtils.parseLyrics(ytLyrics)
+            if (hasValidLyrics(parsedYt)) {
+                youtubeLyricsCache.put(song.id, parsedYt)
+            }
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (_: Exception) {
+            // Best-effort background pre-cache
+        }
+    }
+
     fun loadLyricsForSong(song: Song, sourcePreference: LyricsSourcePreference) {
-        loadingJob?.cancel()
         val targetSongId = song.id
+        if (loadingJob?.isActive == true &&
+            loadingSongId == targetSongId &&
+            loadingSourcePreference == sourcePreference
+        ) {
+            return
+        }
+        loadingJob?.cancel()
+        loadingSongId = targetSongId
+        loadingSourcePreference = sourcePreference
 
         loadingJob = scope?.launch {
-            loadCallback?.onLoadingStarted(targetSongId)
+            try {
+                loadCallback?.onLoadingStarted(targetSongId)
 
-            val fetchedLyrics = try {
-                withContext(Dispatchers.IO) {
-                    val repoLyrics = musicRepository.getLyrics(
-                        song = song,
-                        sourcePreference = sourcePreference
-                    )
-                    if (repoLyrics != null && !repoLyrics.synced.isNullOrEmpty()) {
-                        repoLyrics
-                    } else {
-                        val ytLyrics = fetchYouTubeLyrics(song)
-                        if (ytLyrics != null) {
-                            val parsedYt = LyricsUtils.parseLyrics(ytLyrics)
-                            if (hasValidLyrics(parsedYt)) parsedYt else repoLyrics
-                        } else {
+                val fetchedLyrics = try {
+                    withContext(Dispatchers.IO) {
+                        val repoLyrics = musicRepository.getLyrics(
+                            song = song,
+                            sourcePreference = sourcePreference
+                        )
+                        if (repoLyrics != null && !repoLyrics.synced.isNullOrEmpty()) {
                             repoLyrics
+                        } else {
+                            val cachedYt = youtubeLyricsCache.get(song.id)
+                            if (cachedYt != null) {
+                                cachedYt
+                            } else {
+                                val ytLyrics = fetchYouTubeLyrics(song)
+                                if (ytLyrics != null) {
+                                    val parsedYt = LyricsUtils.parseLyrics(ytLyrics)
+                                    if (hasValidLyrics(parsedYt)) {
+                                        youtubeLyricsCache.put(song.id, parsedYt)
+                                        parsedYt
+                                    } else {
+                                        repoLyrics
+                                    }
+                                } else {
+                                    repoLyrics
+                                }
+                            }
                         }
                     }
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (_: Exception) {
+                    null
                 }
-            } catch (cancellation: CancellationException) {
-                throw cancellation
-            } catch (_: Exception) {
-                null
-            }
 
-            loadCallback?.onLyricsLoaded(targetSongId, fetchedLyrics)
+                loadCallback?.onLyricsLoaded(targetSongId, fetchedLyrics)
+            } finally {
+                if (loadingSongId == targetSongId && loadingSourcePreference == sourcePreference) {
+                    loadingSongId = null
+                    loadingSourcePreference = null
+                }
+            }
         }
     }
 
@@ -158,6 +201,8 @@ class LyricsStateHolder @Inject constructor(
      */
     fun cancelLoading() {
         loadingJob?.cancel()
+        loadingSongId = null
+        loadingSourcePreference = null
     }
 
     /**
