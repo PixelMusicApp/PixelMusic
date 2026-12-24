@@ -753,7 +753,7 @@ private fun SmartMixConfigurator(
                                 Modifier.createMyWidgetEnergyPill(
                                     enabled = isGenerateEnabled,
                                     cornerRadius = genCorner,
-                                    spread = 32.dp,
+                                    spread = 48.dp,
                                     isDark = isDark
                                 )
                             } else {
