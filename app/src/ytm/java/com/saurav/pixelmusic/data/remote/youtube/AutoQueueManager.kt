@@ -10,6 +10,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.runBlocking
 import kotlin.math.absoluteValue
@@ -88,8 +90,28 @@ object AutoQueueManager {
         return result
     }
 
+    private val fetchJobLock = Any()
+    private val refillMutex = Mutex()
+    @Volatile
     private var fetchJob: Job? = null
     private var lastFetchedVideoId: String? = null
+
+    private fun launchRefillJob(
+        currentScope: CoroutineScope,
+        currentId: String,
+        forceRefresh: Boolean,
+        replaceExisting: Boolean,
+    ) {
+        synchronized(fetchJobLock) {
+            if (!replaceExisting && fetchJob?.isActive == true) return
+            if (replaceExisting) {
+                fetchJob?.cancel()
+            }
+            fetchJob = currentScope.launch(Dispatchers.IO) {
+                refillQueueLoop(currentId, forceRefresh)
+            }
+        }
+    }
     private var continuationToken: String? = null
     private var currentWatchEndpoint: WatchEndpoint? = null
     private val addedVideoIds = mutableSetOf<String>()
@@ -216,7 +238,10 @@ object AutoQueueManager {
     fun detach(player: Player?) {
         player?.removeListener(playerListener)
         playerRef = null
-        fetchJob?.cancel()
+        synchronized(fetchJobLock) {
+            fetchJob?.cancel()
+            fetchJob = null
+        }
         scope = null
         contextRef = null
         datastoreRepository = null
@@ -234,8 +259,10 @@ object AutoQueueManager {
         synchronized(sessionPlayHistory) {
             sessionPlayHistory.clear()
         }
-        fetchJob?.cancel()
-        fetchJob = null
+        synchronized(fetchJobLock) {
+            fetchJob?.cancel()
+            fetchJob = null
+        }
     }
 
     /**
@@ -286,9 +313,12 @@ object AutoQueueManager {
                 continuationToken = null
             }
             // Trigger immediate refill
-            fetchJob = currentScope.launch(Dispatchers.IO) {
-                refillQueueLoop(currentId, forceRefresh = false)
-            }
+            launchRefillJob(
+                currentScope = currentScope,
+                currentId = currentId,
+                forceRefresh = false,
+                replaceExisting = true,
+            )
         }
     }
 
@@ -425,7 +455,9 @@ object AutoQueueManager {
             if (!forceRefresh && !isYoutubeTrack) return@launch
 
             if (forceRefresh) {
-                fetchJob?.cancel()
+                synchronized(fetchJobLock) {
+                    fetchJob?.cancel()
+                }
                 // When force-refreshing, partially prune addedVideoIds to keep
                 // only the current song — this prevents the set from blocking
                 // all future recommendations after a toggle or manual refill.
@@ -435,13 +467,14 @@ object AutoQueueManager {
                     addedVideoIds.add(currentClean)
                 }
                 continuationToken = null
-            } else {
-                if (fetchJob?.isActive == true) return@launch
             }
 
-            fetchJob = launch(Dispatchers.IO) {
-                refillQueueLoop(currentId, forceRefresh)
-            }
+            launchRefillJob(
+                currentScope = currentScope,
+                currentId = currentId,
+                forceRefresh = forceRefresh,
+                replaceExisting = forceRefresh,
+            )
         }
     }
 
@@ -997,6 +1030,12 @@ object AutoQueueManager {
     }
 
     private suspend fun refillQueueLoop(currentId: String, forceRefresh: Boolean) {
+        refillMutex.withLock {
+            refillQueueLoopInternal(currentId, forceRefresh)
+        }
+    }
+
+    private suspend fun refillQueueLoopInternal(currentId: String, forceRefresh: Boolean) {
         val player = playerRef ?: return
         val dao = musicDaoRef ?: return
         val context = contextRef ?: return
