@@ -1631,6 +1631,9 @@ uniform float uIntensity;
 uniform float uTopOnly;
 uniform float uPass;
 uniform float uIsDark;
+uniform float uWaveLength;
+uniform float uWaveAmplitude;
+uniform float uWavePhase;
 layout(color) uniform half4 uPanelColor;
 layout(color) uniform half4 uGlowInner;
 layout(color) uniform half4 uGlowOuter;
@@ -1801,55 +1804,43 @@ half4 main(float2 fragCoord) {
     half4 finalColor = half4(0.0);
 
     if (uTopOnly > 0.5) {
-        // Wavy unclipped top-area EnergyShader for SmoothModalBottomSheet:
-        // replaces rigid rounded-rectangle edges with a flowing multi-harmonic wave crest
-        // extending organically both above and into the top header of the sheet.
+        // Perfectly uniform, animated half-circled wave EnergyShader synced 1-to-1 with
+        // WavyTopSheetShape across the full width of SmoothModalBottomSheet (zero unevenness).
         float innerBand = max(uSpread, 96.0 * px);
-        float u = clamp(fragCoord.x / size.x, 0.0, 1.0);
-        float xCenterDist = abs(u - 0.5) * 2.0;
-
-        // Flowing organic wave profile across the sheet width (no straight/boxy top edge)
-        float topWave =
-            sin(u * TWO_PI * 1.65 + uTime * 1.85) * (16.0 * px)
-          + sin(u * TWO_PI * 3.15 - uTime * 2.45 + 1.1) * (9.5 * px)
-          + sin(u * TWO_PI * 5.20 + uTime * 3.10 + 2.4) * (4.5 * px);
-        float archDrop = pow(max(xCenterDist, 0.0001), 2.2) * (18.0 * px);
-        // Signed vertical distance from the undulating top wave crest
-        // (negative = above the crest, positive = inside the sheet below the crest)
-        float wavyTopY = fragCoord.y - archDrop - topWave;
+        float waveLenPx = max(uWaveLength, 48.0 * px);
+        float waveAmpPx = max(uWaveAmplitude, 0.0);
+        float sheetTopY = waveAmpPx * (1.0 - cos(TWO_PI * (fragCoord.x / waveLenPx - uWavePhase)));
+        // Signed vertical distance from the sheet's exact uniform moving wave crest
+        // (negative = above the sheet, positive = inside the sheet)
+        float wavyTopY = fragCoord.y - sheetTopY;
 
         float innerFade = 1.0 - smoothstep(0.0, innerBand * 0.92, max(wavyTopY, 0.0));
         float outerTopFade = 1.0 - smoothstep(0.0, effectiveOuter * 0.96, max(-wavyTopY, 0.0));
-        float sideFade = 1.0 - smoothstep(0.84, 1.02, xCenterDist);
-        float topWeight = innerFade * outerTopFade * sideFade;
+        float topWeight = innerFade * outerTopFade;
         if (topWeight <= 0.001) {
             return half4(0.0);
         }
 
-        // 1. Plush wavy blurred contour melt along the flowing top wave
-        float meltBlur = (46.0 * px + ripple * 7.5 * px) * fxBlur;
-        float meltMask = smoothpeak(-meltBlur * 1.25, 0.0, meltBlur * 1.15, wavyTopY);
-        half3 meltRgb = mix(uPanelColor.rgb, mix(uGlowOuter.rgb, uGlowInner.rgb, half(ripple * 0.65 + 0.25)), half(0.68));
-        float meltAlpha = 0.68 * fxBlur * topWeight;
+        // 1. Plush uniform blurred contour melt hugging the exact moving half-circled wave
+        float meltBlur = (42.0 * px + ripple * 5.0 * px) * fxBlur;
+        float meltMask = smoothpeak(-meltBlur * 1.20, 0.0, meltBlur * 1.15, wavyTopY);
+        half3 meltRgb = mix(uPanelColor.rgb, mix(uGlowOuter.rgb, uGlowInner.rgb, half(ripple * 0.55 + 0.30)), half(0.66));
+        float meltAlpha = 0.66 * fxBlur * topWeight;
         finalColor = normalBlendPreMulti(finalColor, half4(meltRgb, half(1.0)) * half(meltMask * meltAlpha));
 
-        // 2. Sweeping radial ripple glow wash following the wavy top band
-        float radRadius = max(130.0 * px, 1.0);
-        float2 topCenter = float2(center.x, archDrop + topWave * 0.45);
-        float radDist = length((fragCoord - topCenter) * float2(0.42, 1.0));
-        float radMask = clamp(1.0 - smoothstep(0.0, radRadius, radDist), 0.0, 1.0);
-        half3 radRgb = mix(uGlowOuter.rgb, uGlowInner.rgb, half(radMask * 0.75 + ripple * 0.25));
-        float washAlpha = 0.34 * fxSpread * mix(0.62, 1.0, ripple) * topWeight;
+        // 2. Uniform luminous glow wash riding evenly along the wavy top band
+        float bandGlow = smoothpeak(-effectiveOuter * 0.88, 0.0, innerBand * 0.78, wavyTopY);
+        half3 radRgb = mix(uGlowOuter.rgb, uGlowInner.rgb, half(bandGlow * 0.72 + ripple * 0.28));
+        float washAlpha = 0.34 * fxSpread * mix(0.68, 1.0, ripple) * bandGlow * topWeight;
         finalColor = normalBlendPreMulti(finalColor, half4(radRgb, half(1.0)) * half(washAlpha));
 
-        // 3. Soft undulating wave crest rim light (organic ribbon, never a sharp rectangle)
-        float borderDistort = rotatingDistortionMask(p, center, 3.0 * px, 0.055 / px, 0.55, uTime);
-        float borderBlur = (58.0 * px * 0.44) * max(fxBlur, 0.06);
-        float borderMask = smoothpeak(-borderBlur + borderDistort, 0.0, borderBlur, wavyTopY);
-        float borderAlpha = 0.52 * fxSpread * mix(0.62, 1.0, ripple) * topWeight;
+        // 3. Soft even rim light tracing every crest and trough uniformly
+        float borderBlur = (48.0 * px * 0.42) * max(fxBlur, 0.06);
+        float borderMask = smoothpeak(-borderBlur, 0.0, borderBlur, wavyTopY);
+        float borderAlpha = 0.50 * fxSpread * mix(0.68, 1.0, ripple) * topWeight;
         finalColor = normalBlendPreMulti(finalColor, half4(uBorderColor.rgb, half(1.0)) * half(borderMask * borderAlpha));
 
-        // 4. 45-degree halftone soft-square dots flowing organically across the wavy top band
+        // 4. 45-degree halftone soft-square dots drifting slowly & evenly across the wavy band
         float dotBand = smoothpeak(-effectiveOuter * 0.90, 0.0, innerBand * 0.88, wavyTopY) * topWeight;
         float dotAreaMask = dotBand * fxDots;
         if (dotAreaMask > 0.002) {
@@ -1980,7 +1971,10 @@ private fun updateEnergyAuraPillPaint(
     topOnly: Boolean,
     pass: Float,
     isDark: Boolean,
-    palette: EnergyShaderPalette
+    palette: EnergyShaderPalette,
+    waveLengthPx: Float = 0f,
+    waveAmplitudePx: Float = 0f,
+    wavePhase: Float = 0f
 ) {
     val rs = shader as RuntimeShader
     rs.setFloatUniform("uSize", width, height)
@@ -1993,6 +1987,9 @@ private fun updateEnergyAuraPillPaint(
     rs.setFloatUniform("uTopOnly", if (topOnly) 1f else 0f)
     rs.setFloatUniform("uPass", pass)
     rs.setFloatUniform("uIsDark", if (isDark) 1f else 0f)
+    rs.setFloatUniform("uWaveLength", waveLengthPx)
+    rs.setFloatUniform("uWaveAmplitude", waveAmplitudePx)
+    rs.setFloatUniform("uWavePhase", wavePhase)
     rs.setColorUniform("uPanelColor", palette.panel.toArgb())
     rs.setColorUniform("uGlowInner", palette.glowInner.toArgb())
     rs.setColorUniform("uGlowOuter", palette.glowOuter.toArgb())
@@ -2182,7 +2179,10 @@ fun Modifier.energyAuraTopEdgeReaction(
     bandHeight: Dp = 196.dp,
     outerSpread: Dp = 78.dp,
     surfaceColor: Color? = null,
-    triggerKey: Any? = Unit
+    triggerKey: Any? = Unit,
+    waveLength: Dp = 72.dp,
+    waveAmplitude: Dp = 0.dp,
+    wavePhase: Float = 0f
 ): Modifier = composed {
     val auraActive = enabled && isEnergyAuraActive()
     if (!auraActive) return@composed this
@@ -2263,13 +2263,16 @@ fun Modifier.energyAuraTopEdgeReaction(
                 topOnly = true,
                 pass = 0f,
                 isDark = isDark,
-                palette = palette
+                palette = palette,
+                waveLengthPx = waveLength.toPx(),
+                waveAmplitudePx = waveAmplitude.toPx(),
+                wavePhase = wavePhase
             )
             drawIntoCanvas { canvas ->
                 canvas.nativeCanvas.drawRect(
-                    -drawPadX,
+                    0f,
                     -drawPadTop,
-                    size.width + drawPadX,
+                    size.width,
                     bandPx,
                     auraPaint
                 )
@@ -2549,6 +2552,8 @@ fun Modifier.energyAuraBottomRiseReaction(
     componentColor: Color? = null,
     bottomExtension: Dp = 0.dp,
     riseFraction: Float = 0.56f,
+    holdDurationMs: Long = 920L,
+    dissolveDurationMs: Long = 1650L,
     onFinished: () -> Unit = {}
 ): Modifier = composed {
     val auraActive = enabled && isEnergyAuraActive()
@@ -2583,11 +2588,11 @@ fun Modifier.energyAuraBottomRiseReaction(
             animationSpec = tween(durationMillis = 760, easing = EnergyBloomEasing)
         )
         // Living breathing moment while the upward wave & halftone dots flow
-        delay(920L)
+        delay(holdDurationMs)
         // Unhurried dissolve back to normal
         intensity.animateTo(
             targetValue = 0f,
-            animationSpec = tween(durationMillis = 1650, easing = EnergyDissolveEasing)
+            animationSpec = tween(durationMillis = dissolveDurationMs.toInt(), easing = EnergyDissolveEasing)
         )
         isRunning = false
         onFinished()
