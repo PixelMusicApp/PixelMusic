@@ -41,6 +41,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas as ComposeCanvas
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -54,6 +55,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -104,11 +106,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.RoundRect
@@ -118,10 +122,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -451,8 +460,6 @@ fun WrappedScreen(
         val songCount = uiState.summary?.topSongs?.size ?: 0
         val hasObsession = uiState.summary?.obsessionSong != null
         val filtered = WrappedSlide.entries.filter { slide ->
-            val storyAllowed = slide.toStoryKind()?.let { uiState.settings.isStoryEnabled(it) } ?: true
-            if (!storyAllowed) return@filter false
             when (slide) {
                 WrappedSlide.ARTIST_QUIZ -> hasQuiz
                 WrappedSlide.TOP_SONG_3 -> songCount >= 3
@@ -611,21 +618,304 @@ fun WrappedScreen(
     )
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val pageCaptureLayer = rememberGraphicsLayer()
+    var isCapturingCard by remember { mutableStateOf(false) }
+    var capturedPreviewBitmap by remember { mutableStateOf<Bitmap?>(null) }
+
+    suspend fun captureCurrentSlideBitmap(): Bitmap? {
+        isCapturingCard = true
+        return try {
+            // Wait two frames so Compose recomposes cleanly (hiding interactive buttons & showing watermark)
+            withFrameNanos { }
+            withFrameNanos { }
+            val raw = pageCaptureLayer.toImageBitmap().asAndroidBitmap()
+            if (raw.config == Bitmap.Config.ARGB_8888) {
+                raw
+            } else {
+                raw.copy(Bitmap.Config.ARGB_8888, false)
+            }
+        } catch (_: Throwable) {
+            null
+        } finally {
+            isCapturingCard = false
+        }
+    }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(animatedBg)
     ) {
-        // Isolated rotating official Material 3 Expressive corner shapes — distinct pair per slide
-        WrappedDecorativeBlobs(slide = currentSlide, blobColor = animatedBlobColor, reducedMotion = reducedMotion)
-
-        Column(
+        // Layer 1: Recorded visual card (background + blobs + current slide + optional capture watermark)
+        // Excludes top progress bars, chrome buttons, and floating Now Playing pill so saved cards are clean.
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(top = statusBarTop + 6.dp, bottom = navBarBottom + 14.dp)
+                .drawWithContent {
+                    pageCaptureLayer.record {
+                        this@drawWithContent.drawContent()
+                    }
+                    drawLayer(pageCaptureLayer)
+                }
+                .background(animatedBg)
         ) {
-            // Top Story Progress Indicators with accessible 28dp touch target
+            WrappedDecorativeBlobs(slide = currentSlide, blobColor = animatedBlobColor, reducedMotion = reducedMotion)
+
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(top = statusBarTop + 96.dp, bottom = navBarBottom + 14.dp)
+            ) {
+                if (uiState.isLoading || uiState.summary == null) {
+                    Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        ContainedLoadingIndicator()
+                    }
+                } else if (uiState.summary!!.totalPlayCount == 0) {
+                    val summary = uiState.summary!!
+                    WrappedEmptyState(
+                        summary = summary,
+                        palette = palette,
+                        onSelectYear = { year -> wrappedViewModel.selectYear(year) },
+                        onBack = { navController.popBackStack() },
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                    )
+                } else {
+                    val summary = uiState.summary!!
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .pointerInput(slides.size, reducedMotion) {
+                                detectTapGestures(
+                                    onPress = {
+                                        isHoldingToPause = true
+                                        tryAwaitRelease()
+                                        isHoldingToPause = false
+                                    },
+                                    onTap = { offset ->
+                                        if (slides[pagerState.currentPage] == WrappedSlide.SUMMARY) return@detectTapGestures
+                                        val widthPx = size.width.toFloat()
+                                        if (widthPx <= 0f) return@detectTapGestures
+                                        when {
+                                            offset.x < widthPx * 0.28f && pagerState.currentPage > 0 -> {
+                                                scope.launch {
+                                                    if (reducedMotion) {
+                                                        pagerState.scrollToPage(pagerState.currentPage - 1)
+                                                    } else {
+                                                        pagerState.animateScrollToPage(
+                                                            pagerState.currentPage - 1,
+                                                            animationSpec = tween(420, easing = WrappedEaseInOut)
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                            offset.x > widthPx * 0.72f && pagerState.currentPage < slides.lastIndex -> {
+                                                scope.launch {
+                                                    if (reducedMotion) {
+                                                        pagerState.scrollToPage(pagerState.currentPage + 1)
+                                                    } else {
+                                                        pagerState.animateScrollToPage(
+                                                            pagerState.currentPage + 1,
+                                                            animationSpec = tween(420, easing = WrappedEaseInOut)
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                )
+                            }
+                    ) {
+                        HorizontalPager(
+                            state = pagerState,
+                            beyondViewportPageCount = 1,
+                            modifier = Modifier.fillMaxSize()
+                        ) { pageIndex ->
+                            val slide = slides[pageIndex]
+                            val p = slidePaletteFor(slide)
+                            val isSettled = pagerState.settledPage == pageIndex
+                            val isOffScreen = pagerState.currentPage != pageIndex && pagerState.settledPage != pageIndex
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .graphicsLayer {
+                                        if (!reducedMotion && !isCapturingCard) {
+                                            val pageOffset = ((pagerState.currentPage - pageIndex) + pagerState.currentPageOffsetFraction)
+                                                .absoluteValue
+                                                .coerceIn(0f, 1f)
+                                            val scaleFactor = 1f - (0.04f * pageOffset)
+                                            scaleX = scaleFactor
+                                            scaleY = scaleFactor
+                                            alpha = 1f - (0.28f * pageOffset)
+                                        }
+                                    }
+                            ) {
+                                when (slide) {
+                                    WrappedSlide.INTRO -> IntroStorySlide(
+                                        summary = summary,
+                                        palette = p,
+                                        isSettled = isSettled,
+                                        isOffScreen = isOffScreen,
+                                        onSelectYear = { year -> wrappedViewModel.selectYear(year) }
+                                    )
+                                    WrappedSlide.MINUTES -> MinutesStorySlide(summary, p, isSettled, isOffScreen)
+                                    WrappedSlide.TOP_SONG_3 -> PodiumSongStorySlide(
+                                        rank = 3,
+                                        song = summary.topSongs.getOrNull(2),
+                                        badgeText = "${summary.uniqueSongs} songs kept you company",
+                                        year = summary.year,
+                                        palette = p,
+                                        isSettled = isSettled,
+                                        isOffScreen = isOffScreen,
+                                        onPlaySong = { song -> wrappedViewModel.playHighlightSong(song) }
+                                    )
+                                    WrappedSlide.TOP_SONG_2 -> PodiumSongStorySlide(
+                                        rank = 2,
+                                        song = summary.topSongs.getOrNull(1),
+                                        badgeText = "Runner-up of ${summary.year}",
+                                        year = summary.year,
+                                        palette = p,
+                                        isSettled = isSettled,
+                                        isOffScreen = isOffScreen,
+                                        onPlaySong = { song -> wrappedViewModel.playHighlightSong(song) }
+                                    )
+                                    WrappedSlide.TOP_SONG -> TopSongStorySlide(summary, p, isSettled, isOffScreen)
+                                    WrappedSlide.TOP_SONGS -> TopSongsStorySlide(
+                                        summary = summary,
+                                        palette = p,
+                                        isSettled = isSettled,
+                                        isOffScreen = isOffScreen,
+                                        activeSongId = uiState.activeHighlightSongId,
+                                        onPlaySong = { song -> wrappedViewModel.playHighlightSong(song) }
+                                    )
+                                    WrappedSlide.ARTIST_DECK -> ArtistDeckStorySlide(summary, p, isSettled, isOffScreen, uiState.artistArtUrls)
+                                    WrappedSlide.ARTIST_QUIZ -> ArtistQuizStorySlide(summary, p, isSettled, isOffScreen)
+                                    WrappedSlide.TOP_ARTISTS -> TopArtistsStorySlide(summary, p, isSettled, isOffScreen, uiState.artistArtUrls)
+                                    WrappedSlide.TOP_ALBUMS -> TopAlbumsStorySlide(summary, p, isSettled, isOffScreen)
+                                    WrappedSlide.GENRES -> GenresStorySlide(summary, p, isSettled, isOffScreen)
+                                    WrappedSlide.CLOCK -> ListeningClockStorySlide(summary, p, isSettled, isOffScreen)
+                                    WrappedSlide.HABITS -> HabitsStorySlide(summary, p, isSettled, isOffScreen)
+                                    WrappedSlide.DISCOVERY -> DiscoveryStorySlide(
+                                        summary = summary,
+                                        palette = p,
+                                        isSettled = isSettled,
+                                        isOffScreen = isOffScreen,
+                                        isCloudBacked = uiState.editionBadge?.isCloudBacked ?: !com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION
+                                    )
+                                    WrappedSlide.OBSESSION -> ObsessionStorySlide(
+                                        summary = summary,
+                                        palette = p,
+                                        isSettled = isSettled,
+                                        isOffScreen = isOffScreen,
+                                        onPlaySong = { song -> wrappedViewModel.playHighlightSong(song) }
+                                    )
+                                    WrappedSlide.MILESTONES -> MilestonesStorySlide(summary, p, isSettled, isOffScreen)
+                                    WrappedSlide.PERSONALITY -> PersonalityStorySlide(summary, p, isSettled, isOffScreen)
+                                    WrappedSlide.PLAYLIST_REVEAL -> PlaylistRevealStorySlide(
+                                        summary = summary,
+                                        palette = p,
+                                        isSettled = isSettled,
+                                        isOffScreen = isOffScreen,
+                                        isSavingPlaylist = uiState.isSavingPlaylist,
+                                        savedPlaylistId = uiState.savedPlaylistId,
+                                        isCapturing = isCapturingCard,
+                                        onSavePlaylist = {
+                                            wrappedViewModel.saveWrappedPlaylist { createdId ->
+                                                if (createdId != null) {
+                                                    navController.navigateSafely(Screen.PlaylistDetail.createRoute(createdId))
+                                                }
+                                            }
+                                        }
+                                    )
+                                    WrappedSlide.SUMMARY -> SummaryStorySlide(
+                                        summary = summary,
+                                        palette = p,
+                                        isSettled = isSettled,
+                                        isOffScreen = isOffScreen,
+                                        isSavingPlaylist = uiState.isSavingPlaylist,
+                                        savedPlaylistId = uiState.savedPlaylistId,
+                                        isCapturing = isCapturingCard,
+                                        onReplay = {
+                                            scope.launch {
+                                                if (reducedMotion) {
+                                                    pagerState.scrollToPage(0)
+                                                } else {
+                                                    pagerState.animateScrollToPage(
+                                                        page = 0,
+                                                        animationSpec = tween(560, easing = WrappedEaseInOut)
+                                                    )
+                                                }
+                                            }
+                                        },
+                                        onSaveImage = {
+                                            scope.launch {
+                                                val captured = captureCurrentSlideBitmap()
+                                                saveWrappedPosterToPictures(
+                                                    context = context,
+                                                    summary = summary,
+                                                    slideTag = currentSlide.name.lowercase(Locale.ROOT),
+                                                    capturedBitmap = captured,
+                                                    bgArgb = p.background.toArgb(),
+                                                    cardArgb = p.cardBg.toArgb(),
+                                                    onCardArgb = p.onCard.toArgb(),
+                                                    textArgb = p.onBackground.toArgb()
+                                                )
+                                            }
+                                        },
+                                        onShare = {
+                                            scope.launch {
+                                                val captured = captureCurrentSlideBitmap()
+                                                shareWrappedPoster(
+                                                    context = context,
+                                                    summary = summary,
+                                                    slideTag = currentSlide.name.lowercase(Locale.ROOT),
+                                                    capturedBitmap = captured,
+                                                    bgArgb = p.background.toArgb(),
+                                                    cardArgb = p.cardBg.toArgb(),
+                                                    onCardArgb = p.onCard.toArgb(),
+                                                    textArgb = p.onBackground.toArgb()
+                                                )
+                                            }
+                                        },
+                                        onSavePlaylist = {
+                                            wrappedViewModel.saveWrappedPlaylist { createdId ->
+                                                if (createdId != null) {
+                                                    navController.navigateSafely(Screen.PlaylistDetail.createRoute(createdId))
+                                                }
+                                            }
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (isCapturingCard) {
+                uiState.summary?.let { capSummary ->
+                    Text(
+                        text = "PixelMusic · PixelWrapped ${capSummary.periodLabel}",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = animatedOnBg.copy(alpha = 0.72f),
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = navBarBottom + 18.dp)
+                    )
+                }
+            }
+        }
+
+        // Layer 2: Top Chrome Overlay (Story Progress Indicators + Slide Title + Controls) — excluded from saved PNGs
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.TopCenter)
+                .padding(top = statusBarTop + 6.dp)
+        ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -684,7 +974,6 @@ fun WrappedScreen(
                 }
             }
 
-            // Top Chrome Bar: Slide Title + Pause/Play + Share + Close
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -763,26 +1052,17 @@ fun WrappedScreen(
                             )
                         }
                     }
-                    uiState.summary?.let { summary ->
-                        if (summary.totalPlayCount > 0) {
-                            IconButton(onClick = { showShareSheet = true }) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Share,
-                                    contentDescription = "Share",
-                                    tint = animatedOnBg,
-                                    modifier = Modifier.size(21.dp)
-                                )
-                            }
-                        }
-                    }
                     val currentSummary = uiState.summary
-                    if (currentSlide == WrappedSlide.SUMMARY && currentSummary != null && currentSummary.totalPlayCount > 0) {
+                    if (currentSummary != null && currentSummary.totalPlayCount > 0) {
                         IconButton(
                             onClick = {
                                 scope.launch {
+                                    val captured = captureCurrentSlideBitmap()
                                     saveWrappedPosterToPictures(
                                         context = context,
                                         summary = currentSummary,
+                                        slideTag = currentSlide.name.lowercase(Locale.ROOT),
+                                        capturedBitmap = captured,
                                         bgArgb = palette.background.toArgb(),
                                         cardArgb = palette.cardBg.toArgb(),
                                         onCardArgb = palette.onCard.toArgb(),
@@ -797,7 +1077,6 @@ fun WrappedScreen(
                                 val w = size.width
                                 val h = size.height
                                 val cx = w / 2f
-                                // Arrow shaft
                                 drawLine(
                                     color = animatedOnBg,
                                     start = Offset(cx, h * 0.14f),
@@ -805,7 +1084,6 @@ fun WrappedScreen(
                                     strokeWidth = stroke,
                                     cap = StrokeCap.Round
                                 )
-                                // Arrow head
                                 drawLine(
                                     color = animatedOnBg,
                                     start = Offset(cx - w * 0.22f, h * 0.46f),
@@ -820,7 +1098,6 @@ fun WrappedScreen(
                                     strokeWidth = stroke,
                                     cap = StrokeCap.Round
                                 )
-                                // Tray base
                                 drawLine(
                                     color = animatedOnBg,
                                     start = Offset(w * 0.18f, h * 0.86f),
@@ -830,240 +1107,30 @@ fun WrappedScreen(
                                 )
                             }
                         }
-                    } else {
-                        IconButton(onClick = { navController.popBackStack() }) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = "Close",
-                                tint = animatedOnBg,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Full-bleed Story Pager or Empty State
-            if (uiState.isLoading || uiState.summary == null) {
-                Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    ContainedLoadingIndicator()
-                }
-            } else if (uiState.summary!!.totalPlayCount == 0) {
-                val summary = uiState.summary!!
-                WrappedEmptyState(
-                    summary = summary,
-                    palette = palette,
-                    onSelectYear = { year -> wrappedViewModel.selectYear(year) },
-                    onBack = { navController.popBackStack() },
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                )
-            } else {
-                val summary = uiState.summary!!
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .pointerInput(slides.size, reducedMotion) {
-                            detectTapGestures(
-                                onPress = {
-                                    isHoldingToPause = true
-                                    tryAwaitRelease()
-                                    isHoldingToPause = false
-                                },
-                                onTap = { offset ->
-                                    if (slides[pagerState.currentPage] == WrappedSlide.SUMMARY) return@detectTapGestures
-                                    val widthPx = size.width.toFloat()
-                                    if (widthPx <= 0f) return@detectTapGestures
-                                    when {
-                                        offset.x < widthPx * 0.28f && pagerState.currentPage > 0 -> {
-                                            scope.launch {
-                                                if (reducedMotion) {
-                                                    pagerState.scrollToPage(pagerState.currentPage - 1)
-                                                } else {
-                                                    pagerState.animateScrollToPage(
-                                                        pagerState.currentPage - 1,
-                                                        animationSpec = tween(420, easing = WrappedEaseInOut)
-                                                    )
-                                                }
-                                            }
-                                        }
-                                        offset.x > widthPx * 0.72f && pagerState.currentPage < slides.lastIndex -> {
-                                            scope.launch {
-                                                if (reducedMotion) {
-                                                    pagerState.scrollToPage(pagerState.currentPage + 1)
-                                                } else {
-                                                    pagerState.animateScrollToPage(
-                                                        pagerState.currentPage + 1,
-                                                        animationSpec = tween(420, easing = WrappedEaseInOut)
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
+                        IconButton(
+                            onClick = {
+                                scope.launch {
+                                    capturedPreviewBitmap = captureCurrentSlideBitmap()
+                                    showShareSheet = true
                                 }
-                            )
-                        }
-                ) {
-                    HorizontalPager(
-                        state = pagerState,
-                        beyondViewportPageCount = 1,
-                        modifier = Modifier.fillMaxSize()
-                    ) { pageIndex ->
-                        val slide = slides[pageIndex]
-                        val p = slidePaletteFor(slide)
-                        // Hitch-free settle tracking: animate strictly once settled, reset silently only when fully off-screen
-                        val isSettled = pagerState.settledPage == pageIndex
-                        val isOffScreen = pagerState.currentPage != pageIndex && pagerState.settledPage != pageIndex
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .graphicsLayer {
-                                    if (!reducedMotion) {
-                                        val pageOffset = ((pagerState.currentPage - pageIndex) + pagerState.currentPageOffsetFraction)
-                                            .absoluteValue
-                                            .coerceIn(0f, 1f)
-                                        val scaleFactor = 1f - (0.04f * pageOffset)
-                                        scaleX = scaleFactor
-                                        scaleY = scaleFactor
-                                        alpha = 1f - (0.28f * pageOffset)
-                                    }
-                                }
-                        ) {
-                            when (slide) {
-                                WrappedSlide.INTRO -> IntroStorySlide(
-                                    summary = summary,
-                                    palette = p,
-                                    isSettled = isSettled,
-                                    isOffScreen = isOffScreen,
-                                    onSelectYear = { year -> wrappedViewModel.selectYear(year) }
-                                )
-                                WrappedSlide.MINUTES -> MinutesStorySlide(summary, p, isSettled, isOffScreen)
-                                WrappedSlide.TOP_SONG_3 -> PodiumSongStorySlide(
-                                    rank = 3,
-                                    song = summary.topSongs.getOrNull(2),
-                                    badgeText = "${summary.uniqueSongs} songs kept you company",
-                                    year = summary.year,
-                                    palette = p,
-                                    isSettled = isSettled,
-                                    isOffScreen = isOffScreen,
-                                    onPlaySong = { song -> wrappedViewModel.playHighlightSong(song) }
-                                )
-                                WrappedSlide.TOP_SONG_2 -> PodiumSongStorySlide(
-                                    rank = 2,
-                                    song = summary.topSongs.getOrNull(1),
-                                    badgeText = "Runner-up of ${summary.year}",
-                                    year = summary.year,
-                                    palette = p,
-                                    isSettled = isSettled,
-                                    isOffScreen = isOffScreen,
-                                    onPlaySong = { song -> wrappedViewModel.playHighlightSong(song) }
-                                )
-                                WrappedSlide.TOP_SONG -> TopSongStorySlide(summary, p, isSettled, isOffScreen)
-                                WrappedSlide.TOP_SONGS -> TopSongsStorySlide(
-                                    summary = summary,
-                                    palette = p,
-                                    isSettled = isSettled,
-                                    isOffScreen = isOffScreen,
-                                    activeSongId = uiState.activeHighlightSongId,
-                                    onPlaySong = { song -> wrappedViewModel.playHighlightSong(song) }
-                                )
-                                WrappedSlide.ARTIST_DECK -> ArtistDeckStorySlide(summary, p, isSettled, isOffScreen, uiState.artistArtUrls)
-                                WrappedSlide.ARTIST_QUIZ -> ArtistQuizStorySlide(summary, p, isSettled, isOffScreen)
-                                WrappedSlide.TOP_ARTISTS -> TopArtistsStorySlide(summary, p, isSettled, isOffScreen, uiState.artistArtUrls)
-                                WrappedSlide.TOP_ALBUMS -> TopAlbumsStorySlide(summary, p, isSettled, isOffScreen)
-                                WrappedSlide.GENRES -> GenresStorySlide(summary, p, isSettled, isOffScreen)
-                                WrappedSlide.CLOCK -> ListeningClockStorySlide(summary, p, isSettled, isOffScreen)
-                                WrappedSlide.HABITS -> HabitsStorySlide(summary, p, isSettled, isOffScreen)
-                                WrappedSlide.DISCOVERY -> DiscoveryStorySlide(
-                                    summary = summary,
-                                    palette = p,
-                                    isSettled = isSettled,
-                                    isOffScreen = isOffScreen,
-                                    isCloudBacked = uiState.editionBadge?.isCloudBacked ?: !com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION
-                                )
-                                WrappedSlide.OBSESSION -> ObsessionStorySlide(
-                                    summary = summary,
-                                    palette = p,
-                                    isSettled = isSettled,
-                                    isOffScreen = isOffScreen,
-                                    onPlaySong = { song -> wrappedViewModel.playHighlightSong(song) }
-                                )
-                                WrappedSlide.MILESTONES -> MilestonesStorySlide(summary, p, isSettled, isOffScreen)
-                                WrappedSlide.PERSONALITY -> PersonalityStorySlide(summary, p, isSettled, isOffScreen)
-                                WrappedSlide.PLAYLIST_REVEAL -> PlaylistRevealStorySlide(
-                                    summary = summary,
-                                    palette = p,
-                                    isSettled = isSettled,
-                                    isOffScreen = isOffScreen,
-                                    isSavingPlaylist = uiState.isSavingPlaylist,
-                                    savedPlaylistId = uiState.savedPlaylistId,
-                                    onSavePlaylist = {
-                                        wrappedViewModel.saveWrappedPlaylist { createdId ->
-                                            if (createdId != null) {
-                                                navController.navigateSafely(Screen.PlaylistDetail.createRoute(createdId))
-                                            }
-                                        }
-                                    }
-                                )
-                                WrappedSlide.SUMMARY -> SummaryStorySlide(
-                                    summary = summary,
-                                    palette = p,
-                                    isSettled = isSettled,
-                                    isOffScreen = isOffScreen,
-                                    isSavingPlaylist = uiState.isSavingPlaylist,
-                                    savedPlaylistId = uiState.savedPlaylistId,
-                                    onReplay = {
-                                        scope.launch {
-                                            if (reducedMotion) {
-                                                pagerState.scrollToPage(0)
-                                            } else {
-                                                pagerState.animateScrollToPage(
-                                                    page = 0,
-                                                    animationSpec = tween(560, easing = WrappedEaseInOut)
-                                                )
-                                            }
-                                        }
-                                    },
-                                    onSaveImage = {
-                                        scope.launch {
-                                            saveWrappedPosterToPictures(
-                                                context = context,
-                                                summary = summary,
-                                                bgArgb = p.background.toArgb(),
-                                                cardArgb = p.cardBg.toArgb(),
-                                                onCardArgb = p.onCard.toArgb(),
-                                                textArgb = p.onBackground.toArgb()
-                                            )
-                                        }
-                                    },
-                                    onShare = {
-                                        scope.launch {
-                                            shareWrappedPoster(
-                                                context = context,
-                                                summary = summary,
-                                                slideTag = currentSlide.name.lowercase(Locale.ROOT),
-                                                editionTag = uiState.editionBadge?.accentTag ?: if (com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) "LOCAL" else "YTM",
-                                                bgArgb = p.background.toArgb(),
-                                                cardArgb = p.cardBg.toArgb(),
-                                                onCardArgb = p.onCard.toArgb(),
-                                                textArgb = p.onBackground.toArgb()
-                                            )
-                                        }
-                                    },
-                                    onSavePlaylist = {
-                                        wrappedViewModel.saveWrappedPlaylist { createdId ->
-                                            if (createdId != null) {
-                                                navController.navigateSafely(Screen.PlaylistDetail.createRoute(createdId))
-                                            }
-                                        }
-                                    }
-                                )
                             }
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Share,
+                                contentDescription = "Share",
+                                tint = animatedOnBg,
+                                modifier = Modifier.size(21.dp)
+                            )
                         }
                     }
-
+                    IconButton(onClick = { navController.popBackStack() }) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Close",
+                            tint = animatedOnBg,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
                 }
             }
         }
@@ -1145,25 +1212,28 @@ fun WrappedScreen(
         }
     }
 
-    // Story Share Preview Sheet matching base.apk d69.r / zxc.c
+    // Story Share Preview Sheet showing the actual captured page card
     val shareSummary = uiState.summary
     if (showShareSheet && shareSummary != null) {
-        val editionTag = uiState.editionBadge?.accentTag
-            ?: if (com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) "LOCAL" else "YTM"
         WrappedSharePreviewSheet(
             summary = shareSummary,
             slideTitle = currentSlide.headerTitle,
-            editionTag = editionTag,
+            previewBitmap = capturedPreviewBitmap,
             palette = palette,
-            onDismiss = { showShareSheet = false },
-            onShare = {
+            onDismiss = {
                 showShareSheet = false
+                capturedPreviewBitmap = null
+            },
+            onShare = {
+                val bitmapToShare = capturedPreviewBitmap
+                showShareSheet = false
+                capturedPreviewBitmap = null
                 scope.launch {
                     shareWrappedPoster(
                         context = context,
                         summary = shareSummary,
                         slideTag = currentSlide.name.lowercase(Locale.ROOT),
-                        editionTag = editionTag,
+                        capturedBitmap = bitmapToShare,
                         bgArgb = palette.background.toArgb(),
                         cardArgb = palette.cardBg.toArgb(),
                         onCardArgb = palette.onCard.toArgb(),
@@ -1172,12 +1242,15 @@ fun WrappedScreen(
                 }
             },
             onSave = {
+                val bitmapToSave = capturedPreviewBitmap
                 showShareSheet = false
+                capturedPreviewBitmap = null
                 scope.launch {
                     saveWrappedPosterToPictures(
                         context = context,
                         summary = shareSummary,
-                        editionTag = editionTag,
+                        slideTag = currentSlide.name.lowercase(Locale.ROOT),
+                        capturedBitmap = bitmapToSave,
                         bgArgb = palette.background.toArgb(),
                         cardArgb = palette.cardBg.toArgb(),
                         onCardArgb = palette.onCard.toArgb(),
@@ -1194,7 +1267,7 @@ fun WrappedScreen(
 private fun WrappedSharePreviewSheet(
     summary: WrappedSummary,
     slideTitle: String,
-    editionTag: String,
+    previewBitmap: Bitmap?,
     palette: SlidePalette,
     onDismiss: () -> Unit,
     onShare: () -> Unit,
@@ -1220,20 +1293,33 @@ private fun WrappedSharePreviewSheet(
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface
             )
-            // Compact story poster preview card
-            Surface(
-                shape = RoundedCornerShape(30.dp),
-                color = palette.background,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(22.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
+            if (previewBitmap != null && !previewBitmap.isRecycled) {
+                Surface(
+                    shape = RoundedCornerShape(26.dp),
+                    color = palette.background,
+                    modifier = Modifier
+                        .fillMaxWidth(0.68f)
+                        .aspectRatio(
+                            (previewBitmap.width.toFloat() / previewBitmap.height.coerceAtLeast(1).toFloat())
+                                .coerceIn(0.45f, 1.0f)
+                        )
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                    Image(
+                        bitmap = previewBitmap.asImageBitmap(),
+                        contentDescription = "Preview of $slideTitle",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            } else {
+                Surface(
+                    shape = RoundedCornerShape(30.dp),
+                    color = palette.background,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(22.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
                         Text(
                             text = "PixelWrapped ${summary.periodLabel}",
@@ -1241,37 +1327,28 @@ private fun WrappedSharePreviewSheet(
                             fontWeight = FontWeight.ExtraBold,
                             color = palette.onBackground
                         )
-                        Surface(shape = CircleShape, color = palette.cardBg) {
-                            Text(
-                                text = editionTag,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = palette.onCard,
-                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
-                            )
+                        Surface(shape = RoundedCornerShape(22.dp), color = palette.cardBg, modifier = Modifier.fillMaxWidth()) {
+                            Column(modifier = Modifier.padding(16.dp)) {
+                                Text(
+                                    text = "${(summary.totalDurationMs / 60000L).coerceAtLeast(0)} min",
+                                    style = MaterialTheme.typography.headlineLarge,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = palette.onCard
+                                )
+                                Text(
+                                    text = "${summary.totalPlayCount} plays · ${summary.uniqueSongs} songs · $slideTitle",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = palette.onCard.copy(alpha = 0.82f)
+                                )
+                            }
                         }
+                        Text(
+                            text = summary.listeningPersonaTitle,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = palette.onBackground.copy(alpha = 0.9f)
+                        )
                     }
-                    Surface(shape = RoundedCornerShape(22.dp), color = palette.cardBg, modifier = Modifier.fillMaxWidth()) {
-                        Column(modifier = Modifier.padding(16.dp)) {
-                            Text(
-                                text = "${(summary.totalDurationMs / 60000L).coerceAtLeast(0)} min",
-                                style = MaterialTheme.typography.headlineLarge,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = palette.onCard
-                            )
-                            Text(
-                                text = "${summary.totalPlayCount} plays · ${summary.uniqueSongs} songs · $slideTitle",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = palette.onCard.copy(alpha = 0.82f)
-                            )
-                        }
-                    }
-                    Text(
-                        text = summary.listeningPersonaTitle,
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = palette.onBackground.copy(alpha = 0.9f)
-                    )
                 }
             }
             Row(
@@ -3837,6 +3914,7 @@ private fun PlaylistRevealStorySlide(
     isOffScreen: Boolean,
     isSavingPlaylist: Boolean,
     savedPlaylistId: String?,
+    isCapturing: Boolean = false,
     onSavePlaylist: () -> Unit
 ) {
     val reducedMotion = rememberReducedMotion()
@@ -3934,29 +4012,31 @@ private fun PlaylistRevealStorySlide(
             color = palette.onBackground.copy(alpha = 0.8f),
             textAlign = TextAlign.Center
         )
-        Spacer(modifier = Modifier.height(22.dp))
-        Button(
-            onClick = onSavePlaylist,
-            enabled = summary.topSongs.isNotEmpty() && !isSavingPlaylist,
-            shape = CircleShape,
-            colors = ButtonDefaults.buttonColors(
-                containerColor = palette.pillBg,
-                contentColor = palette.onPill
-            )
-        ) {
-            Icon(
-                imageVector = if (savedPlaylistId != null) Icons.Rounded.Check else Icons.Rounded.Add,
-                contentDescription = null
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                when {
-                    savedPlaylistId != null -> "Saved to Library"
-                    isSavingPlaylist -> "Saving Playlist…"
-                    else -> "Save Top Songs Playlist"
-                },
-                fontWeight = FontWeight.Bold
-            )
+        if (!isCapturing) {
+            Spacer(modifier = Modifier.height(22.dp))
+            Button(
+                onClick = onSavePlaylist,
+                enabled = summary.topSongs.isNotEmpty() && !isSavingPlaylist,
+                shape = CircleShape,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = palette.pillBg,
+                    contentColor = palette.onPill
+                )
+            ) {
+                Icon(
+                    imageVector = if (savedPlaylistId != null) Icons.Rounded.Check else Icons.Rounded.Add,
+                    contentDescription = null
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    when {
+                        savedPlaylistId != null -> "Saved to Library"
+                        isSavingPlaylist -> "Saving Playlist…"
+                        else -> "Save Top Songs Playlist"
+                    },
+                    fontWeight = FontWeight.Bold
+                )
+            }
         }
     }
 }
@@ -3969,6 +4049,7 @@ private fun SummaryStorySlide(
     isOffScreen: Boolean,
     isSavingPlaylist: Boolean,
     savedPlaylistId: String?,
+    isCapturing: Boolean = false,
     onReplay: () -> Unit,
     onSaveImage: () -> Unit,
     onShare: () -> Unit,
@@ -3997,7 +4078,7 @@ private fun SummaryStorySlide(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "PixelWrapped ${summary.year}",
+                text = "PixelWrapped ${summary.periodLabel}",
                 style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.ExtraBold,
                 color = palette.onBackground,
@@ -4198,70 +4279,72 @@ private fun SummaryStorySlide(
             }
         }
 
-        // Palette-matched Save Top Songs Playlist button
-        FilledTonalButton(
-            onClick = onSavePlaylist,
-            enabled = summary.topSongs.isNotEmpty() && !isSavingPlaylist,
-            shape = CircleShape,
-            colors = ButtonDefaults.filledTonalButtonColors(
-                containerColor = palette.onBackground.copy(alpha = 0.12f),
-                contentColor = palette.onBackground
-            ),
-            modifier = Modifier
-                .fillMaxWidth()
-                .defaultMinSize(minHeight = 48.dp)
-        ) {
-            Icon(
-                imageVector = if (savedPlaylistId != null) Icons.Rounded.Check else Icons.Rounded.Add,
-                contentDescription = null
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = when {
-                    savedPlaylistId != null -> "Saved PixelWrapped ${summary.year} Playlist"
-                    isSavingPlaylist -> "Saving Playlist…"
-                    else -> "Save Top Songs Playlist"
-                },
-                maxLines = 1,
-                softWrap = false,
-                fontWeight = FontWeight.SemiBold
-            )
-        }
-
-        // Bottom Replay / Share Recap row (1-tap PNG download is in the top-right bar)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
+        if (!isCapturing) {
+            // Palette-matched Save Top Songs Playlist button
             FilledTonalButton(
-                onClick = onReplay,
+                onClick = onSavePlaylist,
+                enabled = summary.topSongs.isNotEmpty() && !isSavingPlaylist,
                 shape = CircleShape,
                 colors = ButtonDefaults.filledTonalButtonColors(
                     containerColor = palette.onBackground.copy(alpha = 0.12f),
                     contentColor = palette.onBackground
                 ),
                 modifier = Modifier
-                    .weight(1f)
+                    .fillMaxWidth()
                     .defaultMinSize(minHeight = 48.dp)
             ) {
-                Icon(imageVector = Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                Icon(
+                    imageVector = if (savedPlaylistId != null) Icons.Rounded.Check else Icons.Rounded.Add,
+                    contentDescription = null
+                )
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Replay", maxLines = 1, softWrap = false, fontWeight = FontWeight.SemiBold)
+                Text(
+                    text = when {
+                        savedPlaylistId != null -> "Saved PixelWrapped ${summary.year} Playlist"
+                        isSavingPlaylist -> "Saving Playlist…"
+                        else -> "Save Top Songs Playlist"
+                    },
+                    maxLines = 1,
+                    softWrap = false,
+                    fontWeight = FontWeight.SemiBold
+                )
             }
-            Button(
-                onClick = onShare,
-                shape = CircleShape,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = palette.cardBg,
-                    contentColor = palette.onCard
-                ),
-                modifier = Modifier
-                    .weight(1f)
-                    .defaultMinSize(minHeight = 48.dp)
+
+            // Bottom Replay / Share Recap row (1-tap PNG download is in the top-right bar)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Icon(imageVector = Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Share", maxLines = 1, softWrap = false, fontWeight = FontWeight.SemiBold)
+                FilledTonalButton(
+                    onClick = onReplay,
+                    shape = CircleShape,
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = palette.onBackground.copy(alpha = 0.12f),
+                        contentColor = palette.onBackground
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .defaultMinSize(minHeight = 48.dp)
+                ) {
+                    Icon(imageVector = Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Replay", maxLines = 1, softWrap = false, fontWeight = FontWeight.SemiBold)
+                }
+                Button(
+                    onClick = onShare,
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = palette.cardBg,
+                        contentColor = palette.onCard
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .defaultMinSize(minHeight = 48.dp)
+                ) {
+                    Icon(imageVector = Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Share", maxLines = 1, softWrap = false, fontWeight = FontWeight.SemiBold)
+                }
             }
         }
     }
@@ -4521,15 +4604,26 @@ private fun ObsessionStorySlide(
     }
 }
 
-private fun renderWrappedBitmap(
+private suspend fun renderWrappedFallbackBitmap(
     context: Context,
     summary: WrappedSummary,
-    editionTag: String,
     bgArgb: Int,
     cardArgb: Int,
     onCardArgb: Int,
     textArgb: Int
 ): Bitmap {
+    val artBitmap = summary.topSongs.firstOrNull()?.albumArtUri?.takeIf { it.isNotBlank() }?.let { artUri ->
+        runCatching {
+            val req = ImageRequest.Builder(context)
+                .data(artUri)
+                .size(256)
+                .allowHardware(false)
+                .build()
+            val result = context.imageLoader.execute(req) as? SuccessResult
+            (result?.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
+        }.getOrNull()
+    }
+
     val width = 1080
     val height = 1600
     val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
@@ -4544,52 +4638,73 @@ private fun renderWrappedBitmap(
     paint.typeface = boldTypeface
     paint.textSize = 62f
     canvas.drawText("PixelWrapped ${summary.periodLabel}", 80f, 150f, paint)
-    paint.typeface = regularTypeface
-    paint.textSize = 30f
-    canvas.drawText("PixelMusic · $editionTag", 80f, 188f, paint)
 
-    // Hero pill card
+    // Hero pill card with album art
     paint.color = cardArgb
-    canvas.drawRoundRect(RectF(72f, 200f, width - 72f, 450f), 64f, 64f, paint)
+    canvas.drawRoundRect(RectF(72f, 200f, width - 72f, 470f), 64f, 64f, paint)
+
+    var heroTextX = 130f
+    if (artBitmap != null && !artBitmap.isRecycled) {
+        val artRect = RectF(118f, 246f, 296f, 424f)
+        canvas.save()
+        val clipPath = android.graphics.Path().apply {
+            addRoundRect(artRect, 36f, 36f, android.graphics.Path.Direction.CW)
+        }
+        canvas.clipPath(clipPath)
+        canvas.drawBitmap(artBitmap, null, artRect, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+        canvas.restore()
+        heroTextX = 336f
+    }
 
     paint.color = onCardArgb
-    paint.textSize = 112f
-    val mins = (summary.totalDurationMs / 60000L).toInt()
-    canvas.drawText("$mins", 130f, 340f, paint)
-    paint.typeface = regularTypeface
-    paint.textSize = 44f
-    canvas.drawText("minutes · ${summary.totalPlayCount} plays", 130f, 405f, paint)
-
-    // Top artists & Top songs columns
-    paint.color = textArgb
     paint.typeface = boldTypeface
-    paint.textSize = 36f
-    canvas.drawText("Top artists", 80f, 540f, paint)
-    canvas.drawText("Top songs", 560f, 540f, paint)
+    paint.textSize = 104f
+    val mins = (summary.totalDurationMs / 60000L).toInt()
+    canvas.drawText("$mins", heroTextX, 340f, paint)
+    paint.typeface = regularTypeface
+    paint.textSize = 40f
+    canvas.drawText("minutes · ${summary.totalPlayCount} plays", heroTextX, 398f, paint)
+    paint.alpha = 195
+    paint.textSize = 30f
+    canvas.drawText("${summary.longestStreakDays}d best streak · ${summary.repeatRatePercent}% repeat", heroTextX, 442f, paint)
+    paint.alpha = 255
+
+    // Top artists & Top songs tonal cards
+    paint.color = textArgb
+    paint.alpha = 24
+    canvas.drawRoundRect(RectF(72f, 510f, 524f, 980f), 48f, 48f, paint)
+    canvas.drawRoundRect(RectF(556f, 510f, width - 72f, 980f), 48f, 48f, paint)
+
+    paint.color = textArgb
+    paint.alpha = 255
+    paint.typeface = boldTypeface
+    paint.textSize = 34f
+    canvas.drawText("Top artists", 108f, 578f, paint)
+    canvas.drawText("Top songs", 592f, 578f, paint)
 
     paint.typeface = regularTypeface
-    paint.textSize = 34f
-    val colMaxWidth = 440f
+    paint.textSize = 32f
+    val colMaxWidth = 380f
     summary.topArtists.take(5).forEachIndexed { idx, artist ->
         val line = ellipsizeCanvasText("${idx + 1}  ${artist.artist}", paint, colMaxWidth)
-        canvas.drawText(line, 80f, 610f + idx * 66f, paint)
+        canvas.drawText(line, 108f, 646f + idx * 66f, paint)
     }
     summary.topSongs.take(5).forEachIndexed { idx, song ->
         val line = ellipsizeCanvasText("${idx + 1}  ${song.title}", paint, colMaxWidth)
-        canvas.drawText(line, 560f, 610f + idx * 66f, paint)
+        canvas.drawText(line, 592f, 646f + idx * 66f, paint)
     }
 
     // Bottom Genre & Personality tiles
-    paint.color = cardArgb
-    paint.alpha = 32
-    canvas.drawRoundRect(RectF(72f, 1020f, 520f, 1230f), 48f, 48f, paint)
-    canvas.drawRoundRect(RectF(560f, 1020f, width - 72f, 1230f), 48f, 48f, paint)
+    paint.color = textArgb
+    paint.alpha = 24
+    canvas.drawRoundRect(RectF(72f, 1020f, 524f, 1230f), 48f, 48f, paint)
+    canvas.drawRoundRect(RectF(556f, 1020f, width - 72f, 1230f), 48f, 48f, paint)
 
     paint.color = textArgb
     paint.alpha = 255
     paint.textSize = 30f
     canvas.drawText("Top genre", 112f, 1090f, paint)
-    canvas.drawText("Personality", 600f, 1090f, paint)
+    canvas.drawText("Personality", 596f, 1090f, paint)
 
     paint.typeface = boldTypeface
     paint.textSize = 38f
@@ -4602,14 +4717,14 @@ private fun renderWrappedBitmap(
     )
     canvas.drawText(
         ellipsizeCanvasText(summary.listeningPersonaTitle, paint, tileTextWidth),
-        600f,
+        596f,
         1165f,
         paint
     )
 
     paint.typeface = regularTypeface
     paint.textSize = 32f
-    val footer = "PixelMusic · $editionTag · PixelWrapped ${summary.periodLabel}"
+    val footer = "PixelMusic · PixelWrapped ${summary.periodLabel}"
     val footerX = (width - paint.measureText(footer)) / 2f
     canvas.drawText(footer, footerX, 1480f, paint)
 
@@ -4619,7 +4734,8 @@ private fun renderWrappedBitmap(
 private suspend fun saveWrappedPosterToPictures(
     context: Context,
     summary: WrappedSummary,
-    editionTag: String = if (com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) "LOCAL" else "YTM",
+    slideTag: String = "summary",
+    capturedBitmap: Bitmap? = null,
     bgArgb: Int,
     cardArgb: Int,
     onCardArgb: Int,
@@ -4627,8 +4743,13 @@ private suspend fun saveWrappedPosterToPictures(
 ) {
     val saved = withContext(Dispatchers.IO) {
         runCatching {
-            val bitmap = renderWrappedBitmap(context, summary, editionTag, bgArgb, cardArgb, onCardArgb, textArgb)
-            val filename = "pixelwrapped_${summary.periodId}_${System.currentTimeMillis()}.png"
+            val ownsBitmap = capturedBitmap == null || capturedBitmap.isRecycled
+            val bitmap = if (!ownsBitmap) {
+                capturedBitmap!!
+            } else {
+                renderWrappedFallbackBitmap(context, summary, bgArgb, cardArgb, onCardArgb, textArgb)
+            }
+            val filename = "pixelwrapped_${summary.periodId}_${slideTag}_${System.currentTimeMillis()}.png"
             val values = ContentValues().apply {
                 put(MediaStore.Images.Media.DISPLAY_NAME, filename)
                 put(MediaStore.Images.Media.MIME_TYPE, "image/png")
@@ -4642,7 +4763,7 @@ private suspend fun saveWrappedPosterToPictures(
                     bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
                 }
             }
-            bitmap.recycle()
+            if (ownsBitmap) bitmap.recycle()
             uri != null
         }.getOrDefault(false)
     }
@@ -4657,19 +4778,24 @@ private suspend fun shareWrappedPoster(
     context: Context,
     summary: WrappedSummary,
     slideTag: String = "summary",
-    editionTag: String = if (com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) "LOCAL" else "YTM",
+    capturedBitmap: Bitmap? = null,
     bgArgb: Int,
     cardArgb: Int,
     onCardArgb: Int,
     textArgb: Int
 ) {
     val uri = withContext(Dispatchers.IO) {
-        val bitmap = renderWrappedBitmap(context, summary, editionTag, bgArgb, cardArgb, onCardArgb, textArgb)
+        val ownsBitmap = capturedBitmap == null || capturedBitmap.isRecycled
+        val bitmap = if (!ownsBitmap) {
+            capturedBitmap!!
+        } else {
+            renderWrappedFallbackBitmap(context, summary, bgArgb, cardArgb, onCardArgb, textArgb)
+        }
         val outFile = File(context.cacheDir, "pixelwrapped_${summary.periodId}_${slideTag}.png")
         FileOutputStream(outFile).use { stream ->
             bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)
         }
-        bitmap.recycle()
+        if (ownsBitmap) bitmap.recycle()
         FileProvider.getUriForFile(context, "${context.packageName}.provider", outFile)
     }
 

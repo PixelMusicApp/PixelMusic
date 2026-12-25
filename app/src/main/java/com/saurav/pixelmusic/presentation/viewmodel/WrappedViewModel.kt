@@ -83,6 +83,8 @@ class WrappedViewModel @Inject constructor(
         val editionBadge: WrappedEditionBadge? = null,
         val featuredTeaser: WrappedTeaser? = null,
         val previews: List<WrappedTeaser> = emptyList(),
+        val monthlyPreviews: List<WrappedTeaser> = emptyList(),
+        val yearlyPreviews: List<WrappedTeaser> = emptyList(),
         val libraryCoveragePercent: Int? = null
     )
 
@@ -145,28 +147,39 @@ class WrappedViewModel @Inject constructor(
                     val localEventCount = runCatching { playbackStatsRepository.getLocalEventCount() }.getOrDefault(0)
                     val ytData = editionHooks.fetchYoutubeWrappedData(localSongs, localArtists, localEventCount)
                     val mergedSongs = (localSongs + ytData.songs).distinctBy { it.id }.also { cachedSongs = it }
-                    val periods = playbackStatsRepository.listWrappedPeriods(settings.cadence, ytData.events)
-                    val previews = periods.map { period ->
+                    val monthlyPeriods = playbackStatsRepository.listWrappedPeriods(WrappedCadence.MONTHLY, ytData.events)
+                    val yearlyPeriods = playbackStatsRepository.listWrappedPeriods(WrappedCadence.YEARLY, ytData.events)
+                    val monthlyPreviews = monthlyPeriods.map { period ->
                         playbackStatsRepository.loadWrappedTeaser(period, mergedSongs, ytData.events)
                     }
-                    val featured = previews.firstOrNull { it.isReady } ?: previews.firstOrNull()
+                    val yearlyPreviews = yearlyPeriods.map { period ->
+                        playbackStatsRepository.loadWrappedTeaser(period, mergedSongs, ytData.events)
+                    }
+                    val allPreviews = monthlyPreviews + yearlyPreviews
+                    val featured = monthlyPreviews.firstOrNull { it.isReady }
+                        ?: yearlyPreviews.firstOrNull { it.isReady }
+                        ?: monthlyPreviews.firstOrNull()
+                        ?: yearlyPreviews.firstOrNull()
                     val coverage = if (badge?.isCloudBacked == false && featured != null && localSongs.isNotEmpty()) {
                         runCatching {
                             playbackStatsRepository.loadWrappedSummaryForPeriod(featured.period, mergedSongs, ytData.events)
                                 .libraryCoveragePercent
                         }.getOrNull()
                     } else null
-                    Triple(settings to badge, featured to previews, coverage)
+                    listOf(settings, badge, featured, allPreviews, monthlyPreviews, yearlyPreviews, coverage)
                 }
-            }.onSuccess { (meta, previewPair, coverage) ->
+            }.onSuccess { result ->
+                @Suppress("UNCHECKED_CAST")
                 _hubState.update {
                     it.copy(
                         isLoading = false,
-                        settings = meta.first,
-                        editionBadge = meta.second,
-                        featuredTeaser = previewPair.first,
-                        previews = previewPair.second,
-                        libraryCoveragePercent = coverage
+                        settings = result[0] as WrappedSettings,
+                        editionBadge = result[1] as WrappedEditionBadge?,
+                        featuredTeaser = result[2] as WrappedTeaser?,
+                        previews = result[3] as List<WrappedTeaser>,
+                        monthlyPreviews = result[4] as List<WrappedTeaser>,
+                        yearlyPreviews = result[5] as List<WrappedTeaser>,
+                        libraryCoveragePercent = result[6] as Int?
                     )
                 }
             }.onFailure { throwable ->
