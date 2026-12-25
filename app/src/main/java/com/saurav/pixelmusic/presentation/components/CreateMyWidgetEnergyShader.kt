@@ -1800,43 +1800,56 @@ half4 main(float2 fragCoord) {
     half4 finalColor = half4(0.0);
 
     if (uTopOnly > 0.5) {
-        // Unclipped top-arch EnergyShader for SmoothModalBottomSheet matching Generate Pill values:
-        // melts the rounded top arch with soft 42dp surface blur, radial glow, rim light, and
-        // lush 45-degree halftone dots extending generously BOTH above and inside the sheet.
+        // Wavy unclipped top-area EnergyShader for SmoothModalBottomSheet:
+        // replaces rigid rounded-rectangle edges with a flowing multi-harmonic wave crest
+        // extending organically both above and into the top header of the sheet.
         float innerBand = max(uSpread, 96.0 * px);
-        float innerFade = 1.0 - smoothstep(0.0, innerBand * 0.94, max(fragCoord.y, 0.0));
-        float outerTopFade = 1.0 - smoothstep(0.0, effectiveOuter * 0.96, max(-fragCoord.y, 0.0));
-        float outerContourFade = 1.0 - smoothstep(effectiveOuter * 0.25, effectiveOuter, max(mainSdf, 0.0));
-        float topWeight = innerFade * outerTopFade * outerContourFade;
+        float u = clamp(fragCoord.x / size.x, 0.0, 1.0);
+        float xCenterDist = abs(u - 0.5) * 2.0;
+
+        // Flowing organic wave profile across the sheet width (no straight/boxy top edge)
+        float topWave =
+            sin(u * TWO_PI * 1.65 + uTime * 1.85) * (16.0 * px)
+          + sin(u * TWO_PI * 3.15 - uTime * 2.45 + 1.1) * (9.5 * px)
+          + sin(u * TWO_PI * 5.20 + uTime * 3.10 + 2.4) * (4.5 * px);
+        float archDrop = pow(max(xCenterDist, 0.0001), 2.2) * (18.0 * px);
+        // Signed vertical distance from the undulating top wave crest
+        // (negative = above the crest, positive = inside the sheet below the crest)
+        float wavyTopY = fragCoord.y - archDrop - topWave;
+
+        float innerFade = 1.0 - smoothstep(0.0, innerBand * 0.92, max(wavyTopY, 0.0));
+        float outerTopFade = 1.0 - smoothstep(0.0, effectiveOuter * 0.96, max(-wavyTopY, 0.0));
+        float sideFade = 1.0 - smoothstep(0.84, 1.02, xCenterDist);
+        float topWeight = innerFade * outerTopFade * sideFade;
         if (topWeight <= 0.001) {
             return half4(0.0);
         }
 
-        // 1. Plush blurred contour melt (feathers the sheet's own top edge color into the glow)
-        float meltBlur = (42.0 * px + ripple * 6.5 * px) * fxBlur;
-        float meltMask = smoothpeak(-meltBlur * 1.25, 0.0, meltBlur * 1.15, mainSdf);
+        // 1. Plush wavy blurred contour melt along the flowing top wave
+        float meltBlur = (46.0 * px + ripple * 7.5 * px) * fxBlur;
+        float meltMask = smoothpeak(-meltBlur * 1.25, 0.0, meltBlur * 1.15, wavyTopY);
         half3 meltRgb = mix(uPanelColor.rgb, mix(uGlowOuter.rgb, uGlowInner.rgb, half(ripple * 0.65 + 0.25)), half(0.68));
-        float meltAlpha = 0.72 * fxBlur * topWeight;
+        float meltAlpha = 0.68 * fxBlur * topWeight;
         finalColor = normalBlendPreMulti(finalColor, half4(meltRgb, half(1.0)) * half(meltMask * meltAlpha));
 
-        // 2. Sweeping radial ripple glow wash across both outer arch and top header area
-        float radRadius = max(115.0 * px, 1.0);
-        float2 topCenter = float2(center.x, 0.0);
-        float radDist = length((fragCoord - topCenter) * float2(0.45, 1.0));
+        // 2. Sweeping radial ripple glow wash following the wavy top band
+        float radRadius = max(130.0 * px, 1.0);
+        float2 topCenter = float2(center.x, archDrop + topWave * 0.45);
+        float radDist = length((fragCoord - topCenter) * float2(0.42, 1.0));
         float radMask = clamp(1.0 - smoothstep(0.0, radRadius, radDist), 0.0, 1.0);
         half3 radRgb = mix(uGlowOuter.rgb, uGlowInner.rgb, half(radMask * 0.75 + ripple * 0.25));
-        float washAlpha = 0.36 * fxSpread * mix(0.62, 1.0, ripple) * topWeight;
+        float washAlpha = 0.34 * fxSpread * mix(0.62, 1.0, ripple) * topWeight;
         finalColor = normalBlendPreMulti(finalColor, half4(radRgb, half(1.0)) * half(washAlpha));
 
-        // 3. Soft wavy border rim light (exact Generate Pill wave distortion & blur width)
-        float borderDistort = rotatingDistortionMask(p, center, 1.8 * px, 0.069672 / px, 0.48, uTime);
-        float borderBlur = (58.0 * px * 0.42) * max(fxBlur, 0.06);
-        float borderMask = smoothpeak(-borderBlur + borderDistort, 0.0, borderBlur, mainSdf);
-        float borderAlpha = 0.56 * fxSpread * mix(0.62, 1.0, ripple) * topWeight;
+        // 3. Soft undulating wave crest rim light (organic ribbon, never a sharp rectangle)
+        float borderDistort = rotatingDistortionMask(p, center, 3.0 * px, 0.055 / px, 0.55, uTime);
+        float borderBlur = (58.0 * px * 0.44) * max(fxBlur, 0.06);
+        float borderMask = smoothpeak(-borderBlur + borderDistort, 0.0, borderBlur, wavyTopY);
+        float borderAlpha = 0.52 * fxSpread * mix(0.62, 1.0, ripple) * topWeight;
         finalColor = normalBlendPreMulti(finalColor, half4(uBorderColor.rgb, half(1.0)) * half(borderMask * borderAlpha));
 
-        // 4. Full-strength 45-degree halftone soft-square dots across the entire marked top arch
-        float dotBand = smoothpeak(-innerBand * 0.88, 2.0 * px, effectiveOuter * 0.92, mainSdf) * topWeight;
+        // 4. 45-degree halftone soft-square dots flowing organically across the wavy top band
+        float dotBand = smoothpeak(-effectiveOuter * 0.90, 0.0, innerBand * 0.88, wavyTopY) * topWeight;
         float dotAreaMask = dotBand * fxDots;
         if (dotAreaMask > 0.002) {
             float gridPx = 3.5 * px;
@@ -1853,8 +1866,8 @@ half4 main(float2 fragCoord) {
                 uTime * 0.55
             );
             float rippleDotMix = mix(0.28, 1.0, ripple);
-            float dotsAlpha = 0.92 * mix(0.95, 1.0, uIsDark);
-            float finalDotMask = clamp(dotMask * dotAreaMask * rippleDotMix * dotsAlpha, 0.0, 0.95);
+            float dotsAlpha = 0.88 * mix(0.95, 1.0, uIsDark);
+            float finalDotMask = clamp(dotMask * dotAreaMask * rippleDotMix * dotsAlpha, 0.0, 0.92);
             half4 coloredDots = half4(uDotsColor.rgb * half(finalDotMask), half(finalDotMask));
             finalColor = normalBlendPreMulti(finalColor, coloredDots);
         }
@@ -2413,19 +2426,29 @@ half4 main(float2 fragCoord) {
         return half4(0.0);
     }
 
-    // Living upward-traveling energy wave & subtle organic contour drift
-    float wave = sin(vScaled * 5.2 - uTime * 2.3 + xNorm * 2.6) * 0.022
-        + sin(u * 7.0 + uTime * 1.5) * 0.012;
+    // Living multi-harmonic wave so the rising side & bottom contours undulate organically
+    // instead of forming straight/sharp tapering triangles
+    float sidePhase = (u < 0.5) ? 0.0 : 1.75;
+    float sideWidthWave =
+        sin(vScaled * 9.5 - uTime * 2.5 + sidePhase) * 0.072
+      + sin(vScaled * 16.5 - uTime * 3.7 - sidePhase) * 0.036;
+    float waveEnvelope = mix(1.0, 0.58, clamp(vScaled, 0.0, 1.0));
+    float wavyX = clamp(xNorm + sideWidthWave * waveEnvelope, 0.0, 1.0);
+
+    float verticalWave =
+        sin(u * TWO_PI * 1.85 + uTime * 1.8) * 0.052
+      + sin(u * TWO_PI * 3.4 - uTime * 2.5 + vScaled * 5.0) * 0.028
+      + sin(vScaled * 11.0 - uTime * 2.9 + xNorm * 3.5) * 0.034;
     float pulse = 0.5 + 0.5 * sin(vScaled * 4.5 - uTime * 2.7 + xNorm * 1.4);
 
-    // U-shaped bowl envelope: full across the bottom behind the nav bar, curving gracefully
-    // up both left and right edges while thinning smoothly upward and toward the sides
+    // Wavy U-shaped bowl envelope: full across the bottom behind the nav bar, undulating up
+    // both left and right edges while thinning smoothly upward and toward the sides
     float baseBottom = 0.17;
-    float uCurve = baseBottom + (1.0 - baseBottom) * pow(max(xNorm, 0.0001), 3.0);
-    float dist = vScaled - (uCurve + wave);
+    float uCurve = baseBottom + (1.0 - baseBottom) * pow(max(wavyX, 0.0001), 2.85);
+    float dist = vScaled - (uCurve + verticalWave * waveEnvelope);
 
-    // Feather width narrows as the aura climbs upward so upper side wisps stay slender & soft
-    float feather = mix(0.16, 0.055, clamp(vScaled, 0.0, 1.0));
+    // Plush soft feather that stays wavy and delicate as it climbs upward
+    float feather = mix(0.22, 0.095, clamp(vScaled, 0.0, 1.0));
     float bodyMask = 1.0 - smoothstep(-feather * 0.85, feather, dist);
 
     // Smooth vertical taper toward the top of the rise
@@ -2522,7 +2545,8 @@ fun Modifier.energyAuraBottomRiseReaction(
     triggerKey: Any? = Unit,
     componentColor: Color? = null,
     bottomExtension: Dp = 0.dp,
-    riseFraction: Float = 0.56f
+    riseFraction: Float = 0.56f,
+    onFinished: () -> Unit = {}
 ): Modifier = composed {
     val auraActive = enabled && isEnergyAuraActive()
     if (!auraActive) return@composed this
@@ -2563,6 +2587,7 @@ fun Modifier.energyAuraBottomRiseReaction(
             animationSpec = tween(durationMillis = 1650, easing = EnergyDissolveEasing)
         )
         isRunning = false
+        onFinished()
     }
 
     LaunchedEffect(isRunning) {

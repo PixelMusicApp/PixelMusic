@@ -1059,6 +1059,18 @@ class MainActivity : ComponentActivity() {
             isMounted = true
         }
 
+        // Trigger the navigation bar rising energy aura a single time per app launch,
+        // waiting until the splash screen animation completes so the user sees it clearly.
+        val isSplashActive = com.saurav.pixelmusic.presentation.screens.SplashTransitionState.isSplashActive
+        var navLaunchAuraReady by remember { mutableStateOf(false) }
+        var navLaunchAuraConsumed by remember { mutableStateOf(false) }
+        LaunchedEffect(isSplashActive, isMounted) {
+            if (!isSplashActive && isMounted && !navLaunchAuraReady && !navLaunchAuraConsumed) {
+                delay(320L)
+                navLaunchAuraReady = true
+            }
+        }
+
         // 2. Dynamically switch between fading out and springing up
         val targetNavVisibility = if (!isMounted || shouldHideNavigationBar) 0f else 1f
         val navBarVisibilityProgress by animateFloatAsState(
@@ -1417,9 +1429,11 @@ class MainActivity : ComponentActivity() {
                                         } else {
                                             Modifier
                                                 .energyAuraBottomRiseReaction(
-                                                    triggerKey = currentRoute,
+                                                    enabled = navLaunchAuraReady && !navLaunchAuraConsumed,
+                                                    triggerKey = navLaunchAuraReady,
                                                     componentColor = MaterialTheme.colorScheme.primary,
-                                                    bottomExtension = bottomBarPadding
+                                                    bottomExtension = bottomBarPadding,
+                                                    onFinished = { navLaunchAuraConsumed = true }
                                                 )
                                                 .height(navBarHeight)
                                                 .padding(horizontal = horizontalPadding)
