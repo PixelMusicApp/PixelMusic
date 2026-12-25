@@ -1140,6 +1140,7 @@ class MainActivity : ComponentActivity() {
         }
 
         val liquidGlassConfig by playerViewModel.liquidGlassConfig.collectAsStateWithLifecycle()
+        val energyAuraEffectEnabled by userPreferencesRepository.energyAuraEffectEnabledFlow.collectAsStateWithLifecycle(initialValue = false)
         val liquidGlassAllowed = com.saurav.pixelmusic.ui.liquidglass.isGlassAllowed()
         val useLiquidGlassNavBar = liquidGlassConfig.isEnabledFor(
             com.saurav.pixelmusic.ui.liquidglass.GlassComponent.NAV_BAR
@@ -1198,6 +1199,7 @@ class MainActivity : ComponentActivity() {
             LocalMotionBlurIntensity provides motionBlurIntensity,
             LocalMotionBlurEnabled provides motionBlurEnabled,
             com.saurav.pixelmusic.ui.liquidglass.LocalGlassEffectConfig provides liquidGlassConfig,
+            com.saurav.pixelmusic.presentation.components.LocalEnergyAuraEnabled provides energyAuraEffectEnabled,
             com.saurav.pixelmusic.ui.liquidglass.LocalAppBackdrop provides appBackdropState.appBackdrop,
             com.saurav.pixelmusic.ui.liquidglass.LocalAppBackdropFrozen provides appBackdropState.frozenProvider,
             com.saurav.pixelmusic.ui.liquidglass.LocalAppMotionFrozen provides appBackdropState.motionFrozen

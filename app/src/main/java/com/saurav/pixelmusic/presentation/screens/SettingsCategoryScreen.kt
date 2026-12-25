@@ -1066,6 +1066,22 @@ fun SettingsCategoryScreen(
                                             }
                                         )
                                     }
+                                    val energyAuraEnabled by settingsViewModel.energyAuraEffectEnabled.collectAsStateWithLifecycle()
+                                    val liquidGlassForAura = com.saurav.pixelmusic.ui.liquidglass.LocalGlassEffectConfig.current
+                                    val isLiquidGlassActive = liquidGlassForAura.globalEnabled && com.saurav.pixelmusic.ui.liquidglass.isGlassAllowed()
+                                    SwitchSettingItem(
+                                        title = "Reactive Energy Aura",
+                                        subtitle = if (isLiquidGlassActive) {
+                                            "Turn off Liquid Glass to activate the gentle arrival energy glow on pills, mini player, navigation bar, and bottom sheets."
+                                        } else {
+                                            "Gently pulses a halftone energy glow on pills, mini player, navigation bar, and bottom sheets when they appear, then settles back to normal."
+                                        },
+                                        checked = energyAuraEnabled,
+                                        onCheckedChange = { settingsViewModel.setEnergyAuraEffectEnabled(it) },
+                                        leadingIcon = {
+                                            Icon(painterResource(R.drawable.rounded_auto_awesome_24), null, tint = MaterialTheme.colorScheme.secondary)
+                                        }
+                                    )
                                     if (AndroidVersionCompat.supportsMotionBlur) {
                                         SwitchSettingItem(
                                             title = "Motion Blur",
@@ -3411,6 +3427,7 @@ fun SettingsCategoryScreen(
                                 val liquidGlassConfig = com.saurav.pixelmusic.ui.liquidglass.LocalGlassEffectConfig.current
                                 val glassSupported = com.saurav.pixelmusic.ui.liquidglass.isGlassAllowed()
 
+                                val energyAuraEnabled by settingsViewModel.energyAuraEffectEnabled.collectAsStateWithLifecycle()
                                 SettingsSubsection(title = "Liquid Glass") {
                                     SwitchSettingItem(
                                         title = "Enable Liquid Glass",
@@ -3425,6 +3442,17 @@ fun SettingsCategoryScreen(
                                             Icon(painterResource(R.drawable.rounded_blur_on_24), null, tint = MaterialTheme.colorScheme.secondary)
                                         }
                                     )
+                                    if (!glassSupported || !liquidGlassConfig.globalEnabled) {
+                                        SwitchSettingItem(
+                                            title = "Reactive Energy Aura",
+                                            subtitle = "Gentle halftone energy glow on pills, mini player, navigation bar, and bottom sheets when Liquid Glass is off.",
+                                            checked = energyAuraEnabled,
+                                            onCheckedChange = { settingsViewModel.setEnergyAuraEffectEnabled(it) },
+                                            leadingIcon = {
+                                                Icon(painterResource(R.drawable.rounded_auto_awesome_24), null, tint = MaterialTheme.colorScheme.secondary)
+                                            }
+                                        )
+                                    }
                                 }
 
                                 AnimatedVisibility(

@@ -327,6 +327,20 @@ fun QuickPicksAllScreen(
                                 FilterChip(
                                     selected = isSelected,
                                     onClick = { quickPicksViewModel.setCategory(category) },
+                                    modifier = Modifier.then(
+                                        if (isSelected) {
+                                            com.saurav.pixelmusic.presentation.components.run {
+                                                Modifier.energyAuraReaction(
+                                                    cornerRadius = 18.dp,
+                                                    spread = 18.dp,
+                                                    triggerKey = selectedCategory,
+                                                    subtle = true
+                                                )
+                                            }
+                                        } else {
+                                            Modifier
+                                        }
+                                    ),
                                     label = {
                                         Text(
                                             text = category,

@@ -235,7 +235,12 @@ fun PlayerInternalNavigationBar(
     ) {
         // Material 3 Standard Floating Toolbar
         HorizontalFloatingToolbar(
-            modifier = if (isOffline) Modifier.widthIn(max = maxToolbarWidth).fillMaxWidth() else Modifier.weight(1f),
+            modifier = (if (isOffline) Modifier.widthIn(max = maxToolbarWidth).fillMaxWidth() else Modifier.weight(1f))
+                .energyAuraReaction(
+                    cornerRadius = 36.dp,
+                    spread = 28.dp,
+                    triggerKey = latestCurrentRoute
+                ),
             expanded = true,
             colors = FloatingToolbarDefaults.vibrantFloatingToolbarColors(
                 toolbarContentColor = MaterialTheme.colorScheme.onSurface,
@@ -344,7 +349,14 @@ fun PlayerInternalNavigationBar(
                         onSearchIconDoubleTap()
                     }
                 },
-                modifier = Modifier.size(settingsButtonSize),
+                modifier = Modifier
+                    .size(settingsButtonSize)
+                    .energyAuraReaction(
+                        cornerRadius = settingsButtonSize / 2,
+                        spread = 22.dp,
+                        triggerKey = isSearchSelected,
+                        subtle = true
+                    ),
                 shape = CircleShape,
                 color = if (isSearchSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primaryContainer,
                 contentColor = if (isSearchSelected) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onPrimaryContainer,
@@ -469,7 +481,11 @@ fun PlayerInternalNavigationRail(
                     outerShadow = false
                 )
             } else {
-                Modifier
+                Modifier.energyAuraReaction(
+                    cornerRadius = 30.dp,
+                    spread = 26.dp,
+                    triggerKey = latestCurrentRoute
+                )
             }
         ) {
             Column(
