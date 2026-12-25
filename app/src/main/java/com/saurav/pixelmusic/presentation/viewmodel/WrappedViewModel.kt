@@ -11,10 +11,20 @@ import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import com.saurav.pixelmusic.data.model.Song
 import com.saurav.pixelmusic.data.preferences.PlaylistPreferencesRepository
+import com.saurav.pixelmusic.data.preferences.UserPreferencesRepository
 import com.saurav.pixelmusic.data.repository.MusicRepository
 import com.saurav.pixelmusic.data.stats.PlaybackStatsRepository
 import com.saurav.pixelmusic.data.stats.PlaybackStatsRepository.SongPlaybackSummary
 import com.saurav.pixelmusic.data.stats.PlaybackStatsRepository.WrappedSummary
+import com.saurav.pixelmusic.data.wrapped.WrappedCadence
+import com.saurav.pixelmusic.data.wrapped.WrappedColorSource
+import com.saurav.pixelmusic.data.wrapped.WrappedEditionBadge
+import com.saurav.pixelmusic.data.wrapped.WrappedHomeCardMode
+import com.saurav.pixelmusic.data.wrapped.WrappedPeriod
+import com.saurav.pixelmusic.data.wrapped.WrappedSettings
+import com.saurav.pixelmusic.data.wrapped.WrappedStatsCardMode
+import com.saurav.pixelmusic.data.wrapped.WrappedStoryKind
+import com.saurav.pixelmusic.data.wrapped.WrappedTeaser
 import com.saurav.pixelmusic.edition.EditionHooks
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -30,6 +40,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -45,14 +57,18 @@ class WrappedViewModel @Inject constructor(
     private val playbackStatsRepository: PlaybackStatsRepository,
     private val musicRepository: MusicRepository,
     private val playlistPreferencesRepository: PlaylistPreferencesRepository,
+    private val userPreferencesRepository: UserPreferencesRepository,
     private val editionHooks: EditionHooks
 ) : ViewModel() {
 
     data class WrappedUiState(
         val isLoading: Boolean = true,
         val selectedYear: Int = LocalDate.now().year,
+        val selectedPeriodId: String = LocalDate.now().year.toString(),
         val summary: WrappedSummary? = null,
         val artistArtUrls: Map<String, String> = emptyMap(),
+        val settings: WrappedSettings = WrappedSettings(),
+        val editionBadge: WrappedEditionBadge? = null,
         val isSavingPlaylist: Boolean = false,
         val savedPlaylistId: String? = null,
         val isAudioPaused: Boolean = false,
@@ -61,8 +77,33 @@ class WrappedViewModel @Inject constructor(
         val activeTrackArtist: String? = null
     )
 
+    data class WrappedHubUiState(
+        val isLoading: Boolean = true,
+        val settings: WrappedSettings = WrappedSettings(),
+        val editionBadge: WrappedEditionBadge? = null,
+        val featuredTeaser: WrappedTeaser? = null,
+        val previews: List<WrappedTeaser> = emptyList(),
+        val libraryCoveragePercent: Int? = null
+    )
+
     private val _uiState = MutableStateFlow(WrappedUiState())
     val uiState: StateFlow<WrappedUiState> = _uiState.asStateFlow()
+
+    private val _hubState = MutableStateFlow(WrappedHubUiState())
+    val hubState: StateFlow<WrappedHubUiState> = _hubState.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            userPreferencesRepository.wrappedSettingsFlow.collectLatest { settings ->
+                val cadenceChanged = _hubState.value.settings.cadence != settings.cadence
+                _uiState.update { it.copy(settings = settings) }
+                _hubState.update { it.copy(settings = settings) }
+                if (cadenceChanged && _hubState.value.previews.isNotEmpty()) {
+                    loadHub(forceRefresh = true)
+                }
+            }
+        }
+    }
 
     private var playerA: ExoPlayer? = null
     private var playerB: ExoPlayer? = null
@@ -90,11 +131,94 @@ class WrappedViewModel @Inject constructor(
         private const val PAGE_BROWSE_MIN_HOLD_MS = 10_000L
     }
 
-    fun load(initialYear: Int? = null) {
+    fun loadHub(forceRefresh: Boolean = false) {
+        if (!forceRefresh && _hubState.value.featuredTeaser != null && !_hubState.value.isLoading) return
+        viewModelScope.launch {
+            _hubState.update { it.copy(isLoading = true) }
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    val settings = userPreferencesRepository.wrappedSettingsFlow.first()
+                    val profileName = runCatching { userPreferencesRepository.userProfileFlow.first().displayName }.getOrDefault("")
+                    val badge = runCatching { editionHooks.getWrappedEditionBadge(profileName) }.getOrNull()
+                    val localSongs = runCatching { musicRepository.getAllSongsOnce() }.getOrDefault(emptyList())
+                    val localArtists = runCatching { musicRepository.getAllArtistsOnce() }.getOrDefault(emptyList())
+                    val localEventCount = runCatching { playbackStatsRepository.getLocalEventCount() }.getOrDefault(0)
+                    val ytData = editionHooks.fetchYoutubeWrappedData(localSongs, localArtists, localEventCount)
+                    val mergedSongs = (localSongs + ytData.songs).distinctBy { it.id }.also { cachedSongs = it }
+                    val periods = playbackStatsRepository.listWrappedPeriods(settings.cadence, ytData.events)
+                    val previews = periods.map { period ->
+                        playbackStatsRepository.loadWrappedTeaser(period, mergedSongs, ytData.events)
+                    }
+                    val featured = previews.firstOrNull { it.isReady } ?: previews.firstOrNull()
+                    val coverage = if (badge?.isCloudBacked == false && featured != null && localSongs.isNotEmpty()) {
+                        runCatching {
+                            playbackStatsRepository.loadWrappedSummaryForPeriod(featured.period, mergedSongs, ytData.events)
+                                .libraryCoveragePercent
+                        }.getOrNull()
+                    } else null
+                    Triple(settings to badge, featured to previews, coverage)
+                }
+            }.onSuccess { (meta, previewPair, coverage) ->
+                _hubState.update {
+                    it.copy(
+                        isLoading = false,
+                        settings = meta.first,
+                        editionBadge = meta.second,
+                        featuredTeaser = previewPair.first,
+                        previews = previewPair.second,
+                        libraryCoveragePercent = coverage
+                    )
+                }
+            }.onFailure { throwable ->
+                Timber.e(throwable, "Failed to load PixelWrapped Hub")
+                _hubState.update { it.copy(isLoading = false) }
+            }
+        }
+    }
+
+    fun setCadence(cadence: WrappedCadence) {
+        viewModelScope.launch { userPreferencesRepository.setWrappedCadence(cadence) }
+    }
+
+    fun setAutoAdvance(enabled: Boolean) {
+        viewModelScope.launch { userPreferencesRepository.setWrappedAutoAdvance(enabled) }
+    }
+
+    fun setColorSource(source: WrappedColorSource) {
+        viewModelScope.launch { userPreferencesRepository.setWrappedColorSource(source) }
+    }
+
+    fun setStoryEnabled(story: WrappedStoryKind, enabled: Boolean) {
+        viewModelScope.launch { userPreferencesRepository.setWrappedStoryEnabled(story, enabled) }
+    }
+
+    fun setPlayMusic(enabled: Boolean) {
+        viewModelScope.launch {
+            userPreferencesRepository.setWrappedPlayMusic(enabled)
+            if (!enabled) stopBackgroundHighlight()
+        }
+    }
+
+    fun setHomeCardMode(mode: WrappedHomeCardMode) {
+        viewModelScope.launch { userPreferencesRepository.setWrappedHomeCardMode(mode) }
+    }
+
+    fun setStatsCardMode(mode: WrappedStatsCardMode) {
+        viewModelScope.launch { userPreferencesRepository.setWrappedStatsCardMode(mode) }
+    }
+
+    fun markRecapSeen(periodId: String) {
+        viewModelScope.launch { userPreferencesRepository.markWrappedRecapSeen(periodId) }
+    }
+
+    fun load(initialYear: Int? = null, initialPeriodId: String? = null) {
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true) }
             runCatching {
                 withContext(Dispatchers.IO) {
+                    val settings = userPreferencesRepository.wrappedSettingsFlow.first()
+                    val profileName = runCatching { userPreferencesRepository.userProfileFlow.first().displayName }.getOrDefault("")
+                    val badge = runCatching { editionHooks.getWrappedEditionBadge(profileName) }.getOrNull()
                     val localSongs = runCatching { musicRepository.getAllSongsOnce() }.getOrDefault(emptyList())
                     val localArtists = runCatching { musicRepository.getAllArtistsOnce() }.getOrDefault(emptyList())
                     val localEventCount = runCatching { playbackStatsRepository.getLocalEventCount() }.getOrDefault(0)
@@ -124,23 +248,32 @@ class WrappedViewModel @Inject constructor(
                     }
 
                     val available = playbackStatsRepository.getAvailableWrappedYears(ytHistoryEvents)
-                    val targetYear = initialYear?.takeIf { it > 2000 }
-                        ?: available.firstOrNull()
-                        ?: LocalDate.now().year
-                    val summary = playbackStatsRepository.loadWrappedSummary(
-                        year = targetYear,
+                    val targetPeriod = if (!initialPeriodId.isNullOrBlank()) {
+                        WrappedPeriod.parseOrDefault(initialPeriodId, available.firstOrNull() ?: LocalDate.now().year)
+                    } else {
+                        val targetYear = initialYear?.takeIf { it > 2000 }
+                            ?: available.firstOrNull()
+                            ?: LocalDate.now().year
+                        WrappedPeriod.yearly(targetYear)
+                    }
+                    val summary = playbackStatsRepository.loadWrappedSummaryForPeriod(
+                        period = targetPeriod,
                         songs = mergedSongs,
                         extraEvents = ytHistoryEvents
                     )
-                    summary to artistArtMap
+                    userPreferencesRepository.markWrappedRecapSeen(targetPeriod.id)
+                    Triple(summary, artistArtMap, settings to badge)
                 }
-            }.onSuccess { (wrapped, artistArtMap) ->
+            }.onSuccess { (wrapped, artistArtMap, meta) ->
                 _uiState.update {
                     it.copy(
                         isLoading = false,
                         selectedYear = wrapped.year,
+                        selectedPeriodId = wrapped.periodId,
                         summary = wrapped,
-                        artistArtUrls = artistArtMap
+                        artistArtUrls = artistArtMap,
+                        settings = meta.first,
+                        editionBadge = meta.second
                     )
                 }
             }.onFailure { throwable ->
@@ -151,10 +284,10 @@ class WrappedViewModel @Inject constructor(
     }
 
     fun selectYear(year: Int) {
-        if (year == _uiState.value.selectedYear && _uiState.value.summary != null) return
+        if (year == _uiState.value.selectedYear && _uiState.value.selectedPeriodId == year.toString() && _uiState.value.summary != null) return
         stopBackgroundHighlight()
         _uiState.update { it.copy(savedPlaylistId = null) }
-        load(initialYear = year)
+        load(initialYear = year, initialPeriodId = year.toString())
     }
 
 

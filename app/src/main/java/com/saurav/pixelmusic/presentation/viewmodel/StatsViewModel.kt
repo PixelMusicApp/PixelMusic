@@ -4,10 +4,16 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.saurav.pixelmusic.data.model.Song
 import com.saurav.pixelmusic.data.preferences.PlaylistPreferencesRepository
+import com.saurav.pixelmusic.data.preferences.UserPreferencesRepository
 import com.saurav.pixelmusic.data.repository.MusicRepository
 import com.saurav.pixelmusic.data.stats.PlaybackStatsRepository
 import com.saurav.pixelmusic.data.stats.PlaybackStatsRepository.PlaybackStatsSummary
 import com.saurav.pixelmusic.data.stats.StatsTimeRange
+import com.saurav.pixelmusic.data.wrapped.WrappedEditionBadge
+import com.saurav.pixelmusic.data.wrapped.WrappedPeriod
+import com.saurav.pixelmusic.data.wrapped.WrappedSettings
+import com.saurav.pixelmusic.data.wrapped.WrappedTeaser
+import com.saurav.pixelmusic.edition.EditionHooks
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
@@ -16,6 +22,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
@@ -26,7 +33,9 @@ import timber.log.Timber
 class StatsViewModel @Inject constructor(
     private val playbackStatsRepository: PlaybackStatsRepository,
     private val musicRepository: MusicRepository,
-    private val playlistPreferencesRepository: PlaylistPreferencesRepository
+    private val playlistPreferencesRepository: PlaylistPreferencesRepository,
+    private val userPreferencesRepository: UserPreferencesRepository,
+    private val editionHooks: EditionHooks
 ) : ViewModel() {
 
     data class StatsUiState(
@@ -46,6 +55,15 @@ class StatsViewModel @Inject constructor(
     private val _homeOverview = MutableStateFlow<PlaybackStatsSummary?>(null)
     val homeOverview: StateFlow<PlaybackStatsSummary?> = _homeOverview.asStateFlow()
 
+    private val _wrappedTeaser = MutableStateFlow<WrappedTeaser?>(null)
+    val wrappedTeaser: StateFlow<WrappedTeaser?> = _wrappedTeaser.asStateFlow()
+
+    private val _wrappedSettings = MutableStateFlow(WrappedSettings())
+    val wrappedSettings: StateFlow<WrappedSettings> = _wrappedSettings.asStateFlow()
+
+    private val _wrappedEditionBadge = MutableStateFlow<WrappedEditionBadge?>(null)
+    val wrappedEditionBadge: StateFlow<WrappedEditionBadge?> = _wrappedEditionBadge.asStateFlow()
+
     @Volatile
     private var cachedSongs: List<Song>? = null
     private val summaryCache = ConcurrentHashMap<StatsTimeRange, PlaybackStatsSummary>()
@@ -53,12 +71,48 @@ class StatsViewModel @Inject constructor(
 
     init {
         observeStatsRefreshFlow()
+        observeWrappedSettings()
         refreshRange(
             range = StatsTimeRange.WEEK,
             showLoading = true,
             updateWeeklyOverview = true
         )
         refreshHomeOverview()
+        refreshWrappedTeaser()
+    }
+
+    private fun observeWrappedSettings() {
+        viewModelScope.launch {
+            userPreferencesRepository.wrappedSettingsFlow.collectLatest { settings ->
+                val cadenceChanged = _wrappedSettings.value.cadence != settings.cadence
+                _wrappedSettings.value = settings
+                if (cadenceChanged) {
+                    refreshWrappedTeaser()
+                }
+            }
+        }
+    }
+
+    fun refreshWrappedTeaser() {
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    val settings = userPreferencesRepository.wrappedSettingsFlow.first()
+                    val profileName = runCatching { userPreferencesRepository.userProfileFlow.first().displayName }.getOrDefault("")
+                    val badge = runCatching { editionHooks.getWrappedEditionBadge(profileName) }.getOrNull()
+                    val songs = loadSongs()
+                    val periods = playbackStatsRepository.listWrappedPeriods(settings.cadence)
+                    val targetPeriod = periods.firstOrNull() ?: WrappedPeriod.yearly(java.time.LocalDate.now().year)
+                    val teaser = playbackStatsRepository.loadWrappedTeaser(targetPeriod, songs)
+                    teaser to badge
+                }
+            }.onSuccess { (teaser, badge) ->
+                _wrappedTeaser.value = teaser
+                _wrappedEditionBadge.value = badge
+            }.onFailure { throwable ->
+                Timber.d(throwable, "Failed to load PixelWrapped teaser")
+            }
+        }
     }
 
     fun onRangeSelected(range: StatsTimeRange) {
@@ -211,6 +265,7 @@ class StatsViewModel @Inject constructor(
                         refreshWeeklyOverview()
                     }
                     refreshHomeOverview()
+                    refreshWrappedTeaser()
                 }
         }
     }

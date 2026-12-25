@@ -374,6 +374,9 @@ fun HomeScreen(
     val scope = rememberCoroutineScope()
 
     val homeStatsOverview by statsViewModel.homeOverview.collectAsStateWithLifecycle()
+    val homeWrappedTeaser by statsViewModel.wrappedTeaser.collectAsStateWithLifecycle()
+    val homeWrappedSettings by statsViewModel.wrappedSettings.collectAsStateWithLifecycle()
+    val homeWrappedEditionBadge by statsViewModel.wrappedEditionBadge.collectAsStateWithLifecycle()
     val homeQuickPicksStyle by playerViewModel.homeQuickPicksStyle.collectAsStateWithLifecycle()
     val favoriteSongIds by playerViewModel.favoriteSongIds.collectAsStateWithLifecycle()
     val interestedSongIds by playerViewModel.interestedSongIds.collectAsStateWithLifecycle()
@@ -915,71 +918,28 @@ fun HomeScreen(
                         }
                     }
 
-                    if (homeStatsOverview != null) {
+                    val showHomeWrappedCard = homeStatsOverview != null && when (homeWrappedSettings.homeCardMode) {
+                        com.saurav.pixelmusic.data.wrapped.WrappedHomeCardMode.OFF -> false
+                        com.saurav.pixelmusic.data.wrapped.WrappedHomeCardMode.WHEN_READY -> homeWrappedTeaser?.isReady == true
+                        com.saurav.pixelmusic.data.wrapped.WrappedHomeCardMode.ALWAYS -> true
+                    }
+                    if (showHomeWrappedCard) {
                         item(
                             key = "wrapped_home_banner",
                             contentType = "wrapped_home_banner"
                         ) {
                             val currentYear = remember { java.time.LocalDate.now().year }
-                            androidx.compose.material3.Card(
-                                onClick = { navController.navigateSafely(Screen.Wrapped.createRoute(currentYear)) },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp),
-                                shape = racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape(
-                                    cornerRadiusTL = 28.dp,
-                                    smoothnessAsPercentTR = 60,
-                                    cornerRadiusBR = 28.dp,
-                                    smoothnessAsPercentTL = 60,
-                                    cornerRadiusBL = 28.dp,
-                                    smoothnessAsPercentBR = 60,
-                                    cornerRadiusTR = 28.dp,
-                                    smoothnessAsPercentBL = 60
-                                ),
-                                colors = androidx.compose.material3.CardDefaults.cardColors(
-                                    containerColor = MaterialTheme.colorScheme.tertiaryContainer
-                                ),
-                                elevation = androidx.compose.material3.CardDefaults.cardElevation(defaultElevation = 0.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 22.dp, vertical = 18.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Column(
-                                        modifier = Modifier.weight(1f),
-                                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                                    ) {
-                                        Text(
-                                            text = "PixelMusic Wrapped $currentYear",
-                                            style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onTertiaryContainer
-                                        )
-                                        Text(
-                                            text = "Relive your top tracks, artists & listening persona",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.85f)
-                                        )
-                                    }
-                                    Box(
-                                        modifier = Modifier
-                                            .size(40.dp)
-                                            .clip(CircleShape)
-                                            .background(MaterialTheme.colorScheme.tertiary),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Star,
-                                            contentDescription = "Open Wrapped",
-                                            tint = MaterialTheme.colorScheme.onTertiary,
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                    }
-                                }
-                            }
+                            val periodLabel = homeWrappedTeaser?.period?.label ?: currentYear.toString()
+                            val editionName = homeWrappedEditionBadge?.subtitleName
+                                ?: if (com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) "Local Library" else "YouTube Music"
+                            val isUnseen = homeWrappedTeaser?.let { it.isReady && it.period.id !in homeWrappedSettings.seenRecapIds } == true
+                            com.saurav.pixelmusic.presentation.components.PixelWrappedEntryCard(
+                                teaser = homeWrappedTeaser,
+                                subtitle = "$periodLabel · $editionName",
+                                showReadyDot = isUnseen,
+                                onClick = { navController.navigateSafely(Screen.WrappedHub.route) },
+                                modifier = Modifier.padding(horizontal = 16.dp)
+                            )
                         }
                     }
 
