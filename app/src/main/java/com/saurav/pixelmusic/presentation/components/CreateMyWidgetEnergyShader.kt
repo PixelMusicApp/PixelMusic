@@ -55,7 +55,6 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.Dp
@@ -1631,9 +1630,6 @@ uniform float uIntensity;
 uniform float uTopOnly;
 uniform float uPass;
 uniform float uIsDark;
-uniform float uWaveLength;
-uniform float uWaveAmplitude;
-uniform float uWavePhase;
 layout(color) uniform half4 uPanelColor;
 layout(color) uniform half4 uGlowInner;
 layout(color) uniform half4 uGlowOuter;
@@ -1804,44 +1800,43 @@ half4 main(float2 fragCoord) {
     half4 finalColor = half4(0.0);
 
     if (uTopOnly > 0.5) {
-        // Perfectly uniform, animated half-circled wave EnergyShader synced 1-to-1 with
-        // WavyTopSheetShape across the full width of SmoothModalBottomSheet (zero unevenness).
+        // Normal smooth top-arch EnergyShader for SmoothModalBottomSheet:
+        // soft surface blur, radial glow, rim light, and slow-moving 45-degree halftone dots
+        // extending smoothly both above and into the top header of the sheet.
         float innerBand = max(uSpread, 96.0 * px);
-        float waveLenPx = max(uWaveLength, 48.0 * px);
-        float waveAmpPx = max(uWaveAmplitude, 0.0);
-        float sheetTopY = waveAmpPx * (1.0 - cos(TWO_PI * (fragCoord.x / waveLenPx - uWavePhase)));
-        // Signed vertical distance from the sheet's exact uniform moving wave crest
-        // (negative = above the sheet, positive = inside the sheet)
-        float wavyTopY = fragCoord.y - sheetTopY;
-
-        float innerFade = 1.0 - smoothstep(0.0, innerBand * 0.92, max(wavyTopY, 0.0));
-        float outerTopFade = 1.0 - smoothstep(0.0, effectiveOuter * 0.96, max(-wavyTopY, 0.0));
-        float topWeight = innerFade * outerTopFade;
+        float innerFade = 1.0 - smoothstep(0.0, innerBand * 0.94, max(fragCoord.y, 0.0));
+        float outerTopFade = 1.0 - smoothstep(0.0, effectiveOuter * 0.96, max(-fragCoord.y, 0.0));
+        float outerContourFade = 1.0 - smoothstep(effectiveOuter * 0.25, effectiveOuter, max(mainSdf, 0.0));
+        float topWeight = innerFade * outerTopFade * outerContourFade;
         if (topWeight <= 0.001) {
             return half4(0.0);
         }
 
-        // 1. Plush uniform blurred contour melt hugging the exact moving half-circled wave
-        float meltBlur = (42.0 * px + ripple * 5.0 * px) * fxBlur;
-        float meltMask = smoothpeak(-meltBlur * 1.20, 0.0, meltBlur * 1.15, wavyTopY);
-        half3 meltRgb = mix(uPanelColor.rgb, mix(uGlowOuter.rgb, uGlowInner.rgb, half(ripple * 0.55 + 0.30)), half(0.66));
-        float meltAlpha = 0.66 * fxBlur * topWeight;
+        // 1. Plush blurred contour melt
+        float meltBlur = (42.0 * px + ripple * 6.5 * px) * fxBlur;
+        float meltMask = smoothpeak(-meltBlur * 1.25, 0.0, meltBlur * 1.15, mainSdf);
+        half3 meltRgb = mix(uPanelColor.rgb, mix(uGlowOuter.rgb, uGlowInner.rgb, half(ripple * 0.65 + 0.25)), half(0.68));
+        float meltAlpha = 0.70 * fxBlur * topWeight;
         finalColor = normalBlendPreMulti(finalColor, half4(meltRgb, half(1.0)) * half(meltMask * meltAlpha));
 
-        // 2. Uniform luminous glow wash riding evenly along the wavy top band
-        float bandGlow = smoothpeak(-effectiveOuter * 0.88, 0.0, innerBand * 0.78, wavyTopY);
-        half3 radRgb = mix(uGlowOuter.rgb, uGlowInner.rgb, half(bandGlow * 0.72 + ripple * 0.28));
-        float washAlpha = 0.34 * fxSpread * mix(0.68, 1.0, ripple) * bandGlow * topWeight;
+        // 2. Sweeping radial ripple glow wash across both outer arch and top header area
+        float radRadius = max(115.0 * px, 1.0);
+        float2 topCenter = float2(center.x, 0.0);
+        float radDist = length((fragCoord - topCenter) * float2(0.45, 1.0));
+        float radMask = clamp(1.0 - smoothstep(0.0, radRadius, radDist), 0.0, 1.0);
+        half3 radRgb = mix(uGlowOuter.rgb, uGlowInner.rgb, half(radMask * 0.75 + ripple * 0.25));
+        float washAlpha = 0.36 * fxSpread * mix(0.62, 1.0, ripple) * topWeight;
         finalColor = normalBlendPreMulti(finalColor, half4(radRgb, half(1.0)) * half(washAlpha));
 
-        // 3. Soft even rim light tracing every crest and trough uniformly
-        float borderBlur = (48.0 * px * 0.42) * max(fxBlur, 0.06);
-        float borderMask = smoothpeak(-borderBlur, 0.0, borderBlur, wavyTopY);
-        float borderAlpha = 0.50 * fxSpread * mix(0.68, 1.0, ripple) * topWeight;
+        // 3. Soft border rim light
+        float borderDistort = rotatingDistortionMask(p, center, 1.8 * px, 0.069672 / px, 0.48, uTime);
+        float borderBlur = (58.0 * px * 0.42) * max(fxBlur, 0.06);
+        float borderMask = smoothpeak(-borderBlur + borderDistort, 0.0, borderBlur, mainSdf);
+        float borderAlpha = 0.54 * fxSpread * mix(0.62, 1.0, ripple) * topWeight;
         finalColor = normalBlendPreMulti(finalColor, half4(uBorderColor.rgb, half(1.0)) * half(borderMask * borderAlpha));
 
-        // 4. 45-degree halftone soft-square dots drifting slowly & evenly across the wavy band
-        float dotBand = smoothpeak(-effectiveOuter * 0.90, 0.0, innerBand * 0.88, wavyTopY) * topWeight;
+        // 4. Slow-drifting 45-degree halftone soft-square dots across the top arch
+        float dotBand = smoothpeak(-innerBand * 0.88, 2.0 * px, effectiveOuter * 0.92, mainSdf) * topWeight;
         float dotAreaMask = dotBand * fxDots;
         if (dotAreaMask > 0.002) {
             float gridPx = 3.5 * px;
@@ -1971,10 +1966,7 @@ private fun updateEnergyAuraPillPaint(
     topOnly: Boolean,
     pass: Float,
     isDark: Boolean,
-    palette: EnergyShaderPalette,
-    waveLengthPx: Float = 0f,
-    waveAmplitudePx: Float = 0f,
-    wavePhase: Float = 0f
+    palette: EnergyShaderPalette
 ) {
     val rs = shader as RuntimeShader
     rs.setFloatUniform("uSize", width, height)
@@ -1987,9 +1979,6 @@ private fun updateEnergyAuraPillPaint(
     rs.setFloatUniform("uTopOnly", if (topOnly) 1f else 0f)
     rs.setFloatUniform("uPass", pass)
     rs.setFloatUniform("uIsDark", if (isDark) 1f else 0f)
-    rs.setFloatUniform("uWaveLength", waveLengthPx)
-    rs.setFloatUniform("uWaveAmplitude", waveAmplitudePx)
-    rs.setFloatUniform("uWavePhase", wavePhase)
     rs.setColorUniform("uPanelColor", palette.panel.toArgb())
     rs.setColorUniform("uGlowInner", palette.glowInner.toArgb())
     rs.setColorUniform("uGlowOuter", palette.glowOuter.toArgb())
@@ -2179,10 +2168,7 @@ fun Modifier.energyAuraTopEdgeReaction(
     bandHeight: Dp = 196.dp,
     outerSpread: Dp = 78.dp,
     surfaceColor: Color? = null,
-    triggerKey: Any? = Unit,
-    waveLength: Dp = 72.dp,
-    waveAmplitude: Dp = 0.dp,
-    wavePhase: Float = 0f
+    triggerKey: Any? = Unit
 ): Modifier = composed {
     val auraActive = enabled && isEnergyAuraActive()
     if (!auraActive) return@composed this
@@ -2263,16 +2249,13 @@ fun Modifier.energyAuraTopEdgeReaction(
                 topOnly = true,
                 pass = 0f,
                 isDark = isDark,
-                palette = palette,
-                waveLengthPx = waveLength.toPx(),
-                waveAmplitudePx = waveAmplitude.toPx(),
-                wavePhase = wavePhase
+                palette = palette
             )
             drawIntoCanvas { canvas ->
                 canvas.nativeCanvas.drawRect(
-                    0f,
+                    -drawPadX,
                     -drawPadTop,
-                    size.width,
+                    size.width + drawPadX,
                     bandPx,
                     auraPaint
                 )
@@ -2302,6 +2285,7 @@ uniform float2 uSize;
 uniform float uDensity;
 uniform float uTime;
 uniform float uIntensity;
+uniform float uPass;
 uniform float uIsDark;
 layout(color) uniform half4 uGlowInner;
 layout(color) uniform half4 uGlowOuter;
@@ -2418,7 +2402,7 @@ half4 main(float2 fragCoord) {
     float2 size = max(uSize, float2(1.0));
     float px = max(uDensity, 1.0);
     float u = clamp(fragCoord.x / size.x, 0.0, 1.0);
-    // v = 0 at very bottom of screen, 1 at top of the rising aura (~56% of screen height)
+    // v = 0 at the bottom of the nav bar area, 1 at the top of the localized halo above the bar
     float v = clamp((size.y - fragCoord.y) / size.y, 0.0, 1.0);
     float xNorm = abs(u - 0.5) * 2.0;
 
@@ -2426,80 +2410,81 @@ half4 main(float2 fragCoord) {
     float fxBlur = pow(fx, 0.80);
     float fxDots = smoothstep(0.08, 0.96, fx);
 
-    // Visibly rises upward from the bottom edge as the aura blooms in
-    float riseReach = mix(0.28, 1.0, smoothstep(0.0, 0.78, fx));
-    float vScaled = v / max(riseReach, 0.01);
-    if (vScaled > 1.12) {
-        return half4(0.0);
-    }
+    // Localized plush aura strictly around and over the navigation bar (no climbing up the screen sides)
+    float sweepCenter = 0.5 + sin(uTime * 0.65) * 0.24;
+    float pulse = 0.5 + 0.5 * sin((u - sweepCenter) * TWO_PI * 1.4 - uTime * 1.8 + v * 3.0);
 
-    // Living multi-harmonic wave so the rising U-shaped side & bottom contours undulate organically
-    float sidePhase = (u < 0.5) ? 0.0 : 1.75;
-    float sideWidthWave =
-        sin(vScaled * 9.5 - uTime * 2.4 + sidePhase) * 0.055
-      + sin(vScaled * 16.0 - uTime * 3.5 - sidePhase) * 0.028;
-    float waveEnvelope = mix(1.0, 0.58, clamp(vScaled, 0.0, 1.0));
-    float wavyX = clamp(xNorm + sideWidthWave * waveEnvelope, 0.0, 1.0);
-
-    float verticalWave =
-        sin(u * TWO_PI * 1.85 + uTime * 1.7) * 0.044
-      + sin(u * TWO_PI * 3.4 - uTime * 2.4 + vScaled * 4.8) * 0.024
-      + sin(vScaled * 10.5 - uTime * 2.7 + xNorm * 3.2) * 0.028;
-    float pulse = 0.5 + 0.5 * sin(vScaled * 4.5 - uTime * 2.5 + xNorm * 1.4);
-
-    // True U-shaped bowl envelope: wide, flat bottom across the middle behind the nav bar,
-    // rounding smoothly at the bottom corners and climbing steeply up both left & right edges
-    float baseBottom = 0.15;
-    float uCurve = baseBottom + (1.0 - baseBottom) * pow(max(wavyX, 0.0001), 5.2);
-    float dist = vScaled - (uCurve + verticalWave * waveEnvelope);
-
-    // Plush soft feather that stays wavy and delicate as it climbs upward
-    float feather = mix(0.19, 0.085, clamp(vScaled, 0.0, 1.0));
-    float bodyMask = 1.0 - smoothstep(-feather * 0.85, feather, dist);
-
-    // Smooth vertical taper toward the top of the rise
-    float topFade = pow(max(1.0 - smoothstep(0.06, 1.0, vScaled), 0.0001), 0.72);
-    float auraWeight = bodyMask * topFade;
-    if (auraWeight <= 0.001) {
+    // Soft dome envelope centered over the nav bar, tapering smoothly upward and softly at left/right edges
+    float topFade = 1.0 - smoothstep(0.08, 0.98, v);
+    float sideSoft = 1.0 - smoothstep(0.82, 1.05, xNorm);
+    float domeWeight = topFade * mix(0.72, 1.0, sideSoft);
+    if (domeWeight <= 0.001) {
         return half4(0.0);
     }
 
     half4 finalColor = half4(0.0);
 
-    // 1. Soft atmospheric luminous wash rising from the bottom & hugging both sides
-    half3 washRgb = mix(uGlowOuter.rgb, uGlowInner.rgb, half(pulse * 0.55 + (1.0 - clamp(vScaled, 0.0, 1.0)) * 0.35));
-    float washAlpha = mix(0.46, 0.58, uIsDark) * fxBlur * auraWeight;
-    finalColor = normalBlendPreMulti(finalColor, half4(washRgb, half(1.0)) * half(washAlpha));
+    if (uPass < 0.5) {
+        // BEHIND/AROUND PASS: lush soft blurred aura + slow-moving halftone particles around the nav bar
+        half3 washRgb = mix(uGlowOuter.rgb, uGlowInner.rgb, half(pulse * 0.55 + (1.0 - v) * 0.35));
+        float washAlpha = mix(0.50, 0.62, uIsDark) * fxBlur * domeWeight;
+        finalColor = normalBlendPreMulti(finalColor, half4(washRgb, half(1.0)) * half(washAlpha));
 
-    // 2. Luminous perimeter rim along the bottom edge and climbing both side edges
-    float sideProximity = smoothstep(0.78, 1.0, xNorm);
-    float bottomProximity = 1.0 - smoothstep(0.0, 0.15, vScaled);
-    float edgeCore = max(bottomProximity * 0.82, sideProximity * topFade * 0.92) * bodyMask;
-    half3 rimRgb = mix(uGlowInner.rgb, uBorderColor.rgb, half(0.45 + 0.45 * pulse));
-    float rimAlpha = mix(0.36, 0.48, uIsDark) * fxSpread * mix(0.72, 1.0, pulse) * edgeCore;
-    finalColor = normalBlendPreMulti(finalColor, half4(rimRgb, half(1.0)) * half(rimAlpha));
+        float rimBand = 1.0 - smoothstep(0.0, 0.45, abs(v - 0.36));
+        half3 rimRgb = mix(uGlowInner.rgb, uBorderColor.rgb, half(0.45 + 0.45 * pulse));
+        float rimAlpha = mix(0.28, 0.38, uIsDark) * fxSpread * mix(0.72, 1.0, pulse) * rimBand * domeWeight;
+        finalColor = normalBlendPreMulti(finalColor, half4(rimRgb, half(1.0)) * half(rimAlpha));
 
-    // 3. Drifting 45-degree halftone dots inside the rising U-aura, thinning upward
-    float dotArea = auraWeight * fxDots;
-    if (dotArea > 0.004) {
-        float gridPx = 3.6 * px;
-        float spatialScale = 0.0019 * px;
-        float dotMask = computeHalftoneDots(
-            fragCoord,
-            float2(size.x * 0.5, size.y),
-            gridPx,
-            spatialScale,
-            -0.07,
-            0.39,
-            0.10,
-            2.6,
-            uTime * 0.62
-        );
-        float rippleDotMix = mix(0.30, 1.0, pulse);
-        float dotsAlpha = mix(0.72, 0.84, uIsDark);
-        float finalDotMask = clamp(dotMask * dotArea * rippleDotMix * dotsAlpha, 0.0, 0.88);
-        half4 coloredDots = half4(uDotsColor.rgb * half(finalDotMask), half(finalDotMask));
-        finalColor = normalBlendPreMulti(finalColor, coloredDots);
+        float dotArea = domeWeight * fxDots;
+        if (dotArea > 0.004) {
+            float gridPx = 3.5 * px;
+            float spatialScale = 0.0020 * px;
+            float dotMask = computeHalftoneDots(
+                fragCoord,
+                float2(size.x * 0.5, size.y),
+                gridPx,
+                spatialScale,
+                -0.07,
+                0.39,
+                0.10,
+                2.6,
+                uTime * 0.58
+            );
+            float rippleDotMix = mix(0.32, 1.0, pulse);
+            float dotsAlpha = mix(0.76, 0.88, uIsDark);
+            float finalDotMask = clamp(dotMask * dotArea * rippleDotMix * dotsAlpha, 0.0, 0.90);
+            half4 coloredDots = half4(uDotsColor.rgb * half(finalDotMask), half(finalDotMask));
+            finalColor = normalBlendPreMulti(finalColor, coloredDots);
+        }
+    } else {
+        // OVER PASS: gentle translucent shimmer & sparse slow-moving sparkles kissing over the nav bar
+        // while keeping the solid pill shape and icons 100% crisp and legible
+        float overFade = (1.0 - smoothstep(0.0, 0.72, v)) * mix(0.65, 1.0, sideSoft);
+        half3 veilRgb = mix(uGlowInner.rgb, uBorderColor.rgb, half(pulse * 0.6 + 0.25));
+        float veilAlpha = mix(0.18, 0.24, uIsDark) * fxBlur * overFade;
+        finalColor = normalBlendPreMulti(finalColor, half4(veilRgb, half(1.0)) * half(veilAlpha));
+
+        float dotArea = overFade * fxDots;
+        if (dotArea > 0.004) {
+            float gridPx = 3.6 * px;
+            float spatialScale = 0.0020 * px;
+            float dotMask = computeHalftoneDots(
+                fragCoord,
+                float2(size.x * 0.5, size.y),
+                gridPx,
+                spatialScale,
+                -0.07,
+                0.36,
+                0.10,
+                2.6,
+                uTime * 0.58
+            );
+            float rippleDotMix = mix(0.28, 1.0, pulse);
+            float dotsAlpha = mix(0.34, 0.44, uIsDark);
+            float finalDotMask = clamp(dotMask * dotArea * rippleDotMix * dotsAlpha, 0.0, 0.48);
+            half4 coloredDots = half4(uDotsColor.rgb * half(finalDotMask), half(finalDotMask));
+            finalColor = normalBlendPreMulti(finalColor, coloredDots);
+        }
     }
 
     float a = clamp(float(finalColor.a), 0.0, 1.0);
@@ -2522,6 +2507,7 @@ private fun updateEnergyAuraBottomRisePaint(
     density: Float,
     timeSec: Float,
     intensity: Float,
+    pass: Float,
     isDark: Boolean,
     palette: EnergyShaderPalette
 ) {
@@ -2530,6 +2516,7 @@ private fun updateEnergyAuraBottomRisePaint(
     rs.setFloatUniform("uDensity", density)
     rs.setFloatUniform("uTime", timeSec)
     rs.setFloatUniform("uIntensity", intensity)
+    rs.setFloatUniform("uPass", pass)
     rs.setFloatUniform("uIsDark", if (isDark) 1f else 0f)
     rs.setColorUniform("uGlowInner", palette.glowInner.toArgb())
     rs.setColorUniform("uGlowOuter", palette.glowOuter.toArgb())
@@ -2539,10 +2526,9 @@ private fun updateEnergyAuraBottomRisePaint(
 }
 
 /**
- * Full-width rising Reactive Energy Aura anchored to the bottom navigation bar.
- * Rises from the very bottom edge of the screen over more than half the screen height (~56%),
- * hugging both left and right edges while thinning smoothly upward and toward the sides,
- * using the exact color of the navigation bar component.
+ * Localized Reactive Energy Aura anchored around and softly over the bottom navigation bar.
+ * Stays near the bar (without climbing up the screen sides), preserves the solid pill shape
+ * identity, and uses the exact color of the navigation bar component.
  *
  * Strictly active only when [LocalEnergyAuraEnabled] is true and Liquid Glass is disabled.
  */
@@ -2551,7 +2537,7 @@ fun Modifier.energyAuraBottomRiseReaction(
     triggerKey: Any? = Unit,
     componentColor: Color? = null,
     bottomExtension: Dp = 0.dp,
-    riseFraction: Float = 0.56f,
+    topSpread: Dp = 68.dp,
     holdDurationMs: Long = 920L,
     dissolveDurationMs: Long = 1650L,
     onFinished: () -> Unit = {}
@@ -2566,8 +2552,6 @@ fun Modifier.energyAuraBottomRiseReaction(
         buildComponentAuraPalette(effectiveColor, isDark)
     }
     val densityValue = LocalDensity.current.density
-    val screenHeightDp = LocalConfiguration.current.screenHeightDp
-    val riseHeightDp = (screenHeightDp * riseFraction).dp.coerceAtLeast(360.dp)
     val supportsAgsl = AndroidVersionCompat.supportsInteractiveAgslButtonEffects &&
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM
     val auraShader = remember(supportsAgsl) {
@@ -2582,12 +2566,12 @@ fun Modifier.energyAuraBottomRiseReaction(
     LaunchedEffect(triggerKey, auraActive) {
         isRunning = true
         intensity.snapTo(0f)
-        // Smooth organic rise from the bottom edge
+        // Smooth organic bloom in around the navigation bar
         intensity.animateTo(
             targetValue = 1f,
             animationSpec = tween(durationMillis = 760, easing = EnergyBloomEasing)
         )
-        // Living breathing moment while the upward wave & halftone dots flow
+        // Living breathing moment while the glow & slow halftone particles flow
         delay(holdDurationMs)
         // Unhurried dissolve back to normal
         intensity.animateTo(
@@ -2612,25 +2596,28 @@ fun Modifier.energyAuraBottomRiseReaction(
         }
     }
 
-    this.drawBehind {
+    this.drawWithContent {
         val currentIntensity = intensity.value
         if (currentIntensity <= 0.002f || size.width <= 1f || size.height <= 1f) {
-            return@drawBehind
+            drawContent()
+            return@drawWithContent
         }
         val bottomExtPx = bottomExtension.toPx().coerceAtLeast(0f)
-        val riseHeightPx = riseHeightDp.toPx().coerceAtLeast(size.height + bottomExtPx)
-        val bottomY = size.height + bottomExtPx
-        val topY = bottomY - riseHeightPx
+        val topSpreadPx = topSpread.toPx().coerceAtLeast(24f)
+        val auraHeightPx = size.height + bottomExtPx + topSpreadPx
+        val topY = -topSpreadPx
 
         if (supportsAgsl && auraShader != null) {
+            // Pass 0: Lush blurred aura + slow-moving halftone particles behind/around the nav bar
             updateEnergyAuraBottomRisePaint(
                 shader = auraShader,
                 paint = auraPaint,
                 width = size.width,
-                height = riseHeightPx,
+                height = auraHeightPx,
                 density = densityValue,
                 timeSec = timeSec,
                 intensity = currentIntensity,
+                pass = 0f,
                 isDark = isDark,
                 palette = palette
             )
@@ -2638,59 +2625,61 @@ fun Modifier.energyAuraBottomRiseReaction(
                 val native = canvas.nativeCanvas
                 native.save()
                 native.translate(0f, topY)
-                native.drawRect(0f, 0f, size.width, riseHeightPx, auraPaint)
+                native.drawRect(0f, 0f, size.width, auraHeightPx, auraPaint)
+                native.restore()
+            }
+
+            drawContent()
+
+            // Pass 1: Subtle translucent shimmer + slow-moving sparkles gently over the nav bar
+            updateEnergyAuraBottomRisePaint(
+                shader = auraShader,
+                paint = auraPaint,
+                width = size.width,
+                height = auraHeightPx,
+                density = densityValue,
+                timeSec = timeSec,
+                intensity = currentIntensity,
+                pass = 1f,
+                isDark = isDark,
+                palette = palette
+            )
+            drawIntoCanvas { canvas ->
+                val native = canvas.nativeCanvas
+                native.save()
+                native.translate(0f, topY)
+                native.drawRect(0f, 0f, size.width, auraHeightPx, auraPaint)
                 native.restore()
             }
         } else {
-            // Smooth Canvas fallback for Android 10–14: bottom glow + tapering side-edge glows
-            val reach = 0.28f + 0.72f * currentIntensity
-            val activeRise = riseHeightPx * reach
-            val activeTopY = bottomY - activeRise
-            val pulse = 0.82f + 0.18f * sin(timeSec * 2.4f)
+            // Smooth Canvas fallback for Android 10–14 strictly around and gently over the nav bar
+            val pulse = 0.85f + 0.15f * sin(timeSec * 2.2f)
             val baseAlpha = (if (isDark) 0.44f else 0.34f) * currentIntensity * pulse
-
-            // Bottom base wash
             drawRect(
                 brush = Brush.verticalGradient(
                     colors = listOf(
                         Color.Transparent,
-                        palette.glowOuter.copy(alpha = baseAlpha * 0.45f),
+                        palette.glowOuter.copy(alpha = baseAlpha * 0.55f),
                         palette.glowInner.copy(alpha = baseAlpha)
                     ),
-                    startY = bottomY - activeRise * 0.32f,
-                    endY = bottomY
+                    startY = topY,
+                    endY = size.height + bottomExtPx
                 ),
-                topLeft = Offset(0f, bottomY - activeRise * 0.32f),
-                size = Size(size.width, activeRise * 0.32f)
+                topLeft = Offset(0f, topY),
+                size = Size(size.width, auraHeightPx)
             )
-            // Left rising side wisp (thinning upward & inward)
-            val sideWidth = size.width * 0.28f
+            drawContent()
             drawRect(
-                brush = Brush.radialGradient(
+                brush = Brush.verticalGradient(
                     colors = listOf(
-                        palette.glowInner.copy(alpha = baseAlpha * 0.92f),
-                        palette.glowOuter.copy(alpha = baseAlpha * 0.38f),
-                        Color.Transparent
+                        Color.Transparent,
+                        palette.border.copy(alpha = baseAlpha * 0.32f)
                     ),
-                    center = Offset(0f, bottomY - activeRise * 0.12f),
-                    radius = activeRise.coerceAtLeast(1f)
+                    startY = topY * 0.5f,
+                    endY = size.height + bottomExtPx
                 ),
-                topLeft = Offset(0f, activeTopY),
-                size = Size(sideWidth, activeRise)
-            )
-            // Right rising side wisp (thinning upward & inward)
-            drawRect(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        palette.glowInner.copy(alpha = baseAlpha * 0.92f),
-                        palette.glowOuter.copy(alpha = baseAlpha * 0.38f),
-                        Color.Transparent
-                    ),
-                    center = Offset(size.width, bottomY - activeRise * 0.12f),
-                    radius = activeRise.coerceAtLeast(1f)
-                ),
-                topLeft = Offset(size.width - sideWidth, activeTopY),
-                size = Size(sideWidth, activeRise)
+                topLeft = Offset(0f, topY * 0.5f),
+                size = Size(size.width, size.height + bottomExtPx - topY * 0.5f)
             )
         }
     }

@@ -8,11 +8,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FiniteAnimationSpec
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -83,9 +78,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
-import com.saurav.pixelmusic.utils.AppAnimationManager
-import kotlin.math.PI
-import kotlin.math.cos
+
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
@@ -105,18 +98,14 @@ val LocalSmoothDismiss = compositionLocalOf<((() -> Unit)?) -> Unit> {
     { it?.invoke() }
 }
 
-private val SheetWaveLength = 72.dp
-private val SheetWaveAmplitude = 7.dp
-
 /**
- * Perfectly uniform, symmetrical half-circled wave top-edge [Shape] for portrait
- * [SmoothModalBottomSheet] containers. Every crest and valley has identical width and height,
- * and [phaseFraction] (0f..1f) smoothly glides the wave forward along the top edge.
+ * Symmetrical 3-dome expressive top-edge [Shape] for portrait [SmoothModalBottomSheet] containers:
+ * three gentle rounded crests (left, centered over the drag handle, and right) separated by
+ * two shallow smooth valleys, curving seamlessly into the left and right edges.
  */
 private class WavyTopSheetShape(
-    private val waveLength: Dp = SheetWaveLength,
-    private val waveAmplitude: Dp = SheetWaveAmplitude,
-    private val phaseFraction: Float = 0f
+    private val valleyDip: Dp = 9.dp,
+    private val cornerDrop: Dp = 42.dp
 ) : Shape {
     override fun createOutline(
         size: Size,
@@ -125,18 +114,23 @@ private class WavyTopSheetShape(
     ): Outline {
         val w = size.width.coerceAtLeast(1f)
         val h = size.height.coerceAtLeast(1f)
-        val lenPx = with(density) { waveLength.toPx() }.coerceAtLeast(24f)
-        val ampPx = with(density) { waveAmplitude.toPx() }.coerceAtMost(h * 0.12f)
-        val twoPi = (2.0 * PI).toFloat()
-        val steps = 128
+        val dipY = with(density) { valleyDip.toPx() }.coerceAtMost(h * 0.08f)
+        val cornerY = with(density) { cornerDrop.toPx() }.coerceAtMost(h * 0.25f)
 
         val path = Path().apply {
-            for (i in 0..steps) {
-                val x = (i.toFloat() / steps.toFloat()) * w
-                val angle = twoPi * (x / lenPx - phaseFraction)
-                val y = (ampPx * (1f - cos(angle))).coerceIn(0f, h)
-                if (i == 0) moveTo(x, y) else lineTo(x, y)
-            }
+            // Left vertical edge curving smoothly up to Crest 1
+            moveTo(0f, cornerY)
+            cubicTo(0f, cornerY * 0.36f, 0.07f * w, 0f, 0.165f * w, 0f)
+            // Crest 1 -> Valley 1
+            cubicTo(0.225f * w, 0f, 0.255f * w, dipY, 0.31f * w, dipY)
+            // Valley 1 -> Center Crest 2 (centered above the drag handle)
+            cubicTo(0.375f * w, dipY, 0.415f * w, 0f, 0.50f * w, 0f)
+            // Center Crest 2 -> Valley 2
+            cubicTo(0.585f * w, 0f, 0.625f * w, dipY, 0.69f * w, dipY)
+            // Valley 2 -> Crest 3
+            cubicTo(0.745f * w, dipY, 0.775f * w, 0f, 0.835f * w, 0f)
+            // Crest 3 curving smoothly down to right vertical edge
+            cubicTo(0.93f * w, 0f, w, cornerY * 0.36f, w, cornerY)
             lineTo(w, h)
             lineTo(0f, h)
             close()
@@ -736,26 +730,7 @@ fun SmoothModalBottomSheet(
                         )
                     }
             ) {
-                val reducedMotion = AppAnimationManager.isAnimationsRemoved
-                val wavePhase = if (reducedMotion) {
-                    0f
-                } else {
-                    val waveTransition = rememberInfiniteTransition(label = "sheet_top_wave")
-                    waveTransition.animateFloat(
-                        initialValue = 0f,
-                        targetValue = 1f,
-                        animationSpec = infiniteRepeatable(
-                            animation = tween(durationMillis = 5200, easing = LinearEasing),
-                            repeatMode = RepeatMode.Restart
-                        ),
-                        label = "sheet_top_wave_phase"
-                    ).value
-                }
-                val wavyPortraitShape = WavyTopSheetShape(
-                    waveLength = SheetWaveLength,
-                    waveAmplitude = SheetWaveAmplitude,
-                    phaseFraction = wavePhase
-                )
+                val wavyPortraitShape = remember { WavyTopSheetShape() }
                 CompositionLocalProvider(
                     LocalSmoothDismiss provides { afterDismiss ->
                         dismissSmoothly(afterDismiss = afterDismiss)
@@ -770,7 +745,7 @@ fun SmoothModalBottomSheet(
                                     containerColor = containerColor,
                                     frozen = { false },
                                 )
-                                .padding(top = 14.dp)
+                                .padding(top = 8.dp)
                         ) {
                             if (dragHandle != null) {
                                 Box(
@@ -790,10 +765,7 @@ fun SmoothModalBottomSheet(
                                     cornerRadius = 28.dp,
                                     bandHeight = 196.dp,
                                     outerSpread = 78.dp,
-                                    surfaceColor = containerColor,
-                                    waveLength = SheetWaveLength,
-                                    waveAmplitude = SheetWaveAmplitude,
-                                    wavePhase = wavePhase
+                                    surfaceColor = containerColor
                                 ),
                             shape = wavyPortraitShape,
                             color = containerColor,
@@ -804,7 +776,7 @@ fun SmoothModalBottomSheet(
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(top = 14.dp)
+                                    .padding(top = 8.dp)
                             ) {
                                 if (dragHandle != null) {
                                     Box(
