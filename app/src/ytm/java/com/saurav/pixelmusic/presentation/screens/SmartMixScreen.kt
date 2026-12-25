@@ -72,6 +72,8 @@ import com.saurav.pixelmusic.presentation.components.MiniPlayerHeight
 import com.saurav.pixelmusic.presentation.components.aiSoftSurfaceGlow
 import com.saurav.pixelmusic.presentation.components.canRenderEnergyPillShader
 import com.saurav.pixelmusic.presentation.components.createMyWidgetEnergyPill
+import com.saurav.pixelmusic.presentation.components.energyAuraReaction
+import com.saurav.pixelmusic.presentation.components.isEnergyAuraActive
 import com.saurav.pixelmusic.utils.AndroidVersionCompat
 import com.saurav.pixelmusic.presentation.components.drawAiMorphShape
 import com.saurav.pixelmusic.presentation.components.resolveNavBarOccupiedHeight
@@ -732,7 +734,8 @@ private fun SmartMixConfigurator(
                     ),
                 contentAlignment = Alignment.Center
             ) {
-                val useEnergyPill = isGenerateEnabled && canRenderEnergyPillShader()
+                val energyAuraActive = isEnergyAuraActive()
+                val useEnergyPill = isGenerateEnabled && energyAuraActive && canRenderEnergyPillShader()
                 Surface(
                     onClick = {
                         if (isGenerateEnabled) {
@@ -755,21 +758,23 @@ private fun SmartMixConfigurator(
                             scaleY = genScale
                         }
                         .then(
-                            if (AndroidVersionCompat.supportsInteractiveAgslButtonEffects) {
-                                Modifier.createMyWidgetEnergyPill(
-                                    enabled = isGenerateEnabled,
-                                    cornerRadius = genCorner,
-                                    spread = 48.dp,
-                                    isDark = isDark
-                                )
+                            if (energyAuraActive) {
+                                if (AndroidVersionCompat.supportsInteractiveAgslButtonEffects) {
+                                    Modifier.createMyWidgetEnergyPill(
+                                        enabled = isGenerateEnabled,
+                                        cornerRadius = genCorner,
+                                        spread = 64.dp,
+                                        isDark = isDark
+                                    )
+                                } else {
+                                    Modifier.energyAuraReaction(
+                                        enabled = isGenerateEnabled,
+                                        cornerRadius = genCorner,
+                                        spread = 56.dp
+                                    )
+                                }
                             } else {
-                                Modifier.aiSoftSurfaceGlow(
-                                    color = if (isGenerateEnabled) MaterialTheme.colorScheme.primary else Color.Transparent,
-                                    cornerRadius = genCorner,
-                                    spread = 14.dp,
-                                    offsetY = 4.dp,
-                                    maxAlpha = if (isGenerateEnabled) (if (isDark) 0.34f else 0.22f) else 0f
-                                )
+                                Modifier
                             }
                         )
                 ) {

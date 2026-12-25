@@ -238,7 +238,7 @@ fun PlayerInternalNavigationBar(
             modifier = (if (isOffline) Modifier.widthIn(max = maxToolbarWidth).fillMaxWidth() else Modifier.weight(1f))
                 .energyAuraReaction(
                     cornerRadius = 36.dp,
-                    spread = 28.dp,
+                    spread = 60.dp,
                     triggerKey = latestCurrentRoute
                 ),
             expanded = true,
@@ -353,7 +353,7 @@ fun PlayerInternalNavigationBar(
                     .size(settingsButtonSize)
                     .energyAuraReaction(
                         cornerRadius = settingsButtonSize / 2,
-                        spread = 22.dp,
+                        spread = 46.dp,
                         triggerKey = isSearchSelected,
                         subtle = true
                     ),
@@ -483,7 +483,7 @@ fun PlayerInternalNavigationRail(
             } else {
                 Modifier.energyAuraReaction(
                     cornerRadius = 30.dp,
-                    spread = 26.dp,
+                    spread = 54.dp,
                     triggerKey = latestCurrentRoute
                 )
             }

@@ -1072,9 +1072,9 @@ fun SettingsCategoryScreen(
                                     SwitchSettingItem(
                                         title = "Reactive Energy Aura",
                                         subtitle = if (isLiquidGlassActive) {
-                                            "Turn off Liquid Glass to activate the gentle arrival energy glow on pills, mini player, navigation bar, and bottom sheets."
+                                            "Turn off Liquid Glass to activate the gentle arrival energy aura on the navigation bar, AI generate pills, and bottom sheets."
                                         } else {
-                                            "Gently pulses a halftone energy glow on pills, mini player, navigation bar, and bottom sheets when they appear, then settles back to normal."
+                                            "Gently pulses a soft blurred halftone aura on the navigation bar, AI generate pills, and bottom sheets when they appear, then settles back to normal."
                                         },
                                         checked = energyAuraEnabled,
                                         onCheckedChange = { settingsViewModel.setEnergyAuraEffectEnabled(it) },
@@ -3445,7 +3445,7 @@ fun SettingsCategoryScreen(
                                     if (!glassSupported || !liquidGlassConfig.globalEnabled) {
                                         SwitchSettingItem(
                                             title = "Reactive Energy Aura",
-                                            subtitle = "Gentle halftone energy glow on pills, mini player, navigation bar, and bottom sheets when Liquid Glass is off.",
+                                            subtitle = "Gentle blurred halftone aura on the navigation bar, AI generate pills, and bottom sheets when Liquid Glass is off.",
                                             checked = energyAuraEnabled,
                                             onCheckedChange = { settingsViewModel.setEnergyAuraEffectEnabled(it) },
                                             leadingIcon = {
