@@ -518,12 +518,6 @@ fun ExpressiveHeroActionButtons(
             modifier = Modifier
                 .weight(primaryWeight.coerceAtLeast(0.5f))
                 .fillMaxHeight()
-                .energyAuraReaction(
-                    enabled = primaryEnabled,
-                    cornerRadius = primaryCorner,
-                    spread = 28.dp,
-                    triggerKey = primaryLabel
-                )
         ) {
             primaryIcon()
             Spacer(modifier = Modifier.width(8.dp))
@@ -550,13 +544,6 @@ fun ExpressiveHeroActionButtons(
             modifier = Modifier
                 .weight(secondaryWeight.coerceAtLeast(0.5f))
                 .fillMaxHeight()
-                .energyAuraReaction(
-                    enabled = secondaryEnabled,
-                    cornerRadius = secondaryCorner,
-                    spread = 22.dp,
-                    triggerKey = secondaryLabel,
-                    subtle = true
-                )
         ) {
             secondaryIcon()
             Spacer(modifier = Modifier.width(8.dp))

@@ -1112,7 +1112,8 @@ private fun DailyMixLastFmMainView(
             label = "dm_gen_content"
         )
 
-        val useEnergyPill = isInputReady && canRenderEnergyPillShader()
+        val energyAuraActive = isEnergyAuraActive()
+        val useEnergyPill = isInputReady && energyAuraActive && canRenderEnergyPillShader()
         Surface(
             onClick = {
                 if (isInputReady) {
@@ -1135,21 +1136,23 @@ private fun DailyMixLastFmMainView(
                     scaleY = btnScale
                 }
                 .then(
-                    if (com.saurav.pixelmusic.utils.AndroidVersionCompat.supportsInteractiveAgslButtonEffects) {
-                        Modifier.createMyWidgetEnergyPill(
-                            enabled = isInputReady,
-                            cornerRadius = btnCorner,
-                            spread = 48.dp,
-                            isDark = isDark
-                        )
+                    if (energyAuraActive) {
+                        if (com.saurav.pixelmusic.utils.AndroidVersionCompat.supportsInteractiveAgslButtonEffects) {
+                            Modifier.createMyWidgetEnergyPill(
+                                enabled = isInputReady,
+                                cornerRadius = btnCorner,
+                                spread = 64.dp,
+                                isDark = isDark
+                            )
+                        } else {
+                            Modifier.energyAuraReaction(
+                                enabled = isInputReady,
+                                cornerRadius = btnCorner,
+                                spread = 56.dp
+                            )
+                        }
                     } else {
-                        Modifier.aiSoftSurfaceGlow(
-                            color = if (isInputReady) colors.primary else Color.Transparent,
-                            cornerRadius = btnCorner,
-                            spread = 10.dp,
-                            offsetY = 3.dp,
-                            maxAlpha = if (isInputReady) (if (isDark) 0.28f else 0.18f) else 0f
-                        )
+                        Modifier
                     }
                 )
         ) {

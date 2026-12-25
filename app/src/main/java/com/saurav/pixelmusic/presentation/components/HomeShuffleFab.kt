@@ -522,12 +522,7 @@ fun HomeShuffleFab(
                                 outerShadow = false
                             )
                         } else {
-                            Modifier.energyAuraReaction(
-                                enabled = isVisible,
-                                cornerRadius = circleSize / 2,
-                                spread = 24.dp,
-                                triggerKey = fabMode
-                            )
+                            Modifier
                         }
                     )
                     .then(fabDragModifier)

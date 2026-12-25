@@ -655,13 +655,6 @@ fun UnifiedPlayerSheetV2(
                                 enabled = currentSheetContentState == PlayerSheetState.COLLAPSED,
                                 handler = miniDismissGestureHandler
                             )
-                            .energyAuraReaction(
-                                enabled = currentSheetContentState == PlayerSheetState.COLLAPSED &&
-                                    infrequentPlayerState.currentSong != null,
-                                cornerRadius = 32.dp,
-                                spread = 32.dp,
-                                triggerKey = infrequentPlayerState.currentSong?.id
-                            )
                             .graphicsLayer {
                                 translationX = offsetAnimatable.value
                                 scaleX = miniAppearScale

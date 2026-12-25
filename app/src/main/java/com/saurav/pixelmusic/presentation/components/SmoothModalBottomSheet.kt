@@ -381,7 +381,18 @@ fun SmoothModalBottomSheet(
                                     }
                                 }
                             )
-                        },
+                        }
+                        .then(
+                            if (useFrostedGlass) {
+                                Modifier
+                            } else {
+                                Modifier.energyAuraTopEdgeReaction(
+                                    cornerRadius = 28.dp,
+                                    bandHeight = 156.dp,
+                                    outerSpread = 56.dp
+                                )
+                            }
+                        ),
                     shape = landscapeSheetShape,
                     color = if (useFrostedGlass) Color.Transparent else containerColor,
                     contentColor = contentColor,
@@ -404,10 +415,7 @@ fun SmoothModalBottomSheet(
                                             frozen = { false },
                                         )
                                     } else {
-                                        Modifier.energyAuraTopEdgeReaction(
-                                            cornerRadius = 28.dp,
-                                            bandHeight = 76.dp
-                                        )
+                                        Modifier
                                     }
                                 )
                                 .statusBarsPadding()
@@ -700,7 +708,13 @@ fun SmoothModalBottomSheet(
                         }
                     } else {
                         Surface(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .energyAuraTopEdgeReaction(
+                                    cornerRadius = 28.dp,
+                                    bandHeight = 156.dp,
+                                    outerSpread = 56.dp
+                                ),
                             shape = shape,
                             color = containerColor,
                             contentColor = contentColor,
@@ -708,12 +722,7 @@ fun SmoothModalBottomSheet(
                             shadowElevation = 0.dp
                         ) {
                             Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .energyAuraTopEdgeReaction(
-                                        cornerRadius = 28.dp,
-                                        bandHeight = 80.dp
-                                    )
+                                modifier = Modifier.fillMaxWidth()
                             ) {
                                 if (dragHandle != null) {
                                     Box(
