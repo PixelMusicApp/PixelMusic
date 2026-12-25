@@ -1525,6 +1525,18 @@ class SettingsViewModel @Inject constructor(
                 initialValue = com.saurav.pixelmusic.ui.liquidglass.GlassEffectConfig()
             )
 
+    val energyAuraEffectEnabled: StateFlow<Boolean> =
+        userPreferencesRepository.energyAuraEffectEnabledFlow
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.Eagerly,
+                initialValue = false
+            )
+
+    fun setEnergyAuraEffectEnabled(enabled: Boolean) {
+        viewModelScope.launch { userPreferencesRepository.setEnergyAuraEffectEnabled(enabled) }
+    }
+
     fun setLiquidGlassEnabled(enabled: Boolean) {
         viewModelScope.launch { userPreferencesRepository.setLiquidGlassEnabled(enabled) }
     }

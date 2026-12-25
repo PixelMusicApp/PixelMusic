@@ -404,7 +404,10 @@ fun SmoothModalBottomSheet(
                                             frozen = { false },
                                         )
                                     } else {
-                                        Modifier
+                                        Modifier.energyAuraTopEdgeReaction(
+                                            cornerRadius = 28.dp,
+                                            bandHeight = 76.dp
+                                        )
                                     }
                                 )
                                 .statusBarsPadding()
@@ -704,7 +707,14 @@ fun SmoothModalBottomSheet(
                             tonalElevation = tonalElevation,
                             shadowElevation = 0.dp
                         ) {
-                            Column(modifier = Modifier.fillMaxWidth()) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .energyAuraTopEdgeReaction(
+                                        cornerRadius = 28.dp,
+                                        bandHeight = 80.dp
+                                    )
+                            ) {
                                 if (dragHandle != null) {
                                     Box(
                                         modifier = Modifier.fillMaxWidth(),

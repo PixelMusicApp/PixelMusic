@@ -32,16 +32,19 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -63,6 +66,7 @@ import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.min
+import kotlin.math.sin
 
 /**
  * Clean-room AGSL EnergyShader engine matching Google "Create My Widget" (`lap` + `laj` + `haj` + `kzt`/`kzr`):
@@ -1460,5 +1464,533 @@ internal fun EnergyShaderNodeBadge(
         contentAlignment = Alignment.Center
     ) {
         content()
+    }
+}
+
+/**
+ * Master toggle CompositionLocal for the transient Reactive Energy Aura effect.
+ * Provided at the root in [com.saurav.pixelmusic.MainActivity].
+ */
+val LocalEnergyAuraEnabled = staticCompositionLocalOf { false }
+
+/**
+ * True only when the Reactive Energy Aura master toggle is enabled, Liquid Glass is disabled,
+ * and system/app animations are not removed.
+ */
+@Composable
+fun isEnergyAuraActive(): Boolean {
+    val toggleEnabled = LocalEnergyAuraEnabled.current
+    val glassActive = com.saurav.pixelmusic.ui.liquidglass.LocalGlassEffectConfig.current.globalEnabled &&
+        com.saurav.pixelmusic.ui.liquidglass.isGlassAllowed()
+    return toggleEnabled && !glassActive && !AppAnimationManager.isAnimationsRemoved
+}
+
+private const val ENERGY_AURA_PILL_AGSL = """
+uniform float2 uSize;
+uniform float uCornerRadius;
+uniform float uSpread;
+uniform float uDensity;
+uniform float uTime;
+uniform float uIntensity;
+uniform float uTopOnly;
+uniform float uIsDark;
+layout(color) uniform half4 uGlowInner;
+layout(color) uniform half4 uGlowOuter;
+layout(color) uniform half4 uBorderColor;
+layout(color) uniform half4 uDotsColor;
+
+const float PI = 3.14159265359;
+const float TWO_PI = 6.28318530718;
+
+float2 rotatePt(float2 v, float a) {
+    float s = sin(a);
+    float c = cos(a);
+    return float2(c * v.x - s * v.y, s * v.x + c * v.y);
+}
+
+float remap(float value, float inMin, float inMax, float outMin, float outMax) {
+    return outMin + (value - inMin) * (outMax - outMin) / (inMax - inMin);
+}
+
+float sdRoundRect(float2 p, float2 halfSize, float r) {
+    float2 q = abs(p) - halfSize + float2(r);
+    return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
+}
+
+float sdBox(float2 p, float2 b) {
+    float2 d = abs(p) - b;
+    return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0);
+}
+
+float dotShape(float2 p, float r, float blur) {
+    float d = sdBox(p, float2(r));
+    float safeBlur = max(blur, 0.0001);
+    return 1.0 - smoothstep(-safeBlur, safeBlur, d);
+}
+
+float smoothpeak(float v0, float peak, float v1, float v) {
+    const float EPS = 0.0001;
+    float safe_v0 = min(v0, peak - EPS);
+    float safe_v1 = max(v1, peak + EPS);
+    float rising = smoothstep(safe_v0, peak, v);
+    float falling = 1.0 - smoothstep(peak, safe_v1, v);
+    return mix(rising, falling, step(peak, v));
+}
+
+float sinWaves(float x) {
+    return sin(x * 2.0)
+        + sin((x + 0.2) * 12.0) * 0.12
+        + sin((x + 13.0) * 2.555) * 0.28;
+}
+
+float rotatingDistortionMask(float2 p, float2 center, float amp, float freq, float speed, float t) {
+    float2 rotatedUv = rotatePt(p, -t * speed) + center;
+    float sinX = sinWaves(rotatedUv.x * freq);
+    float sinY = sinWaves(rotatedUv.y * freq);
+    return amp * (length(float2(sinX, sinY)) / 1.41421356237);
+}
+
+float trigValueHash(float2 uv) {
+    return fract(sin(dot(uv, float2(12.9898, 78.233))) * 43758.5453);
+}
+
+float3 valueGradientNoise(float2 p) {
+    float2 i = floor(p);
+    float2 f = fract(p);
+    float2 u = f * f * (3.0 - 2.0 * f);
+    float2 du = 6.0 * f * (1.0 - f);
+
+    float a = trigValueHash(i + float2(0.0, 0.0));
+    float b = trigValueHash(i + float2(1.0, 0.0));
+    float c = trigValueHash(i + float2(0.0, 1.0));
+    float d = trigValueHash(i + float2(1.0, 1.0));
+
+    float k0 = a;
+    float k1 = b - a;
+    float k2 = c - a;
+    float k3 = a - b - c + d;
+
+    float value = k0 + k1 * u.x + k2 * u.y + k3 * u.x * u.y;
+    float2 gradient = du * float2(k1 + k3 * u.y, k2 + k3 * u.x);
+    return float3(value, gradient.x, gradient.y);
+}
+
+float sampleDotCell(
+    float2 cellI,
+    float2 cellF,
+    float2 neighborDir,
+    float gridPx,
+    float spatialScale,
+    float minR,
+    float maxR,
+    float blurAmt,
+    float moveStrength,
+    float t
+) {
+    float2 neighborID = cellI + neighborDir;
+    float2 cellCenterUV = (neighborID + 0.5) * gridPx;
+    float2 drift = t * float2(1.06, 0.62);
+    float2 basePos = cellCenterUV * spatialScale;
+    float2 transformedID = rotatePt(basePos, PI * sin(t * 0.1)) + drift;
+
+    float3 n = valueGradientNoise(transformedID);
+    float noiseVal = clamp(n.x, 0.0, 1.0);
+    float2 noiseGrad = n.yz;
+
+    float theta = TWO_PI * (noiseVal + t * 0.2) * 1.1;
+    float2 displacement = rotatePt(noiseGrad * 2.0, theta);
+    float manhattanDist = abs(displacement.x) + abs(displacement.y);
+    displacement = displacement / (1.0 + manhattanDist / 0.35);
+
+    float2 circleCenter = neighborDir + displacement * moveStrength;
+    float2 relPos = cellF - (0.5 + circleCenter);
+    float blur = blurAmt * noiseVal;
+    float radius = mix(minR, maxR, noiseVal);
+    return dotShape(relPos, radius, blur);
+}
+
+float computeHalftoneDots(float2 fragCoord, float2 center, float gridPx, float spatialScale, float minR, float maxR, float blurAmt, float moveStrength, float t) {
+    float2 uv = fragCoord - center;
+    uv = 0.70710678118 * float2(uv.x - uv.y, uv.x + uv.y);
+    float2 p = uv / max(gridPx, 1.0);
+    float2 iCell = floor(p);
+    float2 fLocal = fract(p);
+
+    float mask = sampleDotCell(iCell, fLocal, float2(0.0, 0.0), gridPx, spatialScale, minR, maxR, blurAmt, moveStrength, t);
+    mask = max(mask, sampleDotCell(iCell, fLocal, float2(1.0, 0.0), gridPx, spatialScale, minR, maxR, blurAmt, moveStrength, t));
+    mask = max(mask, sampleDotCell(iCell, fLocal, float2(-1.0, 0.0), gridPx, spatialScale, minR, maxR, blurAmt, moveStrength, t));
+    mask = max(mask, sampleDotCell(iCell, fLocal, float2(0.0, 1.0), gridPx, spatialScale, minR, maxR, blurAmt, moveStrength, t));
+    mask = max(mask, sampleDotCell(iCell, fLocal, float2(0.0, -1.0), gridPx, spatialScale, minR, maxR, blurAmt, moveStrength, t));
+    return mask;
+}
+
+half4 normalBlendPreMulti(half4 back, half4 front) {
+    return front + back * (half(1.0) - front.a);
+}
+
+half4 main(float2 fragCoord) {
+    if (uIntensity <= 0.001) {
+        return half4(0.0);
+    }
+
+    float2 size = max(uSize, float2(1.0));
+    float2 halfSize = size * 0.5;
+    float2 center = halfSize;
+    float px = max(uDensity, 1.0);
+    float cornerR = min(uCornerRadius, min(halfSize.x, halfSize.y));
+    float2 p = fragCoord - center;
+
+    float mainSdf = sdRoundRect(p, halfSize, cornerR);
+    float effectiveSpread = max(uSpread * mix(0.22, 1.0, uIntensity), 1.0);
+    if (mainSdf > effectiveSpread + 2.0) {
+        return half4(0.0);
+    }
+
+    float yFract = clamp(remap(p.y, -halfSize.y, halfSize.y, 0.0, 1.0), 0.0, 1.0);
+    // Gentle sweeping horizontal wave (like Gemini bar entrance glow)
+    float sweepPhase = uTime * 1.15;
+    float2 rippleCenter = center + float2(sin(uTime * 0.72) * (54.0 * px), 0.0);
+    float rippleDist = length(fragCoord - rippleCenter);
+    float ripple = clamp(remap(sin(rippleDist * 0.016 - sweepPhase), -1.0, 1.0, 0.0, 1.0), 0.0, 1.0);
+
+    // Optional top-edge mask for SmoothModalBottomSheet top area
+    float topBandWeight = 1.0;
+    if (uTopOnly > 0.5) {
+        float topFade = 1.0 - smoothstep(0.0, 74.0 * px, max(fragCoord.y, 0.0));
+        // Only draw inside the sheet's rounded top contour
+        float insideSheet = 1.0 - smoothstep(-1.5, 1.5, mainSdf);
+        topBandWeight = topFade * insideSheet;
+        if (topBandWeight <= 0.001) {
+            return half4(0.0);
+        }
+    }
+
+    half4 finalColor = half4(0.0);
+
+    // 1. Soft directional outer/edge halo
+    float haloWidth = effectiveSpread * 0.85;
+    float haloMask = if_halo(mainSdf, haloWidth, uTopOnly);
+    float yGlowWeight = mix(1.0 - yFract * 0.45, 1.0, uTopOnly);
+    half3 haloRgb = mix(uGlowOuter.rgb, uGlowInner.rgb, half(ripple * 0.65 + 0.25));
+    float haloAlpha = (uTopOnly > 0.5 ? 0.34 : 0.42) * uIntensity * yGlowWeight * topBandWeight;
+    finalColor = normalBlendPreMulti(finalColor, half4(haloRgb, half(1.0)) * half(haloMask * haloAlpha));
+
+    // 2. Soft wavy border rim light
+    float borderDistort = rotatingDistortionMask(p, center, 1.5 * px, 0.055 / px, 0.55, uTime);
+    float borderBlur = (uTopOnly > 0.5 ? 10.0 : 12.0) * px;
+    float borderMask = smoothpeak(-borderBlur + borderDistort, 0.0, borderBlur, mainSdf);
+    float borderAlpha = (uTopOnly > 0.5 ? 0.48 : 0.52) * uIntensity * mix(0.65, 1.0, ripple) * topBandWeight;
+    finalColor = normalBlendPreMulti(finalColor, half4(uBorderColor.rgb, half(1.0)) * half(borderMask * borderAlpha));
+
+    // 3. 45-degree halftone soft-square dot clusters radiating softly and sweeping with the wave
+    float innerStroke = (uTopOnly > 0.5 ? 52.0 : 14.0) * px;
+    float outerStroke = (uTopOnly > 0.5 ? 4.0 : effectiveSpread) * px;
+    float dotBand = (uTopOnly > 0.5)
+        ? topBandWeight
+        : (clamp(1.0 - yFract * 0.72, 0.18, 1.0) * smoothpeak(-innerStroke, 2.0 * px, outerStroke, mainSdf));
+    float dotAreaMask = dotBand * uIntensity;
+
+    if (dotAreaMask > 0.002) {
+        float gridPx = 3.6 * px;
+        float spatialScale = 0.0021 * px;
+        float dotMask = computeHalftoneDots(
+            fragCoord,
+            center,
+            gridPx,
+            spatialScale,
+            -0.06,
+            0.38,
+            0.10,
+            2.0,
+            uTime * 0.65
+        );
+        float rippleDotMix = mix(0.32, 1.0, ripple);
+        float dotsAlpha = (uTopOnly > 0.5 ? 0.65 : 0.86) * mix(0.92, 1.0, uIsDark);
+        float finalDotMask = clamp(dotMask * dotAreaMask * rippleDotMix * dotsAlpha, 0.0, 0.90);
+        half4 coloredDots = half4(uDotsColor.rgb * half(finalDotMask), half(finalDotMask));
+        finalColor = normalBlendPreMulti(finalColor, coloredDots);
+    }
+
+    if (uTopOnly <= 0.5) {
+        float spreadFade = 1.0 - smoothstep(0.0, 1.0 + effectiveSpread, mainSdf);
+        finalColor *= half(spreadFade);
+    }
+
+    float a = clamp(float(finalColor.a), 0.0, 1.0);
+    half3 rgb = clamp(finalColor.rgb, half3(0.0), half3(a));
+    return half4(rgb, half(a));
+}
+
+float if_halo(float sdf, float width, float topOnly) {
+    if (topOnly > 0.5) {
+        return 1.0 - smoothstep(-width, 2.0, sdf);
+    }
+    return smoothpeak(-width * 0.35, 0.0, width, sdf);
+}
+"""
+
+@RequiresApi(Build.VERSION_CODES.VANILLA_ICE_CREAM)
+private fun createEnergyAuraPillShader(): Any? = runCatching {
+    RuntimeShader(ENERGY_AURA_PILL_AGSL)
+}.getOrNull()
+
+@RequiresApi(Build.VERSION_CODES.VANILLA_ICE_CREAM)
+private fun updateEnergyAuraPillPaint(
+    shader: Any,
+    paint: AndroidPaint,
+    width: Float,
+    height: Float,
+    cornerRadiusPx: Float,
+    spreadPx: Float,
+    density: Float,
+    timeSec: Float,
+    intensity: Float,
+    topOnly: Boolean,
+    isDark: Boolean,
+    palette: EnergyShaderPalette
+) {
+    val rs = shader as RuntimeShader
+    rs.setFloatUniform("uSize", width, height)
+    rs.setFloatUniform("uCornerRadius", cornerRadiusPx)
+    rs.setFloatUniform("uSpread", spreadPx)
+    rs.setFloatUniform("uDensity", density)
+    rs.setFloatUniform("uTime", timeSec)
+    rs.setFloatUniform("uIntensity", intensity)
+    rs.setFloatUniform("uTopOnly", if (topOnly) 1f else 0f)
+    rs.setFloatUniform("uIsDark", if (isDark) 1f else 0f)
+    rs.setColorUniform("uGlowInner", palette.glowInner.toArgb())
+    rs.setColorUniform("uGlowOuter", palette.glowOuter.toArgb())
+    rs.setColorUniform("uBorderColor", palette.border.toArgb())
+    rs.setColorUniform("uDotsColor", palette.dots.toArgb())
+    paint.shader = rs
+}
+
+/**
+ * Transient, living Reactive Energy Aura around a pill or capsule when it enters the screen
+ * (or when [triggerKey] changes). Swells gently with flowing halftone dots + rim glow for a
+ * moment, then fades smoothly back into a crisp normal pill with zero idle GPU cost.
+ *
+ * Strictly active only when [LocalEnergyAuraEnabled] is true and Liquid Glass is disabled.
+ */
+fun Modifier.energyAuraReaction(
+    enabled: Boolean = true,
+    cornerRadius: Dp = 28.dp,
+    spread: Dp = 30.dp,
+    triggerKey: Any? = Unit,
+    subtle: Boolean = false
+): Modifier = composed {
+    val auraActive = enabled && isEnergyAuraActive()
+    if (!auraActive) return@composed this
+
+    val scheme = MaterialTheme.colorScheme
+    val isDark = scheme.surface.luminance() < 0.5f
+    val palette = remember(scheme.primary, scheme.tertiary, isDark) {
+        buildPillPalette(scheme, isDark)
+    }
+    val densityValue = LocalDensity.current.density
+    val supportsAgsl = AndroidVersionCompat.supportsInteractiveAgslButtonEffects &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM
+    val auraShader = remember(supportsAgsl) {
+        if (supportsAgsl) createEnergyAuraPillShader() else null
+    }
+    val auraPaint = remember { AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG) }
+
+    val intensity = remember { Animatable(0f) }
+    var timeSec by remember { mutableFloatStateOf(0f) }
+    var isRunning by remember { mutableStateOf(false) }
+
+    LaunchedEffect(triggerKey, auraActive) {
+        isRunning = true
+        intensity.snapTo(0f)
+        // Smooth gentle swell in
+        intensity.animateTo(
+            targetValue = if (subtle) 0.72f else 1f,
+            animationSpec = tween(durationMillis = 480, easing = FastOutSlowInEasing)
+        )
+        // Brief living moment while halftone dots & ripple drift smoothly
+        delay(900L)
+        // Gently settle back to normal pill
+        intensity.animateTo(
+            targetValue = 0f,
+            animationSpec = tween(durationMillis = 1050, easing = FastOutSlowInEasing)
+        )
+        isRunning = false
+    }
+
+    LaunchedEffect(isRunning) {
+        if (!isRunning) return@LaunchedEffect
+        var lastNanos = 0L
+        while (isRunning) {
+            withFrameNanos { frameNanos ->
+                if (lastNanos != 0L) {
+                    val dt = ((frameNanos - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
+                    timeSec = (timeSec + dt) % 3600f
+                }
+                lastNanos = frameNanos
+            }
+        }
+    }
+
+    this.drawBehind {
+        val currentIntensity = intensity.value
+        if (currentIntensity <= 0.002f || size.width <= 1f || size.height <= 1f) return@drawBehind
+        val cornerPx = cornerRadius.toPx().coerceIn(0f, size.minDimension * 0.5f)
+        val spreadPx = spread.toPx().coerceAtLeast(1f)
+
+        if (supportsAgsl && auraShader != null) {
+            updateEnergyAuraPillPaint(
+                shader = auraShader,
+                paint = auraPaint,
+                width = size.width,
+                height = size.height,
+                cornerRadiusPx = cornerPx,
+                spreadPx = spreadPx,
+                density = densityValue,
+                timeSec = timeSec,
+                intensity = currentIntensity,
+                topOnly = false,
+                isDark = isDark,
+                palette = palette
+            )
+            drawIntoCanvas { canvas ->
+                canvas.nativeCanvas.drawRect(
+                    -spreadPx,
+                    -spreadPx,
+                    size.width + spreadPx,
+                    size.height + spreadPx,
+                    auraPaint
+                )
+            }
+        } else {
+            // Smooth Canvas fallback for Android 10–14
+            val sweepShift = sin(timeSec * 1.2f) * size.width * 0.22f
+            val glowCenter = Offset(size.width * 0.5f + sweepShift, size.height * 0.35f)
+            val glowRadius = (size.maxDimension * 0.65f + spreadPx).coerceAtLeast(1f)
+            drawRoundRect(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        palette.glowInner.copy(alpha = 0.34f * currentIntensity),
+                        palette.glowOuter.copy(alpha = 0.16f * currentIntensity),
+                        Color.Transparent
+                    ),
+                    center = glowCenter,
+                    radius = glowRadius
+                ),
+                topLeft = Offset(-spreadPx * 0.5f, -spreadPx * 0.5f),
+                size = Size(size.width + spreadPx, size.height + spreadPx),
+                cornerRadius = CornerRadius(cornerPx + spreadPx * 0.5f, cornerPx + spreadPx * 0.5f)
+            )
+            drawRoundRect(
+                color = palette.border.copy(alpha = 0.38f * currentIntensity),
+                cornerRadius = CornerRadius(cornerPx, cornerPx),
+                style = Stroke(width = 2.dp.toPx())
+            )
+        }
+    }
+}
+
+/**
+ * Transient Reactive Energy Aura for the top rounded edge & top header area of
+ * [SmoothModalBottomSheet] when it opens. Swells softly with halftone dots and rim glow
+ * along the top edge, then fades cleanly back into the normal sheet surface.
+ *
+ * Strictly active only when [LocalEnergyAuraEnabled] is true and Liquid Glass is disabled.
+ */
+fun Modifier.energyAuraTopEdgeReaction(
+    enabled: Boolean = true,
+    cornerRadius: Dp = 28.dp,
+    bandHeight: Dp = 76.dp,
+    triggerKey: Any? = Unit
+): Modifier = composed {
+    val auraActive = enabled && isEnergyAuraActive()
+    if (!auraActive) return@composed this
+
+    val scheme = MaterialTheme.colorScheme
+    val isDark = scheme.surface.luminance() < 0.5f
+    val palette = remember(scheme.primary, scheme.tertiary, isDark) {
+        buildPillPalette(scheme, isDark)
+    }
+    val densityValue = LocalDensity.current.density
+    val supportsAgsl = AndroidVersionCompat.supportsInteractiveAgslButtonEffects &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM
+    val auraShader = remember(supportsAgsl) {
+        if (supportsAgsl) createEnergyAuraPillShader() else null
+    }
+    val auraPaint = remember { AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG) }
+
+    val intensity = remember { Animatable(0f) }
+    var timeSec by remember { mutableFloatStateOf(0f) }
+    var isRunning by remember { mutableStateOf(false) }
+
+    LaunchedEffect(triggerKey, auraActive) {
+        isRunning = true
+        intensity.snapTo(0f)
+        delay(90L)
+        intensity.animateTo(
+            targetValue = 0.92f,
+            animationSpec = tween(durationMillis = 520, easing = FastOutSlowInEasing)
+        )
+        delay(850L)
+        intensity.animateTo(
+            targetValue = 0f,
+            animationSpec = tween(durationMillis = 1050, easing = FastOutSlowInEasing)
+        )
+        isRunning = false
+    }
+
+    LaunchedEffect(isRunning) {
+        if (!isRunning) return@LaunchedEffect
+        var lastNanos = 0L
+        while (isRunning) {
+            withFrameNanos { frameNanos ->
+                if (lastNanos != 0L) {
+                    val dt = ((frameNanos - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
+                    timeSec = (timeSec + dt) % 3600f
+                }
+                lastNanos = frameNanos
+            }
+        }
+    }
+
+    this.drawWithContent {
+        drawContent()
+        val currentIntensity = intensity.value
+        if (currentIntensity <= 0.002f || size.width <= 1f || size.height <= 1f) return@drawWithContent
+        val cornerPx = cornerRadius.toPx().coerceIn(0f, size.minDimension * 0.5f)
+        val bandPx = bandHeight.toPx().coerceAtMost(size.height)
+
+        if (supportsAgsl && auraShader != null) {
+            updateEnergyAuraPillPaint(
+                shader = auraShader,
+                paint = auraPaint,
+                width = size.width,
+                height = size.height,
+                cornerRadiusPx = cornerPx,
+                spreadPx = bandPx,
+                density = densityValue,
+                timeSec = timeSec,
+                intensity = currentIntensity,
+                topOnly = true,
+                isDark = isDark,
+                palette = palette
+            )
+            drawIntoCanvas { canvas ->
+                canvas.nativeCanvas.drawRect(0f, 0f, size.width, bandPx, auraPaint)
+            }
+        } else {
+            drawRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        palette.glowInner.copy(alpha = 0.28f * currentIntensity),
+                        palette.glowOuter.copy(alpha = 0.12f * currentIntensity),
+                        Color.Transparent
+                    ),
+                    startY = 0f,
+                    endY = bandPx
+                ),
+                topLeft = Offset.Zero,
+                size = Size(size.width, bandPx)
+            )
+        }
     }
 }

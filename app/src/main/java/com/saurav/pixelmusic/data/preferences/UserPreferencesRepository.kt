@@ -565,6 +565,7 @@ constructor(
         val LIQUID_GLASS_SURFACE_OPACITY = androidx.datastore.preferences.core.floatPreferencesKey("liquid_glass_surface_opacity")
         val LIQUID_GLASS_CHROMATIC_ABERRATION = booleanPreferencesKey("liquid_glass_chromatic_aberration")
         val LIQUID_GLASS_DEPTH_EFFECT = booleanPreferencesKey("liquid_glass_depth_effect")
+        val ENERGY_AURA_EFFECT_ENABLED = booleanPreferencesKey("energy_aura_effect_enabled")
         val USE_ANIMATED_LYRICS = booleanPreferencesKey("use_animated_lyrics")
         val ANIMATED_LYRICS_BLUR_ENABLED = booleanPreferencesKey("animated_lyrics_blur_enabled")
         val ANIMATED_LYRICS_BLUR_STRENGTH = androidx.datastore.preferences.core.floatPreferencesKey("animated_lyrics_blur_strength")
@@ -2303,6 +2304,23 @@ constructor(
                     depthEffect = preferences[PreferencesKeys.LIQUID_GLASS_DEPTH_EFFECT] ?: false,
                 )
             }
+
+    val energyAuraEffectEnabledFlow: Flow<Boolean> =
+        dataStore.data
+            .catch { exception ->
+                if (exception is IOException) {
+                    emit(emptyPreferences())
+                } else {
+                    throw exception
+                }
+            }
+            .map { preferences ->
+                preferences[PreferencesKeys.ENERGY_AURA_EFFECT_ENABLED] ?: false
+            }
+
+    suspend fun setEnergyAuraEffectEnabled(enabled: Boolean) {
+        dataStore.edit { it[PreferencesKeys.ENERGY_AURA_EFFECT_ENABLED] = enabled }
+    }
 
     suspend fun setLiquidGlassEnabled(enabled: Boolean) {
         dataStore.edit { it[PreferencesKeys.LIQUID_GLASS_ENABLED] = enabled }
