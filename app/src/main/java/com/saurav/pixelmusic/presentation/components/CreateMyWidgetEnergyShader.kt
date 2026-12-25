@@ -1628,6 +1628,13 @@ half4 normalBlendPreMulti(half4 back, half4 front) {
     return front + back * (half(1.0) - front.a);
 }
 
+float if_halo(float sdf, float width, float topOnly) {
+    if (topOnly > 0.5) {
+        return 1.0 - smoothstep(-width, 2.0, sdf);
+    }
+    return smoothpeak(-width * 0.35, 0.0, width, sdf);
+}
+
 half4 main(float2 fragCoord) {
     if (uIntensity <= 0.001) {
         return half4(0.0);
@@ -1719,13 +1726,6 @@ half4 main(float2 fragCoord) {
     float a = clamp(float(finalColor.a), 0.0, 1.0);
     half3 rgb = clamp(finalColor.rgb, half3(0.0), half3(a));
     return half4(rgb, half(a));
-}
-
-float if_halo(float sdf, float width, float topOnly) {
-    if (topOnly > 0.5) {
-        return 1.0 - smoothstep(-width, 2.0, sdf);
-    }
-    return smoothpeak(-width * 0.35, 0.0, width, sdf);
 }
 """
 
