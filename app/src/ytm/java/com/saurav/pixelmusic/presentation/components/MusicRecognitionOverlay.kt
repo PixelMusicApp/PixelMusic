@@ -11,7 +11,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -37,9 +36,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -63,12 +60,8 @@ import com.saurav.pixelmusic.data.shazam.RecognitionResult
 import com.saurav.pixelmusic.data.shazam.RecognitionStatus
 import com.saurav.pixelmusic.ui.effects.successSweepEffect
 import com.saurav.pixelmusic.ui.theme.GoogleSansRounded
-import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.cos
-import kotlin.math.pow
 import kotlin.math.roundToInt
-import kotlin.math.sin
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -390,6 +383,11 @@ fun MusicRecognitionOverlay(
         }
 
         val blobStyle = rememberAiGenerationAnimationStyle()
+        val heroArtworkUris = if (blobStyle == AiGenerationAnimationStyle.DEFAULT) {
+            rememberAiHeroArtworkUris()
+        } else {
+            emptyList()
+        }
         if (status is RecognitionStatus.Listening || (status is RecognitionStatus.Success && orbZoomAlpha.value > 0.01f)) {
             val listeningTransition = rememberInfiniteTransition(label = "orb_listening_breath")
             val glowPulse by listeningTransition.animateFloat(
@@ -431,12 +429,12 @@ fun MusicRecognitionOverlay(
                         alpha = orbZoomAlpha.value
                     }
             ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier.size(240.dp)
-                ) {
-                    when (blobStyle) {
-                        AiGenerationAnimationStyle.THINKING_ORBS -> {
+                when (blobStyle) {
+                    AiGenerationAnimationStyle.THINKING_ORBS -> {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.size(240.dp)
+                        ) {
                             Canvas(modifier = Modifier.fillMaxSize()) {
                                 val baseRadius = (size.minDimension / 2f) * glowPulse
                                 drawCircle(
@@ -461,21 +459,33 @@ fun MusicRecognitionOverlay(
                                 paperColor = Color(0xFF2B2D38)
                             )
                         }
+                    }
 
-                        AiGenerationAnimationStyle.ENERGY_SHADER -> {
+                    AiGenerationAnimationStyle.ENERGY_SHADER -> {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.size(240.dp)
+                        ) {
                             EnergyShaderStage(
                                 isGenerating = status is RecognitionStatus.Listening,
                                 isSuccess = status is RecognitionStatus.Success,
                                 modifier = Modifier.fillMaxSize()
                             )
                         }
+                    }
 
-                        AiGenerationAnimationStyle.DEFAULT -> {
-                            MusicRecognitionExpressiveShapesStage(
-                                isListening = status is RecognitionStatus.Listening,
-                                reducedMotion = reducedMotion,
-                                glowPulse = glowPulse,
-                                modifier = Modifier.fillMaxSize()
+                    AiGenerationAnimationStyle.DEFAULT -> {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(250.dp)
+                        ) {
+                            AiLibraryIndicatorsAnimation(
+                                isGenerating = status is RecognitionStatus.Listening,
+                                isSuccess = status is RecognitionStatus.Success,
+                                heroArtworkUris = heroArtworkUris,
+                                modifier = Modifier.fillMaxWidth()
                             )
                         }
                     }
@@ -800,133 +810,4 @@ fun MusicRecognitionOverlay(
     }
 }
 
-/**
- * Material 3 Expressive morphing shapes stage for [MusicRecognitionOverlay] when the user
- * selects "Expressive Shapes (Default)" in Blob Animation Style.
- * Smoothly morphs and rotates through 5 curated expressive polar shapes with ambient glow
- * and orbiting micro accent shapes.
- */
-@Composable
-private fun MusicRecognitionExpressiveShapesStage(
-    isListening: Boolean,
-    reducedMotion: Boolean,
-    glowPulse: Float,
-    modifier: Modifier = Modifier
-) {
-    val scheme = MaterialTheme.colorScheme
-    val primaryColor = scheme.primary
-    val containerColor = scheme.primaryContainer
-    val tertiaryColor = scheme.tertiary
-    val onPrimaryContainer = scheme.onPrimaryContainer
 
-    val transition = rememberInfiniteTransition(label = "recognition_expressive_shapes")
-    val morphCycle by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 5f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 8500, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "recognition_shape_morph"
-    )
-    val spinDeg by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = if (isListening) 11000 else 26000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "recognition_shape_spin"
-    )
-    val orbitAngle by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = (2.0 * PI).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 6400, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "recognition_orbit"
-    )
-
-    val effectiveMorph = if (reducedMotion) 0f else morphCycle
-    val effectiveSpinRad = if (reducedMotion) 0f else (spinDeg * (PI / 180.0)).toFloat()
-    val effectiveOrbit = if (reducedMotion) 0f else orbitAngle
-
-    fun polarRadius(shapeIndex: Int, theta: Float): Float = when (shapeIndex % 5) {
-        0 -> 0.86f + 0.14f * cos(8f * theta) // 8-lobe expressive cookie
-        1 -> 0.78f + 0.22f * cos(4f * theta) // 4-petal clover
-        2 -> 0.90f + 0.10f * cos(12f * theta) // 12-lobe soft scallop
-        3 -> {
-            // Rounded squircle (superellipse n = 3.2)
-            val c = abs(cos(theta)).toDouble().pow(3.2)
-            val s = abs(sin(theta)).toDouble().pow(3.2)
-            (0.92 / (c + s).pow(1.0 / 3.2)).toFloat()
-        }
-        else -> 0.84f + 0.16f * cos(6f * theta) // 6-lobe flower
-    }
-
-    val morphPath = remember { Path() }
-
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = modifier
-    ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val cx = size.width * 0.5f
-            val cy = size.height * 0.5f
-            val baseRadius = size.minDimension * 0.36f
-
-            // Ambient tonal glow behind the expressive blob
-            drawCircle(
-                brush = androidx.compose.ui.graphics.Brush.radialGradient(
-                    colors = listOf(
-                        primaryColor.copy(alpha = 0.36f),
-                        tertiaryColor.copy(alpha = 0.16f),
-                        Color.Transparent
-                    ),
-                    center = Offset(cx, cy),
-                    radius = (size.minDimension * 0.5f) * glowPulse
-                ),
-                radius = (size.minDimension * 0.5f) * glowPulse,
-                center = Offset(cx, cy)
-            )
-
-            // Smoothly interpolated polar morph path
-            val idxA = effectiveMorph.toInt() % 5
-            val idxB = (idxA + 1) % 5
-            val rawFrac = effectiveMorph - effectiveMorph.toInt().toFloat()
-            val frac = rawFrac * rawFrac * (3f - 2f * rawFrac)
-
-            morphPath.reset()
-            val samples = 96
-            for (i in 0..samples) {
-                val theta = (i.toFloat() / samples.toFloat()) * (2.0 * PI).toFloat()
-                val r = (polarRadius(idxA, theta) * (1f - frac) + polarRadius(idxB, theta) * frac) * baseRadius
-                val a = theta + effectiveSpinRad
-                val px = cx + r * cos(a)
-                val py = cy + r * sin(a)
-                if (i == 0) morphPath.moveTo(px, py) else morphPath.lineTo(px, py)
-            }
-            morphPath.close()
-
-            // Solid Material 3 Expressive tonal blob surface
-            drawPath(path = morphPath, color = containerColor)
-
-            // Orbiting micro expressive accents
-            val orbitR = baseRadius * 1.18f
-            val dot1 = Offset(cx + orbitR * cos(effectiveOrbit), cy + orbitR * sin(effectiveOrbit))
-            val dot2 = Offset(cx + orbitR * 0.94f * cos(effectiveOrbit + 2.15f), cy + orbitR * 0.94f * sin(effectiveOrbit + 2.15f))
-            val dot3 = Offset(cx + orbitR * 1.06f * cos(effectiveOrbit + 4.25f), cy + orbitR * 1.06f * sin(effectiveOrbit + 4.25f))
-            drawCircle(color = primaryColor.copy(alpha = 0.88f), radius = 7.dp.toPx(), center = dot1)
-            drawCircle(color = tertiaryColor.copy(alpha = 0.82f), radius = 5.5.dp.toPx(), center = dot2)
-            drawCircle(color = containerColor.copy(alpha = 0.90f), radius = 4.5.dp.toPx(), center = dot3)
-        }
-
-        Icon(
-            painter = painterResource(id = R.drawable.rounded_music_note_24),
-            contentDescription = null,
-            tint = onPrimaryContainer,
-            modifier = Modifier.size(44.dp)
-        )
-    }
-}
