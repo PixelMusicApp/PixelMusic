@@ -669,6 +669,16 @@ constructor(
         val PROFILE_AVATAR_SPEC = stringPreferencesKey("user_profile_avatar_spec")
         val PROFILE_AVATAR_WIRE_DATA = stringPreferencesKey("user_profile_avatar_wire_data")
         val PROFILE_UPDATED_AT = longPreferencesKey("user_profile_updated_at")
+
+        // PixelWrapped
+        val WRAPPED_CADENCE = stringPreferencesKey("wrapped_cadence")
+        val WRAPPED_AUTO_ADVANCE = booleanPreferencesKey("wrapped_auto_advance")
+        val WRAPPED_COLOR_SOURCE = stringPreferencesKey("wrapped_color_source")
+        val WRAPPED_DISABLED_STORIES = stringSetPreferencesKey("wrapped_disabled_stories")
+        val WRAPPED_PLAY_MUSIC = booleanPreferencesKey("wrapped_play_music")
+        val WRAPPED_HOME_MODE = stringPreferencesKey("wrapped_home_mode")
+        val WRAPPED_STATS_MODE = stringPreferencesKey("wrapped_stats_mode")
+        val WRAPPED_SEEN_RECAPS = stringSetPreferencesKey("wrapped_seen_recaps")
     }
 
     val lastUpdatePromptTimeFlow: Flow<Long> =
@@ -3539,6 +3549,61 @@ constructor(
             }
             prefs[PreferencesKeys.PROFILE_AVATAR_WIRE_DATA] = ""
             prefs[PreferencesKeys.PROFILE_UPDATED_AT] = System.currentTimeMillis()
+        }
+    }
+
+    val wrappedSettingsFlow: Flow<com.saurav.pixelmusic.data.wrapped.WrappedSettings> =
+        dataStore.data.map { prefs ->
+            com.saurav.pixelmusic.data.wrapped.WrappedSettings(
+                cadence = com.saurav.pixelmusic.data.wrapped.WrappedCadence.fromStorage(prefs[PreferencesKeys.WRAPPED_CADENCE]),
+                autoAdvance = prefs[PreferencesKeys.WRAPPED_AUTO_ADVANCE] ?: false,
+                colorSource = com.saurav.pixelmusic.data.wrapped.WrappedColorSource.fromStorage(prefs[PreferencesKeys.WRAPPED_COLOR_SOURCE]),
+                disabledStories = prefs[PreferencesKeys.WRAPPED_DISABLED_STORIES] ?: emptySet(),
+                playMusic = prefs[PreferencesKeys.WRAPPED_PLAY_MUSIC] ?: true,
+                homeCardMode = com.saurav.pixelmusic.data.wrapped.WrappedHomeCardMode.fromStorage(prefs[PreferencesKeys.WRAPPED_HOME_MODE]),
+                statsCardMode = com.saurav.pixelmusic.data.wrapped.WrappedStatsCardMode.fromStorage(prefs[PreferencesKeys.WRAPPED_STATS_MODE]),
+                seenRecapIds = prefs[PreferencesKeys.WRAPPED_SEEN_RECAPS] ?: emptySet()
+            )
+        }.distinctUntilChanged()
+
+    suspend fun setWrappedCadence(cadence: com.saurav.pixelmusic.data.wrapped.WrappedCadence) {
+        dataStore.edit { it[PreferencesKeys.WRAPPED_CADENCE] = cadence.storageKey }
+    }
+
+    suspend fun setWrappedAutoAdvance(enabled: Boolean) {
+        dataStore.edit { it[PreferencesKeys.WRAPPED_AUTO_ADVANCE] = enabled }
+    }
+
+    suspend fun setWrappedColorSource(source: com.saurav.pixelmusic.data.wrapped.WrappedColorSource) {
+        dataStore.edit { it[PreferencesKeys.WRAPPED_COLOR_SOURCE] = source.storageKey }
+    }
+
+    suspend fun setWrappedStoryEnabled(story: com.saurav.pixelmusic.data.wrapped.WrappedStoryKind, enabled: Boolean) {
+        if (story.isCore) return
+        dataStore.edit { prefs ->
+            val current = (prefs[PreferencesKeys.WRAPPED_DISABLED_STORIES] ?: emptySet()).toMutableSet()
+            if (enabled) current.remove(story.key) else current.add(story.key)
+            prefs[PreferencesKeys.WRAPPED_DISABLED_STORIES] = current
+        }
+    }
+
+    suspend fun setWrappedPlayMusic(enabled: Boolean) {
+        dataStore.edit { it[PreferencesKeys.WRAPPED_PLAY_MUSIC] = enabled }
+    }
+
+    suspend fun setWrappedHomeCardMode(mode: com.saurav.pixelmusic.data.wrapped.WrappedHomeCardMode) {
+        dataStore.edit { it[PreferencesKeys.WRAPPED_HOME_MODE] = mode.storageKey }
+    }
+
+    suspend fun setWrappedStatsCardMode(mode: com.saurav.pixelmusic.data.wrapped.WrappedStatsCardMode) {
+        dataStore.edit { it[PreferencesKeys.WRAPPED_STATS_MODE] = mode.storageKey }
+    }
+
+    suspend fun markWrappedRecapSeen(periodId: String) {
+        if (periodId.isBlank()) return
+        dataStore.edit { prefs ->
+            val updated = (prefs[PreferencesKeys.WRAPPED_SEEN_RECAPS] ?: emptySet()) + periodId
+            prefs[PreferencesKeys.WRAPPED_SEEN_RECAPS] = updated
         }
     }
 }

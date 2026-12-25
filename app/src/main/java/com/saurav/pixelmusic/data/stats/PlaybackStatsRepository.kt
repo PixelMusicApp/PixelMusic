@@ -6,6 +6,10 @@ import com.google.gson.Gson
 import com.google.gson.JsonElement
 import com.google.gson.reflect.TypeToken
 import com.saurav.pixelmusic.data.model.Song
+import com.saurav.pixelmusic.data.wrapped.WrappedCadence
+import com.saurav.pixelmusic.data.wrapped.WrappedPeriod
+import com.saurav.pixelmusic.data.wrapped.WrappedPersonality
+import com.saurav.pixelmusic.data.wrapped.WrappedTeaser
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import java.io.FileNotFoundException
@@ -229,7 +233,21 @@ class PlaybackStatsRepository @Inject constructor(
         val manifestJson: String = "{}",
         val totalSessions: Int = 0,
         val peakHourOfDay: Int = 21,
-        val hourlyDurationsMs: List<Long> = List(24) { 0L }
+        val hourlyDurationsMs: List<Long> = List(24) { 0L },
+        val periodId: String = year.toString(),
+        val periodLabel: String = year.toString(),
+        val isInProgress: Boolean = false,
+        val elapsedDays: Int = 0,
+        val previousDurationMs: Long? = null,
+        val durationDeltaPercent: Int? = null,
+        val newSongsCount: Int = 0,
+        val newArtistsCount: Int = 0,
+        val obsessionSong: SongPlaybackSummary? = null,
+        val obsessionPlays: Int = 0,
+        val personalityKind: WrappedPersonality = WrappedPersonality.ALL_ROUNDER,
+        val libraryCoveragePercent: Int = 0,
+        val cloudTracksCount: Int = 0,
+        val localTracksCount: Int = 0
     )
 
     suspend fun recordPlayback(
@@ -795,44 +813,176 @@ class PlaybackStatsRepository @Inject constructor(
         if (yearsFromEvents.isEmpty()) listOf(currentYear) else yearsFromEvents
     }
 
+    suspend fun listWrappedPeriods(
+        cadence: WrappedCadence,
+        extraEvents: List<PlaybackEvent> = emptyList()
+    ): List<WrappedPeriod> = withContext(Dispatchers.IO) {
+        val zoneId = ZoneId.systemDefault()
+        val today = LocalDate.now(zoneId)
+        val allEvents = mergeExtraEventsWithLocal(readEvents(), extraEvents)
+        when (cadence) {
+            WrappedCadence.YEARLY -> {
+                val years = allEvents
+                    .map { Instant.ofEpochMilli(it.endMillis()).atZone(zoneId).year }
+                    .distinct()
+                    .toMutableSet()
+                years.add(today.year)
+                years.sortedDescending().map { WrappedPeriod.yearly(it, today.year) }
+            }
+            WrappedCadence.MONTHLY -> {
+                val currentMonth = YearMonth.from(today)
+                val months = allEvents
+                    .map { YearMonth.from(Instant.ofEpochMilli(it.endMillis()).atZone(zoneId)) }
+                    .distinct()
+                    .toMutableSet()
+                months.add(currentMonth)
+                months.sortedDescending().take(18).map { WrappedPeriod.monthly(it, currentMonth) }
+            }
+        }
+    }
+
+    suspend fun loadWrappedTeaser(
+        period: WrappedPeriod,
+        songs: List<Song>,
+        extraEvents: List<PlaybackEvent> = emptyList()
+    ): WrappedTeaser = withContext(Dispatchers.IO) {
+        val zoneId = ZoneId.systemDefault()
+        val allEvents = mergeExtraEventsWithLocal(readEvents(), extraEvents)
+        val (periodStart, periodEnd, _) = resolveWrappedPeriodBounds(period, zoneId)
+        val rawEvents = clipEventsToWindow(allEvents, periodStart, periodEnd)
+        if (rawEvents.isEmpty()) {
+            return@withContext WrappedTeaser(
+                period = period,
+                minutes = 0L,
+                activeDays = 0,
+                uniqueSongs = 0,
+                playCount = 0,
+                isReady = false
+            )
+        }
+        val qualified = rawEvents.filter { it.durationMs >= WRAPPED_MIN_LISTEN_MS }
+        val events = if (qualified.isNotEmpty()) qualified else rawEvents
+        val statsRange = if (period.cadence == WrappedCadence.MONTHLY) StatsTimeRange.MONTH else StatsTimeRange.YEAR
+        val summary = buildSummaryFromEvents(
+            range = statsRange,
+            songs = songs,
+            nowMillis = periodEnd.coerceAtLeast(periodStart),
+            allEvents = events,
+            zoneId = zoneId
+        )
+        val minutes = (summary.totalDurationMs / 60000L).coerceAtLeast(0L)
+        val covers = summary.songs
+            .mapNotNull { it.albumArtUri?.takeIf { u -> u.isNotBlank() } }
+            .distinct()
+            .take(4)
+        WrappedTeaser(
+            period = period,
+            minutes = minutes,
+            activeDays = summary.activeDays,
+            uniqueSongs = summary.uniqueSongs,
+            playCount = summary.totalPlayCount,
+            topSongTitle = summary.songs.firstOrNull()?.title,
+            topArtistName = summary.topArtists.firstOrNull()?.artist,
+            topGenreName = summary.topGenres.firstOrNull()?.genre,
+            coverUris = covers,
+            isReady = summary.totalPlayCount > 0 && minutes >= 1L
+        )
+    }
+
     suspend fun loadWrappedSummary(
         year: Int,
         songs: List<Song>,
         extraEvents: List<PlaybackEvent> = emptyList()
+    ): WrappedSummary = loadWrappedSummaryForPeriod(
+        period = WrappedPeriod.yearly(year),
+        songs = songs,
+        extraEvents = extraEvents
+    )
+
+    suspend fun loadWrappedSummaryForPeriod(
+        period: WrappedPeriod,
+        songs: List<Song>,
+        extraEvents: List<PlaybackEvent> = emptyList()
     ): WrappedSummary = withContext(Dispatchers.IO) {
         val zoneId = ZoneId.systemDefault()
+        val nowMillis = System.currentTimeMillis()
         val allEvents = mergeExtraEventsWithLocal(readEvents(), extraEvents)
         val availableYears = allEvents
             .map { Instant.ofEpochMilli(it.endMillis()).atZone(zoneId).year }
             .distinct()
             .sortedDescending()
-            .ifEmpty { listOf(year) }
+            .ifEmpty { listOf(period.year) }
 
-        val targetYear = Year.of(year)
-        val yearStart = targetYear.atDay(1).atStartOfDay(zoneId).toInstant().toEpochMilli()
-        val yearEnd = min(
-            targetYear.plusYears(1).atDay(1).atStartOfDay(zoneId).toInstant().toEpochMilli() - 1L,
-            System.currentTimeMillis()
-        )
-        val rawYearEvents = allEvents.mapNotNull { event ->
-            val s = event.startMillis()
-            val e = event.endMillis()
-            if (e < yearStart || s > yearEnd) return@mapNotNull null
-            val cs = max(s, yearStart)
-            val ce = min(e, yearEnd)
-            val cd = (ce - cs).coerceAtLeast(0L)
-            if (cd <= 0L) null else event.copy(timestamp = ce, durationMs = cd, startTimestamp = cs, endTimestamp = ce)
-        }
-        // Apply 30-second valid-listen threshold for Wrapped when qualifying streams exist
-        val qualifiedYearEvents = rawYearEvents.filter { it.durationMs >= WRAPPED_MIN_LISTEN_MS }
-        val yearEvents = if (qualifiedYearEvents.isNotEmpty()) qualifiedYearEvents else rawYearEvents
+        val (periodStart, periodEnd, elapsedDays) = resolveWrappedPeriodBounds(period, zoneId, nowMillis)
+        val rawEvents = clipEventsToWindow(allEvents, periodStart, periodEnd)
+        val qualifiedEvents = rawEvents.filter { it.durationMs >= WRAPPED_MIN_LISTEN_MS }
+        val periodEvents = if (qualifiedEvents.isNotEmpty()) qualifiedEvents else rawEvents
 
+        val statsRange = if (period.cadence == WrappedCadence.MONTHLY) StatsTimeRange.MONTH else StatsTimeRange.YEAR
         val summary = buildSummaryFromEvents(
-            range = StatsTimeRange.YEAR,
+            range = statsRange,
             songs = songs,
-            nowMillis = yearEnd.coerceAtLeast(yearStart),
-            allEvents = yearEvents,
+            nowMillis = periodEnd.coerceAtLeast(periodStart),
+            allEvents = periodEvents,
             zoneId = zoneId
+        )
+
+        // Previous period comparison (same cadence)
+        val (prevStart, prevEnd) = resolvePreviousWrappedPeriodBounds(period, zoneId)
+        val prevEvents = clipEventsToWindow(allEvents, prevStart, prevEnd)
+        val prevDurationMs = if (prevEvents.isEmpty()) null else prevEvents.sumOf { it.durationMs }
+        val deltaPercent = if (prevDurationMs != null && prevDurationMs > 0L) {
+            (((summary.totalDurationMs - prevDurationMs).toDouble() / prevDurationMs.toDouble()) * 100.0).roundToInt()
+        } else null
+
+        // Discovery: songs & artists first heard within this period
+        val songIdsBeforePeriod = allEvents
+            .asSequence()
+            .filter { it.endMillis() < periodStart }
+            .map { it.songId }
+            .toSet()
+        val songMap = songs.associateBy { it.id }
+        val artistsBeforePeriod = allEvents
+            .asSequence()
+            .filter { it.endMillis() < periodStart }
+            .flatMap { ev ->
+                val s = songMap[ev.songId]
+                val raw = s?.displayArtist?.takeIf { it.isNotBlank() } ?: ev.artist.orEmpty()
+                splitIndividualArtistNames(raw).map { it.normalizedArtistKey() }
+            }
+            .filter { !isUnknownArtistKey(it) }
+            .toSet()
+        val periodSongIds = summary.songs.map { it.songId }.toSet()
+        val newSongsCount = if (songIdsBeforePeriod.isEmpty()) {
+            periodSongIds.size
+        } else {
+            periodSongIds.count { it !in songIdsBeforePeriod }
+        }
+        val newArtistsCount = if (artistsBeforePeriod.isEmpty()) {
+            summary.topArtists.size
+        } else {
+            summary.songs
+                .flatMap { splitIndividualArtistNames(it.artist) }
+                .map { it.normalizedArtistKey() }
+                .filter { !isUnknownArtistKey(it) }
+                .distinct()
+                .count { it !in artistsBeforePeriod }
+        }
+
+        // Library coverage & source breakdown (local vs cloud)
+        val localLibraryIds = songs.filter { it.youtubeId.isNullOrBlank() && !it.id.startsWith("youtube_") }.map { it.id }.toSet()
+        val playedLocalCount = periodSongIds.count { id ->
+            val match = songMap[id]
+            match != null && match.youtubeId.isNullOrBlank() && !id.startsWith("youtube_")
+        }
+        val playedCloudCount = (periodSongIds.size - playedLocalCount).coerceAtLeast(0)
+        val libraryCoveragePercent = if (localLibraryIds.isNotEmpty()) {
+            ((playedLocalCount.toDouble() / localLibraryIds.size.toDouble()) * 100.0).roundToInt().coerceIn(0, 100)
+        } else 0
+
+        // Obsession song: highest play count (ties broken by total duration)
+        val obsessionSong = summary.songs.maxWithOrNull(
+            compareBy<SongPlaybackSummary> { it.playCount }.thenBy { it.totalDurationMs }
         )
 
         val uniqueArtists = summary.songs
@@ -848,11 +998,13 @@ class PlaybackStatsRepository @Inject constructor(
         val repeatRate = if (summary.totalPlayCount > 0) {
             (((summary.totalPlayCount - summary.uniqueSongs).coerceAtLeast(0).toDouble() / summary.totalPlayCount.toDouble()) * 100.0).roundToInt()
         } else 0
-        val (personaTitle, personaSubtitle) = computeListeningPersona(
+        val personalityKind = resolveWrappedPersonality(
             summary = summary,
             peakTimeOfDay = peakTimeOfDay,
             repeatRatePercent = repeatRate
         )
+        val personaTitle = personalityKind.title
+        val personaSubtitle = personalityKind.description
 
         val listeningAge = computeListeningAge(
             uniqueSongs = summary.uniqueSongs,
@@ -880,18 +1032,23 @@ class PlaybackStatsRepository @Inject constructor(
         val quizArtistOptions = buildQuizArtistOptions(summary.topArtists)
         val manifestJson = gson.toJson(
             mapOf(
-                "year" to year,
+                "periodId" to period.id,
+                "year" to period.year,
+                "cadence" to period.cadence.storageKey,
                 "minutes" to (summary.totalDurationMs / 60000L),
                 "plays" to summary.totalPlayCount,
                 "persona" to personaTitle,
+                "personality" to personalityKind.name,
                 "listeningAge" to listeningAge,
                 "topFanBadge" to topFanBadge,
-                "slides" to listOf("intro", "counter", "quiz", "top_track", "ranked", "persona", "bento")
+                "newSongs" to newSongsCount,
+                "newArtists" to newArtistsCount,
+                "libraryCoverage" to libraryCoveragePercent
             )
         )
 
         WrappedSummary(
-            year = year,
+            year = period.year,
             availableYears = availableYears,
             totalDurationMs = summary.totalDurationMs,
             totalPlayCount = summary.totalPlayCount,
@@ -920,8 +1077,108 @@ class PlaybackStatsRepository @Inject constructor(
             manifestJson = manifestJson,
             totalSessions = summary.totalSessions,
             peakHourOfDay = peakHourOfDay,
-            hourlyDurationsMs = hourlyTotals.toList()
+            hourlyDurationsMs = hourlyTotals.toList(),
+            periodId = period.id,
+            periodLabel = period.label,
+            isInProgress = period.isInProgress,
+            elapsedDays = elapsedDays,
+            previousDurationMs = prevDurationMs,
+            durationDeltaPercent = deltaPercent,
+            newSongsCount = newSongsCount,
+            newArtistsCount = newArtistsCount,
+            obsessionSong = obsessionSong,
+            obsessionPlays = obsessionSong?.playCount ?: 0,
+            personalityKind = personalityKind,
+            libraryCoveragePercent = libraryCoveragePercent,
+            cloudTracksCount = playedCloudCount,
+            localTracksCount = playedLocalCount
         )
+    }
+
+    private fun resolveWrappedPeriodBounds(
+        period: WrappedPeriod,
+        zoneId: ZoneId,
+        nowMillis: Long = System.currentTimeMillis()
+    ): Triple<Long, Long, Int> {
+        val today = Instant.ofEpochMilli(nowMillis).atZone(zoneId).toLocalDate()
+        return when (period.cadence) {
+            WrappedCadence.YEARLY -> {
+                val targetYear = Year.of(period.year)
+                val startDate = targetYear.atDay(1)
+                val endDate = if (period.year == today.year) today else targetYear.atDay(targetYear.length())
+                val startMs = startDate.atStartOfDay(zoneId).toInstant().toEpochMilli()
+                val rawEnd = targetYear.plusYears(1).atDay(1).atStartOfDay(zoneId).toInstant().toEpochMilli() - 1L
+                val endMs = if (period.year == today.year) min(rawEnd, nowMillis) else rawEnd
+                val elapsed = (endDate.dayOfYear - startDate.dayOfYear + 1).coerceAtLeast(1)
+                Triple(startMs, endMs.coerceAtLeast(startMs), elapsed)
+            }
+            WrappedCadence.MONTHLY -> {
+                val ym = YearMonth.of(period.year, (period.month ?: 1).coerceIn(1, 12))
+                val startDate = ym.atDay(1)
+                val isCurrent = ym == YearMonth.from(today)
+                val endDate = if (isCurrent) today else ym.atEndOfMonth()
+                val startMs = startDate.atStartOfDay(zoneId).toInstant().toEpochMilli()
+                val rawEnd = ym.plusMonths(1).atDay(1).atStartOfDay(zoneId).toInstant().toEpochMilli() - 1L
+                val endMs = if (isCurrent) min(rawEnd, nowMillis) else rawEnd
+                val elapsed = (endDate.dayOfMonth - startDate.dayOfMonth + 1).coerceAtLeast(1)
+                Triple(startMs, endMs.coerceAtLeast(startMs), elapsed)
+            }
+        }
+    }
+
+    private fun resolvePreviousWrappedPeriodBounds(
+        period: WrappedPeriod,
+        zoneId: ZoneId
+    ): Pair<Long, Long> = when (period.cadence) {
+        WrappedCadence.YEARLY -> {
+            val prev = Year.of(period.year - 1)
+            val s = prev.atDay(1).atStartOfDay(zoneId).toInstant().toEpochMilli()
+            val e = prev.plusYears(1).atDay(1).atStartOfDay(zoneId).toInstant().toEpochMilli() - 1L
+            s to e
+        }
+        WrappedCadence.MONTHLY -> {
+            val prev = YearMonth.of(period.year, (period.month ?: 1).coerceIn(1, 12)).minusMonths(1)
+            val s = prev.atDay(1).atStartOfDay(zoneId).toInstant().toEpochMilli()
+            val e = prev.plusMonths(1).atDay(1).atStartOfDay(zoneId).toInstant().toEpochMilli() - 1L
+            s to e
+        }
+    }
+
+    private fun clipEventsToWindow(
+        allEvents: List<PlaybackEvent>,
+        windowStart: Long,
+        windowEnd: Long
+    ): List<PlaybackEvent> = allEvents.mapNotNull { event ->
+        val s = event.startMillis()
+        val e = event.endMillis()
+        if (e < windowStart || s > windowEnd) return@mapNotNull null
+        val cs = max(s, windowStart)
+        val ce = min(e, windowEnd)
+        val cd = (ce - cs).coerceAtLeast(0L)
+        if (cd <= 0L) null else event.copy(timestamp = ce, durationMs = cd, startTimestamp = cs, endTimestamp = ce)
+    }
+
+    private fun resolveWrappedPersonality(
+        summary: PlaybackStatsSummary,
+        peakTimeOfDay: String,
+        repeatRatePercent: Int
+    ): WrappedPersonality {
+        val topArtistShare = if (summary.totalDurationMs > 0L) {
+            (summary.topArtists.firstOrNull()?.totalDurationMs ?: 0L).toDouble() / summary.totalDurationMs.toDouble()
+        } else 0.0
+        val avgSessionMin = summary.averageSessionDurationMs / 60000L
+        return when {
+            summary.totalPlayCount == 0 -> WrappedPersonality.ALL_ROUNDER
+            repeatRatePercent >= 65 -> WrappedPersonality.ON_REPEAT
+            topArtistShare >= 0.45 -> WrappedPersonality.LOYALIST
+            summary.longestStreakDays >= 14 -> WrappedPersonality.DAILY_RITUAL
+            peakTimeOfDay == "Late Night" && avgSessionMin >= 20L -> WrappedPersonality.NIGHT_OWL
+            peakTimeOfDay == "Morning" -> WrappedPersonality.EARLY_BIRD
+            avgSessionMin >= 45L -> WrappedPersonality.MARATHONER
+            summary.topGenres.size >= 6 -> WrappedPersonality.ECLECTIC
+            summary.uniqueSongs >= 100 && repeatRatePercent < 40 -> WrappedPersonality.EXPLORER
+            else -> WrappedPersonality.ALL_ROUNDER
+        }
     }
 
     private fun computePeakTimeOfDayLabel(dist: DayListeningDistribution?): String {

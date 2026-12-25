@@ -418,4 +418,15 @@ class OfflineEditionHooks @Inject constructor() : EditionHooks {
     override fun resetAndReseedAutoQueue() = Unit
 
     override fun onPlayerSeekTo(song: Song?, positionMs: Long, isPlaying: Boolean) = Unit
+
+    override suspend fun getWrappedEditionBadge(
+        localProfileName: String
+    ): com.saurav.pixelmusic.data.wrapped.WrappedEditionBadge =
+        com.saurav.pixelmusic.data.wrapped.WrappedEditionBadge(
+            editionLabel = "Offline Library",
+            sourceCaption = "100% on-device · private local history only",
+            subtitleName = localProfileName.trim().ifBlank { "Local Library" },
+            isCloudBacked = false,
+            accentTag = "LOCAL"
+        )
 }
