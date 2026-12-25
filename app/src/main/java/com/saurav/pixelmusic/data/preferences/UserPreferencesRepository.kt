@@ -2306,17 +2306,9 @@ constructor(
             }
 
     val energyAuraEffectEnabledFlow: Flow<Boolean> =
-        dataStore.data
-            .catch { exception ->
-                if (exception is IOException) {
-                    emit(emptyPreferences())
-                } else {
-                    throw exception
-                }
-            }
-            .map { preferences ->
-                preferences[PreferencesKeys.ENERGY_AURA_EFFECT_ENABLED] ?: false
-            }
+        dataStore.data.map { preferences ->
+            preferences[PreferencesKeys.ENERGY_AURA_EFFECT_ENABLED] ?: false
+        }
 
     suspend fun setEnergyAuraEffectEnabled(enabled: Boolean) {
         dataStore.edit { it[PreferencesKeys.ENERGY_AURA_EFFECT_ENABLED] = enabled }
