@@ -139,8 +139,8 @@
     <string name="setcat_player_design_pillars">Pillars</string>
     <string name="setcat_player_design_expressive">Expressive</string>
     <string name="setcat_player_design_lyric_stage">Lyric Stage</string>
-    <string name="setcat_ai_gen_animation_style_label">AI Generation Animation</string>
-    <string name="setcat_ai_gen_animation_style_desc">Choose the animation style for Daily Mix, Smart Mix, and AI Playlist generation</string>
+    <string name="setcat_ai_gen_animation_style_label">Blob Animation Style</string>
+    <string name="setcat_ai_gen_animation_style_desc">Choose the morphing blob style for AI generation, music recognition, and other animated stages</string>
     <string name="setcat_ai_gen_animation_default">Expressive Shapes (Default)</string>
     <string name="setcat_ai_gen_animation_thinking_orbs">Thinking Orbs</string>
     <string name="setcat_ai_gen_animation_energy_shader">Energy Shader</string>

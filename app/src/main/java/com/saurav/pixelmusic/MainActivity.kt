@@ -1059,18 +1059,13 @@ class MainActivity : ComponentActivity() {
             isMounted = true
         }
 
-        // Trigger the navigation bar rising energy aura a single time per app launch,
-        // starting during the splash screen's exit flight before the splash finishes.
-        val isSplashActive = com.saurav.pixelmusic.presentation.screens.SplashTransitionState.isSplashActive
-        val splashExitProgress = com.saurav.pixelmusic.presentation.screens.SplashTransitionState.exitProgress
-        var navLaunchAuraReady by remember { mutableStateOf(false) }
-        var navLaunchAuraConsumed by remember { mutableStateOf(false) }
-        val shouldStartLaunchAura = isMounted && (!isSplashActive || splashExitProgress >= 0.30f)
-        LaunchedEffect(shouldStartLaunchAura) {
-            if (shouldStartLaunchAura && !navLaunchAuraReady && !navLaunchAuraConsumed) {
-                navLaunchAuraReady = true
-            }
+        // Start the navigation bar rising energy aura immediately in the background while
+        // the splash screen is still animating, and hold longer when splash is active so it
+        // is already flowing as the splash reveals Home. Plays once per app launch.
+        val launchWithSplash = remember {
+            com.saurav.pixelmusic.presentation.screens.SplashTransitionState.isSplashActive
         }
+        var navLaunchAuraConsumed by remember { mutableStateOf(false) }
 
         // 2. Dynamically switch between fading out and springing up
         val targetNavVisibility = if (!isMounted || shouldHideNavigationBar) 0f else 1f
@@ -1430,10 +1425,12 @@ class MainActivity : ComponentActivity() {
                                         } else {
                                             Modifier
                                                 .energyAuraBottomRiseReaction(
-                                                    enabled = navLaunchAuraReady && !navLaunchAuraConsumed,
-                                                    triggerKey = navLaunchAuraReady,
+                                                    enabled = isMounted && !navLaunchAuraConsumed,
+                                                    triggerKey = isMounted,
                                                     componentColor = MaterialTheme.colorScheme.primary,
                                                     bottomExtension = bottomBarPadding,
+                                                    holdDurationMs = if (launchWithSplash) 2650L else 1050L,
+                                                    dissolveDurationMs = 1900L,
                                                     onFinished = { navLaunchAuraConsumed = true }
                                                 )
                                                 .height(navBarHeight)
