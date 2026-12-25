@@ -1141,7 +1141,7 @@ private fun DailyMixLastFmMainView(
                             Modifier.createMyWidgetEnergyPill(
                                 enabled = isInputReady,
                                 cornerRadius = btnCorner,
-                                spread = 64.dp,
+                                spread = 72.dp,
                                 isDark = isDark
                             )
                         } else {
