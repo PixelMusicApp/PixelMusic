@@ -410,7 +410,6 @@ private fun slidePaletteFor(slide: WrappedSlide): SlidePalette {
     }
 }
 
-@Composable
 private fun WrappedSlide.toStoryKind(): WrappedStoryKind? = when (this) {
     WrappedSlide.INTRO -> WrappedStoryKind.INTRO
     WrappedSlide.MINUTES -> WrappedStoryKind.MINUTES
