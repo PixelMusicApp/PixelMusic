@@ -1735,10 +1735,10 @@ float sampleDotCell(
     float noiseVal = clamp(n.x, 0.0, 1.0);
     float2 noiseGrad = n.yz;
 
-    float theta = TWO_PI * (noiseVal + t * 0.2) * 1.1;
-    float2 displacement = rotatePt(noiseGrad * 2.0, theta);
+    float theta = TWO_PI * (noiseVal + t * 0.24) * 1.1;
+    float2 displacement = rotatePt(noiseGrad * 2.4, theta);
     float manhattanDist = abs(displacement.x) + abs(displacement.y);
-    displacement = displacement / (1.0 + manhattanDist / 0.35);
+    displacement = displacement / (1.0 + manhattanDist / 0.46);
 
     float2 circleCenter = neighborDir + displacement * moveStrength;
     float2 relPos = cellF - (0.5 + circleCenter);
@@ -1748,7 +1748,8 @@ float sampleDotCell(
 }
 
 float computeHalftoneDots(float2 fragCoord, float2 center, float gridPx, float spatialScale, float minR, float maxR, float blurAmt, float moveStrength, float t) {
-    float2 uv = fragCoord - center;
+    float2 flowOffset = float2(sin(t * 0.85) * (gridPx * 2.8), t * (gridPx * 7.5));
+    float2 uv = (fragCoord - center) + flowOffset;
     uv = 0.70710678118 * float2(uv.x - uv.y, uv.x + uv.y);
     float2 p = uv / max(gridPx, 1.0);
     float2 iCell = floor(p);
@@ -2371,10 +2372,10 @@ float sampleDotCell(
     float noiseVal = clamp(n.x, 0.0, 1.0);
     float2 noiseGrad = n.yz;
 
-    float theta = TWO_PI * (noiseVal + t * 0.2) * 1.1;
-    float2 displacement = rotatePt(noiseGrad * 2.0, theta);
+    float theta = TWO_PI * (noiseVal + t * 0.24) * 1.1;
+    float2 displacement = rotatePt(noiseGrad * 2.4, theta);
     float manhattanDist = abs(displacement.x) + abs(displacement.y);
-    displacement = displacement / (1.0 + manhattanDist / 0.35);
+    displacement = displacement / (1.0 + manhattanDist / 0.48);
 
     float2 circleCenter = neighborDir + displacement * moveStrength;
     float2 relPos = cellF - (0.5 + circleCenter);
@@ -2384,7 +2385,10 @@ float sampleDotCell(
 }
 
 float computeHalftoneDots(float2 fragCoord, float2 center, float gridPx, float spatialScale, float minR, float maxR, float blurAmt, float moveStrength, float t) {
-    float2 uv = fragCoord - center;
+    // Slowly drift the entire particle constellation upward with a gentle sideways breeze
+    // so every particle visibly flows in slow motion instead of sitting stuck in place
+    float2 flowOffset = float2(sin(t * 0.9) * (gridPx * 3.6), t * (gridPx * 9.5));
+    float2 uv = (fragCoord - center) + flowOffset;
     uv = 0.70710678118 * float2(uv.x - uv.y, uv.x + uv.y);
     float2 p = uv / max(gridPx, 1.0);
     float2 iCell = floor(p);
@@ -2426,29 +2430,28 @@ half4 main(float2 fragCoord) {
         return half4(0.0);
     }
 
-    // Living multi-harmonic wave so the rising side & bottom contours undulate organically
-    // instead of forming straight/sharp tapering triangles
+    // Living multi-harmonic wave so the rising U-shaped side & bottom contours undulate organically
     float sidePhase = (u < 0.5) ? 0.0 : 1.75;
     float sideWidthWave =
-        sin(vScaled * 9.5 - uTime * 2.5 + sidePhase) * 0.072
-      + sin(vScaled * 16.5 - uTime * 3.7 - sidePhase) * 0.036;
+        sin(vScaled * 9.5 - uTime * 2.4 + sidePhase) * 0.055
+      + sin(vScaled * 16.0 - uTime * 3.5 - sidePhase) * 0.028;
     float waveEnvelope = mix(1.0, 0.58, clamp(vScaled, 0.0, 1.0));
     float wavyX = clamp(xNorm + sideWidthWave * waveEnvelope, 0.0, 1.0);
 
     float verticalWave =
-        sin(u * TWO_PI * 1.85 + uTime * 1.8) * 0.052
-      + sin(u * TWO_PI * 3.4 - uTime * 2.5 + vScaled * 5.0) * 0.028
-      + sin(vScaled * 11.0 - uTime * 2.9 + xNorm * 3.5) * 0.034;
-    float pulse = 0.5 + 0.5 * sin(vScaled * 4.5 - uTime * 2.7 + xNorm * 1.4);
+        sin(u * TWO_PI * 1.85 + uTime * 1.7) * 0.044
+      + sin(u * TWO_PI * 3.4 - uTime * 2.4 + vScaled * 4.8) * 0.024
+      + sin(vScaled * 10.5 - uTime * 2.7 + xNorm * 3.2) * 0.028;
+    float pulse = 0.5 + 0.5 * sin(vScaled * 4.5 - uTime * 2.5 + xNorm * 1.4);
 
-    // Wavy U-shaped bowl envelope: full across the bottom behind the nav bar, undulating up
-    // both left and right edges while thinning smoothly upward and toward the sides
-    float baseBottom = 0.17;
-    float uCurve = baseBottom + (1.0 - baseBottom) * pow(max(wavyX, 0.0001), 2.85);
+    // True U-shaped bowl envelope: wide, flat bottom across the middle behind the nav bar,
+    // rounding smoothly at the bottom corners and climbing steeply up both left & right edges
+    float baseBottom = 0.15;
+    float uCurve = baseBottom + (1.0 - baseBottom) * pow(max(wavyX, 0.0001), 5.2);
     float dist = vScaled - (uCurve + verticalWave * waveEnvelope);
 
     // Plush soft feather that stays wavy and delicate as it climbs upward
-    float feather = mix(0.22, 0.095, clamp(vScaled, 0.0, 1.0));
+    float feather = mix(0.19, 0.085, clamp(vScaled, 0.0, 1.0));
     float bodyMask = 1.0 - smoothstep(-feather * 0.85, feather, dist);
 
     // Smooth vertical taper toward the top of the rise
@@ -2486,7 +2489,7 @@ half4 main(float2 fragCoord) {
             -0.07,
             0.39,
             0.10,
-            2.0,
+            2.6,
             uTime * 0.62
         );
         float rippleDotMix = mix(0.30, 1.0, pulse);

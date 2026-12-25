@@ -1060,13 +1060,14 @@ class MainActivity : ComponentActivity() {
         }
 
         // Trigger the navigation bar rising energy aura a single time per app launch,
-        // waiting until the splash screen animation completes so the user sees it clearly.
+        // starting during the splash screen's exit flight before the splash finishes.
         val isSplashActive = com.saurav.pixelmusic.presentation.screens.SplashTransitionState.isSplashActive
+        val splashExitProgress = com.saurav.pixelmusic.presentation.screens.SplashTransitionState.exitProgress
         var navLaunchAuraReady by remember { mutableStateOf(false) }
         var navLaunchAuraConsumed by remember { mutableStateOf(false) }
-        LaunchedEffect(isSplashActive, isMounted) {
-            if (!isSplashActive && isMounted && !navLaunchAuraReady && !navLaunchAuraConsumed) {
-                delay(320L)
+        val shouldStartLaunchAura = isMounted && (!isSplashActive || splashExitProgress >= 0.30f)
+        LaunchedEffect(shouldStartLaunchAura) {
+            if (shouldStartLaunchAura && !navLaunchAuraReady && !navLaunchAuraConsumed) {
                 navLaunchAuraReady = true
             }
         }
