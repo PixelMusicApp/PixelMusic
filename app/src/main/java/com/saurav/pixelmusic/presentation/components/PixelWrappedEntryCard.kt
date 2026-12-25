@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -38,6 +37,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,6 +49,7 @@ import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -58,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.saurav.pixelmusic.R
+import com.saurav.pixelmusic.data.wrapped.WrappedFontStyle
 import com.saurav.pixelmusic.data.wrapped.WrappedTeaser
 import com.saurav.pixelmusic.utils.AppAnimationManager
 import java.text.NumberFormat
@@ -69,30 +71,50 @@ internal fun rememberPixelWrappedDisplayStyle(
     fontSize: TextUnit,
     weight: Int = 860,
     width: Float = 122f,
-    round: Float = 100f
+    round: Float = 100f,
+    isItalic: Boolean = false,
+    letterSpacingEm: Float = -0.02f
 ): TextStyle {
-    return remember(fontSize, weight, width, round) {
+    return remember(fontSize, weight, width, round, isItalic, letterSpacingEm) {
+        val safeWeight = weight.coerceIn(100, 1000)
+        val safeWidth = width.coerceIn(50f, 150f)
+        val safeRound = round.coerceIn(0f, 100f)
         val family = FontFamily(
             Font(
                 resId = R.font.gflex_variable,
-                weight = FontWeight(weight.coerceIn(100, 1000)),
+                weight = FontWeight(safeWeight),
+                style = if (isItalic) FontStyle.Italic else FontStyle.Normal,
                 variationSettings = FontVariation.Settings(
-                    FontVariation.weight(weight.coerceIn(100, 1000)),
-                    FontVariation.Setting("wdth", width.coerceIn(50f, 150f)),
-                    FontVariation.Setting("ROND", round.coerceIn(0f, 100f))
+                    FontVariation.weight(safeWeight),
+                    FontVariation.Setting("wdth", safeWidth),
+                    FontVariation.Setting("ROND", safeRound)
                 )
             )
         )
         TextStyle(
             fontFamily = family,
             fontSize = fontSize,
-            fontWeight = FontWeight(weight.coerceIn(100, 1000)),
-            letterSpacing = (-0.02).em,
-            lineHeight = (fontSize.value * 1.08f).sp,
+            fontWeight = FontWeight(safeWeight),
+            fontStyle = if (isItalic) FontStyle.Italic else FontStyle.Normal,
+            letterSpacing = letterSpacingEm.em,
+            lineHeight = (fontSize.value * 1.06f).sp,
             platformStyle = PlatformTextStyle(includeFontPadding = false)
         )
     }
 }
+
+@Composable
+internal fun rememberWrappedFontStyle(
+    style: WrappedFontStyle,
+    baseSizeSp: Float
+): TextStyle = rememberPixelWrappedDisplayStyle(
+    fontSize = (baseSizeSp * style.sizeScale).sp,
+    weight = style.weightAxis,
+    width = style.widthAxis,
+    round = style.roundAxis,
+    isItalic = style.isItalic,
+    letterSpacingEm = style.trackingEm
+)
 
 @Composable
 fun formatWrappedNumber(value: Number): String {
@@ -120,13 +142,26 @@ fun PixelWrappedBadge(
             initialValue = 0f,
             targetValue = 360f,
             animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 18_000, easing = LinearEasing),
+                animation = tween(durationMillis = 36_000, easing = LinearEasing),
                 repeatMode = RepeatMode.Restart
             ),
             label = "pw_badge_angle"
         )
     } else {
-        remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+        remember { mutableFloatStateOf(0f) }
+    }
+    val pulse by if (animateRotation && !reducedMotion) {
+        infinite.animateFloat(
+            initialValue = 0.96f,
+            targetValue = 1.04f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 4_500, easing = LinearEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "pw_badge_pulse"
+        )
+    } else {
+        remember { mutableFloatStateOf(1f) }
     }
     val cookieShape = MaterialShapes.Cookie9Sided.toShape()
     val wStyle = rememberPixelWrappedDisplayStyle(
@@ -140,7 +175,11 @@ fun PixelWrappedBadge(
         Box(
             modifier = Modifier
                 .size(size)
-                .graphicsLayer { rotationZ = rotation }
+                .graphicsLayer {
+                    rotationZ = rotation
+                    scaleX = pulse
+                    scaleY = pulse
+                }
                 .clip(cookieShape)
                 .background(containerColor)
         )
@@ -184,17 +223,18 @@ fun PixelWrappedEntryCard(
     val pressScale by animateFloatAsState(
         targetValue = if (isPressed && !reducedMotion) 0.97f else 1f,
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = 0.72f),
-        label = "pw_entry_press"
+        label = "statsEntryPress"
     )
+    // Exact 40dp smooth corner shape from base.apk q1c.o
     val shape = remember {
         AbsoluteSmoothCornerShape(
-            cornerRadiusTL = 36.dp,
+            cornerRadiusTL = 40.dp,
             smoothnessAsPercentTR = 60,
-            cornerRadiusTR = 36.dp,
+            cornerRadiusTR = 40.dp,
             smoothnessAsPercentTL = 60,
-            cornerRadiusBR = 36.dp,
+            cornerRadiusBR = 40.dp,
             smoothnessAsPercentBL = 60,
-            cornerRadiusBL = 36.dp,
+            cornerRadiusBL = 40.dp,
             smoothnessAsPercentBR = 60
         )
     }
@@ -205,26 +245,25 @@ fun PixelWrappedEntryCard(
             initialValue = 0f,
             targetValue = 360f,
             animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 28_000, easing = LinearEasing),
+                animation = tween(durationMillis = 60_000, easing = LinearEasing),
                 repeatMode = RepeatMode.Restart
             ),
             label = "pw_corner_angle"
         )
     } else {
-        remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+        remember { mutableFloatStateOf(0f) }
     }
     val blobShape = MaterialShapes.Cookie7Sided.toShape()
-    val brandStyle = rememberPixelWrappedDisplayStyle(
-        fontSize = 23.sp,
-        weight = 860,
-        width = 124f,
-        round = 100f
+    val brandStyle = rememberWrappedFontStyle(
+        style = WrappedFontStyle.BUBBLE,
+        baseSizeSp = 22f
     )
     val subtitleStyle = rememberPixelWrappedDisplayStyle(
         fontSize = 14.sp,
         weight = if (showReadyDot) 720 else 560,
         width = 106f,
-        round = 100f
+        round = 100f,
+        letterSpacingEm = 0f
     )
 
     Surface(
@@ -243,15 +282,15 @@ fun PixelWrappedEntryCard(
         shadowElevation = 0.dp
     ) {
         Box(modifier = Modifier.fillMaxWidth()) {
-            // Subtle rotating scalloped blob in top-right corner
+            // Exact 132dp morphing scalloped blob at (+44dp, -40dp) from base.apk ifd
             Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .offset(x = 38.dp, y = (-34).dp)
+                    .offset(x = 44.dp, y = (-40).dp)
                     .size(132.dp)
                     .graphicsLayer { rotationZ = blobAngle }
                     .clip(blobShape)
-                    .background(contentColor.copy(alpha = 0.11f))
+                    .background(contentColor.copy(alpha = 0.12f))
             )
 
             Column(
@@ -340,20 +379,23 @@ fun PixelWrappedStatsStrip(
         fontSize = 18.sp,
         weight = 780,
         width = 106f,
-        round = 100f
+        round = 100f,
+        letterSpacingEm = 0f
     )
     val labelStyle = rememberPixelWrappedDisplayStyle(
         fontSize = 12.sp,
         weight = 600,
         width = 104f,
-        round = 100f
+        round = 100f,
+        letterSpacingEm = 0f
     )
 
+    // Exact RoundedCornerShape(24.dp), onContainer alpha 0.10f, pad 8dp/10dp from base.apk q1c.h
     Row(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(24.dp))
-            .background(contentColor.copy(alpha = 0.11f))
+            .background(contentColor.copy(alpha = 0.10f))
             .padding(horizontal = 8.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

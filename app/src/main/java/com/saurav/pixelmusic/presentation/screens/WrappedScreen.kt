@@ -84,14 +84,17 @@ import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ContainedLoadingIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -550,17 +553,25 @@ fun WrappedScreen(
         artworkAccentColor = extracted
     }
 
-    // Optional auto-advance story timer when enabled in Customize sheet
+    // Hold-to-pause state + Share preview sheet state matching base.apk z0c.l / d69.r
+    var isHoldingToPause by remember { mutableStateOf(false) }
+    var showShareSheet by remember { mutableStateOf(false) }
+
+    // Optional auto-advance story timer when enabled in Hub Settings (pauses while holding)
     val autoAdvanceProgress = remember { Animatable(0f) }
     val canAutoAdvance = uiState.settings.autoAdvance && (uiState.summary?.totalPlayCount ?: 0) > 0 && pagerState.currentPage < slides.lastIndex
     LaunchedEffect(canAutoAdvance, pagerState.settledPage) {
         autoAdvanceProgress.snapTo(0f)
-        if (!canAutoAdvance) return@LaunchedEffect
+    }
+    LaunchedEffect(canAutoAdvance, pagerState.settledPage, isHoldingToPause) {
+        if (!canAutoAdvance || isHoldingToPause) return@LaunchedEffect
+        val remaining = (1f - autoAdvanceProgress.value).coerceIn(0f, 1f)
+        if (remaining <= 0f) return@LaunchedEffect
         autoAdvanceProgress.animateTo(
             targetValue = 1f,
-            animationSpec = tween(durationMillis = 6_500, easing = LinearEasing)
+            animationSpec = tween(durationMillis = (6_500f * remaining).roundToInt().coerceAtLeast(1), easing = LinearEasing)
         )
-        if (pagerState.currentPage < slides.lastIndex) {
+        if (!isHoldingToPause && pagerState.currentPage < slides.lastIndex) {
             pagerState.animateScrollToPage(
                 page = pagerState.currentPage + 1,
                 animationSpec = tween(durationMillis = if (reducedMotion) 0 else 420, easing = WrappedEaseInOut)
@@ -754,22 +765,7 @@ fun WrappedScreen(
                     }
                     uiState.summary?.let { summary ->
                         if (summary.totalPlayCount > 0) {
-                            IconButton(
-                                onClick = {
-                                    scope.launch {
-                                        shareWrappedPoster(
-                                            context = context,
-                                            summary = summary,
-                                            slideTag = currentSlide.name.lowercase(Locale.ROOT),
-                                            editionTag = uiState.editionBadge?.accentTag ?: if (com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) "LOCAL" else "YTM",
-                                            bgArgb = palette.background.toArgb(),
-                                            cardArgb = palette.cardBg.toArgb(),
-                                            onCardArgb = palette.onCard.toArgb(),
-                                            textArgb = palette.onBackground.toArgb()
-                                        )
-                                    }
-                                }
-                            ) {
+                            IconButton(onClick = { showShareSheet = true }) {
                                 Icon(
                                     imageVector = Icons.Rounded.Share,
                                     contentDescription = "Share",
@@ -870,37 +866,44 @@ fun WrappedScreen(
                         .weight(1f)
                         .fillMaxWidth()
                         .pointerInput(slides.size, reducedMotion) {
-                            detectTapGestures { offset ->
-                                if (slides[pagerState.currentPage] == WrappedSlide.SUMMARY) return@detectTapGestures
-                                val widthPx = size.width.toFloat()
-                                if (widthPx <= 0f) return@detectTapGestures
-                                when {
-                                    offset.x < widthPx * 0.25f && pagerState.currentPage > 0 -> {
-                                        scope.launch {
-                                            if (reducedMotion) {
-                                                pagerState.scrollToPage(pagerState.currentPage - 1)
-                                            } else {
-                                                pagerState.animateScrollToPage(
-                                                    pagerState.currentPage - 1,
-                                                    animationSpec = tween(420, easing = WrappedEaseInOut)
-                                                )
+                            detectTapGestures(
+                                onPress = {
+                                    isHoldingToPause = true
+                                    tryAwaitRelease()
+                                    isHoldingToPause = false
+                                },
+                                onTap = { offset ->
+                                    if (slides[pagerState.currentPage] == WrappedSlide.SUMMARY) return@detectTapGestures
+                                    val widthPx = size.width.toFloat()
+                                    if (widthPx <= 0f) return@detectTapGestures
+                                    when {
+                                        offset.x < widthPx * 0.28f && pagerState.currentPage > 0 -> {
+                                            scope.launch {
+                                                if (reducedMotion) {
+                                                    pagerState.scrollToPage(pagerState.currentPage - 1)
+                                                } else {
+                                                    pagerState.animateScrollToPage(
+                                                        pagerState.currentPage - 1,
+                                                        animationSpec = tween(420, easing = WrappedEaseInOut)
+                                                    )
+                                                }
                                             }
                                         }
-                                    }
-                                    offset.x > widthPx * 0.75f && pagerState.currentPage < slides.lastIndex -> {
-                                        scope.launch {
-                                            if (reducedMotion) {
-                                                pagerState.scrollToPage(pagerState.currentPage + 1)
-                                            } else {
-                                                pagerState.animateScrollToPage(
-                                                    pagerState.currentPage + 1,
-                                                    animationSpec = tween(420, easing = WrappedEaseInOut)
-                                                )
+                                        offset.x > widthPx * 0.72f && pagerState.currentPage < slides.lastIndex -> {
+                                            scope.launch {
+                                                if (reducedMotion) {
+                                                    pagerState.scrollToPage(pagerState.currentPage + 1)
+                                                } else {
+                                                    pagerState.animateScrollToPage(
+                                                        pagerState.currentPage + 1,
+                                                        animationSpec = tween(420, easing = WrappedEaseInOut)
+                                                    )
+                                                }
                                             }
                                         }
                                     }
                                 }
-                            }
+                            )
                         }
                 ) {
                     HorizontalPager(
@@ -1061,6 +1064,237 @@ fun WrappedScreen(
                         }
                     }
 
+                }
+            }
+        }
+
+        // Floating inverted Now Playing pill matching base.apk z0c.e ("wrappedNowPlaying" / "wrappedPillBottom")
+        val nowPlayingTitle = uiState.activeTrackTitle
+        val nowPlayingArt = remember(uiState.activeHighlightSongId, uiState.summary) {
+            val activeId = uiState.activeHighlightSongId ?: return@remember null
+            uiState.summary?.topSongs?.firstOrNull { it.songId == activeId }?.albumArtUri
+                ?: uiState.summary?.topSongs?.firstOrNull()?.albumArtUri
+        }
+        val showPill = !nowPlayingTitle.isNullOrBlank() && uiState.settings.playMusic && currentSlide != WrappedSlide.SUMMARY
+        val pillOffset by animateDpAsState(
+            targetValue = if (showPill) 0.dp else 44.dp,
+            animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = 0.78f),
+            label = "wrappedPillBottom"
+        )
+        AnimatedVisibility(
+            visible = showPill,
+            enter = fadeIn(tween(240)),
+            exit = fadeOut(tween(180)),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = navBarBottom + 16.dp, start = 24.dp, end = 24.dp)
+                .offset(y = pillOffset)
+        ) {
+            Surface(
+                onClick = { wrappedViewModel.toggleAudioPause() },
+                shape = CircleShape,
+                color = animatedOnBg,
+                contentColor = animatedBg,
+                shadowElevation = 4.dp
+            ) {
+                Row(
+                    modifier = Modifier.padding(start = 6.dp, top = 6.dp, end = 16.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    SmartImage(
+                        model = nowPlayingArt,
+                        contentDescription = nowPlayingTitle,
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                    )
+                    Column(
+                        modifier = Modifier.weight(1f, fill = false),
+                        verticalArrangement = Arrangement.spacedBy(1.dp)
+                    ) {
+                        Text(
+                            text = nowPlayingTitle.orEmpty(),
+                            style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
+                            fontWeight = FontWeight.Bold,
+                            color = animatedBg,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        uiState.activeTrackArtist?.takeIf { it.isNotBlank() }?.let { artist ->
+                            Text(
+                                text = artist,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = animatedBg.copy(alpha = 0.72f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    Icon(
+                        painter = painterResource(
+                            if (uiState.isAudioPaused) R.drawable.rounded_play_arrow_24
+                            else R.drawable.rounded_pause_24
+                        ),
+                        contentDescription = if (uiState.isAudioPaused) "Play soundtrack" else "Pause soundtrack",
+                        tint = animatedBg,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
+    }
+
+    // Story Share Preview Sheet matching base.apk d69.r / zxc.c
+    val shareSummary = uiState.summary
+    if (showShareSheet && shareSummary != null) {
+        val editionTag = uiState.editionBadge?.accentTag
+            ?: if (com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) "LOCAL" else "YTM"
+        WrappedSharePreviewSheet(
+            summary = shareSummary,
+            slideTitle = currentSlide.headerTitle,
+            editionTag = editionTag,
+            palette = palette,
+            onDismiss = { showShareSheet = false },
+            onShare = {
+                showShareSheet = false
+                scope.launch {
+                    shareWrappedPoster(
+                        context = context,
+                        summary = shareSummary,
+                        slideTag = currentSlide.name.lowercase(Locale.ROOT),
+                        editionTag = editionTag,
+                        bgArgb = palette.background.toArgb(),
+                        cardArgb = palette.cardBg.toArgb(),
+                        onCardArgb = palette.onCard.toArgb(),
+                        textArgb = palette.onBackground.toArgb()
+                    )
+                }
+            },
+            onSave = {
+                showShareSheet = false
+                scope.launch {
+                    saveWrappedPosterToPictures(
+                        context = context,
+                        summary = shareSummary,
+                        editionTag = editionTag,
+                        bgArgb = palette.background.toArgb(),
+                        cardArgb = palette.cardBg.toArgb(),
+                        onCardArgb = palette.onCard.toArgb(),
+                        textArgb = palette.onBackground.toArgb()
+                    )
+                }
+            }
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun WrappedSharePreviewSheet(
+    summary: WrappedSummary,
+    slideTitle: String,
+    editionTag: String,
+    palette: SlidePalette,
+    onDismiss: () -> Unit,
+    onShare: () -> Unit,
+    onSave: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 22.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = "Share PixelWrapped",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            // Compact story poster preview card
+            Surface(
+                shape = RoundedCornerShape(30.dp),
+                color = palette.background,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(22.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "PixelWrapped ${summary.periodLabel}",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = palette.onBackground
+                        )
+                        Surface(shape = CircleShape, color = palette.cardBg) {
+                            Text(
+                                text = editionTag,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = palette.onCard,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                    Surface(shape = RoundedCornerShape(22.dp), color = palette.cardBg, modifier = Modifier.fillMaxWidth()) {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            Text(
+                                text = "${(summary.totalDurationMs / 60000L).coerceAtLeast(0)} min",
+                                style = MaterialTheme.typography.headlineLarge,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = palette.onCard
+                            )
+                            Text(
+                                text = "${summary.totalPlayCount} plays · ${summary.uniqueSongs} songs · $slideTitle",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = palette.onCard.copy(alpha = 0.82f)
+                            )
+                        }
+                    }
+                    Text(
+                        text = summary.listeningPersonaTitle,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = palette.onBackground.copy(alpha = 0.9f)
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                FilledTonalButton(
+                    onClick = onSave,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Save PNG", fontWeight = FontWeight.SemiBold)
+                }
+                Button(
+                    onClick = onShare,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Share,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Share", fontWeight = FontWeight.SemiBold)
                 }
             }
         }
