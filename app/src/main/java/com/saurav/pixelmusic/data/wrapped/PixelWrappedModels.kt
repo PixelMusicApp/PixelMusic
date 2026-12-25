@@ -195,6 +195,35 @@ data class WrappedSettings(
         kind.isCore || kind.key !in disabledStories
 }
 
+enum class WrappedFontStyle(
+    val widthAxis: Float,
+    val weightAxis: Int,
+    val roundAxis: Float,
+    val sizeScale: Float,
+    val trackingEm: Float,
+    val isItalic: Boolean = false
+) {
+    BUBBLE(widthAxis = 125f, weightAxis = 900, roundAxis = 100f, sizeScale = 1.0f, trackingEm = 0.01f),
+    TOWER(widthAxis = 62f, weightAxis = 880, roundAxis = 20f, sizeScale = 1.18f, trackingEm = -0.01f),
+    WIDE(widthAxis = 148f, weightAxis = 760, roundAxis = 25f, sizeScale = 0.90f, trackingEm = 0.02f),
+    SCRIPT(widthAxis = 92f, weightAxis = 560, roundAxis = 80f, sizeScale = 0.92f, trackingEm = 0.03f, isItalic = true),
+    HAIRLINE(widthAxis = 104f, weightAxis = 260, roundAxis = 0f, sizeScale = 1.04f, trackingEm = 0.01f),
+    SLANT(widthAxis = 112f, weightAxis = 900, roundAxis = 40f, sizeScale = 0.96f, trackingEm = 0.02f, isItalic = true),
+    CONTRAST(widthAxis = 100f, weightAxis = 700, roundAxis = 10f, sizeScale = 0.98f, trackingEm = 0.01f),
+    SOFT(widthAxis = 80f, weightAxis = 640, roundAxis = 100f, sizeScale = 1.04f, trackingEm = 0.01f);
+
+    companion object {
+        fun forPeriod(period: WrappedPeriod): WrappedFontStyle {
+            val idx = if (period.cadence == WrappedCadence.MONTHLY && period.month != null) {
+                (period.year * 12 + period.month - 1).coerceAtLeast(0)
+            } else {
+                period.year.coerceAtLeast(0)
+            }
+            return entries[idx % entries.size]
+        }
+    }
+}
+
 data class WrappedEditionBadge(
     val editionLabel: String,
     val sourceCaption: String,
