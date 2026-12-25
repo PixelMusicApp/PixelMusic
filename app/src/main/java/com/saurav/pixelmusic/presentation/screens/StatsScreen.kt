@@ -198,6 +198,9 @@ fun StatsScreen(
     statsViewModel: StatsViewModel = hiltViewModel()
 ) {
     val uiState by statsViewModel.uiState.collectAsStateWithLifecycle()
+    val wrappedTeaser by statsViewModel.wrappedTeaser.collectAsStateWithLifecycle()
+    val wrappedSettings by statsViewModel.wrappedSettings.collectAsStateWithLifecycle()
+    val wrappedEditionBadge by statsViewModel.wrappedEditionBadge.collectAsStateWithLifecycle()
     val summary = uiState.summary
     val lazyListState = rememberLazyListState()
     val density = LocalDensity.current
@@ -336,11 +339,25 @@ fun StatsScreen(
                     ),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    item(key = "wrapped_banner", contentType = "banner") {
-                        WrappedEntryBannerCard(
-                            onClick = { navController.navigateSafely(Screen.Wrapped.createRoute()) },
-                            modifier = Modifier.padding(horizontal = 20.dp)
-                        )
+                    val showStatsWrappedCard = when (wrappedSettings.statsCardMode) {
+                        com.saurav.pixelmusic.data.wrapped.WrappedStatsCardMode.ALWAYS -> true
+                        com.saurav.pixelmusic.data.wrapped.WrappedStatsCardMode.WHEN_READY -> wrappedTeaser?.isReady == true
+                    }
+                    if (showStatsWrappedCard) {
+                        item(key = "wrapped_banner", contentType = "banner") {
+                            val currentYear = remember { java.time.LocalDate.now().year }
+                            val periodLabel = wrappedTeaser?.period?.label ?: currentYear.toString()
+                            val editionName = wrappedEditionBadge?.subtitleName
+                                ?: if (BuildConfig.IS_OFFLINE_EDITION) "Local Library" else "YouTube Music"
+                            val isUnseen = wrappedTeaser?.let { it.isReady && it.period.id !in wrappedSettings.seenRecapIds } == true
+                            com.saurav.pixelmusic.presentation.components.PixelWrappedEntryCard(
+                                teaser = wrappedTeaser,
+                                subtitle = "$periodLabel · $editionName",
+                                showReadyDot = isUnseen,
+                                onClick = { navController.navigateSafely(Screen.WrappedHub.route) },
+                                modifier = Modifier.padding(horizontal = 20.dp)
+                            )
+                        }
                     }
                     item(key = "hero_section", contentType = "hero") {
                         StatsHeroSection(

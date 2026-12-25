@@ -63,9 +63,15 @@ sealed class Screen(val route: String) {
     object RecentlyPlayed : Screen("recently_played")
     object QuickPicksAll : Screen("quick_picks_all")
     object Stats : Screen("stats")
-    object Wrapped : Screen("wrapped?year={year}") {
-        fun createRoute(year: Int? = null) =
-            if (year != null) "wrapped?year=$year" else "wrapped"
+    object WrappedHub : Screen("wrapped_hub")
+    object Wrapped : Screen("wrapped?year={year}&periodId={periodId}") {
+        fun createRoute(year: Int? = null, periodId: String? = null): String {
+            val params = buildList {
+                if (year != null) add("year=$year")
+                if (!periodId.isNullOrBlank()) add("periodId=${Uri.encode(periodId)}")
+            }
+            return if (params.isEmpty()) "wrapped" else "wrapped?${params.joinToString("&")}"
+        }
     }
     object DJSpace : Screen("dj_space")
 

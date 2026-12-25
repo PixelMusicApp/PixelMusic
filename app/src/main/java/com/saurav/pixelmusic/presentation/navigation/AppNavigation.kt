@@ -548,11 +548,28 @@ fun AppNavigation(
                 }
             }
             composable(
+                route = Screen.WrappedHub.route,
+                enterTransition = { enterTransition() },
+                exitTransition = { exitTransition() },
+                popEnterTransition = { popEnterTransition() },
+                popExitTransition = { popExitTransition() }
+            ) {
+                ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
+                    com.saurav.pixelmusic.presentation.screens.WrappedHubScreen(
+                        navController = navController
+                    )
+                }
+            }
+            composable(
                 route = Screen.Wrapped.route,
                 arguments = listOf(
                     navArgument("year") {
                         type = NavType.IntType
                         defaultValue = -1
+                    },
+                    navArgument("periodId") {
+                        type = NavType.StringType
+                        defaultValue = ""
                     }
                 ),
                 enterTransition = {
@@ -573,10 +590,12 @@ fun AppNavigation(
                 }
             ) { backStackEntry ->
                 val yearArg = backStackEntry.arguments?.getInt("year")?.takeIf { it > 2000 }
+                val periodIdArg = backStackEntry.arguments?.getString("periodId")?.takeIf { it.isNotBlank() }
                 com.saurav.pixelmusic.presentation.screens.WrappedScreen(
                     navController = navController,
                     playerViewModel = playerViewModel,
-                    initialYear = yearArg
+                    initialYear = yearArg,
+                    initialPeriodId = periodIdArg
                 )
             }
             composable(
