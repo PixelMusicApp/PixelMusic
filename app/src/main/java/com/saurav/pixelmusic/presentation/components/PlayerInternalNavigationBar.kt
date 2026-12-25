@@ -238,6 +238,7 @@ fun PlayerInternalNavigationBar(
         val isDarkNav = MaterialTheme.colorScheme.surface.luminance() < 0.5f
 
         // Material 3 Standard Floating Toolbar
+        val navToolbarColor = MaterialTheme.colorScheme.primary
         HorizontalFloatingToolbar(
             modifier = (if (isOffline) Modifier.widthIn(max = maxToolbarWidth).fillMaxWidth() else Modifier.weight(1f))
                 .then(
@@ -245,15 +246,18 @@ fun PlayerInternalNavigationBar(
                         Modifier.createMyWidgetEnergyPill(
                             enabled = true,
                             cornerRadius = 36.dp,
-                            spread = 76.dp,
+                            spread = 44.dp,
                             isDark = isDarkNav,
-                            triggerKey = latestCurrentRoute
+                            triggerKey = latestCurrentRoute,
+                            panelColorOverride = navToolbarColor,
+                            useComponentColorOnly = true
                         )
                     } else if (energyAuraActive) {
                         Modifier.energyAuraReaction(
                             cornerRadius = 36.dp,
-                            spread = 72.dp,
-                            triggerKey = latestCurrentRoute
+                            spread = 42.dp,
+                            triggerKey = latestCurrentRoute,
+                            componentColor = navToolbarColor
                         )
                     } else {
                         Modifier
@@ -375,17 +379,19 @@ fun PlayerInternalNavigationBar(
                             Modifier.createMyWidgetEnergyPill(
                                 enabled = true,
                                 cornerRadius = settingsButtonSize / 2,
-                                spread = 56.dp,
+                                spread = 36.dp,
                                 isDark = isDarkNav,
                                 triggerKey = isSearchSelected,
-                                panelColorOverride = searchContainerColor
+                                panelColorOverride = searchContainerColor,
+                                useComponentColorOnly = true
                             )
                         } else if (energyAuraActive) {
                             Modifier.energyAuraReaction(
                                 cornerRadius = settingsButtonSize / 2,
-                                spread = 52.dp,
+                                spread = 34.dp,
                                 triggerKey = isSearchSelected,
-                                subtle = true
+                                subtle = true,
+                                componentColor = searchContainerColor
                             )
                         } else {
                             Modifier
@@ -524,13 +530,15 @@ fun PlayerInternalNavigationRail(
                     spread = 68.dp,
                     isDark = isDarkTheme,
                     triggerKey = latestCurrentRoute,
-                    panelColorOverride = railContainerColor
+                    panelColorOverride = railContainerColor,
+                    useComponentColorOnly = true
                 )
             } else {
                 Modifier.energyAuraReaction(
                     cornerRadius = 30.dp,
                     spread = 64.dp,
-                    triggerKey = latestCurrentRoute
+                    triggerKey = latestCurrentRoute,
+                    componentColor = railContainerColor
                 )
             }
         ) {
