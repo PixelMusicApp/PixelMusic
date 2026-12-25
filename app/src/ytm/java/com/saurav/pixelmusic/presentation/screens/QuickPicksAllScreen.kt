@@ -81,6 +81,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
 import com.saurav.pixelmusic.data.model.Song
 import com.saurav.pixelmusic.presentation.components.ExpressiveHeroCollageHeader
+import com.saurav.pixelmusic.presentation.components.energyAuraReaction
 import com.saurav.pixelmusic.ui.liquidglass.LiquidSegmentedControl
 import com.saurav.pixelmusic.ui.liquidglass.LocalGlassEffectConfig
 import com.saurav.pixelmusic.ui.liquidglass.isGlassAllowed
@@ -327,19 +328,12 @@ fun QuickPicksAllScreen(
                                 FilterChip(
                                     selected = isSelected,
                                     onClick = { quickPicksViewModel.setCategory(category) },
-                                    modifier = Modifier.then(
-                                        if (isSelected) {
-                                            com.saurav.pixelmusic.presentation.components.run {
-                                                Modifier.energyAuraReaction(
-                                                    cornerRadius = 18.dp,
-                                                    spread = 18.dp,
-                                                    triggerKey = selectedCategory,
-                                                    subtle = true
-                                                )
-                                            }
-                                        } else {
-                                            Modifier
-                                        }
+                                    modifier = Modifier.energyAuraReaction(
+                                        enabled = isSelected,
+                                        cornerRadius = 18.dp,
+                                        spread = 18.dp,
+                                        triggerKey = selectedCategory,
+                                        subtle = true
                                     ),
                                     label = {
                                         Text(
