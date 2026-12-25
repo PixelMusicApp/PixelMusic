@@ -420,7 +420,7 @@ fun MusicRecognitionOverlay(
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
-                    .padding(32.dp)
+                    .fillMaxWidth()
                     .graphicsLayer {
                         val combinedScale = orbZoomScale.value *
                             if (status is RecognitionStatus.Listening) orbBreathScale else 1f
@@ -479,7 +479,7 @@ fun MusicRecognitionOverlay(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(250.dp)
+                                .padding(vertical = 24.dp)
                         ) {
                             AiLibraryIndicatorsAnimation(
                                 isGenerating = status is RecognitionStatus.Listening,
@@ -499,11 +499,13 @@ fun MusicRecognitionOverlay(
                         fontWeight = FontWeight.Bold,
                         color = textColor,
                         textAlign = TextAlign.Center,
-                        modifier = Modifier.graphicsLayer {
-                            alpha = orbLabelAlpha.value *
-                                if (status is RecognitionStatus.Listening) labelBreathAlpha else 1f
-                            translationY = orbLabelOffsetY.value
-                        }
+                        modifier = Modifier
+                            .padding(horizontal = 32.dp)
+                            .graphicsLayer {
+                                alpha = orbLabelAlpha.value *
+                                    if (status is RecognitionStatus.Listening) labelBreathAlpha else 1f
+                                translationY = orbLabelOffsetY.value
+                            }
                     )
                 }
             }
