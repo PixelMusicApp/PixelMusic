@@ -1814,6 +1814,25 @@ class YtmEditionHooks @Inject constructor(
     override suspend fun getYoutubeAvatarUrl(): String =
         runCatching { datastoreRepository.ytAvatarUrl.first() }.getOrDefault("")
 
+    override suspend fun getWrappedEditionBadge(
+        localProfileName: String
+    ): com.saurav.pixelmusic.data.wrapped.WrappedEditionBadge {
+        val ytName = runCatching { datastoreRepository.ytUsername.first() }.getOrDefault("").trim()
+        val display = ytName.ifBlank { localProfileName.trim() }.ifBlank { "YouTube Music" }
+        val hasCloud = ytName.isNotBlank()
+        return com.saurav.pixelmusic.data.wrapped.WrappedEditionBadge(
+            editionLabel = if (hasCloud) "YouTube Music + Local" else "YTM Edition",
+            sourceCaption = if (hasCloud) {
+                "Blended from your YouTube Music history & local plays"
+            } else {
+                "Local plays + sign in to blend YouTube Music history"
+            },
+            subtitleName = display,
+            isCloudBacked = true,
+            accentTag = "YTM"
+        )
+    }
+
     override fun setPendingPixelJamCode(code: String) {
         _pendingPixelJamCode.value = code.takeIf { it.isNotBlank() }
     }

@@ -616,6 +616,17 @@ interface EditionHooks {
         localEventCount: Int
     ): YoutubeWrappedDataResult = YoutubeWrappedDataResult()
 
+    suspend fun getWrappedEditionBadge(
+        localProfileName: String
+    ): com.saurav.pixelmusic.data.wrapped.WrappedEditionBadge =
+        com.saurav.pixelmusic.data.wrapped.WrappedEditionBadge(
+            editionLabel = "Local Library",
+            sourceCaption = "On-device listening history",
+            subtitleName = localProfileName.ifBlank { "Local Library" },
+            isCloudBacked = false,
+            accentTag = "LOCAL"
+        )
+
     fun getAddonStreamQuality(mediaId: String?, uri: String? = null): AddonStreamQualityInfo? = null
 
     fun getAddonStreamHeaders(url: String): Map<String, String> = emptyMap()
