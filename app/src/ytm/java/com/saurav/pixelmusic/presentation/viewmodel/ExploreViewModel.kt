@@ -138,6 +138,9 @@ class ExploreViewModel @Inject constructor(
 
     private val explorePrefs by lazy { context.getSharedPreferences("explore_guest_cache", Context.MODE_PRIVATE) }
 
+    private val artistTopSongsSemaphore = Semaphore(4)
+    private val artistTopSongsInFlight = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+
     init {
         viewModelScope.launch {
             if (!com.saurav.pixelmusic.data.cache.ExploreScreenCache.isHydrated) {
@@ -691,9 +694,6 @@ class ExploreViewModel @Inject constructor(
             }
         }
     }
-
-    private val artistTopSongsSemaphore = Semaphore(4)
-    private val artistTopSongsInFlight = java.util.Collections.synchronizedSet(mutableSetOf<String>())
 
     fun requestArtistTopSongs(artist: ArtistItem) {
         if (artist.id.isBlank()) return
