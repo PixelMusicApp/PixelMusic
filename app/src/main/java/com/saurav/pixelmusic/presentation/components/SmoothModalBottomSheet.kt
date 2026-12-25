@@ -388,8 +388,9 @@ fun SmoothModalBottomSheet(
                             } else {
                                 Modifier.energyAuraTopEdgeReaction(
                                     cornerRadius = 28.dp,
-                                    bandHeight = 156.dp,
-                                    outerSpread = 56.dp
+                                    bandHeight = 196.dp,
+                                    outerSpread = 78.dp,
+                                    surfaceColor = containerColor
                                 )
                             }
                         ),
@@ -712,8 +713,9 @@ fun SmoothModalBottomSheet(
                                 .fillMaxWidth()
                                 .energyAuraTopEdgeReaction(
                                     cornerRadius = 28.dp,
-                                    bandHeight = 156.dp,
-                                    outerSpread = 56.dp
+                                    bandHeight = 196.dp,
+                                    outerSpread = 78.dp,
+                                    surfaceColor = containerColor
                                 ),
                             shape = shape,
                             color = containerColor,

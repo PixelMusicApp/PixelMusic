@@ -233,18 +233,36 @@ fun PlayerInternalNavigationBar(
         horizontalArrangement = if (isOffline) Arrangement.Center else Arrangement.spacedBy(itemSpacing),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        val energyAuraActive = isEnergyAuraActive()
+        val useEnergyNavPill = energyAuraActive && canRenderEnergyPillShader()
+        val isDarkNav = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+
         // Material 3 Standard Floating Toolbar
         HorizontalFloatingToolbar(
             modifier = (if (isOffline) Modifier.widthIn(max = maxToolbarWidth).fillMaxWidth() else Modifier.weight(1f))
-                .energyAuraReaction(
-                    cornerRadius = 36.dp,
-                    spread = 60.dp,
-                    triggerKey = latestCurrentRoute
+                .then(
+                    if (useEnergyNavPill) {
+                        Modifier.createMyWidgetEnergyPill(
+                            enabled = true,
+                            cornerRadius = 36.dp,
+                            spread = 76.dp,
+                            isDark = isDarkNav,
+                            triggerKey = latestCurrentRoute
+                        )
+                    } else if (energyAuraActive) {
+                        Modifier.energyAuraReaction(
+                            cornerRadius = 36.dp,
+                            spread = 72.dp,
+                            triggerKey = latestCurrentRoute
+                        )
+                    } else {
+                        Modifier
+                    }
                 ),
             expanded = true,
             colors = FloatingToolbarDefaults.vibrantFloatingToolbarColors(
                 toolbarContentColor = MaterialTheme.colorScheme.onSurface,
-                toolbarContainerColor = MaterialTheme.colorScheme.primary
+                toolbarContainerColor = if (useEnergyNavPill) Color.Transparent else MaterialTheme.colorScheme.primary
             ),
             content = {
                 Row(
@@ -339,6 +357,7 @@ fun PlayerInternalNavigationBar(
         if (!isOffline) {
             // Detached Search Button
             val isSearchSelected = latestCurrentRoute == Screen.Search.route
+            val searchContainerColor = if (isSearchSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primaryContainer
             Surface(
                 onClick = {
                     if (!latestNavigationEnabled) return@Surface
@@ -351,16 +370,31 @@ fun PlayerInternalNavigationBar(
                 },
                 modifier = Modifier
                     .size(settingsButtonSize)
-                    .energyAuraReaction(
-                        cornerRadius = settingsButtonSize / 2,
-                        spread = 46.dp,
-                        triggerKey = isSearchSelected,
-                        subtle = true
+                    .then(
+                        if (useEnergyNavPill) {
+                            Modifier.createMyWidgetEnergyPill(
+                                enabled = true,
+                                cornerRadius = settingsButtonSize / 2,
+                                spread = 56.dp,
+                                isDark = isDarkNav,
+                                triggerKey = isSearchSelected,
+                                panelColorOverride = searchContainerColor
+                            )
+                        } else if (energyAuraActive) {
+                            Modifier.energyAuraReaction(
+                                cornerRadius = settingsButtonSize / 2,
+                                spread = 52.dp,
+                                triggerKey = isSearchSelected,
+                                subtle = true
+                            )
+                        } else {
+                            Modifier
+                        }
                     ),
                 shape = CircleShape,
-                color = if (isSearchSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primaryContainer,
+                color = if (useEnergyNavPill) Color.Transparent else searchContainerColor,
                 contentColor = if (isSearchSelected) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onPrimaryContainer,
-                shadowElevation = 8.dp
+                shadowElevation = if (useEnergyNavPill) 0.dp else 8.dp
             ) {
                 Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
                     Icon(
@@ -467,23 +501,35 @@ fun PlayerInternalNavigationRail(
         val glassConfig = LocalGlassEffectConfig.current
         val useSidePanelGlass = glassConfig.isEnabledFor(GlassComponent.SIDE_PANEL) && isGlassAllowed()
         val isDarkTheme = MaterialTheme.colorScheme.surface.luminance() <= 0.5f
+        val railEnergyActive = !useSidePanelGlass && isEnergyAuraActive()
+        val useEnergyRailPill = railEnergyActive && canRenderEnergyPillShader()
+        val railContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh
 
         // Main Floating Material 3 Expressive Navigation Capsule (or Liquid Glass Side Panel)
         Surface(
             shape = if (useSidePanelGlass) ContinuousRoundedRectangle(30.dp) else AbsoluteSmoothCornerShape(30.dp, 60),
-            color = if (useSidePanelGlass) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerHigh,
-            tonalElevation = if (useSidePanelGlass) 0.dp else 4.dp,
-            shadowElevation = if (useSidePanelGlass) 0.dp else 6.dp,
+            color = if (useSidePanelGlass || useEnergyRailPill) Color.Transparent else railContainerColor,
+            tonalElevation = if (useSidePanelGlass || useEnergyRailPill) 0.dp else 4.dp,
+            shadowElevation = if (useSidePanelGlass || useEnergyRailPill) 0.dp else 6.dp,
             modifier = if (useSidePanelGlass) {
                 Modifier.liquidGlass(
                     config = glassConfig.forSidePanel(isDarkTheme),
                     shape = ContinuousRoundedRectangle(30.dp),
                     outerShadow = false
                 )
+            } else if (useEnergyRailPill) {
+                Modifier.createMyWidgetEnergyPill(
+                    enabled = true,
+                    cornerRadius = 30.dp,
+                    spread = 68.dp,
+                    isDark = isDarkTheme,
+                    triggerKey = latestCurrentRoute,
+                    panelColorOverride = railContainerColor
+                )
             } else {
                 Modifier.energyAuraReaction(
                     cornerRadius = 30.dp,
-                    spread = 54.dp,
+                    spread = 64.dp,
                     triggerKey = latestCurrentRoute
                 )
             }
