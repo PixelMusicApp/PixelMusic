@@ -140,8 +140,14 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.saurav.pixelmusic.R
+import androidx.palette.graphics.Palette
+import coil.imageLoader
+import coil.request.ImageRequest
+import coil.request.SuccessResult
 import com.saurav.pixelmusic.data.stats.PlaybackStatsRepository.SongPlaybackSummary
 import com.saurav.pixelmusic.data.stats.PlaybackStatsRepository.WrappedSummary
+import com.saurav.pixelmusic.data.wrapped.WrappedColorSource
+import com.saurav.pixelmusic.data.wrapped.WrappedStoryKind
 import com.saurav.pixelmusic.presentation.components.ExpressiveGroupedCardSpacing
 import com.saurav.pixelmusic.presentation.components.SmartImage
 import com.saurav.pixelmusic.presentation.components.expressiveGroupedCardShape
@@ -188,6 +194,8 @@ private enum class WrappedSlide(val headerTitle: String) {
     GENRES("Genres"),
     CLOCK("Listening clock"),
     HABITS("Habits"),
+    DISCOVERY("Discovery"),
+    OBSESSION("Obsession"),
     MILESTONES("Milestones"),
     PERSONALITY("Listening personality"),
     PLAYLIST_REVEAL("Your playlist"),
@@ -339,6 +347,26 @@ private fun slidePaletteFor(slide: WrappedSlide): SlidePalette {
             accent = Color(0xFFDCE88B),
             blobColor = Color(0xFF5B6E10).copy(alpha = 0.55f)
         )
+        WrappedSlide.DISCOVERY -> SlidePalette(
+            background = Color(0xFF173D4A),
+            onBackground = Color(0xFFD5F4FF),
+            pillBg = Color(0xFF9BE5FF),
+            onPill = Color(0xFF0A2A36),
+            cardBg = Color(0xFF235262),
+            onCard = Color(0xFFD5F4FF),
+            accent = Color(0xFF9BE5FF),
+            blobColor = Color(0xFF235667).copy(alpha = 0.58f)
+        )
+        WrappedSlide.OBSESSION -> SlidePalette(
+            background = Color(0xFF4A1F31),
+            onBackground = Color(0xFFFFDFE9),
+            pillBg = Color(0xFFFFB2CE),
+            onPill = Color(0xFF3A0E22),
+            cardBg = Color(0xFF632B42),
+            onCard = Color(0xFFFFDFE9),
+            accent = Color(0xFFFFB2CE),
+            blobColor = Color(0xFF692D46).copy(alpha = 0.58f)
+        )
         WrappedSlide.MILESTONES -> SlidePalette(
             background = Color(0xFF4A2E2B),
             onBackground = Color(0xFFFFE5E0),
@@ -383,26 +411,55 @@ private fun slidePaletteFor(slide: WrappedSlide): SlidePalette {
 }
 
 @Composable
+private fun WrappedSlide.toStoryKind(): WrappedStoryKind? = when (this) {
+    WrappedSlide.INTRO -> WrappedStoryKind.INTRO
+    WrappedSlide.MINUTES -> WrappedStoryKind.MINUTES
+    WrappedSlide.TOP_SONG -> WrappedStoryKind.TOP_SONG
+    WrappedSlide.TOP_SONGS -> WrappedStoryKind.TOP_SONGS
+    WrappedSlide.TOP_ARTISTS -> WrappedStoryKind.TOP_ARTISTS
+    WrappedSlide.TOP_ALBUMS -> WrappedStoryKind.TOP_ALBUMS
+    WrappedSlide.GENRES -> WrappedStoryKind.GENRES
+    WrappedSlide.CLOCK -> WrappedStoryKind.CLOCK
+    WrappedSlide.HABITS -> WrappedStoryKind.HABITS
+    WrappedSlide.DISCOVERY -> WrappedStoryKind.DISCOVERY
+    WrappedSlide.OBSESSION -> WrappedStoryKind.OBSESSION
+    WrappedSlide.PERSONALITY -> WrappedStoryKind.PERSONALITY
+    WrappedSlide.SUMMARY -> WrappedStoryKind.SUMMARY
+    else -> null
+}
+
+@Composable
 fun WrappedScreen(
     navController: NavController,
     playerViewModel: PlayerViewModel,
     initialYear: Int? = null,
+    initialPeriodId: String? = null,
     wrappedViewModel: WrappedViewModel = hiltViewModel()
 ) {
     val uiState by wrappedViewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val slides = remember(uiState.summary?.quizArtistOptions, uiState.summary?.topSongs) {
+    val slides = remember(
+        uiState.summary?.quizArtistOptions,
+        uiState.summary?.topSongs,
+        uiState.summary?.obsessionSong,
+        uiState.settings.disabledStories
+    ) {
         val hasQuiz = (uiState.summary?.quizArtistOptions?.size ?: 0) >= 2
         val songCount = uiState.summary?.topSongs?.size ?: 0
-        WrappedSlide.entries.filter { slide ->
+        val hasObsession = uiState.summary?.obsessionSong != null
+        val filtered = WrappedSlide.entries.filter { slide ->
+            val storyAllowed = slide.toStoryKind()?.let { uiState.settings.isStoryEnabled(it) } ?: true
+            if (!storyAllowed) return@filter false
             when (slide) {
                 WrappedSlide.ARTIST_QUIZ -> hasQuiz
                 WrappedSlide.TOP_SONG_3 -> songCount >= 3
                 WrappedSlide.TOP_SONG_2 -> songCount >= 2
+                WrappedSlide.OBSESSION -> hasObsession
                 else -> true
             }
         }
+        filtered.ifEmpty { listOf(WrappedSlide.INTRO, WrappedSlide.SUMMARY) }
     }
     val pagerState = rememberPagerState(pageCount = { slides.size })
 
@@ -415,8 +472,8 @@ fun WrappedScreen(
         }
     }
 
-    LaunchedEffect(initialYear) {
-        wrappedViewModel.load(initialYear)
+    LaunchedEffect(initialYear, initialPeriodId) {
+        wrappedViewModel.load(initialYear = initialYear, initialPeriodId = initialPeriodId)
     }
 
     // Pause Wrapped audio when app goes to background and release cleanly on exit
@@ -437,25 +494,95 @@ fun WrappedScreen(
 
     // Continuous shuffled soundtrack of most-listened & recently played tracks with smooth crossfades
     // Completely isolated from MiniPlayer and Now Playing screen!
-    LaunchedEffect(uiState.summary?.year) {
+    LaunchedEffect(uiState.summary?.periodId, uiState.settings.playMusic) {
         val summary = uiState.summary ?: return@LaunchedEffect
-        wrappedViewModel.startWrappedSoundtrack(summary)
+        if (uiState.settings.playMusic) {
+            wrappedViewModel.startWrappedSoundtrack(summary)
+        } else {
+            wrappedViewModel.stopBackgroundHighlight()
+        }
     }
 
-    LaunchedEffect(pagerState.settledPage, uiState.summary) {
+    LaunchedEffect(pagerState.settledPage, uiState.summary, uiState.settings.playMusic) {
+        if (!uiState.settings.playMusic) return@LaunchedEffect
         val summary = uiState.summary ?: return@LaunchedEffect
         val settledSlide = slides.getOrNull(pagerState.settledPage) ?: return@LaunchedEffect
         when (settledSlide) {
             WrappedSlide.TOP_SONG_3 -> summary.topSongs.getOrNull(2)?.let { wrappedViewModel.playHighlightSong(it) }
             WrappedSlide.TOP_SONG_2 -> summary.topSongs.getOrNull(1)?.let { wrappedViewModel.playHighlightSong(it) }
             WrappedSlide.TOP_SONG -> summary.topSongs.getOrNull(0)?.let { wrappedViewModel.playHighlightSong(it) }
+            WrappedSlide.OBSESSION -> summary.obsessionSong?.let { wrappedViewModel.playHighlightSong(it) }
             else -> if (pagerState.settledPage > 0) wrappedViewModel.onWrappedPageBrowsed()
         }
     }
 
     val reducedMotion = rememberReducedMotion()
-    val currentSlide = slides[pagerState.currentPage]
-    val palette = slidePaletteFor(currentSlide)
+    // Extract vibrant accent color from #1 song artwork when TOP_SONG_ARTWORK color source is enabled
+    var artworkAccentColor by remember { mutableStateOf<Color?>(null) }
+    val topArtworkUri = uiState.summary?.topSongs?.firstOrNull()?.albumArtUri
+    LaunchedEffect(uiState.settings.colorSource, topArtworkUri) {
+        if (uiState.settings.colorSource != WrappedColorSource.TOP_SONG_ARTWORK || topArtworkUri.isNullOrBlank()) {
+            artworkAccentColor = null
+            return@LaunchedEffect
+        }
+        val extracted = withContext(Dispatchers.IO) {
+            runCatching {
+                val request = ImageRequest.Builder(context)
+                    .data(topArtworkUri)
+                    .allowHardware(false)
+                    .size(128)
+                    .build()
+                val result = context.imageLoader.execute(request) as? SuccessResult ?: return@runCatching null
+                val drawable = result.drawable
+                val bmp = Bitmap.createBitmap(
+                    drawable.intrinsicWidth.coerceAtLeast(1),
+                    drawable.intrinsicHeight.coerceAtLeast(1),
+                    Bitmap.Config.ARGB_8888
+                )
+                val canvas = Canvas(bmp)
+                drawable.setBounds(0, 0, canvas.width, canvas.height)
+                drawable.draw(canvas)
+                val pal = Palette.from(bmp).generate()
+                bmp.recycle()
+                val argb = pal.getVibrantColor(pal.getMutedColor(pal.getDominantColor(0)))
+                if (argb != 0) Color(argb) else null
+            }.getOrNull()
+        }
+        artworkAccentColor = extracted
+    }
+
+    // Optional auto-advance story timer when enabled in Customize sheet
+    val autoAdvanceProgress = remember { Animatable(0f) }
+    val canAutoAdvance = uiState.settings.autoAdvance && (uiState.summary?.totalPlayCount ?: 0) > 0 && pagerState.currentPage < slides.lastIndex
+    LaunchedEffect(canAutoAdvance, pagerState.settledPage) {
+        autoAdvanceProgress.snapTo(0f)
+        if (!canAutoAdvance) return@LaunchedEffect
+        autoAdvanceProgress.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(durationMillis = 6_500, easing = LinearEasing)
+        )
+        if (pagerState.currentPage < slides.lastIndex) {
+            pagerState.animateScrollToPage(
+                page = pagerState.currentPage + 1,
+                animationSpec = tween(durationMillis = if (reducedMotion) 0 else 420, easing = WrappedEaseInOut)
+            )
+        }
+    }
+
+    val safePage = pagerState.currentPage.coerceIn(0, slides.lastIndex)
+    val currentSlide = slides[safePage]
+    val basePalette = slidePaletteFor(currentSlide)
+    val palette = remember(basePalette, artworkAccentColor, uiState.settings.colorSource) {
+        val art = artworkAccentColor
+        if (uiState.settings.colorSource == WrappedColorSource.TOP_SONG_ARTWORK && art != null) {
+            basePalette.copy(
+                background = lerp(basePalette.background, art, 0.34f),
+                blobColor = lerp(basePalette.blobColor, art, 0.42f)
+            )
+        } else {
+            basePalette
+        }
+    }
     val colorAnimDuration = if (reducedMotion) 180 else 420
     val animatedBg by animateColorAsState(
         targetValue = palette.background,
@@ -496,12 +623,17 @@ fun WrappedScreen(
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 slides.forEachIndexed { idx, slideItem ->
-                    val filled = idx <= pagerState.currentPage
-                    val frac by animateFloatAsState(
-                        targetValue = if (filled) 1f else 0f,
+                    val staticFilled = idx < pagerState.currentPage || (idx == pagerState.currentPage && !canAutoAdvance)
+                    val animatedStaticFrac by animateFloatAsState(
+                        targetValue = if (staticFilled) 1f else 0f,
                         animationSpec = tween(durationMillis = if (reducedMotion) 0 else 420, easing = WrappedEaseOut),
                         label = "story_bar_$idx"
                     )
+                    val frac = if (idx == pagerState.currentPage && canAutoAdvance) {
+                        autoAdvanceProgress.value
+                    } else {
+                        animatedStaticFrac
+                    }
                     Box(
                         modifier = Modifier
                             .weight(1f)
@@ -629,6 +761,8 @@ fun WrappedScreen(
                                         shareWrappedPoster(
                                             context = context,
                                             summary = summary,
+                                            slideTag = currentSlide.name.lowercase(Locale.ROOT),
+                                            editionTag = uiState.editionBadge?.accentTag ?: if (com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) "LOCAL" else "YTM",
                                             bgArgb = palette.background.toArgb(),
                                             cardArgb = palette.cardBg.toArgb(),
                                             onCardArgb = palette.onCard.toArgb(),
@@ -840,6 +974,20 @@ fun WrappedScreen(
                                 WrappedSlide.GENRES -> GenresStorySlide(summary, p, isSettled, isOffScreen)
                                 WrappedSlide.CLOCK -> ListeningClockStorySlide(summary, p, isSettled, isOffScreen)
                                 WrappedSlide.HABITS -> HabitsStorySlide(summary, p, isSettled, isOffScreen)
+                                WrappedSlide.DISCOVERY -> DiscoveryStorySlide(
+                                    summary = summary,
+                                    palette = p,
+                                    isSettled = isSettled,
+                                    isOffScreen = isOffScreen,
+                                    isCloudBacked = uiState.editionBadge?.isCloudBacked ?: !com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION
+                                )
+                                WrappedSlide.OBSESSION -> ObsessionStorySlide(
+                                    summary = summary,
+                                    palette = p,
+                                    isSettled = isSettled,
+                                    isOffScreen = isOffScreen,
+                                    onPlaySong = { song -> wrappedViewModel.playHighlightSong(song) }
+                                )
                                 WrappedSlide.MILESTONES -> MilestonesStorySlide(summary, p, isSettled, isOffScreen)
                                 WrappedSlide.PERSONALITY -> PersonalityStorySlide(summary, p, isSettled, isOffScreen)
                                 WrappedSlide.PLAYLIST_REVEAL -> PlaylistRevealStorySlide(
@@ -893,6 +1041,8 @@ fun WrappedScreen(
                                             shareWrappedPoster(
                                                 context = context,
                                                 summary = summary,
+                                                slideTag = currentSlide.name.lowercase(Locale.ROOT),
+                                                editionTag = uiState.editionBadge?.accentTag ?: if (com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) "LOCAL" else "YTM",
                                                 bgArgb = p.background.toArgb(),
                                                 cardArgb = p.cardBg.toArgb(),
                                                 onCardArgb = p.onCard.toArgb(),
@@ -1030,6 +1180,8 @@ private fun wrappedCornerShapesFor(slide: WrappedSlide): Pair<WrappedBlobShapeKi
     WrappedSlide.GENRES -> WrappedBlobShapeKind.SUNNY to WrappedBlobShapeKind.SOFT_BURST
     WrappedSlide.CLOCK -> WrappedBlobShapeKind.PENTAGON to WrappedBlobShapeKind.CLOVER_8
     WrappedSlide.HABITS -> WrappedBlobShapeKind.COOKIE_4 to WrappedBlobShapeKind.COOKIE_9
+    WrappedSlide.DISCOVERY -> WrappedBlobShapeKind.VERY_SUNNY to WrappedBlobShapeKind.PENTAGON
+    WrappedSlide.OBSESSION -> WrappedBlobShapeKind.SOFT_BURST to WrappedBlobShapeKind.CLOVER_8
     WrappedSlide.MILESTONES -> WrappedBlobShapeKind.SOFT_BURST to WrappedBlobShapeKind.GEM
     WrappedSlide.PERSONALITY -> WrappedBlobShapeKind.CLOVER_8 to WrappedBlobShapeKind.VERY_SUNNY
     WrappedSlide.PLAYLIST_REVEAL -> WrappedBlobShapeKind.SUNNY to WrappedBlobShapeKind.ARCH
@@ -1559,6 +1711,19 @@ private fun MinutesStorySlide(summary: WrappedSummary, palette: SlidePalette, is
                         style = MaterialTheme.typography.labelLarge,
                         color = palette.onCard,
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                    )
+                }
+            }
+            summary.durationDeltaPercent?.let { delta ->
+                val sign = if (delta >= 0) "+" else ""
+                val vsLabel = if (summary.periodId.contains("-")) "vs last month" else "vs last year"
+                Surface(shape = CircleShape, color = palette.pillBg) {
+                    Text(
+                        text = "$sign$delta% $vsLabel",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = palette.onPill,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
                     )
                 }
             }
@@ -3877,9 +4042,256 @@ private fun ellipsizeCanvasText(text: String, paint: Paint, maxWidth: Float): St
     return text.take(count.coerceAtLeast(1)).trimEnd() + ellipsis
 }
 
+@Composable
+private fun DiscoveryStorySlide(
+    summary: WrappedSummary,
+    palette: SlidePalette,
+    isSettled: Boolean,
+    isOffScreen: Boolean,
+    isCloudBacked: Boolean
+) {
+    val reducedMotion = rememberReducedMotion()
+    val revealed = rememberSlideRevealState(isSettled, isOffScreen, summary.periodId)
+    val animNewSongs by animateIntAsState(
+        targetValue = if (revealed || reducedMotion) summary.newSongsCount else 0,
+        animationSpec = tween(if (reducedMotion) 0 else 900, easing = WrappedEaseOut),
+        label = "disc_songs"
+    )
+    val animNewArtists by animateIntAsState(
+        targetValue = if (revealed || reducedMotion) summary.newArtistsCount else 0,
+        animationSpec = tween(if (reducedMotion) 0 else 900, easing = WrappedEaseOut),
+        label = "disc_artists"
+    )
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 26.dp, vertical = 20.dp),
+        verticalArrangement = Arrangement.SpaceBetween
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Spacer(modifier = Modifier.height(32.dp))
+            StoryBadgePill("New discoveries", palette)
+            Text(
+                text = "$animNewSongs",
+                style = MaterialTheme.typography.displayLarge.copy(
+                    fontSize = 80.sp,
+                    lineHeight = 84.sp,
+                    fontFeatureSettings = "tnum"
+                ),
+                fontWeight = FontWeight.ExtraBold,
+                color = palette.onBackground,
+                modifier = Modifier.semantics { heading() }
+            )
+            Text(
+                text = if (summary.newSongsCount == 1) "fresh track discovered" else "fresh tracks discovered",
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold,
+                color = palette.onBackground.copy(alpha = 0.9f)
+            )
+            Surface(shape = CircleShape, color = palette.cardBg) {
+                Text(
+                    text = "$animNewArtists new ${if (summary.newArtistsCount == 1) "artist" else "artists"} heard",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = palette.onCard,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp)
+                )
+            }
+        }
+
+        Surface(
+            shape = RoundedCornerShape(28.dp),
+            color = palette.cardBg,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (isCloudBacked) {
+                    Text(
+                        text = "Your listening blend",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = palette.onCard
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "${summary.cloudTracksCount}",
+                                style = MaterialTheme.typography.headlineMedium,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = palette.accent
+                            )
+                            Text(
+                                text = "YouTube Music",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = palette.onCard.copy(alpha = 0.8f)
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "${summary.localTracksCount}",
+                                style = MaterialTheme.typography.headlineMedium,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = palette.onCard
+                            )
+                            Text(
+                                text = "Local files",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = palette.onCard.copy(alpha = 0.8f)
+                            )
+                        }
+                    }
+                } else {
+                    Text(
+                        text = "Local library explored",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = palette.onCard
+                    )
+                    Text(
+                        text = "${summary.libraryCoveragePercent}%",
+                        style = MaterialTheme.typography.displaySmall,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = palette.accent
+                    )
+                    Text(
+                        text = "of your on-device music library heard during ${summary.periodLabel}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = palette.onCard.copy(alpha = 0.82f)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ObsessionStorySlide(
+    summary: WrappedSummary,
+    palette: SlidePalette,
+    isSettled: Boolean,
+    isOffScreen: Boolean,
+    onPlaySong: (SongPlaybackSummary) -> Unit
+) {
+    val song = summary.obsessionSong ?: return
+    val reducedMotion = rememberReducedMotion()
+    val revealed = rememberSlideRevealState(isSettled, isOffScreen, summary.periodId + song.songId)
+    val animPlays by animateIntAsState(
+        targetValue = if (revealed || reducedMotion) song.playCount else 0,
+        animationSpec = tween(if (reducedMotion) 0 else 850, easing = WrappedEaseOut),
+        label = "obsess_plays"
+    )
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 26.dp, vertical = 20.dp),
+        verticalArrangement = Arrangement.SpaceBetween,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Spacer(modifier = Modifier.height(32.dp))
+            StoryBadgePill("Most replayed obsession", palette)
+            Text(
+                text = "You couldn't stop playing this",
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold,
+                color = palette.onBackground,
+                modifier = Modifier.semantics { heading() }
+            )
+        }
+
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(18.dp)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(32.dp),
+                color = palette.cardBg,
+                modifier = Modifier
+                    .size(220.dp)
+                    .clickable { onPlaySong(song) }
+            ) {
+                SmartImage(
+                    model = song.albumArtUri,
+                    contentDescription = song.title,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = song.title,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = palette.onBackground,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = song.artist,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = palette.onBackground.copy(alpha = 0.8f),
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        Surface(
+            shape = RoundedCornerShape(28.dp),
+            color = palette.cardBg,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 16.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = "$animPlays×",
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = palette.accent
+                    )
+                    Text(
+                        text = "plays",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = palette.onCard.copy(alpha = 0.8f)
+                    )
+                }
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = "${(song.totalDurationMs / 60000L).coerceAtLeast(1)}m",
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = palette.onCard
+                    )
+                    Text(
+                        text = "on repeat",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = palette.onCard.copy(alpha = 0.8f)
+                    )
+                }
+            }
+        }
+    }
+}
+
 private fun renderWrappedBitmap(
     context: Context,
     summary: WrappedSummary,
+    editionTag: String,
     bgArgb: Int,
     cardArgb: Int,
     onCardArgb: Int,
@@ -3898,7 +4310,10 @@ private fun renderWrappedBitmap(
     paint.color = textArgb
     paint.typeface = boldTypeface
     paint.textSize = 62f
-    canvas.drawText("PixelWrapped ${summary.year}", 80f, 150f, paint)
+    canvas.drawText("PixelWrapped ${summary.periodLabel}", 80f, 150f, paint)
+    paint.typeface = regularTypeface
+    paint.textSize = 30f
+    canvas.drawText("PixelMusic · $editionTag", 80f, 188f, paint)
 
     // Hero pill card
     paint.color = cardArgb
@@ -3961,7 +4376,7 @@ private fun renderWrappedBitmap(
 
     paint.typeface = regularTypeface
     paint.textSize = 32f
-    val footer = "PixelMusic · PixelWrapped ${summary.year}"
+    val footer = "PixelMusic · $editionTag · PixelWrapped ${summary.periodLabel}"
     val footerX = (width - paint.measureText(footer)) / 2f
     canvas.drawText(footer, footerX, 1480f, paint)
 
@@ -3971,6 +4386,7 @@ private fun renderWrappedBitmap(
 private suspend fun saveWrappedPosterToPictures(
     context: Context,
     summary: WrappedSummary,
+    editionTag: String = if (com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) "LOCAL" else "YTM",
     bgArgb: Int,
     cardArgb: Int,
     onCardArgb: Int,
@@ -3978,8 +4394,8 @@ private suspend fun saveWrappedPosterToPictures(
 ) {
     val saved = withContext(Dispatchers.IO) {
         runCatching {
-            val bitmap = renderWrappedBitmap(context, summary, bgArgb, cardArgb, onCardArgb, textArgb)
-            val filename = "PixelWrapped_${summary.year}_${System.currentTimeMillis()}.png"
+            val bitmap = renderWrappedBitmap(context, summary, editionTag, bgArgb, cardArgb, onCardArgb, textArgb)
+            val filename = "pixelwrapped_${summary.periodId}_${System.currentTimeMillis()}.png"
             val values = ContentValues().apply {
                 put(MediaStore.Images.Media.DISPLAY_NAME, filename)
                 put(MediaStore.Images.Media.MIME_TYPE, "image/png")
@@ -4007,14 +4423,16 @@ private suspend fun saveWrappedPosterToPictures(
 private suspend fun shareWrappedPoster(
     context: Context,
     summary: WrappedSummary,
+    slideTag: String = "summary",
+    editionTag: String = if (com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) "LOCAL" else "YTM",
     bgArgb: Int,
     cardArgb: Int,
     onCardArgb: Int,
     textArgb: Int
 ) {
     val uri = withContext(Dispatchers.IO) {
-        val bitmap = renderWrappedBitmap(context, summary, bgArgb, cardArgb, onCardArgb, textArgb)
-        val outFile = File(context.cacheDir, "pixelmusic_wrapped_${summary.year}.png")
+        val bitmap = renderWrappedBitmap(context, summary, editionTag, bgArgb, cardArgb, onCardArgb, textArgb)
+        val outFile = File(context.cacheDir, "pixelwrapped_${summary.periodId}_${slideTag}.png")
         FileOutputStream(outFile).use { stream ->
             bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)
         }
@@ -4025,7 +4443,7 @@ private suspend fun shareWrappedPoster(
     val intent = Intent(Intent.ACTION_SEND).apply {
         type = "image/png"
         putExtra(Intent.EXTRA_STREAM, uri)
-        putExtra(Intent.EXTRA_TEXT, "My PixelWrapped ${summary.year}")
+        putExtra(Intent.EXTRA_TEXT, "My PixelWrapped ${summary.periodLabel} on PixelMusic")
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
     context.startActivity(Intent.createChooser(intent, "Share PixelWrapped"))
