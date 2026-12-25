@@ -140,6 +140,7 @@ import com.saurav.pixelmusic.presentation.components.DrawerDestination
 import com.saurav.pixelmusic.presentation.components.MiniPlayerBottomSpacer
 import com.saurav.pixelmusic.presentation.components.MiniPlayerHeight
 import com.saurav.pixelmusic.presentation.components.PlayerInternalNavigationBar
+import com.saurav.pixelmusic.presentation.components.energyAuraBottomRiseReaction
 import com.saurav.pixelmusic.presentation.components.PlayStoreAnnouncementDefaults
 import com.saurav.pixelmusic.presentation.components.PlayStoreAnnouncementDialog
 import com.saurav.pixelmusic.presentation.components.PlayStoreAnnouncementUiModel
@@ -1415,6 +1416,11 @@ class MainActivity : ComponentActivity() {
                                             Modifier
                                         } else {
                                             Modifier
+                                                .energyAuraBottomRiseReaction(
+                                                    triggerKey = currentRoute,
+                                                    componentColor = MaterialTheme.colorScheme.primary,
+                                                    bottomExtension = bottomBarPadding
+                                                )
                                                 .height(navBarHeight)
                                                 .padding(horizontal = horizontalPadding)
                                         }

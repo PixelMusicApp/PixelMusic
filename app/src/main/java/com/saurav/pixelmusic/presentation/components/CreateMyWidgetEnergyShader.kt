@@ -55,6 +55,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.Dp
@@ -776,6 +777,105 @@ private fun buildPillPalette(scheme: ColorScheme, isDark: Boolean): EnergyShader
 }
 
 /**
+ * Builds a single-hue [EnergyShaderPalette] strictly locked to [componentColor] (0° hue shift,
+ * no tertiary mixing) so the aura, rim, and halftone dots match the exact color used by the
+ * component itself while keeping subtle tonal contrast for legibility on both light and dark surfaces.
+ */
+private fun buildComponentAuraPalette(componentColor: Color, isDark: Boolean): EnergyShaderPalette {
+    val hct = Hct.fromInt(componentColor.toArgb())
+    val hue = hct.hue
+    val chroma = hct.chroma
+    val tone = hct.tone
+    val chromaBump = if (chroma > 4.0) 1.0 else 0.0
+
+    return when {
+        tone >= 80.0 -> EnergyShaderPalette(
+            panel = componentColor,
+            glowInner = componentColor,
+            glowOuter = Color(
+                Hct.from(
+                    hue,
+                    (chroma * 1.15).coerceAtMost(96.0),
+                    (tone - 6.0).coerceIn(68.0, 96.0)
+                ).toInt()
+            ),
+            border = Color(
+                Hct.from(
+                    hue,
+                    (chroma * 1.25).coerceAtMost(96.0),
+                    (tone - 12.0).coerceIn(58.0, 92.0)
+                ).toInt()
+            ),
+            dots = Color(
+                Hct.from(
+                    hue,
+                    (chroma * 1.35).coerceAtMost(96.0),
+                    (tone - 22.0).coerceIn(44.0, 78.0)
+                ).toInt()
+            )
+        )
+
+        tone <= 28.0 -> EnergyShaderPalette(
+            panel = componentColor,
+            glowInner = Color(
+                Hct.from(
+                    hue,
+                    (chroma * 1.2).coerceAtMost(96.0),
+                    (tone + 14.0).coerceIn(22.0, 48.0)
+                ).toInt()
+            ),
+            glowOuter = Color(
+                Hct.from(
+                    hue,
+                    (chroma * 1.15).coerceAtMost(96.0),
+                    (tone + 8.0).coerceIn(18.0, 42.0)
+                ).toInt()
+            ),
+            border = Color(
+                Hct.from(
+                    hue,
+                    (chroma * 1.3).coerceAtMost(96.0),
+                    (tone + 24.0).coerceIn(34.0, 66.0)
+                ).toInt()
+            ),
+            dots = Color(
+                Hct.from(
+                    hue,
+                    (chroma * 1.35).coerceAtMost(96.0),
+                    (tone + 30.0).coerceIn(42.0, 76.0)
+                ).toInt()
+            )
+        )
+
+        else -> EnergyShaderPalette(
+            panel = componentColor,
+            glowInner = componentColor,
+            glowOuter = Color(
+                Hct.from(
+                    hue,
+                    chroma.coerceIn(0.0, 96.0),
+                    if (isDark) (tone - 8.0).coerceIn(24.0, 88.0) else (tone + 10.0).coerceIn(30.0, 86.0)
+                ).toInt()
+            ),
+            border = Color(
+                Hct.from(
+                    hue,
+                    (chroma + 4.0 * chromaBump).coerceAtMost(96.0),
+                    if (isDark) (tone + 10.0).coerceIn(40.0, 96.0) else (tone + 16.0).coerceIn(38.0, 92.0)
+                ).toInt()
+            ),
+            dots = Color(
+                Hct.from(
+                    hue,
+                    (chroma + 6.0 * chromaBump).coerceAtMost(96.0),
+                    if (isDark) (tone + 14.0).coerceIn(66.0, 96.0) else (tone - 10.0).coerceIn(22.0, 68.0)
+                ).toInt()
+            )
+        )
+    }
+}
+
+/**
  * Harmonized HCT palette matching the Create My Widget loader derivation (`hob.X`):
  * 21° hue shift × hue-bucket factor with chroma-linked minimum tone clamping.
  */
@@ -922,7 +1022,8 @@ fun Modifier.createMyWidgetEnergyPill(
     isDark: Boolean = true,
     useColor: Boolean = true,
     triggerKey: Any? = Unit,
-    panelColorOverride: Color? = null
+    panelColorOverride: Color? = null,
+    useComponentColorOnly: Boolean = false
 ): Modifier {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) {
         return this
@@ -933,9 +1034,13 @@ fun Modifier.createMyWidgetEnergyPill(
         }
 
         val scheme = MaterialTheme.colorScheme
-        val colorPalette = remember(scheme.primary, scheme.tertiary, isDark, panelColorOverride) {
-            val base = buildPillPalette(scheme, isDark)
-            if (panelColorOverride != null) base.copy(panel = panelColorOverride) else base
+        val colorPalette = remember(scheme.primary, scheme.tertiary, isDark, panelColorOverride, useComponentColorOnly) {
+            if (useComponentColorOnly) {
+                buildComponentAuraPalette(panelColorOverride ?: scheme.primary, isDark)
+            } else {
+                val base = buildPillPalette(scheme, isDark)
+                if (panelColorOverride != null) base.copy(panel = panelColorOverride) else base
+            }
         }
         val monoPalette = remember(isDark, panelColorOverride) {
             val base = buildMonochromePillPalette(isDark)
@@ -1895,15 +2000,20 @@ fun Modifier.energyAuraReaction(
     cornerRadius: Dp = 28.dp,
     spread: Dp = 58.dp,
     triggerKey: Any? = Unit,
-    subtle: Boolean = false
+    subtle: Boolean = false,
+    componentColor: Color? = null
 ): Modifier = composed {
     val auraActive = enabled && isEnergyAuraActive()
     if (!auraActive) return@composed this
 
     val scheme = MaterialTheme.colorScheme
     val isDark = scheme.surface.luminance() < 0.5f
-    val palette = remember(scheme.primary, scheme.tertiary, isDark) {
-        buildPillPalette(scheme, isDark)
+    val palette = remember(scheme.primary, scheme.tertiary, isDark, componentColor) {
+        if (componentColor != null) {
+            buildComponentAuraPalette(componentColor, isDark)
+        } else {
+            buildPillPalette(scheme, isDark)
+        }
     }
     val densityValue = LocalDensity.current.density
     val supportsAgsl = AndroidVersionCompat.supportsInteractiveAgslButtonEffects &&
@@ -2065,9 +2175,9 @@ fun Modifier.energyAuraTopEdgeReaction(
 
     val scheme = MaterialTheme.colorScheme
     val isDark = scheme.surface.luminance() < 0.5f
-    val palette = remember(scheme.primary, scheme.tertiary, isDark, surfaceColor) {
-        val base = buildPillPalette(scheme, isDark)
-        if (surfaceColor != null) base.copy(panel = surfaceColor) else base.copy(panel = scheme.surfaceContainerLow)
+    val effectiveSurfaceColor = surfaceColor ?: scheme.surfaceContainerLow
+    val palette = remember(effectiveSurfaceColor, isDark) {
+        buildComponentAuraPalette(effectiveSurfaceColor, isDark)
     }
     val densityValue = LocalDensity.current.density
     val supportsAgsl = AndroidVersionCompat.supportsInteractiveAgslButtonEffects &&
@@ -2165,6 +2275,389 @@ fun Modifier.energyAuraTopEdgeReaction(
                 ),
                 topLeft = Offset(-drawPadX, -outerPx),
                 size = Size(size.width + drawPadX * 2f, bandPx + outerPx)
+            )
+        }
+    }
+}
+
+private const val ENERGY_AURA_BOTTOM_RISE_AGSL = """
+uniform float2 uSize;
+uniform float uDensity;
+uniform float uTime;
+uniform float uIntensity;
+uniform float uIsDark;
+layout(color) uniform half4 uGlowInner;
+layout(color) uniform half4 uGlowOuter;
+layout(color) uniform half4 uBorderColor;
+layout(color) uniform half4 uDotsColor;
+
+const float PI = 3.14159265359;
+const float TWO_PI = 6.28318530718;
+
+float2 rotatePt(float2 v, float a) {
+    float s = sin(a);
+    float c = cos(a);
+    return float2(c * v.x - s * v.y, s * v.x + c * v.y);
+}
+
+float sdBox(float2 p, float2 b) {
+    float2 d = abs(p) - b;
+    return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0);
+}
+
+float dotShape(float2 p, float r, float blur) {
+    float d = sdBox(p, float2(r));
+    float safeBlur = max(blur, 0.0001);
+    return 1.0 - smoothstep(-safeBlur, safeBlur, d);
+}
+
+float trigValueHash(float2 uv) {
+    return fract(sin(dot(uv, float2(12.9898, 78.233))) * 43758.5453);
+}
+
+float3 valueGradientNoise(float2 p) {
+    float2 i = floor(p);
+    float2 f = fract(p);
+    float2 u = f * f * (3.0 - 2.0 * f);
+    float2 du = 6.0 * f * (1.0 - f);
+
+    float a = trigValueHash(i + float2(0.0, 0.0));
+    float b = trigValueHash(i + float2(1.0, 0.0));
+    float c = trigValueHash(i + float2(0.0, 1.0));
+    float d = trigValueHash(i + float2(1.0, 1.0));
+
+    float k0 = a;
+    float k1 = b - a;
+    float k2 = c - a;
+    float k3 = a - b - c + d;
+
+    float value = k0 + k1 * u.x + k2 * u.y + k3 * u.x * u.y;
+    float2 gradient = du * float2(k1 + k3 * u.y, k2 + k3 * u.x);
+    return float3(value, gradient.x, gradient.y);
+}
+
+float sampleDotCell(
+    float2 cellI,
+    float2 cellF,
+    float2 neighborDir,
+    float gridPx,
+    float spatialScale,
+    float minR,
+    float maxR,
+    float blurAmt,
+    float moveStrength,
+    float t
+) {
+    float2 neighborID = cellI + neighborDir;
+    float2 cellCenterUV = (neighborID + 0.5) * gridPx;
+    float2 drift = t * float2(0.75, -1.15);
+    float2 basePos = cellCenterUV * spatialScale;
+    float2 transformedID = rotatePt(basePos, PI * sin(t * 0.09)) + drift;
+
+    float3 n = valueGradientNoise(transformedID);
+    float noiseVal = clamp(n.x, 0.0, 1.0);
+    float2 noiseGrad = n.yz;
+
+    float theta = TWO_PI * (noiseVal + t * 0.2) * 1.1;
+    float2 displacement = rotatePt(noiseGrad * 2.0, theta);
+    float manhattanDist = abs(displacement.x) + abs(displacement.y);
+    displacement = displacement / (1.0 + manhattanDist / 0.35);
+
+    float2 circleCenter = neighborDir + displacement * moveStrength;
+    float2 relPos = cellF - (0.5 + circleCenter);
+    float blur = blurAmt * noiseVal;
+    float radius = mix(minR, maxR, noiseVal);
+    return dotShape(relPos, radius, blur);
+}
+
+float computeHalftoneDots(float2 fragCoord, float2 center, float gridPx, float spatialScale, float minR, float maxR, float blurAmt, float moveStrength, float t) {
+    float2 uv = fragCoord - center;
+    uv = 0.70710678118 * float2(uv.x - uv.y, uv.x + uv.y);
+    float2 p = uv / max(gridPx, 1.0);
+    float2 iCell = floor(p);
+    float2 fLocal = fract(p);
+
+    float mask = sampleDotCell(iCell, fLocal, float2(0.0, 0.0), gridPx, spatialScale, minR, maxR, blurAmt, moveStrength, t);
+    mask = max(mask, sampleDotCell(iCell, fLocal, float2(1.0, 0.0), gridPx, spatialScale, minR, maxR, blurAmt, moveStrength, t));
+    mask = max(mask, sampleDotCell(iCell, fLocal, float2(-1.0, 0.0), gridPx, spatialScale, minR, maxR, blurAmt, moveStrength, t));
+    mask = max(mask, sampleDotCell(iCell, fLocal, float2(0.0, 1.0), gridPx, spatialScale, minR, maxR, blurAmt, moveStrength, t));
+    mask = max(mask, sampleDotCell(iCell, fLocal, float2(0.0, -1.0), gridPx, spatialScale, minR, maxR, blurAmt, moveStrength, t));
+    return mask;
+}
+
+half4 normalBlendPreMulti(half4 back, half4 front) {
+    return front + back * (half(1.0) - front.a);
+}
+
+half4 main(float2 fragCoord) {
+    float fx = clamp(uIntensity, 0.0, 1.0);
+    if (fx <= 0.001) {
+        return half4(0.0);
+    }
+
+    float2 size = max(uSize, float2(1.0));
+    float px = max(uDensity, 1.0);
+    float u = clamp(fragCoord.x / size.x, 0.0, 1.0);
+    // v = 0 at very bottom of screen, 1 at top of the rising aura (~56% of screen height)
+    float v = clamp((size.y - fragCoord.y) / size.y, 0.0, 1.0);
+    float xNorm = abs(u - 0.5) * 2.0;
+
+    float fxSpread = smoothstep(0.0, 0.85, fx);
+    float fxBlur = pow(fx, 0.80);
+    float fxDots = smoothstep(0.08, 0.96, fx);
+
+    // Visibly rises upward from the bottom edge as the aura blooms in
+    float riseReach = mix(0.28, 1.0, smoothstep(0.0, 0.78, fx));
+    float vScaled = v / max(riseReach, 0.01);
+    if (vScaled > 1.12) {
+        return half4(0.0);
+    }
+
+    // Living upward-traveling energy wave & subtle organic contour drift
+    float wave = sin(vScaled * 5.2 - uTime * 2.3 + xNorm * 2.6) * 0.022
+        + sin(u * 7.0 + uTime * 1.5) * 0.012;
+    float pulse = 0.5 + 0.5 * sin(vScaled * 4.5 - uTime * 2.7 + xNorm * 1.4);
+
+    // U-shaped bowl envelope: full across the bottom behind the nav bar, curving gracefully
+    // up both left and right edges while thinning smoothly upward and toward the sides
+    float baseBottom = 0.17;
+    float uCurve = baseBottom + (1.0 - baseBottom) * pow(max(xNorm, 0.0001), 3.0);
+    float dist = vScaled - (uCurve + wave);
+
+    // Feather width narrows as the aura climbs upward so upper side wisps stay slender & soft
+    float feather = mix(0.16, 0.055, clamp(vScaled, 0.0, 1.0));
+    float bodyMask = 1.0 - smoothstep(-feather * 0.85, feather, dist);
+
+    // Smooth vertical taper toward the top of the rise
+    float topFade = pow(max(1.0 - smoothstep(0.06, 1.0, vScaled), 0.0001), 0.72);
+    float auraWeight = bodyMask * topFade;
+    if (auraWeight <= 0.001) {
+        return half4(0.0);
+    }
+
+    half4 finalColor = half4(0.0);
+
+    // 1. Soft atmospheric luminous wash rising from the bottom & hugging both sides
+    half3 washRgb = mix(uGlowOuter.rgb, uGlowInner.rgb, half(pulse * 0.55 + (1.0 - clamp(vScaled, 0.0, 1.0)) * 0.35));
+    float washAlpha = mix(0.46, 0.58, uIsDark) * fxBlur * auraWeight;
+    finalColor = normalBlendPreMulti(finalColor, half4(washRgb, half(1.0)) * half(washAlpha));
+
+    // 2. Luminous perimeter rim along the bottom edge and climbing both side edges
+    float sideProximity = smoothstep(0.78, 1.0, xNorm);
+    float bottomProximity = 1.0 - smoothstep(0.0, 0.15, vScaled);
+    float edgeCore = max(bottomProximity * 0.82, sideProximity * topFade * 0.92) * bodyMask;
+    half3 rimRgb = mix(uGlowInner.rgb, uBorderColor.rgb, half(0.45 + 0.45 * pulse));
+    float rimAlpha = mix(0.36, 0.48, uIsDark) * fxSpread * mix(0.72, 1.0, pulse) * edgeCore;
+    finalColor = normalBlendPreMulti(finalColor, half4(rimRgb, half(1.0)) * half(rimAlpha));
+
+    // 3. Drifting 45-degree halftone dots inside the rising U-aura, thinning upward
+    float dotArea = auraWeight * fxDots;
+    if (dotArea > 0.004) {
+        float gridPx = 3.6 * px;
+        float spatialScale = 0.0019 * px;
+        float dotMask = computeHalftoneDots(
+            fragCoord,
+            float2(size.x * 0.5, size.y),
+            gridPx,
+            spatialScale,
+            -0.07,
+            0.39,
+            0.10,
+            2.0,
+            uTime * 0.62
+        );
+        float rippleDotMix = mix(0.30, 1.0, pulse);
+        float dotsAlpha = mix(0.72, 0.84, uIsDark);
+        float finalDotMask = clamp(dotMask * dotArea * rippleDotMix * dotsAlpha, 0.0, 0.88);
+        half4 coloredDots = half4(uDotsColor.rgb * half(finalDotMask), half(finalDotMask));
+        finalColor = normalBlendPreMulti(finalColor, coloredDots);
+    }
+
+    float a = clamp(float(finalColor.a), 0.0, 1.0);
+    half3 rgb = clamp(finalColor.rgb, half3(0.0), half3(a));
+    return half4(rgb, half(a));
+}
+"""
+
+@RequiresApi(Build.VERSION_CODES.VANILLA_ICE_CREAM)
+private fun createEnergyAuraBottomRiseShader(): Any? = runCatching {
+    RuntimeShader(ENERGY_AURA_BOTTOM_RISE_AGSL)
+}.getOrNull()
+
+@RequiresApi(Build.VERSION_CODES.VANILLA_ICE_CREAM)
+private fun updateEnergyAuraBottomRisePaint(
+    shader: Any,
+    paint: AndroidPaint,
+    width: Float,
+    height: Float,
+    density: Float,
+    timeSec: Float,
+    intensity: Float,
+    isDark: Boolean,
+    palette: EnergyShaderPalette
+) {
+    val rs = shader as RuntimeShader
+    rs.setFloatUniform("uSize", width, height)
+    rs.setFloatUniform("uDensity", density)
+    rs.setFloatUniform("uTime", timeSec)
+    rs.setFloatUniform("uIntensity", intensity)
+    rs.setFloatUniform("uIsDark", if (isDark) 1f else 0f)
+    rs.setColorUniform("uGlowInner", palette.glowInner.toArgb())
+    rs.setColorUniform("uGlowOuter", palette.glowOuter.toArgb())
+    rs.setColorUniform("uBorderColor", palette.border.toArgb())
+    rs.setColorUniform("uDotsColor", palette.dots.toArgb())
+    paint.shader = rs
+}
+
+/**
+ * Full-width rising Reactive Energy Aura anchored to the bottom navigation bar.
+ * Rises from the very bottom edge of the screen over more than half the screen height (~56%),
+ * hugging both left and right edges while thinning smoothly upward and toward the sides,
+ * using the exact color of the navigation bar component.
+ *
+ * Strictly active only when [LocalEnergyAuraEnabled] is true and Liquid Glass is disabled.
+ */
+fun Modifier.energyAuraBottomRiseReaction(
+    enabled: Boolean = true,
+    triggerKey: Any? = Unit,
+    componentColor: Color? = null,
+    bottomExtension: Dp = 0.dp,
+    riseFraction: Float = 0.56f
+): Modifier = composed {
+    val auraActive = enabled && isEnergyAuraActive()
+    if (!auraActive) return@composed this
+
+    val scheme = MaterialTheme.colorScheme
+    val isDark = scheme.surface.luminance() < 0.5f
+    val effectiveColor = componentColor ?: scheme.primary
+    val palette = remember(effectiveColor, isDark) {
+        buildComponentAuraPalette(effectiveColor, isDark)
+    }
+    val densityValue = LocalDensity.current.density
+    val screenHeightDp = LocalConfiguration.current.screenHeightDp
+    val riseHeightDp = (screenHeightDp * riseFraction).dp.coerceAtLeast(360.dp)
+    val supportsAgsl = AndroidVersionCompat.supportsInteractiveAgslButtonEffects &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM
+    val auraShader = remember(supportsAgsl) {
+        if (supportsAgsl) createEnergyAuraBottomRiseShader() else null
+    }
+    val auraPaint = remember { AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG) }
+
+    val intensity = remember { Animatable(0f) }
+    var timeSec by remember { mutableFloatStateOf(0f) }
+    var isRunning by remember { mutableStateOf(false) }
+
+    LaunchedEffect(triggerKey, auraActive) {
+        isRunning = true
+        intensity.snapTo(0f)
+        // Smooth organic rise from the bottom edge
+        intensity.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(durationMillis = 760, easing = EnergyBloomEasing)
+        )
+        // Living breathing moment while the upward wave & halftone dots flow
+        delay(920L)
+        // Unhurried dissolve back to normal
+        intensity.animateTo(
+            targetValue = 0f,
+            animationSpec = tween(durationMillis = 1650, easing = EnergyDissolveEasing)
+        )
+        isRunning = false
+    }
+
+    LaunchedEffect(isRunning) {
+        if (!isRunning) return@LaunchedEffect
+        var lastNanos = 0L
+        while (isRunning) {
+            withFrameNanos { frameNanos ->
+                if (lastNanos != 0L) {
+                    val dt = ((frameNanos - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
+                    timeSec = (timeSec + dt) % 3600f
+                }
+                lastNanos = frameNanos
+            }
+        }
+    }
+
+    this.drawBehind {
+        val currentIntensity = intensity.value
+        if (currentIntensity <= 0.002f || size.width <= 1f || size.height <= 1f) {
+            return@drawBehind
+        }
+        val bottomExtPx = bottomExtension.toPx().coerceAtLeast(0f)
+        val riseHeightPx = riseHeightDp.toPx().coerceAtLeast(size.height + bottomExtPx)
+        val bottomY = size.height + bottomExtPx
+        val topY = bottomY - riseHeightPx
+
+        if (supportsAgsl && auraShader != null) {
+            updateEnergyAuraBottomRisePaint(
+                shader = auraShader,
+                paint = auraPaint,
+                width = size.width,
+                height = riseHeightPx,
+                density = densityValue,
+                timeSec = timeSec,
+                intensity = currentIntensity,
+                isDark = isDark,
+                palette = palette
+            )
+            drawIntoCanvas { canvas ->
+                val native = canvas.nativeCanvas
+                native.save()
+                native.translate(0f, topY)
+                native.drawRect(0f, 0f, size.width, riseHeightPx, auraPaint)
+                native.restore()
+            }
+        } else {
+            // Smooth Canvas fallback for Android 10–14: bottom glow + tapering side-edge glows
+            val reach = 0.28f + 0.72f * currentIntensity
+            val activeRise = riseHeightPx * reach
+            val activeTopY = bottomY - activeRise
+            val pulse = 0.82f + 0.18f * sin(timeSec * 2.4f)
+            val baseAlpha = (if (isDark) 0.44f else 0.34f) * currentIntensity * pulse
+
+            // Bottom base wash
+            drawRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        Color.Transparent,
+                        palette.glowOuter.copy(alpha = baseAlpha * 0.45f),
+                        palette.glowInner.copy(alpha = baseAlpha)
+                    ),
+                    startY = bottomY - activeRise * 0.32f,
+                    endY = bottomY
+                ),
+                topLeft = Offset(0f, bottomY - activeRise * 0.32f),
+                size = Size(size.width, activeRise * 0.32f)
+            )
+            // Left rising side wisp (thinning upward & inward)
+            val sideWidth = size.width * 0.28f
+            drawRect(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        palette.glowInner.copy(alpha = baseAlpha * 0.92f),
+                        palette.glowOuter.copy(alpha = baseAlpha * 0.38f),
+                        Color.Transparent
+                    ),
+                    center = Offset(0f, bottomY - activeRise * 0.12f),
+                    radius = activeRise.coerceAtLeast(1f)
+                ),
+                topLeft = Offset(0f, activeTopY),
+                size = Size(sideWidth, activeRise)
+            )
+            // Right rising side wisp (thinning upward & inward)
+            drawRect(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        palette.glowInner.copy(alpha = baseAlpha * 0.92f),
+                        palette.glowOuter.copy(alpha = baseAlpha * 0.38f),
+                        Color.Transparent
+                    ),
+                    center = Offset(size.width, bottomY - activeRise * 0.12f),
+                    radius = activeRise.coerceAtLeast(1f)
+                ),
+                topLeft = Offset(size.width - sideWidth, activeTopY),
+                size = Size(sideWidth, activeRise)
             )
         }
     }
