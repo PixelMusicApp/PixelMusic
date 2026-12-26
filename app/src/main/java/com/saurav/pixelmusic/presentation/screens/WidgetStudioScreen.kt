@@ -20,7 +20,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -47,24 +46,15 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Star
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledIconButton
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -87,10 +77,8 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -110,7 +98,6 @@ import com.saurav.pixelmusic.presentation.components.PixelToast as Toast
 import com.saurav.pixelmusic.presentation.viewmodel.PlayerViewModel
 import com.saurav.pixelmusic.ui.glancewidget.ExpressiveWidgetReceiver
 import com.saurav.pixelmusic.ui.glancewidget.StudioPalette
-import com.saurav.pixelmusic.ui.glancewidget.WidgetPreset
 import com.saurav.pixelmusic.ui.glancewidget.WidgetStudioStore
 import com.saurav.pixelmusic.ui.glancewidget.studioArtStyles
 import com.saurav.pixelmusic.ui.glancewidget.studioPath
@@ -132,8 +119,7 @@ private enum class StudioMode { HUB, EDITOR }
 private enum class EditorTab(val label: String) {
     STYLE("Style"),
     SHAPE("Shape"),
-    COLOR("Color"),
-    PRESETS("Presets")
+    COLOR("Color")
 }
 
 private data class GridSizePreset(val label: String, val widthDp: Float, val heightDp: Float)
@@ -182,17 +168,6 @@ private val studioShapeLabels = listOf(
     "PENTAGON" to "Pentagon",
     "HEXAGON" to "Hexagon",
     "DIAMOND" to "Diamond"
-)
-
-private val studioBaseOptions = listOf(
-    "ROUNDED" to "Rounded",
-    "SQUIRCLE" to "Squircle",
-    "CIRCLE" to "Oval",
-    "COOKIE" to "Cookie",
-    "CLOVER" to "Clover",
-    "FLOWER" to "Flower",
-    "ARCH" to "Arch",
-    "HEXAGON" to "Hexagon"
 )
 
 private data class PaletteChoice(
@@ -261,7 +236,6 @@ fun WidgetStudioScreen(
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
-    val density = LocalDensity.current
     val appWidgetManager = remember(context) { AppWidgetManager.getInstance(context) }
 
     val playerState by playerViewModel.stablePlayerState.collectAsStateWithLifecycle()
@@ -288,39 +262,32 @@ fun WidgetStudioScreen(
     }
 
     var ids by remember { mutableStateOf(WidgetStudioStore.widgetIds(context)) }
-    var presets by remember { mutableStateOf(WidgetStudioStore.loadPresets(context)) }
     var mode by remember { mutableStateOf(StudioMode.HUB) }
     var target by remember { mutableStateOf<StudioTarget>(StudioTarget.NewDraft) }
-    var config by remember { mutableStateOf(WidgetStudioStore.load(context)) }
+    var config by remember { mutableStateOf(WidgetStudioStore.load(context).copy(base = "ROUNDED")) }
     var selectedTab by remember { mutableStateOf(EditorTab.STYLE) }
     var applyJob by remember { mutableStateOf<Job?>(null) }
     var refreshNonce by remember { mutableIntStateOf(0) }
 
-    // Preview dimensions (1:1 during drag, animated on preset tap)
+    // Preview dimensions (for previewing layout tiers only; launcher controls actual Home screen size)
     var wide by remember { mutableFloatStateOf(316f) }
     var high by remember { mutableFloatStateOf(236f) }
-    var isDraggingResize by remember { mutableStateOf(false) }
-
-    // Dialog states for naming presets & widgets
-    var showSavePresetDialog by remember { mutableStateOf(false) }
-    var renamePresetTarget by remember { mutableStateOf<WidgetPreset?>(null) }
-    var renameWidgetId by remember { mutableStateOf<Int?>(null) }
 
     fun returnToHub() {
         mode = StudioMode.HUB
         ids = WidgetStudioStore.widgetIds(context)
-        presets = WidgetStudioStore.loadPresets(context)
         refreshNonce++
     }
 
     fun openEditor(newTarget: StudioTarget, initialConfig: WidgetStudioConfig? = null) {
         target = newTarget
-        config = initialConfig ?: when (newTarget) {
+        val loaded = initialConfig ?: when (newTarget) {
             StudioTarget.All -> ids.firstOrNull()?.let { WidgetStudioStore.load(context, it) }
                 ?: WidgetStudioStore.load(context)
             StudioTarget.NewDraft -> WidgetStudioStore.load(context)
             is StudioTarget.Single -> WidgetStudioStore.load(context, newTarget.widgetId)
         }
+        config = loaded.copy(base = "ROUNDED")
         when (newTarget) {
             is StudioTarget.Single -> {
                 val (w, h) = readWidgetDimensionsDp(appWidgetManager, newTarget.widgetId)
@@ -333,14 +300,12 @@ fun WidgetStudioScreen(
             }
         }
         selectedTab = EditorTab.STYLE
-        isDraggingResize = false
         mode = StudioMode.EDITOR
     }
 
     LifecycleResumeEffect(Unit) {
         val currentIds = WidgetStudioStore.widgetIds(context)
         ids = currentIds
-        presets = WidgetStudioStore.loadPresets(context)
         refreshNonce++
         val activeTarget = target
         if (activeTarget is StudioTarget.Single && activeTarget.widgetId !in currentIds) {
@@ -354,22 +319,12 @@ fun WidgetStudioScreen(
         returnToHub()
     }
 
-    fun update(next: WidgetStudioConfig) {
-        config = next
-        when (val t = target) {
-            StudioTarget.All -> WidgetStudioStore.saveAll(context, next)
-            StudioTarget.NewDraft -> WidgetStudioStore.save(context, next, null)
-            is StudioTarget.Single -> WidgetStudioStore.save(context, next, t.widgetId)
-        }
-        refreshNonce++
-        applyJob?.cancel()
-        applyJob = scope.launch {
-            WidgetStudioStore.apply(context)
-        }
+    fun updateDraft(next: WidgetStudioConfig) {
+        config = next.copy(base = "ROUNDED")
     }
 
-    fun pinWidgetToHome() {
-        WidgetStudioStore.save(context, config, null)
+    fun pinWidgetToHome(savedConfig: WidgetStudioConfig) {
+        WidgetStudioStore.save(context, savedConfig, null)
         if (appWidgetManager.isRequestPinAppWidgetSupported) {
             appWidgetManager.requestPinAppWidget(
                 ComponentName(context, ExpressiveWidgetReceiver::class.java),
@@ -385,7 +340,32 @@ fun WidgetStudioScreen(
         }
     }
 
-    val topBarTitle = remember(mode, target, ids, refreshNonce) {
+    fun saveChanges() {
+        val toSave = config.copy(base = "ROUNDED")
+        config = toSave
+        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        when (val t = target) {
+            StudioTarget.All -> {
+                WidgetStudioStore.saveAll(context, toSave)
+                applyJob?.cancel()
+                applyJob = scope.launch { WidgetStudioStore.apply(context) }
+                Toast.makeText(context, "Saved to all widgets", Toast.LENGTH_SHORT).show()
+                returnToHub()
+            }
+            is StudioTarget.Single -> {
+                WidgetStudioStore.save(context, toSave, t.widgetId)
+                applyJob?.cancel()
+                applyJob = scope.launch { WidgetStudioStore.apply(context) }
+                Toast.makeText(context, "Widget saved", Toast.LENGTH_SHORT).show()
+                returnToHub()
+            }
+            StudioTarget.NewDraft -> {
+                pinWidgetToHome(toSave)
+            }
+        }
+    }
+
+    val topBarTitle = remember(mode, target, ids) {
         if (mode == StudioMode.HUB) {
             "Widget Studio"
         } else {
@@ -394,7 +374,7 @@ fun WidgetStudioScreen(
                 StudioTarget.NewDraft -> "New Widget"
                 is StudioTarget.Single -> {
                     val idx = ids.indexOf(t.widgetId).coerceAtLeast(0)
-                    WidgetStudioStore.getWidgetName(context, t.widgetId, idx)
+                    "Widget ${idx + 1}"
                 }
             }
         }
@@ -405,99 +385,89 @@ fun WidgetStudioScreen(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
-        // Solid, zero-overlap Material 3 Expressive Top Bar
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        // Rounded Material 3 Expressive Header
+        Surface(
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            shape = RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp),
+            modifier = Modifier.fillMaxWidth()
         ) {
-            FilledIconButton(
-                onClick = {
-                    if (mode == StudioMode.EDITOR) returnToHub() else onBackClick()
-                },
-                colors = IconButtonDefaults.filledIconButtonColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                    contentColor = MaterialTheme.colorScheme.onSurface
-                )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = "Back"
-                )
-            }
-
-            Text(
-                text = topBarTitle,
-                style = MaterialTheme.typography.headlineSmall,
-                fontFamily = GoogleSansRounded,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onBackground,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-
-            if (mode == StudioMode.HUB && ids.size > 1) {
-                Surface(
-                    color = MaterialTheme.colorScheme.secondaryContainer,
-                    shape = CircleShape,
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .clickable { openEditor(StudioTarget.All) }
+                FilledIconButton(
+                    onClick = {
+                        if (mode == StudioMode.EDITOR) returnToHub() else onBackClick()
+                    },
+                    colors = IconButtonDefaults.filledIconButtonColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        contentColor = MaterialTheme.colorScheme.onSurface
+                    )
                 ) {
-                    Text(
-                        text = "Sync all",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = "Back"
                     )
                 }
-            } else if (mode == StudioMode.EDITOR) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    val singleTarget = target as? StudioTarget.Single
-                    if (singleTarget != null) {
-                        FilledIconButton(
-                            onClick = { renameWidgetId = singleTarget.widgetId },
-                            colors = IconButtonDefaults.filledIconButtonColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                                contentColor = MaterialTheme.colorScheme.onSurface
-                            )
-                        ) {
-                            Icon(Icons.Rounded.Edit, contentDescription = "Rename widget")
-                        }
+
+                Text(
+                    text = topBarTitle,
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontFamily = GoogleSansRounded,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+
+                if (mode == StudioMode.HUB && ids.size > 1) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        shape = CircleShape,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable { openEditor(StudioTarget.All) }
+                    ) {
+                        Text(
+                            text = "Sync all",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                        )
                     }
-                    FilledIconButton(
-                        onClick = { showSavePresetDialog = true },
-                        colors = IconButtonDefaults.filledIconButtonColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                            contentColor = MaterialTheme.colorScheme.onSurface
+                } else if (mode == StudioMode.EDITOR) {
+                    Button(
+                        onClick = { saveChanges() },
+                        shape = CircleShape,
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
                         )
                     ) {
-                        Icon(Icons.Rounded.Star, contentDescription = "Save preset")
-                    }
-                    FilledIconButton(
-                        onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            update(WidgetStudioConfig())
-                            Toast.makeText(context, "Widget style reset to default", Toast.LENGTH_SHORT).show()
-                        },
-                        colors = IconButtonDefaults.filledIconButtonColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                            contentColor = MaterialTheme.colorScheme.onSurface
+                        Icon(
+                            imageVector = if (target == StudioTarget.NewDraft) Icons.Rounded.Add else Icons.Rounded.Check,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
                         )
-                    ) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = "Reset widget style")
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (target == StudioTarget.NewDraft) "Add" else "Save",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                 }
             }
         }
+
+        Spacer(modifier = Modifier.height(10.dp))
 
         AnimatedContent(
             targetState = mode,
@@ -541,16 +511,13 @@ fun WidgetStudioScreen(
                             key = { _, widgetId -> "widget_card_$widgetId" }
                         ) { index, widgetId ->
                             val wConfig = remember(widgetId, refreshNonce) {
-                                WidgetStudioStore.load(context, widgetId)
-                            }
-                            val wName = remember(widgetId, index, refreshNonce) {
-                                WidgetStudioStore.getWidgetName(context, widgetId, index)
+                                WidgetStudioStore.load(context, widgetId).copy(base = "ROUNDED")
                             }
                             val (wWidthDp, wHeightDp) = remember(widgetId, refreshNonce) {
                                 readWidgetDimensionsDp(appWidgetManager, widgetId)
                             }
                             HubLiveWidgetCard(
-                                name = wName,
+                                name = "Widget ${index + 1}",
                                 config = wConfig,
                                 widthDp = wWidthDp,
                                 heightDp = wHeightDp,
@@ -562,8 +529,7 @@ fun WidgetStudioScreen(
                                 onEdit = {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     openEditor(StudioTarget.Single(widgetId), wConfig)
-                                },
-                                onRename = { renameWidgetId = widgetId }
+                                }
                             )
                         }
                     }
@@ -575,6 +541,10 @@ fun WidgetStudioScreen(
                                 openEditor(StudioTarget.NewDraft)
                             }
                         )
+                    }
+
+                    item(key = "hub_notice_card") {
+                        WidgetStudioNoticeCard()
                     }
                 }
             } else {
@@ -604,11 +574,11 @@ fun WidgetStudioScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 val targetSummary = when (val t = target) {
-                                    StudioTarget.All -> if (ids.isEmpty()) "Draft for new widgets" else "Live on ${ids.size} home widgets"
-                                    StudioTarget.NewDraft -> "New widget draft"
+                                    StudioTarget.All -> "Editing all ${ids.size} widgets"
+                                    StudioTarget.NewDraft -> "New widget preview"
                                     is StudioTarget.Single -> {
                                         val idx = ids.indexOf(t.widgetId).coerceAtLeast(0)
-                                        "Live on ${WidgetStudioStore.getWidgetName(context, t.widgetId, idx)}"
+                                        "Editing Widget ${idx + 1}"
                                     }
                                 }
                                 Surface(
@@ -675,25 +645,22 @@ fun WidgetStudioScreen(
                                     animationSpec = spring(dampingRatio = 0.88f, stiffness = 320f),
                                     label = "previewHeight"
                                 )
-                                val renderW = if (isDraggingResize) targetW else animW
-                                val renderH = if (isDraggingResize) targetH else animH
-
                                 val fitScale = minOf(
-                                    maxWidth.value / renderW.value.coerceAtLeast(1f),
-                                    maxHeight.value / renderH.value.coerceAtLeast(1f),
+                                    maxWidth.value / animW.value.coerceAtLeast(1f),
+                                    maxHeight.value / animH.value.coerceAtLeast(1f),
                                     1f
                                 ).coerceIn(0.35f, 1f)
 
                                 Box(
                                     modifier = Modifier.size(
-                                        width = renderW * fitScale,
-                                        height = renderH * fitScale
+                                        width = animW * fitScale,
+                                        height = animH * fitScale
                                     ),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Box(
                                         modifier = Modifier
-                                            .requiredSize(renderW, renderH)
+                                            .requiredSize(animW, animH)
                                             .graphicsLayer {
                                                 scaleX = fitScale
                                                 scaleY = fitScale
@@ -703,13 +670,13 @@ fun WidgetStudioScreen(
                                             LocalArtTap provides {
                                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                 val nextShape = studioShapes[(studioShapes.indexOf(config.shape) + 1) % studioShapes.size]
-                                                update(config.copy(shape = nextShape))
+                                                updateDraft(config.copy(shape = nextShape))
                                             }
                                         ) {
                                             WidgetPreview(
                                                 config = config,
-                                                width = renderW,
-                                                height = renderH,
+                                                width = animW,
+                                                height = animH,
                                                 songTitle = previewTitle,
                                                 artistName = previewArtist,
                                                 isPlaying = playerState.isPlaying,
@@ -718,42 +685,10 @@ fun WidgetStudioScreen(
                                             )
                                         }
                                     }
-
-                                    // Corner resize handle inside stage bounds (never fights scroll)
-                                    Surface(
-                                        color = MaterialTheme.colorScheme.primaryContainer,
-                                        shape = CircleShape,
-                                        tonalElevation = 4.dp,
-                                        shadowElevation = 3.dp,
-                                        modifier = Modifier
-                                            .align(Alignment.BottomEnd)
-                                            .size(30.dp)
-                                            .pointerInput(fitScale) {
-                                                detectDragGestures(
-                                                    onDragStart = { isDraggingResize = true },
-                                                    onDragEnd = { isDraggingResize = false },
-                                                    onDragCancel = { isDraggingResize = false }
-                                                ) { change, drag ->
-                                                    change.consume()
-                                                    val factor = 1.6f / (density.density * fitScale.coerceAtLeast(0.4f))
-                                                    wide = (wide + drag.x * factor).coerceIn(96f, 340f)
-                                                    high = (high + drag.y * factor).coerceIn(76f, 326f)
-                                                }
-                                            }
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Icon(
-                                                painter = painterResource(R.drawable.rounded_drag_indicator_24),
-                                                contentDescription = "Drag to resize preview",
-                                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                        }
-                                    }
                                 }
                             }
 
-                            // Grid size preset selector
+                            // Preview-only grid size selector (actual widget size is controlled by launcher)
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -782,7 +717,6 @@ fun WidgetStudioScreen(
                                             .background(chipBg)
                                             .clickable {
                                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                isDraggingResize = false
                                                 wide = preset.widthDp
                                                 high = preset.heightDp
                                             }
@@ -885,7 +819,7 @@ fun WidgetStudioScreen(
                                                         selected = config.layout == key,
                                                         onClick = {
                                                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                            update(config.copy(layout = key))
+                                                            updateDraft(config.copy(layout = key))
                                                         },
                                                         modifier = Modifier.weight(1f)
                                                     )
@@ -900,13 +834,6 @@ fun WidgetStudioScreen(
                             }
 
                             EditorTab.SHAPE -> {
-                                Text(
-                                    text = "Album Art Shape",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(start = 6.dp)
-                                )
                                 Surface(
                                     color = MaterialTheme.colorScheme.surfaceContainer,
                                     shape = RoundedCornerShape(24.dp),
@@ -928,53 +855,12 @@ fun WidgetStudioScreen(
                                                         selected = config.shape == key,
                                                         onClick = {
                                                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                            update(config.copy(shape = key))
+                                                            updateDraft(config.copy(shape = key))
                                                         },
                                                         modifier = Modifier.weight(1f)
                                                     )
                                                 }
                                                 repeat(3 - rowItems.size) {
-                                                    Spacer(modifier = Modifier.weight(1f))
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-
-                                Text(
-                                    text = "Widget Frame",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(start = 6.dp, top = 4.dp)
-                                )
-                                Surface(
-                                    color = MaterialTheme.colorScheme.surfaceContainer,
-                                    shape = RoundedCornerShape(24.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Column(
-                                        modifier = Modifier.padding(12.dp),
-                                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        studioBaseOptions.chunked(2).forEach { rowItems ->
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                            ) {
-                                                rowItems.forEach { (key, label) ->
-                                                    ShapeChoiceTile(
-                                                        shapeKey = key,
-                                                        label = label,
-                                                        selected = config.base == key,
-                                                        onClick = {
-                                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                            update(config.copy(base = key))
-                                                        },
-                                                        modifier = Modifier.weight(1f)
-                                                    )
-                                                }
-                                                repeat(2 - rowItems.size) {
                                                     Spacer(modifier = Modifier.weight(1f))
                                                 }
                                             }
@@ -1004,7 +890,7 @@ fun WidgetStudioScreen(
                                                         selected = config.palette == choice.key,
                                                         onClick = {
                                                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                            update(config.copy(palette = choice.key))
+                                                            updateDraft(config.copy(palette = choice.key))
                                                         },
                                                         modifier = Modifier.weight(1f)
                                                     )
@@ -1025,7 +911,7 @@ fun WidgetStudioScreen(
                                         title = "Live lyrics",
                                         subtitle = "Show synced lyrics on the widget while music plays",
                                         checked = config.showLyrics,
-                                        onCheckedChange = { update(config.copy(showLyrics = it)) },
+                                        onCheckedChange = { updateDraft(config.copy(showLyrics = it)) },
                                         leadingIcon = {
                                             Icon(
                                                 painter = painterResource(R.drawable.rounded_lyrics_24),
@@ -1038,7 +924,7 @@ fun WidgetStudioScreen(
                                         title = "No background",
                                         subtitle = "Transparent surface — best on dark wallpapers",
                                         checked = config.transparent,
-                                        onCheckedChange = { update(config.copy(transparent = it)) },
+                                        onCheckedChange = { updateDraft(config.copy(transparent = it)) },
                                         leadingIcon = {
                                             Icon(
                                                 painter = painterResource(
@@ -1052,146 +938,43 @@ fun WidgetStudioScreen(
                                     )
                                 }
                             }
-
-                            EditorTab.PRESETS -> {
-                                FilledTonalButton(
-                                    onClick = { showSavePresetDialog = true },
-                                    shape = CircleShape,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(48.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Star,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = "Save Current as Preset",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                }
-
-                                if (presets.isEmpty()) {
-                                    Surface(
-                                        color = MaterialTheme.colorScheme.surfaceContainer,
-                                        shape = RoundedCornerShape(24.dp),
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Text(
-                                            text = "No presets saved yet.",
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.padding(18.dp)
-                                        )
-                                    }
-                                } else {
-                                    Column(
-                                        modifier = Modifier.clip(RoundedCornerShape(24.dp)),
-                                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                                    ) {
-                                        presets.forEach { preset ->
-                                            EditorPresetRow(
-                                                preset = preset,
-                                                selected = config == preset.config,
-                                                onApply = {
-                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                    update(preset.config)
-                                                },
-                                                onRename = { renamePresetTarget = preset },
-                                                onDelete = {
-                                                    WidgetStudioStore.deletePreset(context, preset.id)
-                                                    presets = WidgetStudioStore.loadPresets(context)
-                                                }
-                                            )
-                                        }
-                                    }
-                                }
-                            }
                         }
 
-                        if (target == StudioTarget.NewDraft) {
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Button(
-                                onClick = { pinWidgetToHome() },
-                                shape = CircleShape,
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = MaterialTheme.colorScheme.primary,
-                                    contentColor = MaterialTheme.colorScheme.onPrimary
-                                ),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(54.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Add,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = "Add Widget to Home Screen",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
+                        Spacer(modifier = Modifier.height(4.dp))
+
+                        Button(
+                            onClick = { saveChanges() },
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(54.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (target == StudioTarget.NewDraft) Icons.Rounded.Add else Icons.Rounded.Check,
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = when (target) {
+                                    StudioTarget.NewDraft -> "Add Widget to Home Screen"
+                                    StudioTarget.All -> "Save to All Widgets"
+                                    is StudioTarget.Single -> "Save Widget"
+                                },
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
                         }
+
+                        WidgetStudioNoticeCard()
                     }
                 }
             }
         }
-    }
-
-    // Save Named Preset Dialog
-    if (showSavePresetDialog) {
-        StudioNameInputDialog(
-            title = "Save Preset",
-            initialName = styleLabelOf(config.layout),
-            placeholder = "Preset name (e.g. Desk Vinyl)",
-            confirmLabel = "Save",
-            onDismiss = { showSavePresetDialog = false },
-            onConfirm = { name ->
-                WidgetStudioStore.savePreset(context, name, config)
-                presets = WidgetStudioStore.loadPresets(context)
-                showSavePresetDialog = false
-                Toast.makeText(context, "Saved preset \"$name\"", Toast.LENGTH_SHORT).show()
-            }
-        )
-    }
-
-    // Rename Preset Dialog
-    renamePresetTarget?.let { targetPreset ->
-        StudioNameInputDialog(
-            title = "Rename Preset",
-            initialName = targetPreset.name,
-            placeholder = "Preset name",
-            confirmLabel = "Rename",
-            onDismiss = { renamePresetTarget = null },
-            onConfirm = { newName ->
-                WidgetStudioStore.renamePreset(context, targetPreset.id, newName)
-                presets = WidgetStudioStore.loadPresets(context)
-                renamePresetTarget = null
-            }
-        )
-    }
-
-    // Rename Placed Widget Dialog
-    renameWidgetId?.let { wId ->
-        val idx = ids.indexOf(wId).coerceAtLeast(0)
-        StudioNameInputDialog(
-            title = "Rename Widget",
-            initialName = WidgetStudioStore.getWidgetName(context, wId, idx),
-            placeholder = "Widget name (e.g. Home Main)",
-            confirmLabel = "Save",
-            onDismiss = { renameWidgetId = null },
-            onConfirm = { newName ->
-                WidgetStudioStore.setWidgetName(context, wId, newName)
-                refreshNonce++
-                renameWidgetId = null
-            }
-        )
     }
 }
 
@@ -1206,8 +989,7 @@ private fun HubLiveWidgetCard(
     isPlaying: Boolean,
     progress: Float,
     albumArt: Bitmap?,
-    onEdit: () -> Unit,
-    onRename: () -> Unit
+    onEdit: () -> Unit
 ) {
     val cols = (widthDp / 78f).roundToInt().coerceIn(1, 4)
     val rows = (heightDp / 78f).roundToInt().coerceIn(1, 4)
@@ -1309,14 +1091,6 @@ private fun HubLiveWidgetCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                IconButton(onClick = onRename) {
-                    Icon(
-                        imageVector = Icons.Rounded.Edit,
-                        contentDescription = "Rename widget",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
             }
         }
     }
@@ -1365,127 +1139,64 @@ private fun HubAddWidgetCard(onClick: () -> Unit) {
 }
 
 @Composable
-private fun StudioNameInputDialog(
-    title: String,
-    initialName: String,
-    placeholder: String,
-    confirmLabel: String,
-    onDismiss: () -> Unit,
-    onConfirm: (String) -> Unit
-) {
-    var text by remember(initialName) { mutableStateOf(initialName) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(28.dp),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        title = {
-            Text(
-                text = title,
-                fontFamily = GoogleSansRounded,
-                fontWeight = FontWeight.Bold
-            )
-        },
-        text = {
-            TextField(
-                value = text,
-                onValueChange = { text = it },
-                singleLine = true,
-                placeholder = { Text(placeholder) },
-                shape = RoundedCornerShape(16.dp),
-                colors = TextFieldDefaults.colors(
-                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    focusedIndicatorColor = Color.Transparent,
-                    unfocusedIndicatorColor = Color.Transparent
-                ),
-                modifier = Modifier.fillMaxWidth()
-            )
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    val trimmed = text.trim()
-                    if (trimmed.isNotEmpty()) onConfirm(trimmed)
-                },
-                shape = CircleShape
-            ) {
-                Text(confirmLabel)
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
-        }
+private fun WidgetStudioNoticeCard() {
+    val notes = listOf(
+        "Experimental feature" to "Widget Studio is experimental—some layouts and live updates may vary depending on your launcher.",
+        "Resize on your Home screen" to "Add the widget to your Home screen and long-press to resize it there. Final widget size is controlled by your launcher, not inside the app.",
+        "Tap the album art" to "Tap the album art on the preview to quickly cycle through expressive shapes.",
+        "Save to apply" to "Tap Save after editing to push your changes to the Home screen widget."
     )
-}
-
-@Composable
-private fun EditorPresetRow(
-    preset: WidgetPreset,
-    selected: Boolean,
-    onApply: () -> Unit,
-    onRename: () -> Unit,
-    onDelete: () -> Unit
-) {
-    val palette = StudioPalette.of(preset.config.palette)
-    val swatchBg = palette?.let { Color(it.background) } ?: MaterialTheme.colorScheme.primary
-    val swatchFg = palette?.let { Color(it.accent) } ?: MaterialTheme.colorScheme.onPrimary
 
     Surface(
-        color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .clickable(onClick = onApply)
+        color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.35f),
+        shape = RoundedCornerShape(24.dp),
+        modifier = Modifier.fillMaxWidth()
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 11.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(swatchBg),
-                contentAlignment = Alignment.Center
-            ) {
-                Canvas(modifier = Modifier.size(18.dp)) {
-                    val path = studioPath(preset.config.shape, preset.config.shape, 1f, size.width, size.height).asComposePath()
-                    drawPath(path = path, color = swatchFg)
-                }
-            }
-            Column(modifier = Modifier.weight(1f)) {
+        Column(modifier = Modifier.padding(18.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    painter = painterResource(R.drawable.rounded_lightbulb_24),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.tertiary,
+                    modifier = Modifier.size(22.dp)
+                )
+                Spacer(modifier = Modifier.width(10.dp))
                 Text(
-                    text = preset.name,
+                    text = "Good to know",
                     style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = styleLabelOf(preset.config.layout),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f) else MaterialTheme.colorScheme.onSurfaceVariant
+                    fontFamily = GoogleSansRounded,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
                 )
             }
-            IconButton(onClick = onRename) {
-                Icon(
-                    imageVector = Icons.Rounded.Edit,
-                    contentDescription = "Rename preset",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-            IconButton(onClick = onDelete) {
-                Icon(
-                    imageVector = Icons.Rounded.Delete,
-                    contentDescription = "Delete preset",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(18.dp)
-                )
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                notes.forEach { (lead, body) ->
+                    Row(verticalAlignment = Alignment.Top) {
+                        Text(
+                            text = "•",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.tertiary,
+                            modifier = Modifier.padding(end = 8.dp)
+                        )
+                        Column {
+                            Text(
+                                text = lead,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = body,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
             }
         }
     }
