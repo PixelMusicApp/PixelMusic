@@ -618,7 +618,8 @@ class YtmEditionUiBridge @Inject constructor(
         QuickPicksSection(
             songs = filtered,
             onSongClick = { song ->
-                playerViewModel.showAndPlaySong(song, filtered, "Quick Picks")
+                // Seed a related radio queue from the chosen song instead of dumping all unrelated Quick Picks into the queue
+                playerViewModel.showAndPlaySong(song, listOf(song), "Quick Picks")
             },
             onSeeAllClick = { navController.navigateSafely(Screen.QuickPicksAll.route) },
             currentSongId = currentSongId,

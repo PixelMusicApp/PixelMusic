@@ -1592,123 +1592,131 @@ fun CollageCustomizationHeaderActions(
     val view = LocalView.current
     val appHapticsConfig = LocalAppHapticsConfig.current
 
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically
+    Surface(
+        shape = androidx.compose.foundation.shape.CircleShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp
     ) {
-        // Speed / Motion cycle button
-        Surface(
-            onClick = {
-                performAppCompatHapticFeedback(
-                    view,
-                    appHapticsConfig,
-                    HapticFeedbackConstantsCompat.GESTURE_START
-                )
-                onCycleMotion()
-            },
-            shape = androidx.compose.foundation.shape.CircleShape,
-            color = MaterialTheme.colorScheme.primaryContainer,
-            tonalElevation = 2.dp,
-            shadowElevation = 1.dp,
-            modifier = Modifier.size(40.dp)
+        Row(
+            modifier = Modifier.padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                AnimatedContent(
-                    targetState = motion,
-                    transitionSpec = {
-                        fadeIn(tween(200)) togetherWith fadeOut(tween(140))
-                    },
-                    label = "CollageMotionShortcutIcon"
-                ) { activeMotion ->
-                    val iconRes = when (activeMotion) {
-                        com.saurav.pixelmusic.data.preferences.CollageMotion.STILL -> R.drawable.ic_collage_motion_still
-                        com.saurav.pixelmusic.data.preferences.CollageMotion.GENTLE -> R.drawable.ic_collage_motion_gentle
-                        com.saurav.pixelmusic.data.preferences.CollageMotion.LIVELY -> R.drawable.ic_collage_motion_lively
-                    }
-                    Icon(
-                        painter = painterResource(iconRes),
-                        contentDescription = activeMotion.label,
-                        modifier = Modifier.size(20.dp),
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer
+            // Speed / Motion cycle button
+            Surface(
+                onClick = {
+                    performAppCompatHapticFeedback(
+                        view,
+                        appHapticsConfig,
+                        HapticFeedbackConstantsCompat.GESTURE_START
                     )
+                    onCycleMotion()
+                },
+                shape = androidx.compose.foundation.shape.CircleShape,
+                color = MaterialTheme.colorScheme.primaryContainer,
+                tonalElevation = 0.dp,
+                shadowElevation = 0.dp,
+                modifier = Modifier.size(36.dp)
+            ) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    AnimatedContent(
+                        targetState = motion,
+                        transitionSpec = {
+                            fadeIn(tween(200)) togetherWith fadeOut(tween(140))
+                        },
+                        label = "CollageMotionShortcutIcon"
+                    ) { activeMotion ->
+                        val iconRes = when (activeMotion) {
+                            com.saurav.pixelmusic.data.preferences.CollageMotion.STILL -> R.drawable.ic_collage_motion_still
+                            com.saurav.pixelmusic.data.preferences.CollageMotion.GENTLE -> R.drawable.ic_collage_motion_gentle
+                            com.saurav.pixelmusic.data.preferences.CollageMotion.LIVELY -> R.drawable.ic_collage_motion_lively
+                        }
+                        Icon(
+                            painter = painterResource(iconRes),
+                            contentDescription = activeMotion.label,
+                            modifier = Modifier.size(19.dp),
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
                 }
             }
-        }
 
-        // Spacing cycle button
-        Surface(
-            onClick = {
-                if (!spacingEnabled) return@Surface
-                performAppCompatHapticFeedback(
-                    view,
-                    appHapticsConfig,
-                    HapticFeedbackConstantsCompat.GESTURE_START
-                )
-                onCycleSpacing()
-            },
-            enabled = spacingEnabled,
-            shape = androidx.compose.foundation.shape.CircleShape,
-            color = MaterialTheme.colorScheme.primaryContainer,
-            tonalElevation = 2.dp,
-            shadowElevation = 1.dp,
-            modifier = Modifier
-                .size(40.dp)
-                .graphicsLayer { alpha = if (spacingEnabled) 1f else 0.38f }
-        ) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                AnimatedContent(
-                    targetState = spacing,
-                    transitionSpec = {
-                        fadeIn(tween(200)) togetherWith fadeOut(tween(140))
-                    },
-                    label = "CollageSpacingShortcutIcon"
-                ) { activeSpacing ->
-                    val iconRes = when (activeSpacing) {
-                        com.saurav.pixelmusic.data.preferences.CollageSpacing.SNUG -> R.drawable.ic_collage_spacing_snug
-                        com.saurav.pixelmusic.data.preferences.CollageSpacing.BALANCED -> R.drawable.ic_collage_spacing_balanced
-                        com.saurav.pixelmusic.data.preferences.CollageSpacing.AIRY -> R.drawable.ic_collage_spacing_airy
-                    }
-                    Icon(
-                        painter = painterResource(iconRes),
-                        contentDescription = activeSpacing.label,
-                        modifier = Modifier.size(20.dp),
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer
+            // Spacing cycle button
+            Surface(
+                onClick = {
+                    if (!spacingEnabled) return@Surface
+                    performAppCompatHapticFeedback(
+                        view,
+                        appHapticsConfig,
+                        HapticFeedbackConstantsCompat.GESTURE_START
                     )
+                    onCycleSpacing()
+                },
+                enabled = spacingEnabled,
+                shape = androidx.compose.foundation.shape.CircleShape,
+                color = MaterialTheme.colorScheme.primaryContainer,
+                tonalElevation = 0.dp,
+                shadowElevation = 0.dp,
+                modifier = Modifier
+                    .size(36.dp)
+                    .graphicsLayer { alpha = if (spacingEnabled) 1f else 0.38f }
+            ) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    AnimatedContent(
+                        targetState = spacing,
+                        transitionSpec = {
+                            fadeIn(tween(200)) togetherWith fadeOut(tween(140))
+                        },
+                        label = "CollageSpacingShortcutIcon"
+                    ) { activeSpacing ->
+                        val iconRes = when (activeSpacing) {
+                            com.saurav.pixelmusic.data.preferences.CollageSpacing.SNUG -> R.drawable.ic_collage_spacing_snug
+                            com.saurav.pixelmusic.data.preferences.CollageSpacing.BALANCED -> R.drawable.ic_collage_spacing_balanced
+                            com.saurav.pixelmusic.data.preferences.CollageSpacing.AIRY -> R.drawable.ic_collage_spacing_airy
+                        }
+                        Icon(
+                            painter = painterResource(iconRes),
+                            contentDescription = activeSpacing.label,
+                            modifier = Modifier.size(19.dp),
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
                 }
             }
-        }
 
-        // Auto-Rotate toggle button
-        Surface(
-            onClick = {
-                performAppCompatHapticFeedback(
-                    view,
-                    appHapticsConfig,
-                    HapticFeedbackConstantsCompat.GESTURE_START
-                )
-                onToggleAutoRotate()
-            },
-            shape = androidx.compose.foundation.shape.CircleShape,
-            color = if (autoRotate) {
-                MaterialTheme.colorScheme.primaryContainer
-            } else {
-                MaterialTheme.colorScheme.surfaceContainerHigh
-            },
-            tonalElevation = 2.dp,
-            shadowElevation = 1.dp,
-            modifier = Modifier.size(40.dp)
-        ) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Icon(
-                    painter = painterResource(R.drawable.rounded_auto_awesome_motion_24),
-                    contentDescription = stringResource(R.string.setcat_auto_rotate_patterns_title),
-                    modifier = Modifier.size(20.dp),
-                    tint = if (autoRotate) {
-                        MaterialTheme.colorScheme.onPrimaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    }
-                )
+            // Auto-Rotate toggle button
+            Surface(
+                onClick = {
+                    performAppCompatHapticFeedback(
+                        view,
+                        appHapticsConfig,
+                        HapticFeedbackConstantsCompat.GESTURE_START
+                    )
+                    onToggleAutoRotate()
+                },
+                shape = androidx.compose.foundation.shape.CircleShape,
+                color = if (autoRotate) {
+                    MaterialTheme.colorScheme.primaryContainer
+                } else {
+                    Color.Transparent
+                },
+                tonalElevation = 0.dp,
+                shadowElevation = 0.dp,
+                modifier = Modifier.size(36.dp)
+            ) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Icon(
+                        painter = painterResource(R.drawable.rounded_auto_awesome_motion_24),
+                        contentDescription = stringResource(R.string.setcat_auto_rotate_patterns_title),
+                        modifier = Modifier.size(19.dp),
+                        tint = if (autoRotate) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                    )
+                }
             }
         }
     }

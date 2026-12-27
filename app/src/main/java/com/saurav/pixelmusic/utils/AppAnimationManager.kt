@@ -58,6 +58,7 @@ object AppAnimationManager : MotionDurationScale {
     private const val PERFORMANCE_CHANNEL_ID = "pixelmusic_performance"
     private const val AUTO_ENABLED_NOTIFICATION_ID = 1042
     private const val LOW_RAM_THRESHOLD_BYTES = 3L * 1024L * 1024L * 1024L // 3 GB
+    private const val HIGH_END_RAM_THRESHOLD_BYTES = 6L * 1024L * 1024L * 1024L // 6 GB
 
     enum class AutoEnableReason {
         LOW_END_DEVICE,
@@ -163,8 +164,27 @@ object AppAnimationManager : MotionDurationScale {
     }
 
     /**
+     * Returns true for modern mid/flagship devices (>= 6 GB RAM or Android 12+ with >= 8 cores)
+     * whose LTPO / variable-refresh-rate displays should never be misclassified as stuttering.
+     */
+    fun isHighEndDevice(context: Context): Boolean {
+        return runCatching {
+            val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+            if (am?.isLowRamDevice == true) return@runCatching false
+
+            val memInfo = ActivityManager.MemoryInfo()
+            am?.getMemoryInfo(memInfo)
+            val totalMem = memInfo.totalMem
+            val cpuCores = Runtime.getRuntime().availableProcessors()
+            totalMem >= HIGH_END_RAM_THRESHOLD_BYTES ||
+                (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && cpuCores >= 8)
+        }.getOrDefault(false)
+    }
+
+    /**
      * On first launch (when the user has not manually toggled Remove animations), automatically
-     * enables it on low-end / older devices and notifies the user.
+     * enables it on low-end / older devices and notifies the user. Also reverts any prior
+     * false-positive auto-enable on high-end / LTPO devices if the user didn't enable it manually.
      */
     suspend fun evaluateInitialAutoEnable(
         context: Context,
@@ -173,7 +193,15 @@ object AppAnimationManager : MotionDurationScale {
         runCatching {
             val userOverridden = userPreferencesRepository.removeAnimationsUserOverriddenFlow.first()
             val currentlyEnabled = userPreferencesRepository.removeAnimationsEnabledFlow.first()
-            if (userOverridden || currentlyEnabled) return
+            if (userOverridden) return
+
+            if (currentlyEnabled) {
+                if (isHighEndDevice(context) && !isLowEndDevice(context)) {
+                    userPreferencesRepository.setRemoveAnimationsEnabled(enabled = false, isUserAction = false)
+                    setAppRemoveAnimations(false)
+                }
+                return
+            }
 
             if (isLowEndDevice(context)) {
                 userPreferencesRepository.setRemoveAnimationsEnabled(enabled = true, isUserAction = false)
@@ -191,8 +219,8 @@ object AppAnimationManager : MotionDurationScale {
 
     /**
      * Runs a lightweight, one-shot frame-jank monitor while [activity] is resumed.
-     * If sustained stuttering is detected and the user hasn't manually disabled Remove animations,
-     * turns it on automatically and shows a notification.
+     * Skipped on high-end / LTPO devices where variable refresh rate (10–120 Hz) causes
+     * Choreographer intervals to look like dropped frames while idle.
      */
     fun startLagMonitor(
         activity: Activity,
@@ -200,9 +228,13 @@ object AppAnimationManager : MotionDurationScale {
         userPreferencesRepository: UserPreferencesRepository
     ) {
         if (appRemoveAnimations || lagCheckCompletedThisSession.get()) return
+        val appContext = activity.applicationContext
+        if (isHighEndDevice(appContext)) {
+            lagCheckCompletedThisSession.set(true)
+            return
+        }
         stopLagMonitor()
 
-        val appContext = activity.applicationContext
         val refreshRateHz = resolveRefreshRateHz(activity)
 
         lagMonitorJob = scope.launch {
@@ -259,10 +291,11 @@ object AppAnimationManager : MotionDurationScale {
         refreshRateHz: Double,
         onComplete: (Boolean) -> Unit
     ) {
-        val safeRefresh = refreshRateHz.coerceIn(30.0, 240.0)
-        val budgetMs = 1000.0 / safeRefresh
-        val jankThresholdMs = budgetMs * 1.5
-        val severeThresholdMs = maxOf(budgetMs * 2.5, 45.0)
+        // Cap baseline at 60 Hz so adaptive refresh-rate stepping (120 -> 60 Hz) is never counted as jank
+        val baselineRefresh = refreshRateHz.coerceIn(30.0, 60.0)
+        val budgetMs = 1000.0 / baselineRefresh
+        val jankThresholdMs = budgetMs * 2.0
+        val severeThresholdMs = maxOf(budgetMs * 3.5, 65.0)
 
         val choreographer = Choreographer.getInstance()
         val startNanos = System.nanoTime()
@@ -300,7 +333,7 @@ object AppAnimationManager : MotionDurationScale {
                     } else {
                         0.0
                     }
-                    val isStuttering = sampledFrames >= 45 && (jankPercent >= 35.0 || severeStutterFrames >= 12)
+                    val isStuttering = sampledFrames >= 60 && (jankPercent >= 50.0 || severeStutterFrames >= 20)
                     onComplete(isStuttering)
                 } else {
                     choreographer.postFrameCallback(this)

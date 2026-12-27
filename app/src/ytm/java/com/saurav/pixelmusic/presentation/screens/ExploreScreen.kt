@@ -750,7 +750,7 @@ fun ExploreScreen(
                                         QuickPicksSection(
                                             songs = filteredQuickPicks,
                                             onSongClick = { song ->
-                                                playerViewModel.showAndPlaySong(song, filteredQuickPicks, "Quick Picks")
+                                                playerViewModel.showAndPlaySong(song, listOf(song), "Quick Picks")
                                             },
                                             onSeeAllClick = { navController.navigateSafely(Screen.QuickPicksAll.route) },
                                             onMoreOptionsClick = { song ->

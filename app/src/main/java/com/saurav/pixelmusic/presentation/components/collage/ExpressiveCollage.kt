@@ -739,36 +739,44 @@ fun CollagePatternGlyph(
                 }
             }
         } else if (pattern == CollagePattern.CLASSIC) {
+            // Diagonal hero capsule (pivot at Offset.Zero after translating to its center)
             withTransform({
-                translate(left = ox + d * 0.50f, top = oy + d * 0.44f)
-                rotate(degrees = -42f)
+                translate(left = ox + d * 0.49f, top = oy + d * 0.34f)
+                rotate(degrees = -38f, pivot = Offset.Zero)
             }) {
                 drawRoundRect(
                     color = palette[0],
-                    topLeft = Offset(-d * 0.34f, -d * 0.12f),
-                    size = Size(d * 0.68f, d * 0.24f),
-                    cornerRadius = CornerRadius(d * 0.12f, d * 0.12f)
+                    topLeft = Offset(-d * 0.28f, -d * 0.15f),
+                    size = Size(d * 0.56f, d * 0.30f),
+                    cornerRadius = CornerRadius(d * 0.15f, d * 0.15f)
                 )
             }
-            drawCircle(color = palette[1], radius = d * 0.105f, center = Offset(ox + d * 0.20f, oy + d * 0.22f))
-            drawCircle(color = palette[2], radius = d * 0.085f, center = Offset(ox + d * 0.80f, oy + d * 0.46f))
-            drawCircle(color = palette[1], radius = d * 0.135f, center = Offset(ox + d * 0.72f, oy + d * 0.74f))
+            // Top-left circle
+            drawCircle(color = palette[1], radius = d * 0.105f, center = Offset(ox + d * 0.17f, oy + d * 0.20f))
+            // Mid-right circle
+            drawCircle(color = palette[2], radius = d * 0.10f, center = Offset(ox + d * 0.84f, oy + d * 0.42f))
+            // Bottom-left tilted rounded square
             withTransform({
-                translate(left = ox + d * 0.28f, top = oy + d * 0.74f)
-                rotate(degrees = -18f)
+                translate(left = ox + d * 0.25f, top = oy + d * 0.77f)
+                rotate(degrees = -14f, pivot = Offset.Zero)
             }) {
                 drawRoundRect(
-                    color = palette[0],
-                    topLeft = Offset(-d * 0.11f, -d * 0.11f),
-                    size = Size(d * 0.22f, d * 0.22f),
+                    color = palette[1],
+                    topLeft = Offset(-d * 0.15f, -d * 0.13f),
+                    size = Size(d * 0.30f, d * 0.26f),
                     cornerRadius = CornerRadius(d * 0.06f, d * 0.06f)
                 )
             }
-            val tinyPath = CollageShapeCatalog.buildPath(CollageShape.COOKIE_6, Size(d * 0.14f, d * 0.14f))
+            // Bottom-right scalloped cookie
+            val cookieSize = d * 0.32f
+            val cookiePath = CollageShapeCatalog.buildPath(CollageShape.COOKIE_6, Size(cookieSize, cookieSize))
             withTransform({
-                translate(left = ox + d * 0.52f, top = oy + d * 0.08f)
+                translate(
+                    left = ox + d * 0.73f - cookieSize * 0.5f,
+                    top = oy + d * 0.75f - cookieSize * 0.5f
+                )
             }) {
-                drawPath(path = tinyPath, color = palette[2])
+                drawPath(path = cookiePath, color = palette[2])
             }
         } else {
             val layout = CollageLayouts.layoutFor(pattern)

@@ -389,7 +389,7 @@ fun QuickPicksAllScreen(
                             multiSelectionState.toggleSelection(song)
                         },
                         onClick = {
-                            playerViewModel.showAndPlaySong(song, songs, "Quick Picks")
+                            playerViewModel.showAndPlaySong(song, listOf(song), "Quick Picks")
                         },
                         onMoreOptionsClick = { clickedSong ->
                             playerViewModel.selectSongForInfo(clickedSong)
