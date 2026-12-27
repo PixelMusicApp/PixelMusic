@@ -134,9 +134,11 @@ fun TopHalfBackgroundLayer(
     userPreferencesRepository: UserPreferencesRepository,
     currentArtUri: String?,
     modifier: Modifier = Modifier,
+    styleOverride: AppBackgroundStyle? = null,
 ) {
-    val backgroundStyle by userPreferencesRepository.appBackgroundStyleFlow
+    val storedBackgroundStyle by userPreferencesRepository.appBackgroundStyleFlow
         .collectAsStateWithLifecycle(initialValue = AppBackgroundStyle.DEFAULT)
+    val backgroundStyle = styleOverride ?: storedBackgroundStyle
     if (backgroundStyle == AppBackgroundStyle.DEFAULT) return
 
     val backgroundCustomUri by userPreferencesRepository.appBackgroundCustomUriFlow

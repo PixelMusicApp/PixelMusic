@@ -1,132 +1,203 @@
 package com.saurav.pixelmusic.presentation.screens
 
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavHostController
+import com.saurav.pixelmusic.BottomNavItem
+import com.saurav.pixelmusic.BuildConfig
 import com.saurav.pixelmusic.R
+import com.saurav.pixelmusic.data.model.LibraryTabId
+import com.saurav.pixelmusic.data.model.Song
+import com.saurav.pixelmusic.data.model.SyncedLine
+import com.saurav.pixelmusic.data.model.SyncedWord
+import com.saurav.pixelmusic.data.model.toLibraryTabIdOrNull
 import com.saurav.pixelmusic.data.preferences.AiGenerationAnimationStyle
 import com.saurav.pixelmusic.data.preferences.AppBackgroundStyle
+import com.saurav.pixelmusic.data.preferences.CarouselStyle
+import com.saurav.pixelmusic.data.preferences.FullPlayerLoadingTweaks
 import com.saurav.pixelmusic.data.preferences.LaunchTab
 import com.saurav.pixelmusic.data.preferences.LibraryNavigationMode
+import com.saurav.pixelmusic.data.preferences.NavBarStyle
 import com.saurav.pixelmusic.data.preferences.PlayerDesignStyle
 import com.saurav.pixelmusic.data.preferences.ThemePreference
 import com.saurav.pixelmusic.lyrics.PixelMusicLyricsStyle
 import com.saurav.pixelmusic.presentation.components.AiLibraryIndicatorsAnimation
 import com.saurav.pixelmusic.presentation.components.EnergyShaderStage
+import com.saurav.pixelmusic.presentation.components.LocalMaterialTheme
+import com.saurav.pixelmusic.presentation.components.PlayerInternalNavigationBar
+import com.saurav.pixelmusic.presentation.components.SyncedLyricsList
 import com.saurav.pixelmusic.presentation.components.ThinkingOrb
-import com.saurav.pixelmusic.presentation.components.ThinkingOrbState
+import com.saurav.pixelmusic.presentation.components.TopHalfBackgroundLayer
+import com.saurav.pixelmusic.presentation.components.lyrics.PixelMusicSyncedLyricsView
+import com.saurav.pixelmusic.presentation.components.player.FullPlayerContent
+import com.saurav.pixelmusic.presentation.navigation.Screen
+import com.saurav.pixelmusic.presentation.viewmodel.PlayerSheetState
+import com.saurav.pixelmusic.presentation.viewmodel.PlayerViewModel
 import com.saurav.pixelmusic.ui.theme.GoogleSansRounded
-import kotlin.math.sin
+import com.saurav.pixelmusic.ui.theme.LocalPixelMusicDarkTheme
+import kotlin.math.min
+import kotlin.math.roundToInt
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
- * Unframed live floating preview of the chosen Blob Animation Style.
+ * Measures [content] at full phone/component dimensions ([virtualWidth] x [virtualHeight])
+ * and scales it down onto the GPU layer so the exact live composable renders inside the
+ * bottom-sheet preview stage with zero mockup drift and blocked touch events.
+ */
+@Composable
+private fun ScaledLiveViewport(
+    virtualWidth: Dp,
+    virtualHeight: Dp,
+    maxPreviewHeight: Dp,
+    modifier: Modifier = Modifier,
+    cornerRadius: Dp = 26.dp,
+    containerColor: Color = MaterialTheme.colorScheme.background,
+    content: @Composable BoxScope.() -> Unit
+) {
+    BoxWithConstraints(
+        modifier = modifier.fillMaxWidth(),
+        contentAlignment = Alignment.Center
+    ) {
+        val availWidth = maxWidth.coerceAtLeast(160.dp)
+        val availHeight = minOf(maxHeight, maxPreviewHeight).coerceAtLeast(140.dp)
+        val scale = min(
+            availWidth.value / virtualWidth.value,
+            availHeight.value / virtualHeight.value
+        ).coerceIn(0.18f, 1.0f)
+
+        val targetWidth = virtualWidth * scale
+        val targetHeight = virtualHeight * scale
+
+        Surface(
+            color = containerColor,
+            shape = RoundedCornerShape(cornerRadius),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+            shadowElevation = 12.dp,
+            modifier = Modifier
+                .width(targetWidth)
+                .height(targetHeight)
+                .pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            event.changes.forEach { it.consume() }
+                        }
+                    }
+                }
+        ) {
+            Layout(
+                content = {
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        content()
+                    }
+                },
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(RoundedCornerShape(cornerRadius))
+            ) { measurables, _ ->
+                val vWidthPx = virtualWidth.roundToPx().coerceAtLeast(1)
+                val vHeightPx = virtualHeight.roundToPx().coerceAtLeast(1)
+                val tWidthPx = (vWidthPx * scale).roundToInt().coerceAtLeast(1)
+                val tHeightPx = (vHeightPx * scale).roundToInt().coerceAtLeast(1)
+
+                val placeables = measurables.map {
+                    it.measure(Constraints.fixed(vWidthPx, vHeightPx))
+                }
+                layout(tWidthPx, tHeightPx) {
+                    placeables.forEach { placeable ->
+                        placeable.placeRelativeWithLayer(0, 0) {
+                            scaleX = scale
+                            scaleY = scale
+                            transformOrigin = TransformOrigin(0f, 0f)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Unframed live animation preview for the Blob Animation Style bottom sheet.
+ * Uses the exact real animation composables rendered in AI generation and music recognition.
  */
 @Composable
 fun BlobAnimationStylePreview(
     styleKey: String,
-    heroArtworkUris: List<String> = emptyList()
+    heroArtworkUris: List<String>
 ) {
     val style = runCatching { AiGenerationAnimationStyle.valueOf(styleKey) }
         .getOrDefault(AiGenerationAnimationStyle.DEFAULT)
 
-    when (style) {
-        AiGenerationAnimationStyle.THINKING_ORBS -> {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier.size(220.dp)
-            ) {
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                Color.White.copy(alpha = 0.24f),
-                                Color(0xFFD8E6FF).copy(alpha = 0.12f),
-                                Color.Transparent
-                            ),
-                            center = center,
-                            radius = size.minDimension * 0.5f
-                        )
-                    )
-                }
-                ThinkingOrb(
-                    state = ThinkingOrbState.COMPOSING,
-                    size = 192.dp,
-                    speed = 1.15,
-                    appearProgress = 1f,
-                    inkColor = Color.White,
-                    paperColor = Color(0xFF2B2D38)
-                )
-            }
-        }
-
-        AiGenerationAnimationStyle.ENERGY_SHADER -> {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier.size(228.dp)
-            ) {
-                EnergyShaderStage(
-                    isGenerating = true,
-                    isSuccess = false,
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
-        }
-
-        AiGenerationAnimationStyle.DEFAULT -> {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 12.dp)
-            ) {
+    Box(
+        modifier = Modifier.size(210.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        when (style) {
+            AiGenerationAnimationStyle.DEFAULT -> {
                 AiLibraryIndicatorsAnimation(
-                    isGenerating = true,
-                    isSuccess = false,
                     heroArtworkUris = heroArtworkUris,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.size(196.dp)
+                )
+            }
+            AiGenerationAnimationStyle.THINKING_ORBS -> {
+                ThinkingOrb(
+                    modifier = Modifier.size(196.dp),
+                    heroArtworkUris = heroArtworkUris
+                )
+            }
+            AiGenerationAnimationStyle.ENERGY_SHADER -> {
+                EnergyShaderStage(
+                    modifier = Modifier.size(196.dp),
+                    heroArtworkUris = heroArtworkUris
                 )
             }
         }
@@ -134,580 +205,147 @@ fun BlobAnimationStylePreview(
 }
 
 /**
- * Compact miniature Now Playing preview showing Album Art vs. System Dynamic theme colors.
+ * Live scaled copy of the real [FullPlayerContent] showing Album Art vs. System Dynamic colors.
  */
 @Composable
 fun PlayerThemePreview(
     themeKey: String,
-    songTitle: String,
-    artistName: String,
-    albumArtUri: String?
+    playerViewModel: PlayerViewModel
 ) {
+    val isDark = LocalPixelMusicDarkTheme.current
+    val systemScheme = MaterialTheme.colorScheme
+    val albumPair by playerViewModel.currentAlbumArtColorSchemePair.collectAsStateWithLifecycle()
     val isAlbumTheme = themeKey == ThemePreference.ALBUM_ART
-    val scheme = MaterialTheme.colorScheme
-    val cardBg = if (isAlbumTheme) Color(0xFF3E241C) else scheme.surfaceContainerHigh
-    val cardOnBg = if (isAlbumTheme) Color(0xFFFFEDE6) else scheme.onSurface
-    val cardSub = if (isAlbumTheme) Color(0xFFFFD6C7).copy(alpha = 0.78f) else scheme.onSurfaceVariant
-    val playBg = if (isAlbumTheme) Color(0xFFFFB59D) else scheme.primary
-    val playFg = if (isAlbumTheme) Color(0xFF561F0E) else scheme.onPrimary
-    val chipBg = if (isAlbumTheme) Color(0xFF5B3529) else scheme.secondaryContainer
 
-    Surface(
-        color = cardBg,
-        shape = RoundedCornerShape(28.dp),
-        shadowElevation = 10.dp,
-        modifier = Modifier
-            .width(216.dp)
-            .height(276.dp)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.SpaceBetween
-        ) {
-            PreviewArtworkBox(
-                albumArtUri = albumArtUri,
-                modifier = Modifier
-                    .size(128.dp)
-                    .clip(RoundedCornerShape(20.dp))
+    val targetScheme = remember(isAlbumTheme, albumPair, isDark, systemScheme) {
+        if (isAlbumTheme) {
+            val extracted = albumPair?.let { if (isDark) it.dark else it.light }
+            extracted ?: systemScheme.copy(
+                primary = Color(0xFFFFB59D),
+                onPrimary = Color(0xFF561F0E),
+                primaryContainer = Color(0xFF47251B),
+                onPrimaryContainer = Color(0xFFFFDBD0),
+                secondaryContainer = Color(0xFF5E3A2F),
+                onSecondaryContainer = Color(0xFFFFDBD0),
+                surface = Color(0xFF231410),
+                onSurface = Color(0xFFFFEDE6),
+                background = Color(0xFF231410),
+                onBackground = Color(0xFFFFEDE6)
             )
-
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(
-                    text = songTitle,
-                    fontFamily = GoogleSansRounded,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 14.sp,
-                    color = cardOnBg,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = artistName,
-                    fontSize = 11.sp,
-                    color = cardSub,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
-            // Mini scrubber
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(4.dp)
-                    .clip(CircleShape)
-                    .background(cardOnBg.copy(alpha = 0.16f))
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(0.58f)
-                        .fillMaxHeight()
-                        .clip(CircleShape)
-                        .background(playBg)
-                )
-            }
-
-            // Mini controls
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(32.dp)
-                        .clip(CircleShape)
-                        .background(chipBg),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.rounded_skip_previous_filled_24),
-                        contentDescription = null,
-                        tint = cardOnBg,
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .width(52.dp)
-                        .height(36.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(playBg),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.rounded_play_arrow_filled_24),
-                        contentDescription = null,
-                        tint = playFg,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .size(32.dp)
-                        .clip(CircleShape)
-                        .background(chipBg),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.rounded_skip_next_filled_24),
-                        contentDescription = null,
-                        tint = cardOnBg,
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
-            }
+        } else {
+            systemScheme
         }
     }
+
+    RealFullPlayerPreviewStage(
+        playerViewModel = playerViewModel,
+        targetColorScheme = targetScheme,
+        designStyleOverride = null
+    )
 }
 
 /**
- * Miniature Now Playing layout preview that morphs live across all PlayerDesignStyle options.
+ * Live scaled copy of the real [FullPlayerContent] for all 7 [PlayerDesignStyle] layouts.
  */
 @Composable
 fun PlayerDesignStylePreview(
     styleKey: String,
-    songTitle: String,
-    artistName: String,
-    albumArtUri: String?
+    playerViewModel: PlayerViewModel
 ) {
     val style = runCatching { PlayerDesignStyle.valueOf(styleKey) }
         .getOrDefault(PlayerDesignStyle.DEFAULT)
-    val scheme = MaterialTheme.colorScheme
+    val isDark = LocalPixelMusicDarkTheme.current
+    val systemScheme = MaterialTheme.colorScheme
+    val activePair by playerViewModel.activePlayerColorSchemePair.collectAsStateWithLifecycle()
+    val targetScheme = remember(activePair, isDark, systemScheme) {
+        activePair?.let { if (isDark) it.dark else it.light } ?: systemScheme
+    }
 
-    Surface(
-        color = scheme.surfaceContainerHigh,
-        shape = RoundedCornerShape(28.dp),
-        shadowElevation = 10.dp,
-        modifier = Modifier
-            .width(206.dp)
-            .height(292.dp)
+    RealFullPlayerPreviewStage(
+        playerViewModel = playerViewModel,
+        targetColorScheme = targetScheme,
+        designStyleOverride = style
+    )
+}
+
+@Composable
+private fun RealFullPlayerPreviewStage(
+    playerViewModel: PlayerViewModel,
+    targetColorScheme: androidx.compose.material3.ColorScheme,
+    designStyleOverride: PlayerDesignStyle?
+) {
+    val stableState by playerViewModel.stablePlayerState.collectAsStateWithLifecycle()
+    val previewSong = remember(stableState.currentSong) {
+        stableState.currentSong ?: Song.emptySong().copy(
+            id = "preview_song",
+            title = "Midnight Horizon",
+            artist = "PixelMusic",
+            album = "Now Playing",
+            duration = 228_000L
+        )
+    }
+    val previewQueue = remember(stableState.currentSong, previewSong) {
+        persistentListOf(previewSong)
+    }
+    val previewCarouselStyle by playerViewModel.carouselStyle.collectAsStateWithLifecycle()
+
+    ScaledLiveViewport(
+        virtualWidth = 390.dp,
+        virtualHeight = 820.dp,
+        maxPreviewHeight = 310.dp,
+        containerColor = targetColorScheme.primaryContainer
     ) {
-        when (style) {
-            PlayerDesignStyle.IMMERSIVE -> {
-                Box(modifier = Modifier.fillMaxSize()) {
-                    PreviewArtworkBox(
-                        albumArtUri = albumArtUri,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.verticalGradient(
-                                    colors = listOf(
-                                        Color.Transparent,
-                                        Color.Black.copy(alpha = 0.25f),
-                                        Color.Black.copy(alpha = 0.85f)
-                                    )
-                                )
-                            )
-                    )
-                    Column(
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .fillMaxWidth()
-                            .padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = songTitle,
-                            fontFamily = GoogleSansRounded,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 14.sp,
-                            color = Color.White,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = artistName,
-                            fontSize = 11.sp,
-                            color = Color.White.copy(alpha = 0.78f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        MiniPlayerControlStrip(
-                            playBg = Color.White,
-                            playFg = Color.Black,
-                            sideBg = Color.White.copy(alpha = 0.22f),
-                            sideFg = Color.White
-                        )
-                    }
-                }
-            }
-
-            PlayerDesignStyle.IMMERSIVE_EXTENDED -> {
-                Box(modifier = Modifier.fillMaxSize()) {
-                    PreviewArtworkBox(
-                        albumArtUri = albumArtUri,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .fillMaxHeight(0.62f)
-                    )
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.verticalGradient(
-                                    0.0f to Color.Transparent,
-                                    0.45f to Color.Transparent,
-                                    0.64f to scheme.surfaceContainerHigh,
-                                    1.0f to scheme.surfaceContainerHigh
-                                )
-                            )
-                    )
-                    Column(
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .fillMaxWidth()
-                            .padding(14.dp),
-                        horizontalAlignment = Alignment.Start,
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = songTitle,
-                            fontFamily = GoogleSansRounded,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 14.sp,
-                            color = scheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = artistName,
-                            fontSize = 11.sp,
-                            color = scheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        MiniPlayerControlStrip(
-                            playBg = scheme.primary,
-                            playFg = scheme.onPrimary,
-                            sideBg = scheme.secondaryContainer,
-                            sideFg = scheme.onSecondaryContainer
-                        )
-                    }
-                }
-            }
-
-            PlayerDesignStyle.COMPLEX -> {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(14.dp),
-                    verticalArrangement = Arrangement.SpaceBetween
+        CompositionLocalProvider(
+            LocalMaterialTheme provides targetColorScheme
+        ) {
+            MaterialTheme(
+                colorScheme = targetColorScheme,
+                typography = MaterialTheme.typography,
+                shapes = MaterialTheme.shapes
+            ) {
+                Surface(
+                    color = targetColorScheme.primaryContainer,
+                    modifier = Modifier.fillMaxSize()
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        PreviewArtworkBox(
-                            albumArtUri = albumArtUri,
-                            modifier = Modifier
-                                .size(62.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = songTitle,
-                                fontFamily = GoogleSansRounded,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 13.sp,
-                                color = scheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = artistName,
-                                fontSize = 10.sp,
-                                color = scheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-
-                    // Mini waveform bars
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(34.dp),
-                        horizontalArrangement = Arrangement.spacedBy(3.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        val heights = listOf(0.35f, 0.7f, 0.95f, 0.5f, 0.85f, 0.6f, 0.9f, 0.45f, 0.75f, 0.4f, 0.65f, 0.3f, 0.55f, 0.8f)
-                        heights.forEachIndexed { idx, frac ->
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight(frac)
-                                    .clip(CircleShape)
-                                    .background(
-                                        if (idx < 8) scheme.primary else scheme.onSurface.copy(alpha = 0.18f)
-                                    )
-                            )
-                        }
-                    }
-
-                    // Compact action chips
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        repeat(3) {
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(22.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(scheme.surfaceContainerHighest)
-                            )
-                        }
-                    }
-
-                    MiniPlayerControlStrip(
-                        playBg = scheme.primary,
-                        playFg = scheme.onPrimary,
-                        sideBg = scheme.secondaryContainer,
-                        sideFg = scheme.onSecondaryContainer
-                    )
-                }
-            }
-
-            PlayerDesignStyle.PILLARS -> {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(14.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.SpaceBetween
-                ) {
-                    PreviewArtworkBox(
-                        albumArtUri = albumArtUri,
-                        modifier = Modifier
-                            .width(114.dp)
-                            .height(152.dp)
-                            .clip(RoundedCornerShape(24.dp))
-                    )
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            text = songTitle,
-                            fontFamily = GoogleSansRounded,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp,
-                            color = scheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = artistName,
-                            fontSize = 10.sp,
-                            color = scheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    MiniPlayerControlStrip(
-                        playBg = scheme.primary,
-                        playFg = scheme.onPrimary,
-                        sideBg = scheme.secondaryContainer,
-                        sideFg = scheme.onSecondaryContainer
-                    )
-                }
-            }
-
-            PlayerDesignStyle.EXPRESSIVE -> {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(14.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.SpaceBetween
-                ) {
-                    PreviewArtworkBox(
-                        albumArtUri = albumArtUri,
-                        modifier = Modifier
-                            .size(134.dp)
-                            .clip(CircleShape)
-                    )
-                    Column(
-                        horizontalAlignment = Alignment.Start,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = songTitle,
-                            fontFamily = GoogleSansRounded,
-                            fontWeight = FontWeight.ExtraBold,
-                            fontSize = 15.sp,
-                            color = scheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = artistName,
-                            fontSize = 11.sp,
-                            color = scheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(40.dp)
-                                .clip(CircleShape)
-                                .background(scheme.primary),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.rounded_play_arrow_filled_24),
-                                contentDescription = null,
-                                tint = scheme.onPrimary,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(scheme.tertiaryContainer),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.rounded_skip_next_filled_24),
-                                contentDescription = null,
-                                tint = scheme.onTertiaryContainer,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
-                }
-            }
-
-            PlayerDesignStyle.LYRIC_STAGE -> {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(14.dp),
-                    verticalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        PreviewArtworkBox(
-                            albumArtUri = albumArtUri,
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = songTitle,
-                                fontFamily = GoogleSansRounded,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 12.sp,
-                                color = scheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = artistName,
-                                fontSize = 10.sp,
-                                color = scheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-
-                    Column(
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.padding(vertical = 8.dp)
-                    ) {
-                        Text(
-                            text = "Under the starlight",
-                            fontSize = 12.sp,
-                            color = scheme.onSurface.copy(alpha = 0.36f),
-                            maxLines = 1
-                        )
-                        Text(
-                            text = "Every beat feels alive",
-                            fontFamily = GoogleSansRounded,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 16.sp,
-                            color = scheme.primary,
-                            maxLines = 2,
-                            lineHeight = 19.sp
-                        )
-                        Text(
-                            text = "Dancing through the night",
-                            fontSize = 12.sp,
-                            color = scheme.onSurface.copy(alpha = 0.42f),
-                            maxLines = 1
-                        )
-                    }
-
-                    MiniPlayerControlStrip(
-                        playBg = scheme.primary,
-                        playFg = scheme.onPrimary,
-                        sideBg = scheme.secondaryContainer,
-                        sideFg = scheme.onSecondaryContainer
-                    )
-                }
-            }
-
-            else -> {
-                // DEFAULT
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(14.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.SpaceBetween
-                ) {
-                    PreviewArtworkBox(
-                        albumArtUri = albumArtUri,
-                        modifier = Modifier
-                            .size(134.dp)
-                            .clip(RoundedCornerShape(20.dp))
-                    )
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = songTitle,
-                            fontFamily = GoogleSansRounded,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 14.sp,
-                            color = scheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = artistName,
-                            fontSize = 11.sp,
-                            color = scheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    MiniPlayerControlStrip(
-                        playBg = scheme.primary,
-                        playFg = scheme.onPrimary,
-                        sideBg = scheme.secondaryContainer,
-                        sideFg = scheme.onSecondaryContainer
+                    FullPlayerContent(
+                        currentSong = previewSong,
+                        currentPlaybackQueue = previewQueue,
+                        currentQueueSourceName = "Now Playing",
+                        currentMediaItemIndex = 0,
+                        isShuffleEnabled = stableState.isShuffleEnabled,
+                        shuffleTransitionInProgress = false,
+                        repeatMode = stableState.repeatMode,
+                        allowRealtimeUpdates = false,
+                        expansionFractionProvider = { 1f },
+                        currentSheetState = PlayerSheetState.EXPANDED,
+                        carouselStyle = previewCarouselStyle.ifBlank { CarouselStyle.NO_PEEK },
+                        loadingTweaks = FullPlayerLoadingTweaks(),
+                        isSheetDragGestureActive = false,
+                        playerViewModel = playerViewModel,
+                        currentPositionProvider = { (previewSong.duration * 0.42f).toLong().coerceAtLeast(35_000L) },
+                        isPlayingProvider = { stableState.isPlaying },
+                        playWhenReadyProvider = { stableState.playWhenReady },
+                        isFavoriteProvider = { true },
+                        repeatModeProvider = { stableState.repeatMode },
+                        isShuffleEnabledProvider = { stableState.isShuffleEnabled },
+                        totalDurationProvider = { previewSong.duration.coerceAtLeast(180_000L) },
+                        lyricsProvider = { stableState.lyrics },
+                        isCastConnecting = false,
+                        onPlayPause = {},
+                        onSeek = {},
+                        onNext = {},
+                        onPrevious = {},
+                        onCollapse = {},
+                        onShowQueueClicked = {},
+                        onQueueDragStart = {},
+                        onQueueDrag = {},
+                        onQueueRelease = { _, _ -> },
+                        onShowCastClicked = {},
+                        onShuffleToggle = {},
+                        onRepeatToggle = {},
+                        onFavoriteToggle = {},
+                        designStyleOverride = designStyleOverride,
+                        isPreview = true
                     )
                 }
             }
@@ -716,294 +354,257 @@ fun PlayerDesignStylePreview(
 }
 
 /**
- * Miniature Home screen preview for Background Wallpaper styles.
+ * Live scaled copy of the real [TopHalfBackgroundLayer] over the app's real background color.
  */
 @Composable
 fun BackgroundWallpaperPreview(
     styleKey: String,
-    albumArtUri: String?
+    playerViewModel: PlayerViewModel
 ) {
     val style = runCatching { AppBackgroundStyle.valueOf(styleKey) }
         .getOrDefault(AppBackgroundStyle.DEFAULT)
+    val stableState by playerViewModel.stablePlayerState.collectAsStateWithLifecycle()
+    val currentArtUri = stableState.currentSong?.albumArtUriString
     val scheme = MaterialTheme.colorScheme
 
-    Surface(
-        color = scheme.surface,
-        shape = RoundedCornerShape(26.dp),
-        shadowElevation = 10.dp,
-        modifier = Modifier
-            .width(196.dp)
-            .height(256.dp)
+    ScaledLiveViewport(
+        virtualWidth = 390.dp,
+        virtualHeight = 640.dp,
+        maxPreviewHeight = 290.dp,
+        containerColor = scheme.background
     ) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            // Top-half background style representation
-            when (style) {
-                AppBackgroundStyle.DEFAULT -> Unit
-                AppBackgroundStyle.GRADIENT_BLUR -> {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .fillMaxHeight(0.58f)
-                            .background(
-                                Brush.verticalGradient(
-                                    listOf(
-                                        scheme.primary.copy(alpha = 0.45f),
-                                        scheme.tertiaryContainer.copy(alpha = 0.25f),
-                                        Color.Transparent
-                                    )
-                                )
-                            )
-                    )
-                }
-                AppBackgroundStyle.MUSIC_NOTES -> {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .fillMaxHeight(0.58f)
-                            .background(
-                                Brush.verticalGradient(
-                                    listOf(
-                                        scheme.primaryContainer.copy(alpha = 0.55f),
-                                        Color.Transparent
-                                    )
-                                )
-                            )
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.rounded_music_note_24),
-                            contentDescription = null,
-                            tint = scheme.primary.copy(alpha = 0.28f),
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(top = 18.dp, end = 16.dp)
-                                .size(34.dp)
-                        )
-                        Icon(
-                            painter = painterResource(R.drawable.rounded_music_note_24),
-                            contentDescription = null,
-                            tint = scheme.tertiary.copy(alpha = 0.24f),
-                            modifier = Modifier
-                                .align(Alignment.CenterStart)
-                                .padding(start = 24.dp, top = 12.dp)
-                                .size(24.dp)
-                        )
-                    }
-                }
-                AppBackgroundStyle.LIVE_BLUR -> {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .fillMaxHeight(0.60f)
-                    ) {
-                        PreviewArtworkBox(
-                            albumArtUri = albumArtUri,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .alpha(0.55f)
-                        )
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(
-                                    Brush.verticalGradient(
-                                        listOf(
-                                            Color.Transparent,
-                                            scheme.surface.copy(alpha = 0.7f),
-                                            scheme.surface
-                                        )
-                                    )
-                                )
-                        )
-                    }
-                }
-                AppBackgroundStyle.CUSTOM -> {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .fillMaxHeight(0.56f)
-                            .background(
-                                Brush.linearGradient(
-                                    listOf(
-                                        scheme.secondary.copy(alpha = 0.45f),
-                                        scheme.primary.copy(alpha = 0.35f),
-                                        Color.Transparent
-                                    )
-                                )
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.rounded_imagesmode_24),
-                            contentDescription = null,
-                            tint = scheme.onPrimaryContainer.copy(alpha = 0.65f),
-                            modifier = Modifier.size(34.dp)
-                        )
-                    }
-                }
-            }
-
-            // Minimal Home screen skeleton over the background
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(scheme.background)
+        ) {
+            TopHalfBackgroundLayer(
+                userPreferencesRepository = playerViewModel.userPreferencesRepository,
+                currentArtUri = currentArtUri,
+                styleOverride = style,
+                modifier = Modifier.align(Alignment.TopCenter)
+            )
+            // Authentic top header so the wallpaper fade over the Home screen is immediately clear
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.SpaceBetween
+                    .padding(horizontal = 24.dp, vertical = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .width(74.dp)
-                            .height(18.dp)
-                            .clip(CircleShape)
-                            .background(scheme.surfaceContainerHigh.copy(alpha = 0.85f))
-                    )
-                    Box(
-                        modifier = Modifier
-                            .size(20.dp)
-                            .clip(CircleShape)
-                            .background(scheme.primary)
-                    )
-                }
-
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        repeat(2) {
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(78.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(scheme.surfaceContainerHigh)
+                    Surface(
+                        color = scheme.surfaceContainerHigh.copy(alpha = 0.85f),
+                        shape = CircleShape
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.rounded_music_note_24),
+                                contentDescription = null,
+                                tint = scheme.primary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Text(
+                                text = "PixelMusic",
+                                fontFamily = GoogleSansRounded,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 18.sp,
+                                color = scheme.onSurface
                             )
                         }
                     }
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(34.dp)
-                            .clip(CircleShape)
-                            .background(scheme.primaryContainer)
-                    )
-                }
-            }
-        }
-    }
-}
-
-/**
- * Live continuously animated Lyrics Style preview card.
- */
-@Composable
-fun LyricsStylePreview(styleKey: String) {
-    val style = PixelMusicLyricsStyle.fromName(styleKey)
-    val scheme = MaterialTheme.colorScheme
-    val infinite = rememberInfiniteTransition(label = "lyricsPreview")
-    val phase by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(2200, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "lyricsPhase"
-    )
-    val pulse by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1400, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "lyricsPulse"
-    )
-
-    Surface(
-        color = Color(0xFF1A1820),
-        shape = RoundedCornerShape(28.dp),
-        shadowElevation = 10.dp,
-        modifier = Modifier
-            .width(268.dp)
-            .height(184.dp)
-    ) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            if (style.shaded) {
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val glowX = size.width * (0.2f + 0.6f * phase)
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                scheme.primary.copy(alpha = 0.28f + 0.14f * pulse),
-                                Color.Transparent
-                            ),
-                            center = Offset(glowX, size.height * 0.5f),
-                            radius = size.width * 0.52f
-                        )
-                    )
-                }
-            }
-
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 20.dp, vertical = 18.dp),
-                verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.Start
-            ) {
-                Text(
-                    text = "Lost inside the melody",
-                    fontSize = 13.sp,
-                    color = Color.White.copy(alpha = 0.34f),
-                    maxLines = 1
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-
-                val words = listOf("Every", "note", "glows", "bright")
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    words.forEachIndexed { idx, word ->
-                        val wordStart = idx / words.size.toFloat()
-                        val local = ((phase - wordStart) * words.size.toFloat()).coerceIn(0f, 1f)
-                        val liftY = when (style) {
-                            PixelMusicLyricsStyle.MOTION, PixelMusicLyricsStyle.BORING -> -6f * local
-                            PixelMusicLyricsStyle.LEGACY -> -5f * sin((phase * 6.283f) - idx * 0.9f)
-                            else -> 0f
+                    Surface(
+                        color = scheme.primaryContainer,
+                        shape = CircleShape,
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                painter = painterResource(R.drawable.rounded_settings_24),
+                                contentDescription = null,
+                                tint = scheme.onPrimaryContainer,
+                                modifier = Modifier.size(20.dp)
+                            )
                         }
-                        val wordScale = when (style) {
-                            PixelMusicLyricsStyle.PIXELMUSIC -> 1.04f + 0.04f * pulse
-                            PixelMusicLyricsStyle.MOTION -> 1f + 0.06f * local
-                            else -> 1f
-                        }
-                        val wordAlpha = when (style) {
-                            PixelMusicLyricsStyle.PIXELMUSIC -> 1f
-                            else -> 0.42f + 0.58f * local
-                        }
-                        Text(
-                            text = word,
-                            fontFamily = GoogleSansRounded,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 18.sp,
-                            color = Color.White.copy(alpha = wordAlpha),
-                            modifier = Modifier.graphicsLayer {
-                                translationY = liftY
-                                scaleX = wordScale
-                                scaleY = wordScale
-                            }
-                        )
                     }
                 }
-
-                Spacer(modifier = Modifier.height(10.dp))
                 Text(
-                    text = "Echoing into the night",
-                    fontSize = 13.sp,
-                    color = Color.White.copy(alpha = 0.40f),
-                    maxLines = 1
+                    text = "Quick Picks",
+                    fontFamily = GoogleSansRounded,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 26.sp,
+                    color = scheme.onBackground
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    repeat(2) {
+                        Surface(
+                            color = scheme.surfaceContainerHigh.copy(alpha = 0.82f),
+                            shape = RoundedCornerShape(24.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(160.dp)
+                        ) {}
+                    }
+                }
+            }
+        }
+    }
+}
+
+private val PreviewSampleLyrics: List<SyncedLine> = listOf(
+    SyncedLine(
+        time = 0,
+        line = "Chasing golden light across the sky",
+        words = listOf(
+            SyncedWord(0, "Chasing", true, 550),
+            SyncedWord(550, "golden", true, 1100),
+            SyncedWord(1100, "light", true, 1650),
+            SyncedWord(1650, "across", true, 2200),
+            SyncedWord(2200, "the", true, 2500),
+            SyncedWord(2500, "sky", true, 3200)
+        )
+    ),
+    SyncedLine(
+        time = 3400,
+        line = "Every melody feels alive tonight",
+        words = listOf(
+            SyncedWord(3400, "Every", true, 3950),
+            SyncedWord(3950, "melody", true, 4650),
+            SyncedWord(4650, "feels", true, 5200),
+            SyncedWord(5200, "alive", true, 5850),
+            SyncedWord(5850, "tonight", true, 6600)
+        )
+    ),
+    SyncedLine(
+        time = 6800,
+        line = "Dancing through the rhythm in the dark",
+        words = listOf(
+            SyncedWord(6800, "Dancing", true, 7400),
+            SyncedWord(7400, "through", true, 7950),
+            SyncedWord(7950, "the", true, 8250),
+            SyncedWord(8250, "rhythm", true, 8900),
+            SyncedWord(8900, "in", true, 9200),
+            SyncedWord(9200, "the", true, 9500),
+            SyncedWord(9500, "dark", true, 10200)
+        )
+    ),
+    SyncedLine(
+        time = 10400,
+        line = "Hold this feeling till the morning comes",
+        words = listOf(
+            SyncedWord(10400, "Hold", true, 10950),
+            SyncedWord(10950, "this", true, 11350),
+            SyncedWord(11350, "feeling", true, 12000),
+            SyncedWord(12000, "till", true, 12450),
+            SyncedWord(12450, "the", true, 12750),
+            SyncedWord(12750, "morning", true, 13400),
+            SyncedWord(13400, "comes", true, 14000)
+        )
+    )
+)
+
+/**
+ * Live scaled copy of the real [PixelMusicSyncedLyricsView] / [SyncedLyricsList]
+ * running a smoothly ticking playback clock on real synced lyrics.
+ */
+@Composable
+fun LyricsStylePreview(
+    styleKey: String,
+    playerViewModel: PlayerViewModel
+) {
+    val style = PixelMusicLyricsStyle.fromName(styleKey)
+    val scheme = MaterialTheme.colorScheme
+    val isDark = LocalPixelMusicDarkTheme.current
+    val activePair by playerViewModel.activePlayerColorSchemePair.collectAsStateWithLifecycle()
+    val lyricsScheme = remember(activePair, isDark, scheme) {
+        activePair?.let { it.dark } ?: scheme
+    }
+
+    val listState = rememberLazyListState()
+    val positionFlow = remember { MutableStateFlow(3600L) }
+
+    LaunchedEffect(style) {
+        var elapsed = 3400L
+        while (true) {
+            positionFlow.value = elapsed
+            delay(33L)
+            elapsed += 33L
+            if (elapsed > 13_800L) {
+                elapsed = 0L
+            }
+        }
+    }
+
+    ScaledLiveViewport(
+        virtualWidth = 360.dp,
+        virtualHeight = 460.dp,
+        maxPreviewHeight = 280.dp,
+        containerColor = lyricsScheme.primaryContainer
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(lyricsScheme.primaryContainer)
+        ) {
+            if (style == PixelMusicLyricsStyle.PIXELMUSIC) {
+                SyncedLyricsList(
+                    lines = PreviewSampleLyrics,
+                    listState = listState,
+                    playbackPositionFlow = positionFlow,
+                    lyricsSyncOffset = 0,
+                    positionOverrideMs = null,
+                    accentColor = lyricsScheme.primary,
+                    textStyle = MaterialTheme.typography.headlineSmall.copy(
+                        fontFamily = GoogleSansRounded,
+                        fontWeight = FontWeight.Bold
+                    ),
+                    onLineClick = {},
+                    highlightZoneFraction = 0.35f,
+                    highlightOffsetDp = 0.dp,
+                    autoscrollAnimationSpec = tween(420),
+                    useAnimatedLyrics = true,
+                    animatedLyricsBlurEnabled = true,
+                    animatedLyricsBlurStrength = 2.5f,
+                    immersiveMode = false,
+                    lyricsAlignment = "left",
+                    showTranslation = false,
+                    showRomanization = false,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(horizontal = 24.dp, vertical = 48.dp)
+                )
+            } else {
+                PixelMusicSyncedLyricsView(
+                    lines = PreviewSampleLyrics,
+                    listState = listState,
+                    playbackPositionFlow = positionFlow,
+                    lyricsSyncOffset = 0,
+                    positionOverrideMs = null,
+                    accentColor = lyricsScheme.primary,
+                    contentColor = lyricsScheme.onPrimaryContainer,
+                    providerName = null,
+                    lyricsAlignment = "left",
+                    showTranslationPref = false,
+                    showRomanizationPref = false,
+                    performanceModeEnabled = false,
+                    immersiveMode = false,
+                    onLineClick = {},
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(horizontal = 24.dp, vertical = 48.dp),
+                    isPlaying = true,
+                    blurStrength = 2.5f,
+                    fontSizeScale = 1f,
+                    showFooter = false,
+                    styleOverride = style
                 )
             }
         }
@@ -1011,240 +612,171 @@ fun LyricsStylePreview(styleKey: String) {
 }
 
 /**
- * Miniature Library header preview comparing Tab Row vs. Compact Pill navigation.
+ * Live copy of the real [PlayerInternalNavigationBar] highlighting the selected default tab.
  */
 @Composable
-fun LibraryNavigationPreview(modeKey: String) {
+fun DefaultTabPreview(
+    tabKey: String,
+    navController: NavHostController,
+    compactMode: Boolean
+) {
+    val isOffline = BuildConfig.IS_OFFLINE_EDITION
+    val navItems = remember(isOffline) {
+        if (isOffline) {
+            persistentListOf(
+                BottomNavItem("Home", R.drawable.rounded_home_24, R.drawable.home_24_rounded_filled, Screen.Home),
+                BottomNavItem("Search", R.drawable.rounded_search_24, R.drawable.rounded_search_24, Screen.Search),
+                BottomNavItem("Library", R.drawable.rounded_library_music_24, R.drawable.round_library_music_24, Screen.Library)
+            )
+        } else {
+            persistentListOf(
+                BottomNavItem("Home", R.drawable.rounded_home_24, R.drawable.home_24_rounded_filled, Screen.Home),
+                BottomNavItem("Explore", R.drawable.rounded_album_24, R.drawable.rounded_album_24, Screen.Explore),
+                BottomNavItem("Library", R.drawable.rounded_library_music_24, R.drawable.round_library_music_24, Screen.Library)
+            )
+        }
+    }
+
+    val previewRoute = when (tabKey) {
+        LaunchTab.EXPLORE -> Screen.Explore.route
+        LaunchTab.LIBRARY -> Screen.Library.route
+        LaunchTab.SEARCH -> Screen.Search.route
+        else -> Screen.Home.route
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp)
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        event.changes.forEach { it.consume() }
+                    }
+                }
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        PlayerInternalNavigationBar(
+            navController = navController,
+            navItems = navItems,
+            currentRoute = previewRoute,
+            navBarStyle = NavBarStyle.DEFAULT,
+            compactMode = compactMode,
+            bottomBarPadding = 0.dp
+        )
+    }
+}
+
+/**
+ * Live copy of the real Library header: [LibraryNavigationPill] for Compact Pill mode
+ * vs. [PrimaryScrollableTabRow] + [TabAnimation] for Tab Row mode.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun LibraryNavigationPreview(
+    modeKey: String,
+    playerViewModel: PlayerViewModel
+) {
     val isCompact = modeKey == LibraryNavigationMode.COMPACT_PILL
     val scheme = MaterialTheme.colorScheme
+    val rawTabs by playerViewModel.libraryTabsFlow.collectAsStateWithLifecycle()
+    val previewTabs = remember(rawTabs) {
+        val parsed = rawTabs.mapNotNull { it.toLibraryTabIdOrNull() }
+        if (parsed.isNotEmpty()) parsed.toImmutableList()
+        else persistentListOf(LibraryTabId.SONGS, LibraryTabId.ALBUMS, LibraryTabId.ARTISTS, LibraryTabId.PLAYLISTS)
+    }
 
     Surface(
         color = scheme.surfaceContainerHigh,
-        shape = RoundedCornerShape(26.dp),
+        shape = RoundedCornerShape(28.dp),
+        border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.45f)),
         shadowElevation = 10.dp,
         modifier = Modifier
-            .width(256.dp)
-            .height(142.dp)
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp)
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        event.changes.forEach { it.consume() }
+                    }
+                }
+            }
     ) {
         Column(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.SpaceBetween
+                .fillMaxWidth()
+                .padding(vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             if (isCompact) {
                 Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier.fillMaxWidth()
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
+                    LibraryNavigationPill(
+                        title = previewTabs.first().title,
+                        isExpanded = false,
+                        iconRes = R.drawable.rounded_music_note_24,
+                        showIcon = true,
+                        pageIndex = 0,
+                        onClick = {},
+                        onArrowClick = {}
+                    )
                     Surface(
-                        color = scheme.primary,
-                        shape = CircleShape
+                        color = scheme.surfaceContainerHighest,
+                        shape = CircleShape,
+                        modifier = Modifier.size(40.dp)
                     ) {
-                        Text(
-                            text = "Playlists ▾",
-                            fontFamily = GoogleSansRounded,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp,
-                            color = scheme.onPrimary,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
-                        )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .size(26.dp)
-                            .clip(CircleShape)
-                            .background(scheme.surfaceContainerHighest)
-                    )
-                }
-            } else {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "Library",
-                        fontFamily = GoogleSansRounded,
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 16.sp,
-                        color = scheme.primary
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("Songs" to false, "Albums" to false, "Playlists" to true).forEach { (tab, active) ->
-                            Surface(
-                                color = if (active) scheme.primary else scheme.surfaceContainerHighest,
-                                shape = CircleShape
-                            ) {
-                                Text(
-                                    text = tab,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = if (active) scheme.onPrimary else scheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                                )
-                            }
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                painter = painterResource(R.drawable.rounded_search_24),
+                                contentDescription = null,
+                                tint = scheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp)
+                            )
                         }
                     }
                 }
-            }
-
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                repeat(3) {
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(42.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(scheme.surfaceContainerHighest)
-                    )
-                }
-            }
-        }
-    }
-}
-
-/**
- * Floating miniature navigation pill showing which tab opens on launch.
- */
-@Composable
-fun DefaultTabPreview(tabKey: String) {
-    val scheme = MaterialTheme.colorScheme
-    val tabs = listOf(
-        Triple(LaunchTab.HOME, "Home", R.drawable.rounded_home_24),
-        Triple(LaunchTab.EXPLORE, "Explore", R.drawable.rounded_album_24),
-        Triple(LaunchTab.LIBRARY, "Library", R.drawable.rounded_library_music_24),
-        Triple(LaunchTab.SEARCH, "Search", R.drawable.rounded_search_24)
-    )
-
-    Surface(
-        color = scheme.primary,
-        shape = CircleShape,
-        shadowElevation = 10.dp,
-        modifier = Modifier.padding(horizontal = 12.dp)
-    ) {
-        Row(
-            modifier = Modifier.padding(6.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            tabs.forEach { (key, label, iconRes) ->
-                val active = key == tabKey
-                Surface(
-                    color = if (active) scheme.surface else Color.Transparent,
-                    shape = CircleShape
+            } else {
+                Text(
+                    text = stringResource(R.string.presentation_batch_d_library_title),
+                    fontFamily = GoogleSansRounded,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = scheme.primary,
+                    fontSize = 28.sp,
+                    letterSpacing = 0.5.sp,
+                    modifier = Modifier.padding(horizontal = 20.dp)
+                )
+                PrimaryScrollableTabRow(
+                    selectedTabIndex = 0,
+                    containerColor = Color.Transparent,
+                    edgePadding = 12.dp,
+                    indicator = {},
+                    divider = {}
                 ) {
-                    Row(
-                        modifier = Modifier.padding(
-                            horizontal = if (active) 14.dp else 10.dp,
-                            vertical = 10.dp
-                        ),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Icon(
-                            painter = painterResource(iconRes),
-                            contentDescription = null,
-                            tint = if (active) scheme.primary else scheme.onPrimary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        if (active) {
+                    previewTabs.take(5).forEachIndexed { index, tabId ->
+                        TabAnimation(
+                            index = index,
+                            title = tabId.storageKey,
+                            selectedIndex = 0,
+                            onClick = {}
+                        ) {
                             Text(
-                                text = label,
-                                fontFamily = GoogleSansRounded,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 12.sp,
-                                color = scheme.primary
+                                text = tabId.title,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = if (index == 0) FontWeight.Bold else FontWeight.Medium
                             )
                         }
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun PreviewArtworkBox(
-    albumArtUri: String?,
-    modifier: Modifier = Modifier
-) {
-    Box(
-        modifier = modifier.background(
-            Brush.linearGradient(
-                listOf(
-                    Color(0xFFEFB8C8),
-                    Color(0xFF7D5FC2),
-                    Color(0xFF21005D)
-                )
-            )
-        )
-    ) {
-        if (!albumArtUri.isNullOrBlank()) {
-            AsyncImage(
-                model = albumArtUri,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
-            )
-        }
-    }
-}
-
-@Composable
-private fun MiniPlayerControlStrip(
-    playBg: Color,
-    playFg: Color,
-    sideBg: Color,
-    sideFg: Color,
-    height: Dp = 34.dp
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(height),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            modifier = Modifier
-                .size(height)
-                .clip(CircleShape)
-                .background(sideBg),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                painter = painterResource(R.drawable.rounded_skip_previous_filled_24),
-                contentDescription = null,
-                tint = sideFg,
-                modifier = Modifier.size(16.dp)
-            )
-        }
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxHeight()
-                .clip(RoundedCornerShape(14.dp))
-                .background(playBg),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                painter = painterResource(R.drawable.rounded_play_arrow_filled_24),
-                contentDescription = null,
-                tint = playFg,
-                modifier = Modifier.size(18.dp)
-            )
-        }
-        Box(
-            modifier = Modifier
-                .size(height)
-                .clip(CircleShape)
-                .background(sideBg),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                painter = painterResource(R.drawable.rounded_skip_next_filled_24),
-                contentDescription = null,
-                tint = sideFg,
-                modifier = Modifier.size(16.dp)
-            )
+            Spacer(modifier = Modifier.height(2.dp))
         }
     }
 }

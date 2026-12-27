@@ -737,7 +737,7 @@ fun SettingsCategoryScreen(
                                         previewContent = { selectedKey ->
                                             BackgroundWallpaperPreview(
                                                 styleKey = selectedKey,
-                                                albumArtUri = previewAlbumArtUri
+                                                playerViewModel = playerViewModel
                                             )
                                         }
                                     )
@@ -872,9 +872,7 @@ fun SettingsCategoryScreen(
                                         previewContent = { selectedKey ->
                                             PlayerThemePreview(
                                                 themeKey = selectedKey,
-                                                songTitle = activeSongTitle,
-                                                artistName = activeArtistName,
-                                                albumArtUri = activeAlbumArtUri
+                                                playerViewModel = playerViewModel
                                             )
                                         }
                                     )
@@ -908,9 +906,7 @@ fun SettingsCategoryScreen(
                                         previewContent = { selectedKey ->
                                             PlayerDesignStylePreview(
                                                 styleKey = selectedKey,
-                                                songTitle = activeSongTitle,
-                                                artistName = activeArtistName,
-                                                albumArtUri = activeAlbumArtUri
+                                                playerViewModel = playerViewModel
                                             )
                                         }
                                     )
@@ -999,7 +995,11 @@ fun SettingsCategoryScreen(
                                             )
                                         },
                                         previewContent = { selectedKey ->
-                                            DefaultTabPreview(tabKey = selectedKey)
+                                            DefaultTabPreview(
+                                                tabKey = selectedKey,
+                                                navController = navController,
+                                                compactMode = uiState.navBarCompactMode
+                                            )
                                         }
                                     )
                                     ThemeSelectorItem(
@@ -1015,7 +1015,10 @@ fun SettingsCategoryScreen(
                                             Icon(painterResource(R.drawable.rounded_library_music_24), null, tint = MaterialTheme.colorScheme.secondary)
                                         },
                                         previewContent = { selectedKey ->
-                                            LibraryNavigationPreview(modeKey = selectedKey)
+                                            LibraryNavigationPreview(
+                                                modeKey = selectedKey,
+                                                playerViewModel = playerViewModel
+                                            )
                                         }
                                     )
                                     SwitchSettingItem(
@@ -1201,7 +1204,10 @@ fun SettingsCategoryScreen(
                                             Icon(painterResource(R.drawable.rounded_lyrics_24), null, tint = MaterialTheme.colorScheme.secondary)
                                         },
                                         previewContent = { selectedKey ->
-                                            LyricsStylePreview(styleKey = selectedKey)
+                                            LyricsStylePreview(
+                                                styleKey = selectedKey,
+                                                playerViewModel = playerViewModel
+                                            )
                                         }
                                     )
                                     SettingsItem(

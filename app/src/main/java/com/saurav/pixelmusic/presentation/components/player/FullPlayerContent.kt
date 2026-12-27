@@ -309,7 +309,9 @@ fun FullPlayerContent(
     onShuffleToggle: () -> Unit,
     onRepeatToggle: () -> Unit,
     onFavoriteToggle: () -> Unit,
-    sharedAodSourceBounds: AodSourceBounds? = null
+    sharedAodSourceBounds: AodSourceBounds? = null,
+    designStyleOverride: com.saurav.pixelmusic.data.preferences.PlayerDesignStyle? = null,
+    isPreview: Boolean = false
 ) {
     var retainedSong by remember { mutableStateOf(currentSong) }
     LaunchedEffect(currentSong?.id) {
@@ -340,7 +342,8 @@ fun FullPlayerContent(
         }
     }
     
-    val playerDesignStyle by playerViewModel.playerDesignStyle.collectAsStateWithLifecycle()
+    val storedPlayerDesignStyle by playerViewModel.playerDesignStyle.collectAsStateWithLifecycle()
+    val playerDesignStyle = designStyleOverride ?: storedPlayerDesignStyle
     
     val nowPlayingLyricsStyle by playerViewModel.userPreferencesRepository.nowPlayingLyricsStyleFlow
         .collectAsStateWithLifecycle(initialValue = com.saurav.pixelmusic.data.preferences.NowPlayingLyricsStyle.HIDDEN)

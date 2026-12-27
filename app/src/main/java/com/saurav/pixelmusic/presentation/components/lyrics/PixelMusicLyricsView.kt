@@ -431,11 +431,13 @@ fun PixelMusicSyncedLyricsView(
     blurStrength: Float = 2.5f,
     fontSizeScale: Float = 1f,
     showFooter: Boolean = true,
+    styleOverride: com.saurav.pixelmusic.lyrics.PixelMusicLyricsStyle? = null,
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val density = LocalDensity.current
-    val style by remember(context) { PixelMusicLyricsPreferences.styleFlow(context) }
+    val storedStyle by remember(context) { PixelMusicLyricsPreferences.styleFlow(context) }
         .collectAsStateWithLifecycle(initialValue = com.saurav.pixelmusic.lyrics.PixelMusicLyricsStyle.MOTION)
+    val style = styleOverride ?: storedStyle
     val softLight by remember(context) { PixelMusicLyricsPreferences.softLightFlow(context) }
         .collectAsStateWithLifecycle(initialValue = true)
     val textSizeSp by remember(context) { PixelMusicLyricsPreferences.textSizeFlow(context) }
