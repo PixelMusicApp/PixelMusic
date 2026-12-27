@@ -244,7 +244,7 @@ fun CollageStyleScreen(
                                 CollageSegmentedOptionRow(
                                     options = CollageMotion.entries,
                                     selected = activeMotion,
-                                    labelFor = ::collageMotionLabel,
+                                    labelFor = { collageMotionLabel(it) },
                                     onSelect = { motion ->
                                         if (motion != activeMotion) {
                                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -275,7 +275,7 @@ fun CollageStyleScreen(
                                     options = CollageSpacing.entries,
                                     selected = activeSpacing,
                                     enabled = spacingEnabled,
-                                    labelFor = ::collageSpacingLabel,
+                                    labelFor = { collageSpacingLabel(it) },
                                     onSelect = { spacing ->
                                         if (spacingEnabled && spacing != activeSpacing) {
                                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -648,7 +648,7 @@ private fun CollageStyleTile(
 private fun <T> CollageSegmentedOptionRow(
     options: List<T>,
     selected: T,
-    labelFor: (T) -> String,
+    labelFor: @Composable (T) -> String,
     onSelect: (T) -> Unit,
     enabled: Boolean = true
 ) {
