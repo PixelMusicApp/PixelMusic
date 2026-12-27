@@ -143,7 +143,7 @@ fun PlayerThemePreview(
     artistName: String,
     albumArtUri: String?
 ) {
-    val isAlbumTheme = themeKey == ThemePreference.ALBUM
+    val isAlbumTheme = themeKey == ThemePreference.ALBUM_ART
     val scheme = MaterialTheme.colorScheme
     val cardBg = if (isAlbumTheme) Color(0xFF3E241C) else scheme.surfaceContainerHigh
     val cardOnBg = if (isAlbumTheme) Color(0xFFFFEDE6) else scheme.onSurface
