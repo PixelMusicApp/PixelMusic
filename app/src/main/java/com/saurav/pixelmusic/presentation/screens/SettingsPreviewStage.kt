@@ -32,6 +32,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import android.os.Build
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
@@ -75,6 +78,7 @@ import com.saurav.pixelmusic.data.preferences.ThemePreference
 import com.saurav.pixelmusic.lyrics.PixelMusicLyricsStyle
 import com.saurav.pixelmusic.presentation.components.AiLibraryIndicatorsAnimation
 import com.saurav.pixelmusic.presentation.components.EnergyShaderStage
+import com.saurav.pixelmusic.presentation.components.LocalDisableMarquee
 import com.saurav.pixelmusic.presentation.components.LocalMaterialTheme
 import com.saurav.pixelmusic.presentation.components.PlayerInternalNavigationBar
 import com.saurav.pixelmusic.presentation.components.SyncedLyricsList
@@ -126,7 +130,7 @@ private fun ScaledLiveViewport(
         Surface(
             color = containerColor,
             shape = shape,
-            shadowElevation = 14.dp,
+            shadowElevation = 0.dp,
             modifier = Modifier
                 .width(targetWidth)
                 .height(targetHeight)
@@ -341,7 +345,8 @@ private fun RealFullPlayerPreviewStage(
         containerColor = stageBgColor
     ) {
         CompositionLocalProvider(
-            LocalMaterialTheme provides targetColorScheme
+            LocalMaterialTheme provides targetColorScheme,
+            LocalDisableMarquee provides true
         ) {
             MaterialTheme(
                 colorScheme = targetColorScheme,
@@ -609,50 +614,40 @@ fun LyricsStylePreview(
             },
         contentAlignment = Alignment.Center
     ) {
-        // Wide, smooth dark-tinted atmospheric shadow that masks the Settings text cleanly
-        // without any hard rectangle or bright circular spotlight dot.
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(320.dp)
-                .graphicsLayer {
-                    compositingStrategy = CompositingStrategy.Offscreen
-                }
-                .drawWithContent {
-                    drawContent()
-                    drawRect(
-                        brush = Brush.verticalGradient(
-                            colorStops = arrayOf(
-                                0.0f to Color.Transparent,
-                                0.16f to Color.Black,
-                                0.84f to Color.Black,
-                                1.0f to Color.Transparent
-                            )
-                        ),
-                        blendMode = BlendMode.DstIn
+        // Soft rounded rectangle whose edges dissolve infinitely with Gaussian blur (no sharp edges).
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(0.86f)
+                    .height(220.dp)
+                    .blur(radius = 38.dp, edgeTreatment = BlurredEdgeTreatment.Unbounded)
+                    .background(
+                        color = darkBackdrop.copy(alpha = 0.96f),
+                        shape = RoundedCornerShape(42.dp)
                     )
-                    drawRect(
-                        brush = Brush.horizontalGradient(
-                            colorStops = arrayOf(
-                                0.0f to Color.Transparent,
-                                0.08f to Color.Black,
-                                0.92f to Color.Black,
-                                1.0f to Color.Transparent
-                            )
-                        ),
-                        blendMode = BlendMode.DstIn
-                    )
-                }
-                .background(
-                    Brush.verticalGradient(
-                        colorStops = arrayOf(
-                            0.0f to darkBackdrop.copy(alpha = 0.86f),
-                            0.5f to darkBackdrop.copy(alpha = 0.92f),
-                            1.0f to darkBackdrop.copy(alpha = 0.86f)
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(0.90f)
+                    .height(240.dp)
+                    .background(
+                        color = darkBackdrop.copy(alpha = 0.35f),
+                        shape = RoundedCornerShape(52.dp)
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(0.92f)
+                        .height(206.dp)
+                        .background(
+                            color = darkBackdrop.copy(alpha = 0.72f),
+                            shape = RoundedCornerShape(40.dp)
                         )
-                    )
                 )
-        )
+            }
+        }
 
         // Floating real lyrics centered cleanly over the dark atmospheric shadow
         Box(
@@ -813,7 +808,7 @@ fun LibraryNavigationPreview(
     Surface(
         color = scheme.surfaceContainerHigh,
         shape = RoundedCornerShape(32.dp),
-        shadowElevation = 12.dp,
+        shadowElevation = 0.dp,
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp)

@@ -1179,6 +1179,8 @@ fun ThemeSelectorItem(
         val floatingPreviewWidth = (sheetConfig.screenWidthDp.dp * 0.52f).coerceIn(190.dp, 236.dp)
         val floatingPreviewHeight = (sheetConfig.screenHeightDp.dp * 0.54f).coerceIn(390.dp, 490.dp)
         val overlapEndInset = floatingPreviewWidth + 24.dp
+        var floatingPreviewBottomInRoot by remember { mutableFloatStateOf(0f) }
+        val overlapMarginPx = with(LocalDensity.current) { 10.dp.toPx() }
 
         com.saurav.pixelmusic.presentation.components.SmoothModalBottomSheet(
             onDismissRequest = { showSheet = false },
@@ -1212,7 +1214,13 @@ fun ThemeSelectorItem(
                     Box(
                         modifier = Modifier
                             .width(floatingPreviewWidth)
-                            .height(floatingPreviewHeight),
+                            .heightIn(max = floatingPreviewHeight)
+                            .onGloballyPositioned { coords ->
+                                val bottom = coords.positionInRoot().y + coords.size.height
+                                if (bottom > 0f) {
+                                    floatingPreviewBottomInRoot = bottom
+                                }
+                            },
                         contentAlignment = Alignment.TopEnd
                     ) {
                         AnimatedContent(
@@ -1225,10 +1233,7 @@ fun ThemeSelectorItem(
                             contentAlignment = Alignment.TopEnd,
                             label = "floatingOverlayLivePreview"
                         ) { activeKey ->
-                            Box(
-                                modifier = Modifier.fillMaxSize(),
-                                contentAlignment = Alignment.Center
-                            ) {
+                            Box(contentAlignment = Alignment.TopEnd) {
                                 previewContent(activeKey)
                             }
                         }
@@ -1243,15 +1248,27 @@ fun ThemeSelectorItem(
             Column(
                 modifier = Modifier.fillMaxWidth()
             ) {
+                var titleTopInRoot by remember { mutableFloatStateOf(0f) }
+                val titleOverlapsPreview = sideBySidePreview &&
+                    (floatingPreviewBottomInRoot <= 0f || titleTopInRoot < floatingPreviewBottomInRoot + overlapMarginPx)
+                val titleEndPadding by animateDpAsState(
+                    targetValue = if (titleOverlapsPreview) overlapEndInset else 22.dp,
+                    animationSpec = tween(220),
+                    label = "sheet_title_end_pad"
+                )
                 Text(
                     text = label,
                     style = if (sideBySidePreview) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall,
-                    modifier = Modifier.padding(
-                        start = 22.dp,
-                        end = if (sideBySidePreview) overlapEndInset else 22.dp,
-                        top = 14.dp,
-                        bottom = 14.dp
-                    ),
+                    modifier = Modifier
+                        .onGloballyPositioned { coords ->
+                            titleTopInRoot = coords.positionInRoot().y
+                        }
+                        .padding(
+                            start = 22.dp,
+                            end = titleEndPadding,
+                            top = 14.dp,
+                            bottom = 14.dp
+                        ),
                     fontWeight = FontWeight.Bold,
                     maxLines = 2
                 )
@@ -1268,32 +1285,44 @@ fun ThemeSelectorItem(
                         val cleanOptionLabel = optionLabel.removeSuffix(" (Beta)")
                         val isBetaOption = optionLabel.endsWith(" (Beta)")
                         var optionCenter by remember { mutableStateOf(Offset.Zero) }
-                        val overlapsFloatingPreview = sideBySidePreview && idx < 3
-
-                        ExpressivePreferenceOptionCard(
-                            label = cleanOptionLabel,
-                            isSelected = isSelected,
-                            index = idx,
-                            totalCount = optionEntries.size,
-                            isBetaOption = isBetaOption,
-                            compact = overlapsFloatingPreview,
-                            modifier = if (overlapsFloatingPreview) {
-                                Modifier.padding(end = (overlapEndInset - 20.dp).coerceAtLeast(0.dp))
-                            } else {
-                                Modifier
-                            },
-                            onPositioned = { optionCenter = it },
-                            onClick = {
-                                performAppCompatHapticFeedback(
-                                    view,
-                                    appHapticsConfig,
-                                    HapticFeedbackConstantsCompat.GESTURE_START
-                                )
-                                themeTransitionController?.lastTouchOffset = optionCenter
-                                pendingSelectedKey = key
-                                onSelectionChanged(key)
-                            }
+                        var optionTopInRoot by remember { mutableFloatStateOf(Float.MAX_VALUE) }
+                        val overlapsFloatingPreview = sideBySidePreview &&
+                            floatingPreviewBottomInRoot > 0f &&
+                            optionTopInRoot < floatingPreviewBottomInRoot + overlapMarginPx
+                        val dynamicEndPadding by animateDpAsState(
+                            targetValue = if (overlapsFloatingPreview) (overlapEndInset - 20.dp).coerceAtLeast(0.dp) else 0.dp,
+                            animationSpec = tween(220),
+                            label = "option_dynamic_end_pad_$idx"
                         )
+
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .onGloballyPositioned { coords ->
+                                    optionTopInRoot = coords.positionInRoot().y
+                                }
+                        ) {
+                            ExpressivePreferenceOptionCard(
+                                label = cleanOptionLabel,
+                                isSelected = isSelected,
+                                index = idx,
+                                totalCount = optionEntries.size,
+                                isBetaOption = isBetaOption,
+                                compact = overlapsFloatingPreview,
+                                modifier = Modifier.padding(end = dynamicEndPadding),
+                                onPositioned = { optionCenter = it },
+                                onClick = {
+                                    performAppCompatHapticFeedback(
+                                        view,
+                                        appHapticsConfig,
+                                        HapticFeedbackConstantsCompat.GESTURE_START
+                                    )
+                                    themeTransitionController?.lastTouchOffset = optionCenter
+                                    pendingSelectedKey = key
+                                    onSelectionChanged(key)
+                                }
+                            )
+                        }
                     }
                 }
             }

@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -31,6 +33,12 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Constraints
 
+/**
+ * When true (e.g. inside live Settings previews), suppresses horizontal marquee scrolling
+ * and ellipsizes long titles cleanly instead.
+ */
+val LocalDisableMarquee = compositionLocalOf { false }
+
 @Composable
 fun AutoScrollingTextOnDemand(
     text: String,
@@ -40,11 +48,22 @@ fun AutoScrollingTextOnDemand(
     modifier: Modifier = Modifier,
     canScroll: Boolean = true
 ) {
+    val disableMarquee = LocalDisableMarquee.current
+    val effectiveCanScroll = canScroll && !disableMarquee
     var overflow by remember(text, style) { mutableStateOf(false) }
-    val canStart by remember(text, style) { derivedStateOf { expansionFractionProvider() > 0.99f && overflow } }
+    val canStart by remember(text, style, effectiveCanScroll) {
+        derivedStateOf { effectiveCanScroll && expansionFractionProvider() > 0.99f && overflow }
+    }
 
-    // Usamos un Text "medidor" sólo la primera composición para detectar overflow.
-    if (!canStart) {
+    if (disableMarquee) {
+        Text(
+            text = text,
+            style = style,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = modifier
+        )
+    } else if (!canStart) {
         Text(
             text = text,
             style = style,
@@ -60,7 +79,7 @@ fun AutoScrollingTextOnDemand(
             textAlign = TextAlign.Start,
             gradientEdgeColor = gradientEdgeColor,
             modifier = modifier,
-            canScroll = canScroll
+            canScroll = effectiveCanScroll
         )
     }
 }
@@ -76,6 +95,7 @@ fun AutoScrollingText(
     gradientWidth: Dp = 24.dp,
     canScroll: Boolean = true
 ) {
+    val effectiveCanScroll = canScroll && !LocalDisableMarquee.current
     SubcomposeLayout(modifier = modifier.clipToBounds()) { constraints ->
         val textPlaceable = subcompose("text") {
             Text(text = text, style = style, maxLines = 1)
@@ -84,7 +104,7 @@ fun AutoScrollingText(
         val isOverflowing = textPlaceable.width > constraints.maxWidth
 
         val content = @Composable {
-            if (isOverflowing && canScroll) {
+            if (isOverflowing && effectiveCanScroll) {
                 val initialDelayMillis = 2000
                 val fadeAnimationDuration = 500
 
