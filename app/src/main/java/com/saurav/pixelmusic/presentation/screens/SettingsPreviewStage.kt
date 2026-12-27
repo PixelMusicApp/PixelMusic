@@ -577,10 +577,15 @@ fun LyricsStylePreview(
     playerViewModel: PlayerViewModel
 ) {
     val style = PixelMusicLyricsStyle.fromName(styleKey)
+    val isDark = LocalPixelMusicDarkTheme.current
     val scheme = MaterialTheme.colorScheme
     val activePair by playerViewModel.activePlayerColorSchemePair.collectAsStateWithLifecycle()
-    val glowPrimary = activePair?.dark?.primary ?: scheme.primary
-    val glowContainer = activePair?.dark?.primaryContainer ?: scheme.primaryContainer
+    val lyricsScheme = remember(activePair, isDark, scheme) {
+        activePair?.let { if (isDark) it.dark else it.light } ?: scheme
+    }
+    val solidSurfaceColor = lyricsScheme.primaryContainer
+    val lyricsContentColor = lyricsScheme.onPrimaryContainer
+    val lyricsAccentColor = lyricsScheme.primary
 
     val listState = rememberLazyListState()
     val positionFlow = remember { MutableStateFlow(3600L) }
@@ -597,10 +602,6 @@ fun LyricsStylePreview(
         }
     }
 
-    val darkBackdrop = remember(glowContainer) {
-        androidx.compose.ui.graphics.lerp(Color(0xFF0E0C0F), glowContainer, 0.28f)
-    }
-
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -614,46 +615,58 @@ fun LyricsStylePreview(
             },
         contentAlignment = Alignment.Center
     ) {
-        // Soft rounded rectangle whose edges dissolve infinitely with Gaussian blur (no sharp edges).
+        // Solid tonal rounded rectangle with infinite-edge Gaussian blur:
+        // Outer wide blur dissolves the edges into infinity; inner tighter blur keeps
+        // the center 100% solid opaque so zero Settings text bleeds through.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             Box(
                 modifier = Modifier
-                    .fillMaxWidth(0.86f)
-                    .height(220.dp)
-                    .blur(radius = 38.dp, edgeTreatment = BlurredEdgeTreatment.Unbounded)
+                    .fillMaxWidth(0.92f)
+                    .height(250.dp)
+                    .blur(radius = 32.dp, edgeTreatment = BlurredEdgeTreatment.Unbounded)
                     .background(
-                        color = darkBackdrop.copy(alpha = 0.96f),
-                        shape = RoundedCornerShape(42.dp)
+                        color = solidSurfaceColor,
+                        shape = RoundedCornerShape(48.dp)
+                    )
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(0.84f)
+                    .height(210.dp)
+                    .blur(radius = 16.dp, edgeTreatment = BlurredEdgeTreatment.Unbounded)
+                    .background(
+                        color = solidSurfaceColor,
+                        shape = RoundedCornerShape(38.dp)
                     )
             )
         } else {
             Box(
                 modifier = Modifier
-                    .fillMaxWidth(0.90f)
-                    .height(240.dp)
+                    .fillMaxWidth(0.92f)
+                    .height(244.dp)
                     .background(
-                        color = darkBackdrop.copy(alpha = 0.35f),
-                        shape = RoundedCornerShape(52.dp)
+                        color = solidSurfaceColor.copy(alpha = 0.45f),
+                        shape = RoundedCornerShape(48.dp)
                     ),
                 contentAlignment = Alignment.Center
             ) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth(0.92f)
-                        .height(206.dp)
+                        .height(214.dp)
                         .background(
-                            color = darkBackdrop.copy(alpha = 0.72f),
-                            shape = RoundedCornerShape(40.dp)
+                            color = solidSurfaceColor,
+                            shape = RoundedCornerShape(36.dp)
                         )
                 )
             }
         }
 
-        // Floating real lyrics centered cleanly over the dark atmospheric shadow
+        // Floating real lyrics centered cleanly over the solid blurred rounded rectangle
         Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .height(280.dp)
+                .fillMaxWidth(0.90f)
+                .height(250.dp)
                 .graphicsLayer {
                     compositingStrategy = CompositingStrategy.Offscreen
                 }
@@ -663,8 +676,8 @@ fun LyricsStylePreview(
                         brush = Brush.verticalGradient(
                             colorStops = arrayOf(
                                 0.0f to Color.Transparent,
-                                0.18f to Color.Black,
-                                0.82f to Color.Black,
+                                0.16f to Color.Black,
+                                0.84f to Color.Black,
                                 1.0f to Color.Transparent
                             )
                         ),
@@ -679,10 +692,11 @@ fun LyricsStylePreview(
                     playbackPositionFlow = positionFlow,
                     lyricsSyncOffset = 0,
                     positionOverrideMs = null,
-                    accentColor = Color.White,
+                    accentColor = lyricsAccentColor,
                     textStyle = MaterialTheme.typography.titleLarge.copy(
                         fontFamily = GoogleSansRounded,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        color = lyricsContentColor
                     ),
                     onLineClick = {},
                     highlightZoneFraction = 0.42f,
@@ -696,7 +710,7 @@ fun LyricsStylePreview(
                     showTranslation = false,
                     showRomanization = false,
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 24.dp, vertical = 56.dp)
+                    contentPadding = PaddingValues(horizontal = 24.dp, vertical = 48.dp)
                 )
             } else {
                 PixelMusicSyncedLyricsView(
@@ -705,8 +719,8 @@ fun LyricsStylePreview(
                     playbackPositionFlow = positionFlow,
                     lyricsSyncOffset = 0,
                     positionOverrideMs = null,
-                    accentColor = glowPrimary,
-                    contentColor = Color.White,
+                    accentColor = lyricsAccentColor,
+                    contentColor = lyricsContentColor,
                     providerName = null,
                     lyricsAlignment = "left",
                     showTranslationPref = false,
@@ -715,7 +729,7 @@ fun LyricsStylePreview(
                     immersiveMode = false,
                     onLineClick = {},
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 24.dp, vertical = 56.dp),
+                    contentPadding = PaddingValues(horizontal = 24.dp, vertical = 48.dp),
                     isPlaying = true,
                     blurStrength = 2.5f,
                     fontSizeScale = 0.80f,

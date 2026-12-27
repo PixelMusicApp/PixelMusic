@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -98,6 +99,13 @@ import kotlinx.coroutines.launch
 val LocalSmoothDismiss = compositionLocalOf<((() -> Unit)?) -> Unit> {
     { it?.invoke() }
 }
+
+/**
+ * Resting overlap depth (in px from the top of the bottom sheet) occupied by
+ * [SmoothModalBottomSheet]'s `floatingOverlayPreviewContent`. Invariant to sheet
+ * drag/open/close `translationY` so inner options never jump or scatter mid-animation.
+ */
+val LocalFloatingPreviewOverlapPx = compositionLocalOf { 0f }
 
 /**
  * Symmetrical 3-dome expressive top-edge [Shape] for portrait [SmoothModalBottomSheet] containers:
@@ -507,7 +515,9 @@ fun SmoothModalBottomSheet(
     // Portrait mode: custom full-screen Dialog sheet engine with live background recede.
     val sheetId = remember { BottomSheetSceneController.allocateSheetId() }
     val offset = remember { Animatable(1f) }
+    var dialogHeightPx by remember { mutableFloatStateOf(0f) }
     var sheetHeightPx by remember { mutableFloatStateOf(0f) }
+    var floatingPreviewHeightPx by remember { mutableFloatStateOf(0f) }
     var isDismissing by remember { mutableStateOf(false) }
 
     // Stream live sheet presence directly into BottomSheetSceneController for MainActivity's
@@ -673,9 +683,32 @@ fun SmoothModalBottomSheet(
             dismissSmoothly()
         }
 
+        val density = LocalDensity.current
+        val statusBarTopPx = WindowInsets.statusBars.getTop(density).toFloat()
+        val floatingTopPadPx = with(density) { 12.dp.toPx() }
+        // Resting (offset == 0f) overlap depth of the floating preview from the top of the sheet.
+        // Completely invariant to sheet translationY so items never scatter during open/close/drag.
+        val restingOverlapDepthPx = if (
+            floatingOverlayPreviewContent != null &&
+            dialogHeightPx > 0f &&
+            sheetHeightPx > 0f &&
+            floatingPreviewHeightPx > 0f
+        ) {
+            val sheetRestingTopPx = dialogHeightPx - sheetHeightPx
+            val previewRestingBottomPx = statusBarTopPx + floatingTopPadPx + floatingPreviewHeightPx
+            (previewRestingBottomPx - sheetRestingTopPx).coerceAtLeast(0f)
+        } else {
+            0f
+        }
+
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .onSizeChanged { size ->
+                    if (size.height > 0) {
+                        dialogHeightPx = size.height.toFloat()
+                    }
+                }
                 .imePadding()
         ) {
             val effectivePortraitScrim = if (topPreviewContent != null || floatingOverlayPreviewContent != null) 0.68f else MaxScrimAlpha
@@ -781,7 +814,8 @@ fun SmoothModalBottomSheet(
                 CompositionLocalProvider(
                     LocalSmoothDismiss provides { afterDismiss ->
                         dismissSmoothly(afterDismiss = afterDismiss)
-                    }
+                    },
+                    LocalFloatingPreviewOverlapPx provides restingOverlapDepthPx
                 ) {
                     if (useFrostedGlass) {
                         Column(
@@ -850,6 +884,11 @@ fun SmoothModalBottomSheet(
                         .align(Alignment.TopEnd)
                         .statusBarsPadding()
                         .padding(top = 12.dp, end = 16.dp)
+                        .onSizeChanged { size ->
+                            if (size.height > 0) {
+                                floatingPreviewHeightPx = size.height.toFloat()
+                            }
+                        }
                         .graphicsLayer {
                             val presence = if (sheetHeightPx > 0f) {
                                 (1f - offset.value).coerceIn(0f, 1f)

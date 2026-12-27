@@ -1182,8 +1182,8 @@ fun ThemeSelectorItem(
         val floatingPreviewWidth = (sheetConfig.screenWidthDp.dp * 0.52f).coerceIn(190.dp, 236.dp)
         val floatingPreviewHeight = (sheetConfig.screenHeightDp.dp * 0.54f).coerceIn(390.dp, 490.dp)
         val overlapEndInset = floatingPreviewWidth + 24.dp
-        var floatingPreviewBottomInRoot by remember { mutableFloatStateOf(0f) }
         val overlapMarginPx = with(LocalDensity.current) { 10.dp.toPx() }
+        val sheetTopChromePx = with(LocalDensity.current) { 52.dp.toPx() }
 
         com.saurav.pixelmusic.presentation.components.SmoothModalBottomSheet(
             onDismissRequest = { showSheet = false },
@@ -1217,13 +1217,7 @@ fun ThemeSelectorItem(
                     Box(
                         modifier = Modifier
                             .width(floatingPreviewWidth)
-                            .heightIn(max = floatingPreviewHeight)
-                            .onGloballyPositioned { coords ->
-                                val bottom = coords.positionInRoot().y + coords.size.height
-                                if (bottom > 0f) {
-                                    floatingPreviewBottomInRoot = bottom
-                                }
-                            },
+                            .heightIn(max = floatingPreviewHeight),
                         contentAlignment = Alignment.TopEnd
                     ) {
                         AnimatedContent(
@@ -1248,30 +1242,26 @@ fun ThemeSelectorItem(
         ) {
 
             val navBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+            val restingOverlapDepthPx = com.saurav.pixelmusic.presentation.components.LocalFloatingPreviewOverlapPx.current
+            var sheetContentTopInRoot by remember { mutableFloatStateOf(0f) }
+
             Column(
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onGloballyPositioned { coords ->
+                        sheetContentTopInRoot = coords.positionInRoot().y
+                    }
             ) {
-                var titleTopInRoot by remember { mutableFloatStateOf(0f) }
-                val titleOverlapsPreview = sideBySidePreview &&
-                    (floatingPreviewBottomInRoot <= 0f || titleTopInRoot < floatingPreviewBottomInRoot + overlapMarginPx)
-                val titleEndPadding by animateDpAsState(
-                    targetValue = if (titleOverlapsPreview) overlapEndInset else 22.dp,
-                    animationSpec = tween(220),
-                    label = "sheet_title_end_pad"
-                )
+                val titleOverlapsPreview = sideBySidePreview && restingOverlapDepthPx > sheetTopChromePx
                 Text(
                     text = label,
                     style = if (sideBySidePreview) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall,
-                    modifier = Modifier
-                        .onGloballyPositioned { coords ->
-                            titleTopInRoot = coords.positionInRoot().y
-                        }
-                        .padding(
-                            start = 22.dp,
-                            end = titleEndPadding,
-                            top = 14.dp,
-                            bottom = 14.dp
-                        ),
+                    modifier = Modifier.padding(
+                        start = 22.dp,
+                        end = if (titleOverlapsPreview) overlapEndInset else 22.dp,
+                        top = 14.dp,
+                        bottom = 14.dp
+                    ),
                     fontWeight = FontWeight.Bold,
                     maxLines = 2
                 )
@@ -1288,21 +1278,19 @@ fun ThemeSelectorItem(
                         val cleanOptionLabel = optionLabel.removeSuffix(" (Beta)")
                         val isBetaOption = optionLabel.endsWith(" (Beta)")
                         var optionCenter by remember { mutableStateOf(Offset.Zero) }
-                        var optionTopInRoot by remember { mutableFloatStateOf(Float.MAX_VALUE) }
+                        var optionOffsetInSheetPx by remember { mutableFloatStateOf(-1f) }
                         val overlapsFloatingPreview = sideBySidePreview &&
-                            floatingPreviewBottomInRoot > 0f &&
-                            optionTopInRoot < floatingPreviewBottomInRoot + overlapMarginPx
-                        val dynamicEndPadding by animateDpAsState(
-                            targetValue = if (overlapsFloatingPreview) (overlapEndInset - 20.dp).coerceAtLeast(0.dp) else 0.dp,
-                            animationSpec = tween(220),
-                            label = "option_dynamic_end_pad_$idx"
-                        )
+                            restingOverlapDepthPx > 0f &&
+                            optionOffsetInSheetPx >= 0f &&
+                            (sheetTopChromePx + optionOffsetInSheetPx) < (restingOverlapDepthPx + overlapMarginPx)
 
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .onGloballyPositioned { coords ->
-                                    optionTopInRoot = coords.positionInRoot().y
+                                    if (sheetContentTopInRoot != 0f) {
+                                        optionOffsetInSheetPx = coords.positionInRoot().y - sheetContentTopInRoot
+                                    }
                                 }
                         ) {
                             ExpressivePreferenceOptionCard(
@@ -1312,7 +1300,9 @@ fun ThemeSelectorItem(
                                 totalCount = optionEntries.size,
                                 isBetaOption = isBetaOption,
                                 compact = overlapsFloatingPreview,
-                                modifier = Modifier.padding(end = dynamicEndPadding),
+                                modifier = Modifier.padding(
+                                    end = if (overlapsFloatingPreview) (overlapEndInset - 20.dp).coerceAtLeast(0.dp) else 0.dp
+                                ),
                                 onPositioned = { optionCenter = it },
                                 onClick = {
                                     performAppCompatHapticFeedback(

@@ -180,12 +180,14 @@ fun AutoScrollingText(
                             )
                         }
                 ) {
+                    val previewStatic = LocalDisableMarquee.current
                     Text(
                         text = text,
                         style = style,
-                        textAlign = textAlign,
+                        textAlign = if (previewStatic) TextAlign.Start else textAlign,
                         maxLines = 1,
                         softWrap = false,
+                        overflow = if (previewStatic) TextOverflow.Ellipsis else TextOverflow.Clip,
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
