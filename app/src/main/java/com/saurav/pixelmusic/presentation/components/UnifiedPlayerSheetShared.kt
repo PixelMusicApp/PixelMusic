@@ -236,11 +236,6 @@ internal fun MiniPlayerContentInternal(
         Spacer(modifier = Modifier.width(8.dp))
 
         if (!isCompact) {
-            val prevPress = remember { Animatable(0f) }
-            val prevJiggle = remember { Animatable(0f) }
-            val prevCornerDp = (18f - prevPress.value * 7f).dp
-            val prevShape = AbsoluteSmoothCornerShape(prevCornerDp, 60)
-
             Box(
                 modifier = Modifier
                     .size(36.dp)
@@ -258,30 +253,12 @@ internal fun MiniPlayerContentInternal(
                     }
                     .graphicsLayer {
                         alpha = albumArtAlphaProvider()
-                        scaleX = 1f + (prevPress.value * 0.10f) + (prevJiggle.value * 0.16f)
-                        scaleY = 1f - (prevPress.value * 0.08f) - (prevJiggle.value * 0.14f)
                     }
-                    .clip(prevShape)
+                    .clip(CircleShape)
                     .background(LocalMaterialTheme.current.onPrimary)
-                    .pointerInput(controlsEnabled) {
-                        if (!controlsEnabled) return@pointerInput
-                        val pressSpec = spring<Float>(dampingRatio = 0.5f, stiffness = 450f)
-                        val jiggleSpec = spring<Float>(dampingRatio = 0.32f, stiffness = 280f)
-                        awaitEachGesture {
-                            awaitFirstDown(requireUnconsumed = false)
-                            miniDissolveController.trigger(prevBtnCenter)
-                            coroutineScope.launch {
-                                prevJiggle.snapTo(1f)
-                                prevJiggle.animateTo(0f, jiggleSpec)
-                            }
-                            coroutineScope.launch { prevPress.animateTo(1f, pressSpec) }
-                            waitForUpOrCancellation()
-                            coroutineScope.launch { prevPress.animateTo(0f, pressSpec) }
-                        }
-                    }
                     .clickable(
                         interactionSource = previousInteraction,
-                        indication = null,
+                        indication = miniPlayerIndication,
                         enabled = controlsEnabled
                     ) {
                         hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -300,15 +277,12 @@ internal fun MiniPlayerContentInternal(
             Spacer(modifier = Modifier.width(8.dp))
         }
 
-        val playPausePress = remember { Animatable(0f) }
-        val playPauseJiggle = remember { Animatable(0f) }
         val playPauseBaseCorner by animateDpAsState(
             targetValue = if (isPlaying) 11.dp else 18.dp,
             animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
             label = "miniPlayPauseCorner"
         )
-        val playPauseEffectiveCorner = (playPauseBaseCorner.value - playPausePress.value * 3f).coerceAtLeast(8f).dp
-        val playPauseShape = AbsoluteSmoothCornerShape(playPauseEffectiveCorner, 60)
+        val playPauseShape = AbsoluteSmoothCornerShape(playPauseBaseCorner, 60)
 
         Box(
             modifier = Modifier
@@ -327,35 +301,12 @@ internal fun MiniPlayerContentInternal(
                 }
                 .graphicsLayer {
                     alpha = albumArtAlphaProvider()
-                    scaleX = 1f + (playPausePress.value * 0.10f) + (playPauseJiggle.value * 0.16f)
-                    scaleY = 1f - (playPausePress.value * 0.08f) - (playPauseJiggle.value * 0.14f)
                 }
                 .clip(playPauseShape)
                 .background(LocalMaterialTheme.current.primary)
-                .expressiveTapColorWave(
-                    waveColor = LocalMaterialTheme.current.onPrimary.copy(alpha = 0.30f),
-                    shape = playPauseShape,
-                    enabled = controlsEnabled
-                )
-                .pointerInput(controlsEnabled) {
-                    if (!controlsEnabled) return@pointerInput
-                    val pressSpec = spring<Float>(dampingRatio = 0.5f, stiffness = 450f)
-                    val jiggleSpec = spring<Float>(dampingRatio = 0.32f, stiffness = 280f)
-                    awaitEachGesture {
-                        awaitFirstDown(requireUnconsumed = false)
-                        miniDissolveController.trigger(playBtnCenter)
-                        coroutineScope.launch {
-                            playPauseJiggle.snapTo(1f)
-                            playPauseJiggle.animateTo(0f, jiggleSpec)
-                        }
-                        coroutineScope.launch { playPausePress.animateTo(1f, pressSpec) }
-                        waitForUpOrCancellation()
-                        coroutineScope.launch { playPausePress.animateTo(0f, pressSpec) }
-                    }
-                }
                 .clickable(
                     interactionSource = playPauseInteraction,
-                    indication = null,
+                    indication = miniPlayerIndication,
                     enabled = controlsEnabled
                 ) {
                     hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -381,11 +332,6 @@ internal fun MiniPlayerContentInternal(
         if (!isCompact) {
             Spacer(modifier = Modifier.width(8.dp))
 
-            val nextPress = remember { Animatable(0f) }
-            val nextJiggle = remember { Animatable(0f) }
-            val nextCornerDp = (18f - nextPress.value * 7f).dp
-            val nextShape = AbsoluteSmoothCornerShape(nextCornerDp, 60)
-
             Box(
                 modifier = Modifier
                     .size(36.dp)
@@ -403,30 +349,12 @@ internal fun MiniPlayerContentInternal(
                     }
                     .graphicsLayer {
                         alpha = albumArtAlphaProvider()
-                        scaleX = 1f + (nextPress.value * 0.10f) + (nextJiggle.value * 0.16f)
-                        scaleY = 1f - (nextPress.value * 0.08f) - (nextJiggle.value * 0.14f)
                     }
-                    .clip(nextShape)
+                    .clip(CircleShape)
                     .background(LocalMaterialTheme.current.onPrimary)
-                    .pointerInput(controlsEnabled) {
-                        if (!controlsEnabled) return@pointerInput
-                        val pressSpec = spring<Float>(dampingRatio = 0.5f, stiffness = 450f)
-                        val jiggleSpec = spring<Float>(dampingRatio = 0.32f, stiffness = 280f)
-                        awaitEachGesture {
-                            awaitFirstDown(requireUnconsumed = false)
-                            miniDissolveController.trigger(nextBtnCenter)
-                            coroutineScope.launch {
-                                nextJiggle.snapTo(1f)
-                                nextJiggle.animateTo(0f, jiggleSpec)
-                            }
-                            coroutineScope.launch { nextPress.animateTo(1f, pressSpec) }
-                            waitForUpOrCancellation()
-                            coroutineScope.launch { nextPress.animateTo(0f, pressSpec) }
-                        }
-                    }
                     .clickable(
                         interactionSource = nextInteraction,
-                        indication = null,
+                        indication = miniPlayerIndication,
                         enabled = controlsEnabled
                     ) {
                         hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)

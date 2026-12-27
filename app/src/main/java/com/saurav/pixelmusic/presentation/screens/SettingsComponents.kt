@@ -1063,7 +1063,8 @@ fun ThemeSelectorItem(
         enabled: Boolean = true,
         onDisabledClick: (() -> Unit)? = null,
         previewContent: (@Composable BoxScope.(selectedKey: String) -> Unit)? = null,
-        sideBySidePreview: Boolean = false
+        sideBySidePreview: Boolean = false,
+        sheetHeaderAction: (@Composable (selectedKey: String) -> Unit)? = null
 ) {
     var showSheet by remember { mutableStateOf(false) }
     val rawSelectedOption = options[selectedKey] ?: selectedKey
@@ -1253,18 +1254,30 @@ fun ThemeSelectorItem(
                     }
             ) {
                 val titleOverlapsPreview = sideBySidePreview && restingOverlapDepthPx > sheetTopChromePx
-                Text(
-                    text = label,
-                    style = if (sideBySidePreview) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall,
-                    modifier = Modifier.padding(
-                        start = 22.dp,
-                        end = if (titleOverlapsPreview) overlapEndInset else 22.dp,
-                        top = 14.dp,
-                        bottom = 14.dp
-                    ),
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 2
-                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(
+                            start = 22.dp,
+                            end = if (titleOverlapsPreview) overlapEndInset else 22.dp,
+                            top = 14.dp,
+                            bottom = 14.dp
+                        ),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = label,
+                        style = if (sideBySidePreview) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall,
+                        modifier = Modifier.weight(1f),
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 2
+                    )
+                    if (sheetHeaderAction != null) {
+                        Spacer(modifier = Modifier.width(12.dp))
+                        sheetHeaderAction(pendingSelectedKey)
+                    }
+                }
 
                 val maxSheetListHeight = if (previewContent != null && !sideBySidePreview && optionEntries.size > 6) {
                     330.dp
@@ -1561,6 +1574,141 @@ fun AiModelSelectorItem(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+fun CollageCustomizationHeaderActions(
+    motion: com.saurav.pixelmusic.data.preferences.CollageMotion,
+    spacing: com.saurav.pixelmusic.data.preferences.CollageSpacing,
+    autoRotate: Boolean,
+    spacingEnabled: Boolean,
+    onCycleMotion: () -> Unit,
+    onCycleSpacing: () -> Unit,
+    onToggleAutoRotate: () -> Unit
+) {
+    val view = LocalView.current
+    val appHapticsConfig = LocalAppHapticsConfig.current
+
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        // Speed / Motion cycle button
+        Surface(
+            onClick = {
+                performAppCompatHapticFeedback(
+                    view,
+                    appHapticsConfig,
+                    HapticFeedbackConstantsCompat.GESTURE_START
+                )
+                onCycleMotion()
+            },
+            shape = androidx.compose.foundation.shape.CircleShape,
+            color = MaterialTheme.colorScheme.primaryContainer,
+            tonalElevation = 2.dp,
+            shadowElevation = 1.dp,
+            modifier = Modifier.size(40.dp)
+        ) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                AnimatedContent(
+                    targetState = motion,
+                    transitionSpec = {
+                        fadeIn(tween(200)) togetherWith fadeOut(tween(140))
+                    },
+                    label = "CollageMotionShortcutIcon"
+                ) { activeMotion ->
+                    val iconRes = when (activeMotion) {
+                        com.saurav.pixelmusic.data.preferences.CollageMotion.STILL -> R.drawable.ic_collage_motion_still
+                        com.saurav.pixelmusic.data.preferences.CollageMotion.GENTLE -> R.drawable.ic_collage_motion_gentle
+                        com.saurav.pixelmusic.data.preferences.CollageMotion.LIVELY -> R.drawable.ic_collage_motion_lively
+                    }
+                    Icon(
+                        painter = painterResource(iconRes),
+                        contentDescription = activeMotion.label,
+                        modifier = Modifier.size(20.dp),
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                }
+            }
+        }
+
+        // Spacing cycle button
+        Surface(
+            onClick = {
+                if (!spacingEnabled) return@Surface
+                performAppCompatHapticFeedback(
+                    view,
+                    appHapticsConfig,
+                    HapticFeedbackConstantsCompat.GESTURE_START
+                )
+                onCycleSpacing()
+            },
+            enabled = spacingEnabled,
+            shape = androidx.compose.foundation.shape.CircleShape,
+            color = MaterialTheme.colorScheme.primaryContainer,
+            tonalElevation = 2.dp,
+            shadowElevation = 1.dp,
+            modifier = Modifier
+                .size(40.dp)
+                .graphicsLayer { alpha = if (spacingEnabled) 1f else 0.38f }
+        ) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                AnimatedContent(
+                    targetState = spacing,
+                    transitionSpec = {
+                        fadeIn(tween(200)) togetherWith fadeOut(tween(140))
+                    },
+                    label = "CollageSpacingShortcutIcon"
+                ) { activeSpacing ->
+                    val iconRes = when (activeSpacing) {
+                        com.saurav.pixelmusic.data.preferences.CollageSpacing.SNUG -> R.drawable.ic_collage_spacing_snug
+                        com.saurav.pixelmusic.data.preferences.CollageSpacing.BALANCED -> R.drawable.ic_collage_spacing_balanced
+                        com.saurav.pixelmusic.data.preferences.CollageSpacing.AIRY -> R.drawable.ic_collage_spacing_airy
+                    }
+                    Icon(
+                        painter = painterResource(iconRes),
+                        contentDescription = activeSpacing.label,
+                        modifier = Modifier.size(20.dp),
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                }
+            }
+        }
+
+        // Auto-Rotate toggle button
+        Surface(
+            onClick = {
+                performAppCompatHapticFeedback(
+                    view,
+                    appHapticsConfig,
+                    HapticFeedbackConstantsCompat.GESTURE_START
+                )
+                onToggleAutoRotate()
+            },
+            shape = androidx.compose.foundation.shape.CircleShape,
+            color = if (autoRotate) {
+                MaterialTheme.colorScheme.primaryContainer
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerHigh
+            },
+            tonalElevation = 2.dp,
+            shadowElevation = 1.dp,
+            modifier = Modifier.size(40.dp)
+        ) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Icon(
+                    painter = painterResource(R.drawable.rounded_auto_awesome_motion_24),
+                    contentDescription = stringResource(R.string.setcat_auto_rotate_patterns_title),
+                    modifier = Modifier.size(20.dp),
+                    tint = if (autoRotate) {
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                )
             }
         }
     }

@@ -379,56 +379,56 @@ private fun ClassicAnimatedCollage(
         val tiles = remember(board) {
             listOf(
                 ClassicTileSpec(
-                    width = board * 0.54f,
-                    height = board * 0.30f,
+                    width = board * 0.58f,
+                    height = board * 0.33f,
                     alignment = Alignment.TopCenter,
-                    baseRotation = 38f,
+                    baseRotation = -45f,
                     shape = RoundedCornerShape(50),
-                    offsetX = (-board * 0.04f),
-                    offsetY = board * 0.18f,
+                    offsetX = 0.dp,
+                    offsetY = board * 0.14f,
                     motion = ClassicMotion.Rotate(4f, 1f),
                     backgroundColor = surfaceColor
                 ),
                 ClassicTileSpec(
-                    width = board * 0.25f,
-                    height = board * 0.25f,
+                    width = board * 0.18f,
+                    height = board * 0.18f,
                     alignment = Alignment.TopStart,
                     baseRotation = 0f,
                     shape = CircleShape,
-                    offsetX = board * 0.05f,
+                    offsetX = board * 0.07f,
                     offsetY = board * 0.06f,
                     motion = ClassicMotion.Drift(3f, 2f, 1f),
                     backgroundColor = surfaceColor
                 ),
                 ClassicTileSpec(
-                    width = board * 0.24f,
-                    height = board * 0.24f,
-                    alignment = Alignment.TopEnd,
+                    width = board * 0.19f,
+                    height = board * 0.19f,
+                    alignment = Alignment.CenterEnd,
                     baseRotation = 0f,
                     shape = CircleShape,
-                    offsetX = -board * 0.06f,
-                    offsetY = board * 0.05f,
+                    offsetX = -board * 0.07f,
+                    offsetY = -board * 0.06f,
                     motion = ClassicMotion.Drift(-3f, -2f, 0.8f),
                     backgroundColor = surfaceColor
                 ),
                 ClassicTileSpec(
-                    width = board * 0.44f,
-                    height = board * 0.26f,
+                    width = board * 0.29f,
+                    height = board * 0.29f,
                     alignment = Alignment.BottomStart,
-                    baseRotation = -16f,
+                    baseRotation = -15f,
                     shape = RoundedCornerShape(22.dp),
-                    offsetX = board * 0.06f,
-                    offsetY = -board * 0.09f,
+                    offsetX = board * 0.09f,
+                    offsetY = -board * 0.08f,
                     motion = ClassicMotion.Rotate(-3.5f, 1.25f)
                 ),
                 ClassicTileSpec(
-                    width = board * 0.44f,
-                    height = board * 0.44f,
+                    width = board * 0.32f,
+                    height = board * 0.32f,
                     alignment = Alignment.BottomEnd,
                     baseRotation = 0f,
                     shape = CollageShapeCatalog.toShape(CollageShape.COOKIE_6),
-                    offsetX = -board * 0.04f,
-                    offsetY = -board * 0.04f,
+                    offsetX = -board * 0.12f,
+                    offsetY = -board * 0.08f,
                     motion = ClassicMotion.MorphRotate
                 )
             )

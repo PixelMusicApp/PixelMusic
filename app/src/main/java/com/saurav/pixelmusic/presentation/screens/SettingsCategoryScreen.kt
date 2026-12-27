@@ -1004,85 +1004,27 @@ fun SettingsCategoryScreen(
                                                 spacing = uiState.collageSpacing,
                                                 songs = collagePreviewSongs
                                             )
-                                        }
-                                    )
-                                    val collageMotionOptions = linkedMapOf(
-                                        com.saurav.pixelmusic.data.preferences.CollageMotion.STILL.storageKey to stringResource(R.string.collage_motion_still),
-                                        com.saurav.pixelmusic.data.preferences.CollageMotion.GENTLE.storageKey to stringResource(R.string.collage_motion_gentle),
-                                        com.saurav.pixelmusic.data.preferences.CollageMotion.LIVELY.storageKey to stringResource(R.string.collage_motion_lively)
-                                    )
-                                    ThemeSelectorItem(
-                                        label = stringResource(R.string.collage_settings_motion_section),
-                                        description = stringResource(R.string.collage_motion_summary),
-                                        options = collageMotionOptions,
-                                        selectedKey = uiState.collageMotion.storageKey,
-                                        onSelectionChanged = { key ->
-                                            settingsViewModel.setCollageMotion(
-                                                com.saurav.pixelmusic.data.preferences.CollageMotion.fromStorageKey(key)
-                                            )
                                         },
-                                        leadingIcon = {
-                                            Icon(
-                                                painterResource(R.drawable.rounded_auto_awesome_motion_24),
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.secondary
-                                            )
-                                        },
-                                        previewContent = { selectedKey ->
-                                            CollageStylePreview(
-                                                pattern = uiState.collagePattern,
-                                                motion = com.saurav.pixelmusic.data.preferences.CollageMotion.fromStorageKey(selectedKey),
-                                                spacing = uiState.collageSpacing,
-                                                songs = collagePreviewSongs
-                                            )
-                                        }
-                                    )
-                                    val collageSpacingEnabled = uiState.collagePattern != com.saurav.pixelmusic.data.preferences.CollagePattern.CLASSIC
-                                    val collageSpacingOptions = linkedMapOf(
-                                        com.saurav.pixelmusic.data.preferences.CollageSpacing.SNUG.storageKey to stringResource(R.string.collage_spacing_snug),
-                                        com.saurav.pixelmusic.data.preferences.CollageSpacing.BALANCED.storageKey to stringResource(R.string.collage_spacing_balanced),
-                                        com.saurav.pixelmusic.data.preferences.CollageSpacing.AIRY.storageKey to stringResource(R.string.collage_spacing_airy)
-                                    )
-                                    ThemeSelectorItem(
-                                        label = stringResource(R.string.collage_settings_spacing_section),
-                                        description = stringResource(
-                                            if (collageSpacingEnabled) R.string.collage_spacing_summary
-                                            else R.string.collage_spacing_classic_note
-                                        ),
-                                        options = collageSpacingOptions,
-                                        selectedKey = uiState.collageSpacing.storageKey,
-                                        enabled = collageSpacingEnabled,
-                                        onSelectionChanged = { key ->
-                                            settingsViewModel.setCollageSpacing(
-                                                com.saurav.pixelmusic.data.preferences.CollageSpacing.fromStorageKey(key)
-                                            )
-                                        },
-                                        leadingIcon = {
-                                            Icon(
-                                                painterResource(R.drawable.rounded_style_24),
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.secondary
-                                            )
-                                        },
-                                        previewContent = { selectedKey ->
-                                            CollageStylePreview(
-                                                pattern = uiState.collagePattern,
+                                        sheetHeaderAction = { selectedKey ->
+                                            val activePattern = com.saurav.pixelmusic.data.preferences.CollagePattern.fromStorageKey(selectedKey)
+                                            CollageCustomizationHeaderActions(
                                                 motion = uiState.collageMotion,
-                                                spacing = com.saurav.pixelmusic.data.preferences.CollageSpacing.fromStorageKey(selectedKey),
-                                                songs = collagePreviewSongs
-                                            )
-                                        }
-                                    )
-                                    SwitchSettingItem(
-                                        title = stringResource(R.string.setcat_auto_rotate_patterns_title),
-                                        subtitle = stringResource(R.string.setcat_auto_rotate_patterns_subtitle),
-                                        checked = uiState.collageAutoRotate,
-                                        onCheckedChange = { settingsViewModel.setCollageAutoRotate(it) },
-                                        leadingIcon = {
-                                            Icon(
-                                                painterResource(R.drawable.rounded_auto_awesome_motion_24),
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.secondary
+                                                spacing = uiState.collageSpacing,
+                                                autoRotate = uiState.collageAutoRotate,
+                                                spacingEnabled = activePattern != com.saurav.pixelmusic.data.preferences.CollagePattern.CLASSIC,
+                                                onCycleMotion = {
+                                                    val all = com.saurav.pixelmusic.data.preferences.CollageMotion.entries
+                                                    val next = all[(uiState.collageMotion.ordinal + 1) % all.size]
+                                                    settingsViewModel.setCollageMotion(next)
+                                                },
+                                                onCycleSpacing = {
+                                                    val all = com.saurav.pixelmusic.data.preferences.CollageSpacing.entries
+                                                    val next = all[(uiState.collageSpacing.ordinal + 1) % all.size]
+                                                    settingsViewModel.setCollageSpacing(next)
+                                                },
+                                                onToggleAutoRotate = {
+                                                    settingsViewModel.setCollageAutoRotate(!uiState.collageAutoRotate)
+                                                }
                                             )
                                         }
                                     )
