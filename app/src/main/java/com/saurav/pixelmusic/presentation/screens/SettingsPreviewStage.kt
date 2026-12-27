@@ -1,7 +1,6 @@
 package com.saurav.pixelmusic.presentation.screens
 
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,8 +33,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
@@ -54,6 +58,7 @@ import com.saurav.pixelmusic.BottomNavItem
 import com.saurav.pixelmusic.BuildConfig
 import com.saurav.pixelmusic.R
 import com.saurav.pixelmusic.data.model.LibraryTabId
+import com.saurav.pixelmusic.data.model.Lyrics
 import com.saurav.pixelmusic.data.model.Song
 import com.saurav.pixelmusic.data.model.SyncedLine
 import com.saurav.pixelmusic.data.model.SyncedWord
@@ -91,16 +96,15 @@ import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
  * Measures [content] at full phone/component dimensions ([virtualWidth] x [virtualHeight])
- * and scales it down onto the GPU layer so the exact live composable renders inside the
- * bottom-sheet preview stage with zero mockup drift and blocked touch events.
+ * and scales it smoothly onto the GPU layer inside a borderless, cleanly rounded frame.
  */
 @Composable
 private fun ScaledLiveViewport(
     virtualWidth: Dp,
     virtualHeight: Dp,
-    maxPreviewHeight: Dp,
+    maxPreviewHeight: Dp = 520.dp,
     modifier: Modifier = Modifier,
-    cornerRadius: Dp = 26.dp,
+    cornerRadius: Dp = 32.dp,
     containerColor: Color = MaterialTheme.colorScheme.background,
     content: @Composable BoxScope.() -> Unit
 ) {
@@ -108,7 +112,7 @@ private fun ScaledLiveViewport(
         modifier = modifier.fillMaxWidth(),
         contentAlignment = Alignment.Center
     ) {
-        val availWidth = maxWidth.coerceAtLeast(160.dp)
+        val availWidth = maxWidth.coerceAtLeast(140.dp)
         val availHeight = minOf(maxHeight, maxPreviewHeight).coerceAtLeast(140.dp)
         val scale = min(
             availWidth.value / virtualWidth.value,
@@ -117,12 +121,12 @@ private fun ScaledLiveViewport(
 
         val targetWidth = virtualWidth * scale
         val targetHeight = virtualHeight * scale
+        val shape = RoundedCornerShape(cornerRadius)
 
         Surface(
             color = containerColor,
-            shape = RoundedCornerShape(cornerRadius),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
-            shadowElevation = 12.dp,
+            shape = shape,
+            shadowElevation = 14.dp,
             modifier = Modifier
                 .width(targetWidth)
                 .height(targetHeight)
@@ -143,7 +147,7 @@ private fun ScaledLiveViewport(
                 },
                 modifier = Modifier
                     .fillMaxSize()
-                    .clip(RoundedCornerShape(cornerRadius))
+                    .clip(shape)
             ) { measurables, _ ->
                 val vWidthPx = virtualWidth.roundToPx().coerceAtLeast(1)
                 val vHeightPx = virtualHeight.roundToPx().coerceAtLeast(1)
@@ -208,7 +212,8 @@ fun BlobAnimationStylePreview(
 }
 
 /**
- * Live scaled copy of the real [FullPlayerContent] showing Album Art vs. System Dynamic colors.
+ * Live scaled copy of the real [FullPlayerContent] showing Album Art vs. System Dynamic colors,
+ * sized generously to take advantage of the open space above the 2-option Player Theme sheet.
  */
 @Composable
 fun PlayerThemePreview(
@@ -243,12 +248,14 @@ fun PlayerThemePreview(
     RealFullPlayerPreviewStage(
         playerViewModel = playerViewModel,
         targetColorScheme = targetScheme,
-        designStyleOverride = null
+        designStyleOverride = null,
+        maxPreviewHeight = 520.dp
     )
 }
 
 /**
  * Live scaled copy of the real [FullPlayerContent] for all 7 [PlayerDesignStyle] layouts.
+ * Designed to sit generously beside the compact option list in side-by-side mode.
  */
 @Composable
 fun PlayerDesignStylePreview(
@@ -267,7 +274,8 @@ fun PlayerDesignStylePreview(
     RealFullPlayerPreviewStage(
         playerViewModel = playerViewModel,
         targetColorScheme = targetScheme,
-        designStyleOverride = style
+        designStyleOverride = style,
+        maxPreviewHeight = 400.dp
     )
 }
 
@@ -275,9 +283,13 @@ fun PlayerDesignStylePreview(
 private fun RealFullPlayerPreviewStage(
     playerViewModel: PlayerViewModel,
     targetColorScheme: androidx.compose.material3.ColorScheme,
-    designStyleOverride: PlayerDesignStyle?
+    designStyleOverride: PlayerDesignStyle?,
+    maxPreviewHeight: Dp
 ) {
     val stableState by playerViewModel.stablePlayerState.collectAsStateWithLifecycle()
+    val storedDesignStyle by playerViewModel.playerDesignStyle.collectAsStateWithLifecycle()
+    val effectiveStyle = designStyleOverride ?: storedDesignStyle
+
     val previewSong = remember(stableState.currentSong) {
         stableState.currentSong ?: Song.emptySong().copy(
             id = "preview_song",
@@ -292,11 +304,41 @@ private fun RealFullPlayerPreviewStage(
     }
     val previewCarouselStyle by playerViewModel.carouselStyle.collectAsStateWithLifecycle()
 
+    val needsSampleLyrics = effectiveStyle == PlayerDesignStyle.LYRIC_STAGE
+    val previewLyrics = remember(needsSampleLyrics, stableState.lyrics) {
+        if (needsSampleLyrics) {
+            Lyrics(
+                synced = PreviewSampleLyrics,
+                plain = PreviewSampleLyrics.map { it.line },
+                providerName = "PixelMusic"
+            )
+        } else {
+            stableState.lyrics
+        }
+    }
+    val lyricStagePositionFlow = remember { MutableStateFlow(3600L) }
+    LaunchedEffect(needsSampleLyrics) {
+        if (!needsSampleLyrics) return@LaunchedEffect
+        var elapsed = 3400L
+        while (true) {
+            lyricStagePositionFlow.value = elapsed
+            delay(33L)
+            elapsed += 33L
+            if (elapsed > 13_800L) elapsed = 0L
+        }
+    }
+
+    val stageBgColor = when (effectiveStyle) {
+        PlayerDesignStyle.IMMERSIVE_EXTENDED -> targetColorScheme.surface
+        else -> targetColorScheme.primaryContainer
+    }
+
     ScaledLiveViewport(
         virtualWidth = 390.dp,
         virtualHeight = 820.dp,
-        maxPreviewHeight = 310.dp,
-        containerColor = targetColorScheme.primaryContainer
+        maxPreviewHeight = maxPreviewHeight,
+        cornerRadius = 32.dp,
+        containerColor = stageBgColor
     ) {
         CompositionLocalProvider(
             LocalMaterialTheme provides targetColorScheme
@@ -307,7 +349,7 @@ private fun RealFullPlayerPreviewStage(
                 shapes = MaterialTheme.shapes
             ) {
                 Surface(
-                    color = targetColorScheme.primaryContainer,
+                    color = stageBgColor,
                     modifier = Modifier.fillMaxSize()
                 ) {
                     FullPlayerContent(
@@ -325,14 +367,17 @@ private fun RealFullPlayerPreviewStage(
                         loadingTweaks = FullPlayerLoadingTweaks(),
                         isSheetDragGestureActive = false,
                         playerViewModel = playerViewModel,
-                        currentPositionProvider = { (previewSong.duration * 0.42f).toLong().coerceAtLeast(35_000L) },
-                        isPlayingProvider = { stableState.isPlaying },
-                        playWhenReadyProvider = { stableState.playWhenReady },
+                        currentPositionProvider = {
+                            if (needsSampleLyrics) lyricStagePositionFlow.value
+                            else (previewSong.duration * 0.42f).toLong().coerceAtLeast(35_000L)
+                        },
+                        isPlayingProvider = { if (needsSampleLyrics) true else stableState.isPlaying },
+                        playWhenReadyProvider = { if (needsSampleLyrics) true else stableState.playWhenReady },
                         isFavoriteProvider = { true },
                         repeatModeProvider = { stableState.repeatMode },
                         isShuffleEnabledProvider = { stableState.isShuffleEnabled },
                         totalDurationProvider = { previewSong.duration.coerceAtLeast(180_000L) },
-                        lyricsProvider = { stableState.lyrics },
+                        lyricsProvider = { previewLyrics },
                         isCastConnecting = false,
                         onPlayPause = {},
                         onSeek = {},
@@ -348,7 +393,8 @@ private fun RealFullPlayerPreviewStage(
                         onRepeatToggle = {},
                         onFavoriteToggle = {},
                         designStyleOverride = designStyleOverride,
-                        isPreview = true
+                        isPreview = true,
+                        playbackPositionFlowOverride = if (needsSampleLyrics) lyricStagePositionFlow else null
                     )
                 }
             }
@@ -373,7 +419,8 @@ fun BackgroundWallpaperPreview(
     ScaledLiveViewport(
         virtualWidth = 390.dp,
         virtualHeight = 640.dp,
-        maxPreviewHeight = 290.dp,
+        maxPreviewHeight = 360.dp,
+        cornerRadius = 32.dp,
         containerColor = scheme.background
     ) {
         Box(
@@ -387,7 +434,6 @@ fun BackgroundWallpaperPreview(
                 styleOverride = style,
                 modifier = Modifier.align(Alignment.TopCenter)
             )
-            // Authentic top header so the wallpaper fade over the Home screen is immediately clear
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -517,8 +563,8 @@ private val PreviewSampleLyrics: List<SyncedLine> = listOf(
 )
 
 /**
- * Live scaled copy of the real [PixelMusicSyncedLyricsView] / [SyncedLyricsList]
- * running a smoothly ticking playback clock on real synced lyrics.
+ * Unframed, floating live lyrics preview over a soft ambient colored glow (no fixed rectangle box).
+ * Renders the exact [PixelMusicSyncedLyricsView] or [SyncedLyricsList] with feathered vertical fade edges.
  */
 @Composable
 fun LyricsStylePreview(
@@ -527,11 +573,9 @@ fun LyricsStylePreview(
 ) {
     val style = PixelMusicLyricsStyle.fromName(styleKey)
     val scheme = MaterialTheme.colorScheme
-    val isDark = LocalPixelMusicDarkTheme.current
     val activePair by playerViewModel.activePlayerColorSchemePair.collectAsStateWithLifecycle()
-    val lyricsScheme = remember(activePair, isDark, scheme) {
-        activePair?.let { it.dark } ?: scheme
-    }
+    val glowPrimary = activePair?.dark?.primary ?: scheme.primary
+    val glowContainer = activePair?.dark?.primaryContainer ?: scheme.primaryContainer
 
     val listState = rememberLazyListState()
     val positionFlow = remember { MutableStateFlow(3600L) }
@@ -548,16 +592,57 @@ fun LyricsStylePreview(
         }
     }
 
-    ScaledLiveViewport(
-        virtualWidth = 360.dp,
-        virtualHeight = 460.dp,
-        maxPreviewHeight = 280.dp,
-        containerColor = lyricsScheme.primaryContainer
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(270.dp)
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        event.changes.forEach { it.consume() }
+                    }
+                }
+            },
+        contentAlignment = Alignment.Center
     ) {
+        // Soft ambient colored shadow/glow floating behind the lyrics (no rectangle edge)
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(lyricsScheme.primaryContainer)
+                .background(
+                    Brush.radialGradient(
+                        colorStops = arrayOf(
+                            0.0f to glowContainer.copy(alpha = 0.72f),
+                            0.45f to glowPrimary.copy(alpha = 0.28f),
+                            0.78f to glowContainer.copy(alpha = 0.08f),
+                            1.0f to Color.Transparent
+                        )
+                    )
+                )
+        )
+
+        // Floating real lyrics with smooth top & bottom alpha feathering
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    compositingStrategy = CompositingStrategy.Offscreen
+                }
+                .drawWithContent {
+                    drawContent()
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            colorStops = arrayOf(
+                                0.0f to Color.Transparent,
+                                0.18f to Color.Black,
+                                0.82f to Color.Black,
+                                1.0f to Color.Transparent
+                            )
+                        ),
+                        blendMode = BlendMode.DstIn
+                    )
+                }
         ) {
             if (style == PixelMusicLyricsStyle.PIXELMUSIC) {
                 SyncedLyricsList(
@@ -566,13 +651,13 @@ fun LyricsStylePreview(
                     playbackPositionFlow = positionFlow,
                     lyricsSyncOffset = 0,
                     positionOverrideMs = null,
-                    accentColor = lyricsScheme.primary,
+                    accentColor = Color.White,
                     textStyle = MaterialTheme.typography.headlineSmall.copy(
                         fontFamily = GoogleSansRounded,
                         fontWeight = FontWeight.Bold
                     ),
                     onLineClick = {},
-                    highlightZoneFraction = 0.35f,
+                    highlightZoneFraction = 0.40f,
                     highlightOffsetDp = 0.dp,
                     autoscrollAnimationSpec = tween(420),
                     useAnimatedLyrics = true,
@@ -583,7 +668,7 @@ fun LyricsStylePreview(
                     showTranslation = false,
                     showRomanization = false,
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 24.dp, vertical = 48.dp)
+                    contentPadding = PaddingValues(horizontal = 24.dp, vertical = 44.dp)
                 )
             } else {
                 PixelMusicSyncedLyricsView(
@@ -592,8 +677,8 @@ fun LyricsStylePreview(
                     playbackPositionFlow = positionFlow,
                     lyricsSyncOffset = 0,
                     positionOverrideMs = null,
-                    accentColor = lyricsScheme.primary,
-                    contentColor = lyricsScheme.onPrimaryContainer,
+                    accentColor = glowPrimary,
+                    contentColor = Color.White,
                     providerName = null,
                     lyricsAlignment = "left",
                     showTranslationPref = false,
@@ -602,10 +687,10 @@ fun LyricsStylePreview(
                     immersiveMode = false,
                     onLineClick = {},
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 24.dp, vertical = 48.dp),
+                    contentPadding = PaddingValues(horizontal = 24.dp, vertical = 44.dp),
                     isPlaying = true,
                     blurStrength = 2.5f,
-                    fontSizeScale = 1f,
+                    fontSizeScale = 0.92f,
                     showFooter = false,
                     styleOverride = style
                 )
@@ -694,9 +779,8 @@ fun LibraryNavigationPreview(
 
     Surface(
         color = scheme.surfaceContainerHigh,
-        shape = RoundedCornerShape(28.dp),
-        border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.45f)),
-        shadowElevation = 10.dp,
+        shape = RoundedCornerShape(32.dp),
+        shadowElevation = 12.dp,
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp)

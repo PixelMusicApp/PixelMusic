@@ -311,7 +311,8 @@ fun FullPlayerContent(
     onFavoriteToggle: () -> Unit,
     sharedAodSourceBounds: AodSourceBounds? = null,
     designStyleOverride: com.saurav.pixelmusic.data.preferences.PlayerDesignStyle? = null,
-    isPreview: Boolean = false
+    isPreview: Boolean = false,
+    playbackPositionFlowOverride: kotlinx.coroutines.flow.StateFlow<Long>? = null
 ) {
     var retainedSong by remember { mutableStateOf(currentSong) }
     LaunchedEffect(currentSong?.id) {
@@ -1287,37 +1288,39 @@ fun FullPlayerContent(
                             contentDescription = null,
                             contentScale = ContentScale.Crop,
                             targetSize = coil.size.Size.ORIGINAL,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                        Box(
                             modifier = Modifier
-                                .matchParentSize()
+                                .fillMaxSize()
                                 .graphicsLayer {
-                                    alpha = artworkMorphTracker.evaluate(expansionFractionProvider()).nonArtAlpha
+                                    compositingStrategy = CompositingStrategy.Offscreen
                                 }
-                                .background(
-                                    if (isLandscape) {
-                                        Brush.horizontalGradient(
-                                            colorStops = arrayOf(
-                                                0.0f to Color.Transparent,
-                                                0.62f to Color.Transparent,
-                                                0.86f to washColor.copy(alpha = 0.85f),
-                                                0.96f to washColor,
-                                                1.0f to washColor
+                                .drawWithContent {
+                                    drawContent()
+                                    val fadeAlpha = artworkMorphTracker.evaluate(expansionFractionProvider()).nonArtAlpha
+                                    if (fadeAlpha > 0.01f) {
+                                        val maskBrush = if (isLandscape) {
+                                            Brush.horizontalGradient(
+                                                colorStops = arrayOf(
+                                                    0.0f to Color.Black,
+                                                    0.62f to Color.Black,
+                                                    0.86f to Color.Black.copy(alpha = 1f - 0.85f * fadeAlpha),
+                                                    0.95f to Color.Black.copy(alpha = 1f - fadeAlpha),
+                                                    1.0f to Color.Black.copy(alpha = 1f - fadeAlpha)
+                                                )
                                             )
-                                        )
-                                    } else {
-                                        Brush.verticalGradient(
-                                            colorStops = arrayOf(
-                                                0.0f to Color.Transparent,
-                                                0.52f to Color.Transparent,
-                                                0.78f to washColor.copy(alpha = 0.85f),
-                                                0.92f to washColor,
-                                                1.0f to washColor
+                                        } else {
+                                            Brush.verticalGradient(
+                                                colorStops = arrayOf(
+                                                    0.0f to Color.Black,
+                                                    0.52f to Color.Black,
+                                                    0.78f to Color.Black.copy(alpha = 1f - 0.85f * fadeAlpha),
+                                                    0.92f to Color.Black.copy(alpha = 1f - fadeAlpha),
+                                                    1.0f to Color.Black.copy(alpha = 1f - fadeAlpha)
+                                                )
                                             )
-                                        )
+                                        }
+                                        drawRect(brush = maskBrush, blendMode = BlendMode.DstIn)
                                     }
-                                )
+                                }
                         )
                     }
 
@@ -1435,41 +1438,58 @@ fun FullPlayerContent(
                             contentDescription = null,
                             contentScale = ContentScale.Crop,
                             targetSize = coil.size.Size.ORIGINAL,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                        Box(
                             modifier = Modifier
-                                .matchParentSize()
+                                .fillMaxSize()
                                 .graphicsLayer {
-                                    // Starts fading in as soon as the art starts growing instead of waiting
-                                    // for the sheet to be ~22% open, so the cover doesn't arrive late.
-                                    alpha = ((artworkMorphTracker.evaluate(expansionFractionProvider()).rawFraction - 0.04f) / 0.5f)
-                                        .coerceIn(0f, 1f)
+                                    compositingStrategy = CompositingStrategy.Offscreen
                                 }
-                                .background(
-                                    if (isLandscape) {
-                                        Brush.horizontalGradient(
-                                            colorStops = arrayOf(
-                                                0.0f to Color.Transparent,
-                                                0.62f to Color.Transparent,
-                                                0.86f to bgColor.copy(alpha = 0.90f),
-                                                0.96f to bgColor,
-                                                1.0f to bgColor
+                                .drawWithContent {
+                                    drawContent()
+                                    val fadeAlpha = ((artworkMorphTracker.evaluate(expansionFractionProvider()).rawFraction - 0.04f) / 0.5f)
+                                        .coerceIn(0f, 1f)
+                                    if (fadeAlpha > 0.01f) {
+                                        val maskBrush = if (isLandscape) {
+                                            Brush.horizontalGradient(
+                                                colorStops = arrayOf(
+                                                    0.0f to Color.Black,
+                                                    0.62f to Color.Black,
+                                                    0.86f to Color.Black.copy(alpha = 1f - 0.90f * fadeAlpha),
+                                                    0.95f to Color.Black.copy(alpha = 1f - fadeAlpha),
+                                                    1.0f to Color.Black.copy(alpha = 1f - fadeAlpha)
+                                                )
                                             )
-                                        )
-                                    } else {
-                                        Brush.verticalGradient(
-                                            colorStops = arrayOf(
-                                                0.0f to if (isDarkTheme) Color.Black.copy(alpha = 0.3f) else Color.Transparent,
-                                                0.48f to Color.Transparent,
-                                                0.82f to bgColor.copy(alpha = 0.90f),
-                                                0.93f to bgColor,
-                                                1.0f to bgColor
+                                        } else {
+                                            Brush.verticalGradient(
+                                                colorStops = arrayOf(
+                                                    0.0f to Color.Black,
+                                                    0.48f to Color.Black,
+                                                    0.82f to Color.Black.copy(alpha = 1f - 0.90f * fadeAlpha),
+                                                    0.93f to Color.Black.copy(alpha = 1f - fadeAlpha),
+                                                    1.0f to Color.Black.copy(alpha = 1f - fadeAlpha)
+                                                )
                                             )
-                                        )
+                                        }
+                                        drawRect(brush = maskBrush, blendMode = BlendMode.DstIn)
                                     }
-                                )
+                                }
                         )
+                        if (isDarkTheme && !isLandscape) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(140.dp)
+                                    .align(Alignment.TopCenter)
+                                    .graphicsLayer {
+                                        alpha = ((artworkMorphTracker.evaluate(expansionFractionProvider()).rawFraction - 0.04f) / 0.5f)
+                                            .coerceIn(0f, 1f)
+                                    }
+                                    .background(
+                                        Brush.verticalGradient(
+                                            colors = listOf(Color.Black.copy(alpha = 0.3f), Color.Transparent)
+                                        )
+                                    )
+                            )
+                        }
                     }
 
                     // LAYER 3: Subtle top shadow for status bar and top buttons readability (hidden while the AOD stand-in art carries it)
@@ -1648,7 +1668,7 @@ fun FullPlayerContent(
                     isMuteMode = isJamLocked,
                     isMuted = isJamMuted,
                     lyricsProvider = lyricsProvider,
-                    playbackPositionFlow = playerViewModel.currentPlaybackPosition,
+                    playbackPositionFlow = playbackPositionFlowOverride ?: playerViewModel.currentPlaybackPosition,
                     lyricsSyncOffset = lyricsSyncOffset,
                     onQueueClick = onShowQueueClicked,
                     onCastClick = onShowCastClicked,

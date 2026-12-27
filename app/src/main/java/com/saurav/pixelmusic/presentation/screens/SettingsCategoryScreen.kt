@@ -903,6 +903,7 @@ fun SettingsCategoryScreen(
                                                 tint = MaterialTheme.colorScheme.secondary
                                             )
                                         },
+                                        sideBySidePreview = true,
                                         previewContent = { selectedKey ->
                                             PlayerDesignStylePreview(
                                                 styleKey = selectedKey,
