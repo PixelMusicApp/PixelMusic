@@ -6,7 +6,7 @@ on:
 jobs:
   build:
     name: Build Signed Release APK
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: ubuntu-latest
 
     permissions:
       contents: read
