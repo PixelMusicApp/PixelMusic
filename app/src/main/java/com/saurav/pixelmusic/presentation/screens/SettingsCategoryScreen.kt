@@ -956,6 +956,29 @@ fun SettingsCategoryScreen(
                                     )
                                 }
 
+                                SettingsSubsection(title = stringResource(R.string.setcat_home_collage)) {
+                                    SettingsItem(
+                                        title = stringResource(R.string.collage_settings_title),
+                                        subtitle = stringResource(
+                                            R.string.collage_settings_entry_subtitle,
+                                            uiState.collagePattern.label,
+                                            uiState.collageMotion.label,
+                                            uiState.collageSpacing.label
+                                        ),
+                                        leadingIcon = {
+                                            com.saurav.pixelmusic.presentation.components.collage.CollagePatternGlyph(
+                                                pattern = uiState.collagePattern,
+                                                selected = true,
+                                                modifier = Modifier.size(28.dp)
+                                            )
+                                        },
+                                        trailingIcon = {
+                                            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        },
+                                        onClick = { navController.navigateSafely(Screen.CollageStyle.route) }
+                                    )
+                                }
+
                                 SettingsSubsection(
                                     title = stringResource(R.string.setcat_app_navigation_section),
                                     addBottomSpace = false

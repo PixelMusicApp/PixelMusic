@@ -459,6 +459,19 @@ fun AppNavigation(
                 }
             }
             composable(
+                Screen.CollageStyle.route,
+                enterTransition = { enterTransition() },
+                exitTransition = { exitTransition() },
+                popEnterTransition = { popEnterTransition() },
+                popExitTransition = { popExitTransition() },
+            ) {
+                ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
+                    com.saurav.pixelmusic.presentation.screens.CollageStyleScreen(
+                        onBackClick = { navController.popBackStack() }
+                    )
+                }
+            }
+            composable(
                 Screen.Experimental.route,
                 enterTransition = { enterTransition() },
                 exitTransition = { exitTransition() },

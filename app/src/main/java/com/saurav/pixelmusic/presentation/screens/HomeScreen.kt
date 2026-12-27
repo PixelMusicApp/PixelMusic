@@ -125,7 +125,10 @@ import androidx.media3.common.util.UnstableApi
 import androidx.navigation.NavController
 import com.saurav.pixelmusic.R
 import com.saurav.pixelmusic.data.model.Song
+import com.saurav.pixelmusic.data.preferences.CollageMotion
 import com.saurav.pixelmusic.data.preferences.CollagePattern
+import com.saurav.pixelmusic.data.preferences.CollageSpacing
+import kotlinx.coroutines.flow.first
 import com.saurav.pixelmusic.presentation.components.AlbumArtCollage
 import com.saurav.pixelmusic.presentation.components.BetaInfoBottomSheet
 import com.saurav.pixelmusic.presentation.components.ChangelogBottomSheet
@@ -406,7 +409,20 @@ fun HomeScreen(
     var savedScrollOffset by rememberSaveable { mutableIntStateOf(0) }
     var needsScrollRestore by rememberSaveable { mutableStateOf(false) }
 
-    val activeCollagePattern = CollagePattern.FLUID_BLOB
+    val activeCollagePattern by playerViewModel.userPreferencesRepository.collagePatternFlow
+        .collectAsStateWithLifecycle(initialValue = CollagePattern.default)
+    val activeCollageMotion by playerViewModel.userPreferencesRepository.collageMotionFlow
+        .collectAsStateWithLifecycle(initialValue = CollageMotion.default)
+    val activeCollageSpacing by playerViewModel.userPreferencesRepository.collageSpacingFlow
+        .collectAsStateWithLifecycle(initialValue = CollageSpacing.default)
+
+    LaunchedEffect(Unit) {
+        val repo = playerViewModel.userPreferencesRepository
+        if (repo.collageAutoRotateFlow.first()) {
+            val current = repo.collagePatternFlow.first()
+            repo.setCollagePattern(current.next())
+        }
+    }
 
 
     val filteredYourMixSongs = remember(yourMixSongs, homeMixPreviewSongs, notInterestedSongIds, interestedSongIds) {
@@ -800,6 +816,8 @@ fun HomeScreen(
                                     padding = 4.dp,
                                     height = 285.dp,
                                     pattern = activeCollagePattern,
+                                    motion = activeCollageMotion,
+                                    spacing = activeCollageSpacing,
                                     onSongClick = { song ->
                                         if (usesFallbackHomeMix) {
                                             playerViewModel.showAndPlaySongFromLibrary(song, queueName = "Your Mix")
@@ -837,6 +855,8 @@ fun HomeScreen(
                                 padding = 6.dp,
                                 height = 440.dp,
                                 pattern = activeCollagePattern,
+                                motion = activeCollageMotion,
+                                spacing = activeCollageSpacing,
                                 onSongClick = { song ->
                                     if (usesFallbackHomeMix) {
                                         playerViewModel.showAndPlaySongFromLibrary(song, queueName = "Your Mix")

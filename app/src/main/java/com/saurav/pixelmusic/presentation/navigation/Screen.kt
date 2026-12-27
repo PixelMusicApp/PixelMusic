@@ -48,6 +48,7 @@ sealed class Screen(val route: String) {
     }
 
     object PaletteStyle : Screen("palette_style_settings")
+    object CollageStyle : Screen("settings_collage")
     object Experimental : Screen("experimental_settings")
     object MusicLiveWallpaper : Screen("music_live_wallpaper")
     object WidgetStudio : Screen("widget_studio")

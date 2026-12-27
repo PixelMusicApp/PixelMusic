@@ -33,7 +33,9 @@ import com.saurav.pixelmusic.data.preferences.AlbumArtColorAccuracy
 import com.saurav.pixelmusic.data.preferences.AlbumArtPaletteStyle
 import com.saurav.pixelmusic.data.preferences.StreamingAudioQuality
 import com.saurav.pixelmusic.data.preferences.AppLanguage
+import com.saurav.pixelmusic.data.preferences.CollageMotion
 import com.saurav.pixelmusic.data.preferences.CollagePattern
+import com.saurav.pixelmusic.data.preferences.CollageSpacing
 import com.saurav.pixelmusic.data.preferences.FullPlayerLoadingTweaks
 import com.saurav.pixelmusic.data.preferences.ThemePreferencesRepository
 import com.saurav.pixelmusic.data.repository.LyricsRepository
@@ -137,6 +139,8 @@ data class SettingsUiState(
     val backupValidationErrors: List<ValidationError> = emptyList(),
     val isInspectingBackup: Boolean = false,
     val collagePattern: CollagePattern = CollagePattern.default,
+    val collageMotion: CollageMotion = CollageMotion.default,
+    val collageSpacing: CollageSpacing = CollageSpacing.default,
     val collageAutoRotate: Boolean = false,
     val minSongDuration: Int = 10000,
     val minTracksPerAlbum: Int = 1,
@@ -665,6 +669,18 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             userPreferencesRepository.collageAutoRotateFlow.collect { autoRotate ->
                 _uiState.update { it.copy(collageAutoRotate = autoRotate) }
+            }
+        }
+
+        viewModelScope.launch {
+            userPreferencesRepository.collageMotionFlow.collect { motion ->
+                _uiState.update { it.copy(collageMotion = motion) }
+            }
+        }
+
+        viewModelScope.launch {
+            userPreferencesRepository.collageSpacingFlow.collect { spacing ->
+                _uiState.update { it.copy(collageSpacing = spacing) }
             }
         }
     }
@@ -1478,6 +1494,34 @@ class SettingsViewModel @Inject constructor(
     fun setCollageAutoRotate(enabled: Boolean) {
         viewModelScope.launch {
             userPreferencesRepository.setCollageAutoRotate(enabled)
+        }
+    }
+
+    fun setCollageMotion(motion: CollageMotion) {
+        viewModelScope.launch {
+            userPreferencesRepository.setCollageMotion(motion)
+        }
+    }
+
+    fun setCollageSpacing(spacing: CollageSpacing) {
+        viewModelScope.launch {
+            userPreferencesRepository.setCollageSpacing(spacing)
+        }
+    }
+
+    fun applyCollageSettings(
+        pattern: CollagePattern,
+        motion: CollageMotion,
+        spacing: CollageSpacing,
+        autoRotate: Boolean
+    ) {
+        viewModelScope.launch {
+            userPreferencesRepository.setCollageSettings(
+                pattern = pattern,
+                motion = motion,
+                spacing = spacing,
+                autoRotate = autoRotate
+            )
         }
     }
 
