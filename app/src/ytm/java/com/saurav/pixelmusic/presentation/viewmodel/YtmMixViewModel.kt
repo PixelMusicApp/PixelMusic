@@ -662,7 +662,7 @@ class YtmMixViewModel @Inject constructor(
                     val collected = mutableListOf<Song>()
                     val firstEndpoint = WatchEndpoint(videoId = videoId, playlistId = "RDAMVM$videoId")
                     var nextRes = runCatching {
-                        YouTube.next(firstEndpoint, followAutomixPreview = true).getOrNull()
+                        YouTube.next(firstEndpoint, followAutomixPreview = false).getOrNull()
                     }.getOrNull() ?: runCatching {
                         YouTube.next(WatchEndpoint(videoId = videoId), followAutomixPreview = true).getOrNull()
                     }.getOrNull()

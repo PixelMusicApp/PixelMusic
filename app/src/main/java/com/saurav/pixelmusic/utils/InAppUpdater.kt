@@ -22,17 +22,21 @@ import kotlinx.coroutines.withContext
 import okhttp3.ConnectionPool
 import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
+import java.net.HttpURLConnection
+import java.net.URL
 import java.nio.ByteBuffer
 import java.util.Collections
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 
 data class GithubRelease(
     @SerializedName("tag_name", alternate = ["version", "versionName", "tagName", "tag"])
@@ -88,25 +92,42 @@ sealed class UpdateState {
 
 object InAppUpdater {
     private const val TAG = "InAppUpdater"
-    private const val CHUNK_SIZE_BYTES = 1024L * 1024L // 1 MB (2 x 512 KB) per parallel chunk
+    private const val CHUNK_SIZE_BYTES = 2L * 1024L * 1024L // 2 MB per parallel chunk (fewer round-trips on high-RTT mobile networks)
     private const val PARALLEL_CONNECTIONS = 8
     private const val MIN_PARALLEL_BYTES = 2L * 1024L * 1024L // 2 MB threshold for segmented download
     private const val CHUNK_MAX_RETRIES = 4
-    private const val STREAM_BUFFER_SIZE = 64 * 1024
+    private const val STREAM_BUFFER_SIZE = 128 * 1024
 
-    private val client = OkHttpClient.Builder()
-        .dispatcher(Dispatcher().apply {
-            maxRequests = 48
-            maxRequestsPerHost = 16
-        })
-        .connectionPool(ConnectionPool(16, 2, TimeUnit.MINUTES))
-        .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(60, TimeUnit.SECONDS)
-        .writeTimeout(30, TimeUnit.SECONDS)
-        .followRedirects(true)
-        .followSslRedirects(true)
-        .retryOnConnectionFailure(true)
-        .build()
+    private enum class ChunkProvider {
+        OKHTTP_PRIMARY,
+        HTTP_URL_CONNECTION,
+        OKHTTP_SECONDARY
+    }
+
+    private fun buildClient(forceHttp11: Boolean = false): OkHttpClient {
+        val builder = OkHttpClient.Builder()
+            .dispatcher(Dispatcher().apply {
+                maxRequests = 48
+                maxRequestsPerHost = 16
+            })
+            .connectionPool(ConnectionPool(16, 2, TimeUnit.MINUTES))
+            .connectTimeout(20, TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS)
+            .writeTimeout(30, TimeUnit.SECONDS)
+            .fastFallback(true)
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .retryOnConnectionFailure(true)
+        if (forceHttp11) {
+            // Force independent TCP sockets per parallel worker instead of multiplexing all chunks onto 1 HTTP/2 stream
+            builder.protocols(listOf(Protocol.HTTP_1_1))
+        }
+        return builder.build()
+    }
+
+    private val client = buildClient(forceHttp11 = false)
+    private val chunkClientPrimary = buildClient(forceHttp11 = true)
+    private val chunkClientSecondary = buildClient(forceHttp11 = true)
 
     // Update middleman (Cloudflare Worker): the app never talks to GitHub
     // directly, so a decompiled APK reveals no repo and no token.
@@ -529,29 +550,87 @@ object InAppUpdater {
     }
 
     private fun probeRangeSupport(url: String): ChunkProbeResult? {
-        return try {
-            val probeReq = Request.Builder()
-                .url(url)
-                .header("User-Agent", "PixelMusic (Android)")
-                .header("Accept-Encoding", "identity")
-                .header("Range", "bytes=0-0")
-                .build()
-            client.newCall(probeReq).execute().use { resp ->
-                if (resp.code != 206) return null
-                val total = resp.header("Content-Range")
-                    ?.substringAfter("/", "")
-                    ?.trim()
-                    ?.toLongOrNull()
-                    ?: return null
-                if (total < MIN_PARALLEL_BYTES) return null
-                val directUrl = resp.request.url.toString().ifBlank { url }
-                ChunkProbeResult(directUrl = directUrl, totalBytes = total)
+        val probeRanges = listOf("bytes=0-0", "bytes=0-1023")
+        for (rangeHeader in probeRanges) {
+            try {
+                val probeReq = Request.Builder()
+                    .url(url)
+                    .header("User-Agent", "PixelMusic (Android)")
+                    .header("Accept-Encoding", "identity")
+                    .header("Range", rangeHeader)
+                    .build()
+                chunkClientPrimary.newCall(probeReq).execute().use { resp ->
+                    val directUrl = resp.request.url.toString().ifBlank { url }
+                    if (resp.code == 206) {
+                        val total = resp.header("Content-Range")
+                            ?.substringAfter("/", "")
+                            ?.trim()
+                            ?.toLongOrNull()
+                            ?: return null
+                        if (total < MIN_PARALLEL_BYTES) return null
+                        return ChunkProbeResult(directUrl = directUrl, totalBytes = total)
+                    }
+                    // Some proxies return 200 on bytes=0-0 even when Range is advertised via Accept-Ranges
+                    if (resp.code == 200 &&
+                        resp.header("Accept-Ranges")?.contains("bytes", ignoreCase = true) == true
+                    ) {
+                        val contentLen = resp.header("Content-Length")?.trim()?.toLongOrNull() ?: -1L
+                        if (contentLen >= MIN_PARALLEL_BYTES) {
+                            return ChunkProbeResult(directUrl = directUrl, totalBytes = contentLen)
+                        }
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Range probe ($rangeHeader) failed: ${e.message}")
             }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.w(TAG, "Range probe failed, falling back to single-stream download: ${e.message}")
-            null
+        }
+        Log.w(TAG, "Range probe unsupported, falling back to single-stream download")
+        return null
+    }
+
+    private fun downloadChunkViaHttpUrlConnection(
+        targetUrl: String,
+        chunkStart: Long,
+        chunkEnd: Long,
+        buffer: ByteArray,
+        channel: java.nio.channels.FileChannel,
+        isActiveCheck: () -> Boolean,
+        onBytesWritten: (Int) -> Unit
+    ): Long {
+        val conn = (URL(targetUrl).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 20_000
+            readTimeout = 60_000
+            requestMethod = "GET"
+            instanceFollowRedirects = true
+            setRequestProperty("User-Agent", "PixelMusic (Android)")
+            setRequestProperty("Accept-Encoding", "identity")
+            setRequestProperty("Range", "bytes=$chunkStart-$chunkEnd")
+        }
+        try {
+            val code = conn.responseCode
+            if (code != HttpURLConnection.HTTP_PARTIAL) {
+                throw IOException("HttpURLConnection expected HTTP 206, got $code")
+            }
+            var writePos = chunkStart
+            var chunkWritten = 0L
+            conn.inputStream.use { stream ->
+                while (isActiveCheck()) {
+                    val read = stream.read(buffer)
+                    if (read < 0) break
+                    if (read == 0) continue
+                    val byteBuf = ByteBuffer.wrap(buffer, 0, read)
+                    while (byteBuf.hasRemaining()) {
+                        writePos += channel.write(byteBuf, writePos)
+                    }
+                    chunkWritten += read
+                    onBytesWritten(read)
+                }
+            }
+            return chunkWritten
+        } finally {
+            conn.disconnect()
         }
     }
 
@@ -835,6 +914,7 @@ object InAppUpdater {
                     }
 
                     val liveBytes = AtomicLong(resumedBytes)
+                    val activeDirectUrl = AtomicReference(probe.directUrl)
                     val queueLock = Any()
 
                     RandomAccessFile(file, "rw").use { raf ->
@@ -843,12 +923,35 @@ object InAppUpdater {
                         }
                         val channel = raf.channel
                         val workerCount = minOf(PARALLEL_CONNECTIONS, pendingChunks.size.coerceAtLeast(1))
-                        Log.i(TAG, "Starting $workerCount-connection parallel APK download ($chunkCount x 1MB chunks, ${expectedTotal / (1024 * 1024)} MB)")
+                        Log.i(TAG, "Starting $workerCount-socket parallel HTTP/1.1 APK download ($chunkCount x ${CHUNK_SIZE_BYTES / (1024 * 1024)}MB chunks, ${expectedTotal / (1024 * 1024)} MB)")
 
                         coroutineScope {
-                            repeat(workerCount) {
+                            repeat(workerCount) { workerId ->
                                 launch(Dispatchers.IO) {
                                     val buffer = ByteArray(STREAM_BUFFER_SIZE)
+                                    val preferredProvider = when (workerId % 3) {
+                                        0 -> ChunkProvider.OKHTTP_PRIMARY
+                                        1 -> ChunkProvider.OKHTTP_SECONDARY
+                                        else -> ChunkProvider.HTTP_URL_CONNECTION
+                                    }
+                                    val providerOrder = when (preferredProvider) {
+                                        ChunkProvider.OKHTTP_PRIMARY -> listOf(
+                                            ChunkProvider.OKHTTP_PRIMARY,
+                                            ChunkProvider.HTTP_URL_CONNECTION,
+                                            ChunkProvider.OKHTTP_SECONDARY
+                                        )
+                                        ChunkProvider.OKHTTP_SECONDARY -> listOf(
+                                            ChunkProvider.OKHTTP_SECONDARY,
+                                            ChunkProvider.HTTP_URL_CONNECTION,
+                                            ChunkProvider.OKHTTP_PRIMARY
+                                        )
+                                        ChunkProvider.HTTP_URL_CONNECTION -> listOf(
+                                            ChunkProvider.HTTP_URL_CONNECTION,
+                                            ChunkProvider.OKHTTP_PRIMARY,
+                                            ChunkProvider.OKHTTP_SECONDARY
+                                        )
+                                    }
+
                                     while (isActive) {
                                         val chunkIndex = synchronized(queueLock) {
                                             if (pendingChunks.isEmpty()) null else pendingChunks.removeFirst()
@@ -864,33 +967,54 @@ object InAppUpdater {
                                         for (attempt in 1..CHUNK_MAX_RETRIES) {
                                             if (!isActive) throw CancellationException()
                                             var chunkWritten = 0L
+                                            val provider = providerOrder[(attempt - 1) % providerOrder.size]
                                             try {
-                                                // Hit direct CDN URL first; fall back to original URL on retries in case a signed redirect expired
-                                                val targetUrl = if (attempt == 1) probe.directUrl else url
-                                                val chunkReq = Request.Builder()
-                                                    .url(targetUrl)
-                                                    .header("User-Agent", "PixelMusic (Android)")
-                                                    .header("Accept-Encoding", "identity")
-                                                    .header("Range", "bytes=$chunkStart-$chunkEnd")
-                                                    .build()
+                                                // Hit direct CDN URL first; fall back to original URL on final retry if a signed redirect expired
+                                                val targetUrl = if (attempt < CHUNK_MAX_RETRIES) activeDirectUrl.get() else url
 
-                                                client.newCall(chunkReq).execute().use { resp ->
-                                                    if (resp.code != 206) {
-                                                        throw IOException("Expected HTTP 206 for chunk $chunkIndex, got ${resp.code}")
-                                                    }
-                                                    val bodyStream = resp.body.byteStream()
-                                                    var writePos = chunkStart
-                                                    while (isActive) {
-                                                        val read = bodyStream.read(buffer)
-                                                        if (read < 0) break
-                                                        if (read == 0) continue
-                                                        val byteBuf = ByteBuffer.wrap(buffer, 0, read)
-                                                        while (byteBuf.hasRemaining()) {
-                                                            writePos += channel.write(byteBuf, writePos)
-                                                        }
-                                                        chunkWritten += read
+                                                if (provider == ChunkProvider.HTTP_URL_CONNECTION) {
+                                                    chunkWritten = downloadChunkViaHttpUrlConnection(
+                                                        targetUrl = targetUrl,
+                                                        chunkStart = chunkStart,
+                                                        chunkEnd = chunkEnd,
+                                                        buffer = buffer,
+                                                        channel = channel,
+                                                        isActiveCheck = { isActive }
+                                                    ) { read ->
                                                         val totalNow = liveBytes.addAndGet(read.toLong())
                                                         emitProgress(totalNow)
+                                                    }
+                                                } else {
+                                                    val httpClient = if (provider == ChunkProvider.OKHTTP_PRIMARY) {
+                                                        chunkClientPrimary
+                                                    } else {
+                                                        chunkClientSecondary
+                                                    }
+                                                    val chunkReq = Request.Builder()
+                                                        .url(targetUrl)
+                                                        .header("User-Agent", "PixelMusic (Android)")
+                                                        .header("Accept-Encoding", "identity")
+                                                        .header("Range", "bytes=$chunkStart-$chunkEnd")
+                                                        .build()
+
+                                                    httpClient.newCall(chunkReq).execute().use { resp ->
+                                                        if (resp.code != 206) {
+                                                            throw IOException("Expected HTTP 206 for chunk $chunkIndex, got ${resp.code}")
+                                                        }
+                                                        val bodyStream = resp.body.byteStream()
+                                                        var writePos = chunkStart
+                                                        while (isActive) {
+                                                            val read = bodyStream.read(buffer)
+                                                            if (read < 0) break
+                                                            if (read == 0) continue
+                                                            val byteBuf = ByteBuffer.wrap(buffer, 0, read)
+                                                            while (byteBuf.hasRemaining()) {
+                                                                writePos += channel.write(byteBuf, writePos)
+                                                            }
+                                                            chunkWritten += read
+                                                            val totalNow = liveBytes.addAndGet(read.toLong())
+                                                            emitProgress(totalNow)
+                                                        }
                                                     }
                                                 }
 
@@ -914,8 +1038,15 @@ object InAppUpdater {
                                             } catch (e: Exception) {
                                                 if (chunkWritten > 0L) liveBytes.addAndGet(-chunkWritten)
                                                 lastErr = e
+                                                // If a signed CDN redirect expired mid-download, refresh it once for all workers
+                                                val msg = e.message.orEmpty()
+                                                if (msg.contains("403") || msg.contains("410") || msg.contains("404")) {
+                                                    probeRangeSupport(url)?.directUrl?.let { refreshed ->
+                                                        activeDirectUrl.set(refreshed)
+                                                    }
+                                                }
                                                 if (attempt < CHUNK_MAX_RETRIES) {
-                                                    delay(350L * attempt)
+                                                    delay(300L * attempt)
                                                 }
                                             }
                                         }

@@ -1655,7 +1655,8 @@ class YtmEditionHooks @Inject constructor(
             val videoId = seedSong.youtubeId ?: resolveYoutubeVideoIdByQuery("${seedSong.title} ${seedSong.artist}")
                 ?: return@withContext emptyList()
             val next = YouTube.next(
-                WatchEndpoint(videoId = videoId, playlistId = "RDAMVM$videoId")
+                endpoint = WatchEndpoint(videoId = videoId, playlistId = "RDAMVM$videoId"),
+                followAutomixPreview = false
             ).getOrNull() ?: return@withContext emptyList()
 
             fun curate(raw: List<SongItem>): List<SongItem> {
@@ -1790,7 +1791,11 @@ class YtmEditionHooks @Inject constructor(
 
     override suspend fun getRadioQueueSongs(videoId: String?, playlistId: String?): List<Song> = withContext(Dispatchers.IO) {
         runCatching {
-            YouTube.next(WatchEndpoint(videoId = videoId, playlistId = playlistId)).getOrNull()
+            val resolvedPlaylistId = playlistId ?: videoId?.let { "RDAMVM$it" }
+            YouTube.next(
+                endpoint = WatchEndpoint(videoId = videoId, playlistId = resolvedPlaylistId),
+                followAutomixPreview = false
+            ).getOrNull()
                 ?.items?.map { it.toNativeSong() }.orEmpty()
         }.getOrDefault(emptyList())
     }
@@ -2973,8 +2978,11 @@ class YtmEditionHooks @Inject constructor(
         minDurationSec: Int
     ): Result<RadioNextResult> = withContext(Dispatchers.IO) {
         runCatching {
-            val next = YouTube.next(WatchEndpoint(videoId = videoId, playlistId = playlistId, params = params))
-                .getOrThrow()
+            val resolvedPlaylistId = playlistId ?: videoId?.let { "RDAMVM$it" }
+            val next = YouTube.next(
+                endpoint = WatchEndpoint(videoId = videoId, playlistId = resolvedPlaylistId, params = params),
+                followAutomixPreview = resolvedPlaylistId.isNullOrBlank()
+            ).getOrThrow()
             val songs = next.items
                 .filter { item ->
                     // Keep the explicitly requested seed if the user chose it, but never auto-recommend podcasts
