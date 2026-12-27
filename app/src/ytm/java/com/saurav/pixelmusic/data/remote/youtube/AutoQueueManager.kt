@@ -46,7 +46,8 @@ import com.saurav.pixelmusic.presentation.viewmodel.ConnectivityStateHolder
  */
 object AutoQueueManager {
 
-    private const val TARGET_QUEUE_SIZE = 45 // Targets exactly 45 upcoming songs
+    private const val TARGET_QUEUE_SIZE = 20 // Targets up to 20 upcoming songs
+    private const val REFILL_THRESHOLD = 10  // Start refilling only when remaining drops below 10
     private const val MAX_HISTORY = 60  // Reduced: avoid over-filtering all candidates
     private const val DECAY_LAMBDA = 1.15e-9 // 7-day half-life decay parameter
     private const val MAX_AUTO_QUEUE_DURATION_MS = 9 * 60 * 1000L // Skip long mixes/compilations (> 9 min)
@@ -307,8 +308,8 @@ object AutoQueueManager {
             lastFetchedVideoId = seedId
 
             if (resolvedVideoId != null) {
-                // Online song — create a fresh tailored endpoint without forced playlistId
-                val endpoint = WatchEndpoint(videoId = resolvedVideoId)
+                // Online song — anchor to dedicated YouTube Music song radio (RDAMVM)
+                val endpoint = WatchEndpoint(videoId = resolvedVideoId, playlistId = "RDAMVM$resolvedVideoId")
                 currentWatchEndpoint = endpoint
                 continuationToken = null
             }
@@ -325,7 +326,11 @@ object AutoQueueManager {
     fun seed(endpoint: WatchEndpoint, continuation: String?, videoId: String) {
         lastFetchedVideoId = videoId
         continuationToken = continuation
-        currentWatchEndpoint = endpoint
+        currentWatchEndpoint = if (endpoint.playlistId.isNullOrBlank() && videoId.isNotBlank()) {
+            WatchEndpoint(videoId = endpoint.videoId ?: videoId, playlistId = "RDAMVM$videoId")
+        } else {
+            endpoint
+        }
         synchronized(addedVideoIds) {
             addedVideoIds.clear()
             addedVideoIds.add(videoId)
@@ -1115,6 +1120,10 @@ object AutoQueueManager {
             } ?: break
 
             val (remaining, totalCount) = playerState
+            if (loopCount == 0 && !forceRefresh && remaining >= REFILL_THRESHOLD) {
+                printd("AutoQueueManager: Queue healthy. Current remaining: $remaining (>= $REFILL_THRESHOLD)")
+                break
+            }
             if (remaining >= TARGET_QUEUE_SIZE) {
                 printd("AutoQueueManager: Queue is full. Current remaining: $remaining (>= $TARGET_QUEUE_SIZE)")
                 break
@@ -1222,17 +1231,58 @@ object AutoQueueManager {
             var discovered = emptyList<Song>()
             
             if (isOnline && !isLocal && resolvedVideoId.isNotBlank()) {
-                val related = fetchOnlineRelated(resolvedVideoId).filter { isEligibleForAutoQueue(it) }
+                val needed = (TARGET_QUEUE_SIZE - remaining).coerceAtLeast(1)
+                val related = fetchOnlineRelated(resolvedVideoId)
                 if (related.isNotEmpty()) {
-                    saveRelatedSongsToDb(resolvedVideoId, related, player)
-                    discovered = related
-                    val mediaItems = related.map { MediaItemBuilder.build(it) }
-                    withContext(Dispatchers.Main) {
-                        player.addMediaItems(mediaItems)
-                        onQueueItemsAddedCallback?.invoke()
+                    val onlineArtists = mutableMapOf<String, Int>()
+                    val onlineAddedKeys = mutableSetOf<String>()
+                    val onlineToAdd = mutableListOf<Song>()
+                    for (song in related) {
+                        if (onlineToAdd.size >= needed) break
+                        if (!isEligibleForAutoQueue(song)) continue
+                        if (minSongDurationMs > 0 && song.duration > 0 && song.duration < minSongDurationMs) continue
+                        val songIdStr = song.id
+                        val isNotInterested = synchronized(notInterestedSongIds) {
+                            notInterestedSongIds.any { isSameSong(it, songIdStr) }
+                        }
+                        if (isNotInterested) continue
+                        if (currentQueueIds.any { isSameSong(it, songIdStr) }) continue
+                        if (avoidIds.any { isSameSong(it, songIdStr) }) continue
+                        if (onlineToAdd.any { isSameSong(it.id, songIdStr) }) continue
+
+                        val cleanTitle = song.title.lowercase().trim()
+                        val cleanArtist = song.artist.lowercase().trim()
+                        if (cleanTitle.isNotEmpty() && cleanArtist.isNotEmpty()) {
+                            val key = "$cleanTitle|$cleanArtist"
+                            if (currentQueueKeys.contains(key) || avoidKeys.contains(key) || onlineAddedKeys.contains(key)) {
+                                continue
+                            }
+                            val artistCount = onlineArtists[cleanArtist] ?: 0
+                            if (artistCount >= 2) continue
+                            onlineArtists[cleanArtist] = artistCount + 1
+                            onlineAddedKeys.add(key)
+                        }
+                        onlineToAdd.add(song)
                     }
-                    printd("AutoQueueManager: Appended ${mediaItems.size} online mix radio songs directly.")
-                    continue
+
+                    if (onlineToAdd.isNotEmpty()) {
+                        for (song in onlineToAdd) {
+                            addToAddedVideoIds(song.id)
+                        }
+                        saveRelatedSongsToDb(resolvedVideoId, onlineToAdd, player)
+                        val mediaItems = onlineToAdd.map { MediaItemBuilder.build(it) }
+                        withContext(Dispatchers.Main) {
+                            player.addMediaItems(mediaItems)
+                            onQueueItemsAddedCallback?.invoke()
+                        }
+                        emptyFetchCount = 0
+                        printd("AutoQueueManager: Appended ${mediaItems.size} curated online radio songs (needed=$needed).")
+                        continue
+                    } else {
+                        emptyFetchCount++
+                        printd("AutoQueueManager: All ${related.size} online candidates filtered — emptyFetchCount=$emptyFetchCount")
+                        continue
+                    }
                 } else {
                     discovered = fetchLocalRelated(currentId, currentQueueIds)
                 }
@@ -1319,7 +1369,7 @@ object AutoQueueManager {
             val familiarCandidates = familiarSongs.filter { canAddSong(it) }.toMutableList()
 
             var addedCount = 0
-            val targetBatchSize = 12
+            val targetBatchSize = (TARGET_QUEUE_SIZE - remaining).coerceIn(1, 12)
 
             while (addedCount < targetBatchSize) {
                 var addedInThisRound = false
@@ -1514,8 +1564,9 @@ object AutoQueueManager {
 
     private suspend fun fetchOnlineRelated(videoId: String): List<Song> {
         try {
-            val endpoint = currentWatchEndpoint ?: WatchEndpoint(videoId = videoId)
-            val result = YouTube.next(endpoint = endpoint, continuation = continuationToken, followAutomixPreview = true)
+            val endpoint = currentWatchEndpoint?.takeIf { !it.playlistId.isNullOrBlank() }
+                ?: WatchEndpoint(videoId = videoId, playlistId = "RDAMVM$videoId")
+            val result = YouTube.next(endpoint = endpoint, continuation = continuationToken, followAutomixPreview = false)
             
             var fetchedSongs = emptyList<Song>()
             result.onSuccess { nextResult ->
@@ -1605,17 +1656,13 @@ object AutoQueueManager {
                             addedVideoIds.addAll(retainedSet)
                         }
                         continuationToken = null
-                        currentWatchEndpoint = WatchEndpoint(videoId = videoId)
+                        currentWatchEndpoint = WatchEndpoint(videoId = videoId, playlistId = "RDAMVM$videoId")
                     } else {
                         printd("AutoQueueManager: All fetched items already added or filtered, will try next continuation")
                     }
                     return@onSuccess
                 }
 
-                // Add each to tracking set — must use loop, not forEach, because addToAddedVideoIds is suspend
-                for (item in filteredItems) {
-                    addToAddedVideoIds(item.id)
-                }
                 fetchedSongs = filteredItems.map { it.toNativeSong() }
             }.onFailure { e ->
                 printe("AutoQueueManager: Failed to fetch related online: ${e.message}")
