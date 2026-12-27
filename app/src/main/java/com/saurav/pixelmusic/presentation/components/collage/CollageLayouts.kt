@@ -269,6 +269,7 @@ object CollageLayouts {
     }
 
     fun layoutFor(pattern: CollagePattern): CollageLayout = when (pattern) {
+        CollagePattern.FLUID_BLOB -> CollageLayout(emptyList())
         CollagePattern.CLASSIC -> CollageLayout(emptyList())
         CollagePattern.COOKIE_GARDEN -> cookieGarden
         CollagePattern.ORBIT -> orbit

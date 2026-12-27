@@ -957,25 +957,134 @@ fun SettingsCategoryScreen(
                                 }
 
                                 SettingsSubsection(title = stringResource(R.string.setcat_home_collage)) {
-                                    SettingsItem(
-                                        title = stringResource(R.string.collage_settings_title),
-                                        subtitle = stringResource(
-                                            R.string.collage_settings_entry_subtitle,
-                                            uiState.collagePattern.label,
-                                            uiState.collageMotion.label,
-                                            uiState.collageSpacing.label
-                                        ),
+                                    val collageDailyMix by playerViewModel.dailyMixSongs.collectAsStateWithLifecycle()
+                                    val collageCurrentSong = playerViewModel.stablePlayerState.collectAsStateWithLifecycle().value.currentSong
+                                    val collagePreviewSongs = remember(collageDailyMix, collageCurrentSong) {
+                                        if (collageDailyMix.isNotEmpty()) {
+                                            collageDailyMix
+                                        } else {
+                                            listOfNotNull(collageCurrentSong)
+                                        }
+                                    }
+                                    val collagePatternOptions = linkedMapOf(
+                                        com.saurav.pixelmusic.data.preferences.CollagePattern.FLUID_BLOB.storageKey to stringResource(R.string.collage_style_fluid_blob),
+                                        com.saurav.pixelmusic.data.preferences.CollagePattern.CLASSIC.storageKey to stringResource(R.string.collage_style_classic),
+                                        com.saurav.pixelmusic.data.preferences.CollagePattern.COOKIE_GARDEN.storageKey to stringResource(R.string.collage_style_cookie_garden),
+                                        com.saurav.pixelmusic.data.preferences.CollagePattern.ORBIT.storageKey to stringResource(R.string.collage_style_orbit),
+                                        com.saurav.pixelmusic.data.preferences.CollagePattern.PYRAMID.storageKey to stringResource(R.string.collage_style_pyramid),
+                                        com.saurav.pixelmusic.data.preferences.CollagePattern.PLAYGROUND.storageKey to stringResource(R.string.collage_style_playground),
+                                        com.saurav.pixelmusic.data.preferences.CollagePattern.CASCADE.storageKey to stringResource(R.string.collage_style_cascade),
+                                        com.saurav.pixelmusic.data.preferences.CollagePattern.GALLERY.storageKey to stringResource(R.string.collage_style_gallery),
+                                        com.saurav.pixelmusic.data.preferences.CollagePattern.CONFETTI.storageKey to stringResource(R.string.collage_style_confetti),
+                                        com.saurav.pixelmusic.data.preferences.CollagePattern.SHAPESHIFT.storageKey to stringResource(R.string.collage_style_shapeshift),
+                                        com.saurav.pixelmusic.data.preferences.CollagePattern.FLUX.storageKey to stringResource(R.string.collage_style_flux),
+                                        com.saurav.pixelmusic.data.preferences.CollagePattern.SEESAW.storageKey to stringResource(R.string.collage_style_seesaw)
+                                    )
+                                    ThemeSelectorItem(
+                                        label = stringResource(R.string.setcat_collage_pattern_label),
+                                        description = stringResource(R.string.setcat_collage_pattern_desc),
+                                        options = collagePatternOptions,
+                                        selectedKey = uiState.collagePattern.storageKey,
+                                        onSelectionChanged = { key ->
+                                            settingsViewModel.setCollagePattern(
+                                                com.saurav.pixelmusic.data.preferences.CollagePattern.fromStorageKey(key)
+                                            )
+                                        },
                                         leadingIcon = {
                                             com.saurav.pixelmusic.presentation.components.collage.CollagePatternGlyph(
                                                 pattern = uiState.collagePattern,
                                                 selected = true,
-                                                modifier = Modifier.size(28.dp)
+                                                modifier = Modifier.size(24.dp)
                                             )
                                         },
-                                        trailingIcon = {
-                                            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        previewContent = { selectedKey ->
+                                            CollageStylePreview(
+                                                pattern = com.saurav.pixelmusic.data.preferences.CollagePattern.fromStorageKey(selectedKey),
+                                                motion = uiState.collageMotion,
+                                                spacing = uiState.collageSpacing,
+                                                songs = collagePreviewSongs
+                                            )
+                                        }
+                                    )
+                                    val collageMotionOptions = linkedMapOf(
+                                        com.saurav.pixelmusic.data.preferences.CollageMotion.STILL.storageKey to stringResource(R.string.collage_motion_still),
+                                        com.saurav.pixelmusic.data.preferences.CollageMotion.GENTLE.storageKey to stringResource(R.string.collage_motion_gentle),
+                                        com.saurav.pixelmusic.data.preferences.CollageMotion.LIVELY.storageKey to stringResource(R.string.collage_motion_lively)
+                                    )
+                                    ThemeSelectorItem(
+                                        label = stringResource(R.string.collage_settings_motion_section),
+                                        description = stringResource(R.string.collage_motion_summary),
+                                        options = collageMotionOptions,
+                                        selectedKey = uiState.collageMotion.storageKey,
+                                        onSelectionChanged = { key ->
+                                            settingsViewModel.setCollageMotion(
+                                                com.saurav.pixelmusic.data.preferences.CollageMotion.fromStorageKey(key)
+                                            )
                                         },
-                                        onClick = { navController.navigateSafely(Screen.CollageStyle.route) }
+                                        leadingIcon = {
+                                            Icon(
+                                                painterResource(R.drawable.rounded_auto_awesome_motion_24),
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.secondary
+                                            )
+                                        },
+                                        previewContent = { selectedKey ->
+                                            CollageStylePreview(
+                                                pattern = uiState.collagePattern,
+                                                motion = com.saurav.pixelmusic.data.preferences.CollageMotion.fromStorageKey(selectedKey),
+                                                spacing = uiState.collageSpacing,
+                                                songs = collagePreviewSongs
+                                            )
+                                        }
+                                    )
+                                    val collageSpacingEnabled = uiState.collagePattern != com.saurav.pixelmusic.data.preferences.CollagePattern.CLASSIC
+                                    val collageSpacingOptions = linkedMapOf(
+                                        com.saurav.pixelmusic.data.preferences.CollageSpacing.SNUG.storageKey to stringResource(R.string.collage_spacing_snug),
+                                        com.saurav.pixelmusic.data.preferences.CollageSpacing.BALANCED.storageKey to stringResource(R.string.collage_spacing_balanced),
+                                        com.saurav.pixelmusic.data.preferences.CollageSpacing.AIRY.storageKey to stringResource(R.string.collage_spacing_airy)
+                                    )
+                                    ThemeSelectorItem(
+                                        label = stringResource(R.string.collage_settings_spacing_section),
+                                        description = stringResource(
+                                            if (collageSpacingEnabled) R.string.collage_spacing_summary
+                                            else R.string.collage_spacing_classic_note
+                                        ),
+                                        options = collageSpacingOptions,
+                                        selectedKey = uiState.collageSpacing.storageKey,
+                                        enabled = collageSpacingEnabled,
+                                        onSelectionChanged = { key ->
+                                            settingsViewModel.setCollageSpacing(
+                                                com.saurav.pixelmusic.data.preferences.CollageSpacing.fromStorageKey(key)
+                                            )
+                                        },
+                                        leadingIcon = {
+                                            Icon(
+                                                painterResource(R.drawable.rounded_style_24),
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.secondary
+                                            )
+                                        },
+                                        previewContent = { selectedKey ->
+                                            CollageStylePreview(
+                                                pattern = uiState.collagePattern,
+                                                motion = uiState.collageMotion,
+                                                spacing = com.saurav.pixelmusic.data.preferences.CollageSpacing.fromStorageKey(selectedKey),
+                                                songs = collagePreviewSongs
+                                            )
+                                        }
+                                    )
+                                    SwitchSettingItem(
+                                        title = stringResource(R.string.setcat_auto_rotate_patterns_title),
+                                        subtitle = stringResource(R.string.setcat_auto_rotate_patterns_subtitle),
+                                        checked = uiState.collageAutoRotate,
+                                        onCheckedChange = { settingsViewModel.setCollageAutoRotate(it) },
+                                        leadingIcon = {
+                                            Icon(
+                                                painterResource(R.drawable.rounded_auto_awesome_motion_24),
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.secondary
+                                            )
+                                        }
                                     )
                                 }
 

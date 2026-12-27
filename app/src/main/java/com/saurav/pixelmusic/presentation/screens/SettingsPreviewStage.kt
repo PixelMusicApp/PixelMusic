@@ -69,6 +69,9 @@ import com.saurav.pixelmusic.data.model.toLibraryTabIdOrNull
 import com.saurav.pixelmusic.data.preferences.AiGenerationAnimationStyle
 import com.saurav.pixelmusic.data.preferences.AppBackgroundStyle
 import com.saurav.pixelmusic.data.preferences.CarouselStyle
+import com.saurav.pixelmusic.data.preferences.CollageMotion
+import com.saurav.pixelmusic.data.preferences.CollagePattern
+import com.saurav.pixelmusic.data.preferences.CollageSpacing
 import com.saurav.pixelmusic.data.preferences.FullPlayerLoadingTweaks
 import com.saurav.pixelmusic.data.preferences.LaunchTab
 import com.saurav.pixelmusic.data.preferences.LibraryNavigationMode
@@ -77,7 +80,9 @@ import com.saurav.pixelmusic.data.preferences.PlayerDesignStyle
 import com.saurav.pixelmusic.data.preferences.ThemePreference
 import com.saurav.pixelmusic.lyrics.PixelMusicLyricsStyle
 import com.saurav.pixelmusic.presentation.components.AiLibraryIndicatorsAnimation
+import com.saurav.pixelmusic.presentation.components.AlbumArtCollage
 import com.saurav.pixelmusic.presentation.components.EnergyShaderStage
+import com.saurav.pixelmusic.presentation.components.collage.ExpressiveCollageFrame
 import com.saurav.pixelmusic.presentation.components.LocalDisableMarquee
 import com.saurav.pixelmusic.presentation.components.LocalMaterialTheme
 import com.saurav.pixelmusic.presentation.components.PlayerInternalNavigationBar
@@ -907,6 +912,75 @@ fun LibraryNavigationPreview(
                 }
             }
             Spacer(modifier = Modifier.height(2.dp))
+        }
+    }
+}
+
+/**
+ * Live Home collage preview shown above the bottom sheet for Collage Pattern, Motion, and Spacing.
+ * Renders the exact AlbumArtCollage with the user's real library songs (falling back to tonal
+ * ExpressiveCollageFrame tiles only when the library is empty).
+ */
+@Composable
+fun CollageStylePreview(
+    pattern: CollagePattern,
+    motion: CollageMotion,
+    spacing: CollageSpacing,
+    songs: List<Song>
+) {
+    val cs = MaterialTheme.colorScheme
+    val immutableSongs = remember(songs) { songs.take(6).toImmutableList() }
+    val tonalPairs = remember(cs) {
+        listOf(
+            cs.primaryContainer to cs.onPrimaryContainer,
+            cs.tertiaryContainer to cs.onTertiaryContainer,
+            cs.secondaryContainer to cs.onSecondaryContainer,
+            cs.primary to cs.onPrimary,
+            cs.tertiary to cs.onTertiary,
+            cs.secondary to cs.onSecondary
+        )
+    }
+
+    ScaledLiveViewport(
+        virtualWidth = 380.dp,
+        virtualHeight = 380.dp,
+        maxPreviewHeight = 290.dp,
+        cornerRadius = 32.dp,
+        containerColor = cs.surfaceContainerLow
+    ) {
+        if (immutableSongs.isNotEmpty()) {
+            AlbumArtCollage(
+                songs = immutableSongs,
+                height = 380.dp,
+                padding = 12.dp,
+                pattern = pattern,
+                motion = motion,
+                spacing = spacing,
+                onSongClick = {}
+            )
+        } else {
+            ExpressiveCollageFrame(
+                pattern = pattern,
+                motion = motion,
+                spacing = spacing,
+                height = 380.dp,
+                padding = 12.dp
+            ) { index ->
+                val (bg, fg) = tonalPairs[index % tonalPairs.size]
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(bg),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.rounded_music_note_24),
+                        contentDescription = null,
+                        tint = fg.copy(alpha = 0.78f),
+                        modifier = Modifier.fillMaxSize(0.42f)
+                    )
+                }
+            }
         }
     }
 }

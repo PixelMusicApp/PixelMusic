@@ -217,6 +217,7 @@
     <string name="collage_settings_note">Preview updates instantly. Tap Apply to save your Home collage settings.</string>
     <string name="collage_apply_button">Apply</string>
     <string name="collage_applied_label">Applied</string>
+    <string name="collage_style_fluid_blob">Fluid Blob</string>
     <string name="collage_style_classic">Classic</string>
     <string name="collage_style_cookie_garden">Cookie Garden</string>
     <string name="collage_style_orbit">Orbit</string>

@@ -804,6 +804,7 @@ private fun CollageApplyFloatingPill(
 @Composable
 private fun collagePatternLabel(pattern: CollagePattern): String = stringResource(
     when (pattern) {
+        CollagePattern.FLUID_BLOB -> R.string.collage_style_fluid_blob
         CollagePattern.CLASSIC -> R.string.collage_style_classic
         CollagePattern.COOKIE_GARDEN -> R.string.collage_style_cookie_garden
         CollagePattern.ORBIT -> R.string.collage_style_orbit

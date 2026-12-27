@@ -1266,10 +1266,15 @@ fun ThemeSelectorItem(
                     maxLines = 2
                 )
 
+                val maxSheetListHeight = if (previewContent != null && !sideBySidePreview && optionEntries.size > 6) {
+                    330.dp
+                } else {
+                    460.dp
+                }
                 LazyColumn(
                     modifier = Modifier
                         .padding(horizontal = 20.dp)
-                        .heightIn(max = 460.dp),
+                        .heightIn(max = maxSheetListHeight),
                     contentPadding = PaddingValues(bottom = navBottomPadding + 20.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {

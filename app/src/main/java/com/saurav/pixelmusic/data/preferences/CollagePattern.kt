@@ -4,6 +4,7 @@ enum class CollagePattern(
     val storageKey: String,
     val label: String
 ) {
+    FLUID_BLOB("fluid_blob", "Fluid Blob"),
     CLASSIC("cosmic_swirl", "Classic"),
     COOKIE_GARDEN("cookie_garden", "Cookie Garden"),
     ORBIT("orbit", "Orbit"),
@@ -22,7 +23,7 @@ enum class CollagePattern(
     }
 
     companion object {
-        val default: CollagePattern = CLASSIC
+        val default: CollagePattern = FLUID_BLOB
 
         fun fromStorageKey(value: String?): CollagePattern {
             if (value.isNullOrBlank()) return default

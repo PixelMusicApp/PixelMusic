@@ -17,6 +17,7 @@ import androidx.graphics.shapes.Cubic
 import androidx.graphics.shapes.Morph
 import androidx.graphics.shapes.RoundedPolygon
 import androidx.graphics.shapes.rectangle
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 
@@ -57,32 +58,90 @@ class ScaledCollagePolygon(
     val basePath: Path = Path().apply { appendCubics(polygon.cubics) }
     val centerX: Float
     val centerY: Float
-    val halfMaxExtent: Float
+    val maxRadius: Float
     val minX: Float
     val minY: Float
     val width: Float
     val height: Float
 
     init {
-        val bounds = FloatArray(4)
-        polygon.calculateBounds(bounds, approximate = true)
-        minX = bounds[0]
-        minY = bounds[1]
-        val maxX = bounds[2]
-        val maxY = bounds[3]
-        width = (maxX - minX).coerceAtLeast(1e-4f)
-        height = (maxY - minY).coerceAtLeast(1e-4f)
-        centerX = (minX + maxX) * 0.5f
-        centerY = (minY + maxY) * 0.5f
-        halfMaxExtent = max(width, height) * 0.5f
+        // Sample every cubic curve accurately so we get true tight bounds AND the exact
+        // circumscribed radius from the polygon center. This prevents rotatable polygons
+        // (e.g. Cookie4, Clover4, Flower, Sunny) from clipping against their square box
+        // when lobes rotate from diagonals onto the X/Y axes.
+        var loX = Float.POSITIVE_INFINITY
+        var loY = Float.POSITIVE_INFINITY
+        var hiX = Float.NEGATIVE_INFINITY
+        var hiY = Float.NEGATIVE_INFINITY
+        val steps = 24
+        for (c in polygon.cubics) {
+            for (s in 0..steps) {
+                val t = s / steps.toFloat()
+                val u = 1f - t
+                val uu = u * u
+                val tt = t * t
+                val uuu = uu * u
+                val ttt = tt * t
+                val px = uuu * c.anchor0X +
+                    3f * uu * t * c.control0X +
+                    3f * u * tt * c.control1X +
+                    ttt * c.anchor1X
+                val py = uuu * c.anchor0Y +
+                    3f * uu * t * c.control0Y +
+                    3f * u * tt * c.control1Y +
+                    ttt * c.anchor1Y
+                if (px < loX) loX = px
+                if (py < loY) loY = py
+                if (px > hiX) hiX = px
+                if (py > hiY) hiY = py
+            }
+        }
+        if (!loX.isFinite() || !loY.isFinite() || !hiX.isFinite() || !hiY.isFinite()) {
+            val bounds = FloatArray(4)
+            polygon.calculateBounds(bounds, approximate = false)
+            loX = bounds[0]
+            loY = bounds[1]
+            hiX = bounds[2]
+            hiY = bounds[3]
+        }
+        minX = loX
+        minY = loY
+        width = (hiX - loX).coerceAtLeast(1e-4f)
+        height = (hiY - loY).coerceAtLeast(1e-4f)
+        centerX = (loX + hiX) * 0.5f
+        centerY = (loY + hiY) * 0.5f
+
+        var rMax = max(width, height) * 0.5f
+        for (c in polygon.cubics) {
+            for (s in 0..steps) {
+                val t = s / steps.toFloat()
+                val u = 1f - t
+                val uu = u * u
+                val tt = t * t
+                val uuu = uu * u
+                val ttt = tt * t
+                val px = uuu * c.anchor0X +
+                    3f * uu * t * c.control0X +
+                    3f * u * tt * c.control1X +
+                    ttt * c.anchor1X
+                val py = uuu * c.anchor0Y +
+                    3f * uu * t * c.control0Y +
+                    3f * u * tt * c.control1Y +
+                    ttt * c.anchor1Y
+                val dist = hypot(px - centerX, py - centerY)
+                if (dist > rMax) rMax = dist
+            }
+        }
+        maxRadius = rMax.coerceAtLeast(1e-4f)
     }
 
     fun buildPath(size: Size, rotationDegrees: Float = 0f, destination: Path = Path()): Path {
         destination.reset()
         destination.addPath(basePath)
         val matrix = Matrix()
+        val inset = 0.992f
         if (isRotatable) {
-            val scale = min(size.width, size.height) / (halfMaxExtent * 2f)
+            val scale = (min(size.width, size.height) * 0.5f * inset) / maxRadius
             matrix.translate(size.width * 0.5f, size.height * 0.5f)
             if (rotationDegrees != 0f) {
                 matrix.rotateZ(rotationDegrees)
@@ -90,8 +149,10 @@ class ScaledCollagePolygon(
             matrix.scale(scale, scale)
             matrix.translate(-centerX, -centerY)
         } else {
-            matrix.scale(size.width / width, size.height / height)
-            matrix.translate(-minX, -minY)
+            val scale = min(size.width / width, size.height / height) * inset
+            matrix.translate(size.width * 0.5f, size.height * 0.5f)
+            matrix.scale(scale, scale)
+            matrix.translate(-centerX, -centerY)
         }
         destination.transform(matrix)
         return destination
@@ -124,7 +185,7 @@ private fun Morph.buildPath(
     val bounds = destination.getBounds()
     val bw = bounds.width.coerceAtLeast(1e-4f)
     val bh = bounds.height.coerceAtLeast(1e-4f)
-    val scale = min(size.width / bw, size.height / bh)
+    val scale = min(size.width / bw, size.height / bh) * 0.992f
     val matrix = Matrix()
     matrix.translate(
         size.width * 0.5f - bounds.center.x * scale,
