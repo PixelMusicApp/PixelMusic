@@ -51,7 +51,6 @@ sealed class Screen(val route: String) {
     object Experimental : Screen("experimental_settings")
     object MusicLiveWallpaper : Screen("music_live_wallpaper")
     object WidgetStudio : Screen("widget_studio")
-    object NavBarCrRad : Screen("nav_bar_corner_radius")
     object PlaylistDetail : Screen("playlist_detail/{playlistId}") {
         fun createRoute(playlistId: String) = "playlist_detail/$playlistId"
     }

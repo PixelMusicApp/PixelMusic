@@ -16,6 +16,7 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.WindowInsets
@@ -280,6 +281,7 @@ fun SmoothModalBottomSheet(
     contentWindowInsets: @Composable () -> WindowInsets = { WindowInsets(0, 0, 0, 0) },
     properties: ModalBottomSheetProperties = ModalBottomSheetProperties(shouldDismissOnBackPress = true),
     slowAndSmooth: Boolean = false,
+    topPreviewContent: (@Composable BoxScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -360,13 +362,14 @@ fun SmoothModalBottomSheet(
                 dismissRightSheetSmoothly()
             }
 
+            val effectiveScrimAlpha = if (topPreviewContent != null) 0.66f else MaxScrimAlpha
             Box(modifier = Modifier.fillMaxSize()) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {
                             val presence = (1f - offset.value).coerceIn(0f, 1f)
-                            alpha = MaxScrimAlpha * presence
+                            alpha = effectiveScrimAlpha * presence
                         }
                         .background(Color.Black)
                         .clickable(
@@ -376,6 +379,23 @@ fun SmoothModalBottomSheet(
                             if (!isDismissing) dismissRightSheetSmoothly()
                         }
                 )
+
+                if (topPreviewContent != null) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(end = panelWidthDp, start = 24.dp, top = 24.dp, bottom = 24.dp)
+                            .graphicsLayer {
+                                val presence = (1f - offset.value).coerceIn(0f, 1f)
+                                alpha = presence
+                                val s = 0.88f + 0.12f * presence
+                                scaleX = s
+                                scaleY = s
+                            },
+                        contentAlignment = Alignment.Center,
+                        content = topPreviewContent
+                    )
+                }
 
                 val landscapeSheetShape = RoundedCornerShape(topStart = 28.dp, bottomStart = 28.dp)
                 Surface(
@@ -657,7 +677,8 @@ fun SmoothModalBottomSheet(
                 .fillMaxSize()
                 .imePadding()
         ) {
-            // Live-synced dim scrim inside the Dialog (alpha tracks presence 0f..0.50f in graphicsLayer).
+            val effectivePortraitScrim = if (topPreviewContent != null) 0.66f else MaxScrimAlpha
+            // Live-synced dim scrim inside the Dialog (alpha tracks presence in graphicsLayer).
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -667,7 +688,7 @@ fun SmoothModalBottomSheet(
                         } else {
                             0f
                         }
-                        alpha = MaxScrimAlpha * presence
+                        alpha = effectivePortraitScrim * presence
                     }
                     .background(Color.Black)
                     .clickable(
@@ -677,6 +698,31 @@ fun SmoothModalBottomSheet(
                         if (!isDismissing) dismissSmoothly()
                     }
             )
+
+            // Floating Live Preview Stage centered in the open dimmed area above the bottom sheet.
+            if (topPreviewContent != null) {
+                val previewBottomPad = with(LocalDensity.current) { sheetHeightPx.toDp() }.coerceAtLeast(180.dp)
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .statusBarsPadding()
+                        .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = previewBottomPad + 8.dp)
+                        .graphicsLayer {
+                            val presence = if (sheetHeightPx > 0f) {
+                                (1f - offset.value).coerceIn(0f, 1f)
+                            } else {
+                                0f
+                            }
+                            alpha = presence
+                            val s = 0.88f + 0.12f * presence
+                            scaleX = s
+                            scaleY = s
+                            translationY = (1f - presence) * 28.dp.toPx()
+                        },
+                    contentAlignment = Alignment.Center,
+                    content = topPreviewContent
+                )
+            }
 
             // Sheet surface aligned to bottom edge; translated purely on the GPU via graphicsLayer.
             Box(

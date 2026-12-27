@@ -56,7 +56,6 @@ import com.saurav.pixelmusic.presentation.screens.MusicLiveWallpaperScreen
 import com.saurav.pixelmusic.presentation.screens.HomeScreen
 import com.saurav.pixelmusic.presentation.screens.LibraryScreen
 import com.saurav.pixelmusic.presentation.screens.MashupScreen
-import com.saurav.pixelmusic.presentation.screens.NavBarCornerRadiusScreen
 import com.saurav.pixelmusic.presentation.screens.PaletteStyleSettingsScreen
 import com.saurav.pixelmusic.presentation.screens.PlaylistDetailScreen
 import com.saurav.pixelmusic.presentation.screens.RecentlyPlayedScreen
@@ -712,17 +711,6 @@ fun AppNavigation(
                         navController = navController,
                         playerViewModel = playerViewModel
                     )
-                }
-            }
-            composable(
-                "nav_bar_corner_radius",
-                enterTransition = { enterTransition() },
-                exitTransition = { exitTransition() },
-                popEnterTransition = { popEnterTransition() },
-                popExitTransition = { popExitTransition() },
-            ) {
-                ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
-                    NavBarCornerRadiusScreen(navController)
                 }
             }
             composable(

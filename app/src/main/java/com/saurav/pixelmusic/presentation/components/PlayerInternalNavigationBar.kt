@@ -404,7 +404,6 @@ fun PlayerInternalNavigationRail(
             route == Screen.About.route ||
             route == Screen.PixelJamSettings.route ||
             route == Screen.PaletteStyle.route ||
-            route == Screen.NavBarCrRad.route ||
             route == Screen.Experimental.route ||
             route == Screen.ArtistSettings.route ||
             route == Screen.MusicLiveWallpaper.route ||

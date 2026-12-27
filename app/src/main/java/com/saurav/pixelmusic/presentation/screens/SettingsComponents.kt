@@ -1058,7 +1058,8 @@ fun ThemeSelectorItem(
         leadingIcon: @Composable () -> Unit,
         showBetaBadge: Boolean = false,
         enabled: Boolean = true,
-        onDisabledClick: (() -> Unit)? = null
+        onDisabledClick: (() -> Unit)? = null,
+        previewContent: (@Composable BoxScope.(selectedKey: String) -> Unit)? = null
 ) {
     var showSheet by remember { mutableStateOf(false) }
     val rawSelectedOption = options[selectedKey] ?: selectedKey
@@ -1172,13 +1173,31 @@ fun ThemeSelectorItem(
 
     if (showSheet) {
         val optionEntries = remember(options) { options.entries.toList() }
+        var pendingSelectedKey by remember(selectedKey) { mutableStateOf(selectedKey) }
         com.saurav.pixelmusic.presentation.components.SmoothModalBottomSheet(
             onDismissRequest = { showSheet = false },
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             contentColor = MaterialTheme.colorScheme.onSurface,
-            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            topPreviewContent = previewContent?.let { renderer ->
+                {
+                    AnimatedContent(
+                        targetState = pendingSelectedKey,
+                        transitionSpec = {
+                            (fadeIn(tween(240, easing = FastOutSlowInEasing)) +
+                                scaleIn(initialScale = 0.90f, animationSpec = tween(260, easing = FastOutSlowInEasing))) togetherWith
+                                (fadeOut(tween(150)) + scaleOut(targetScale = 0.94f, animationSpec = tween(150)))
+                        },
+                        contentAlignment = Alignment.Center,
+                        label = "optionSheetLivePreview"
+                    ) { activeKey ->
+                        Box(contentAlignment = Alignment.Center) {
+                            renderer(activeKey)
+                        }
+                    }
+                }
+            }
         ) {
-            var pendingSelectedKey by remember(selectedKey) { mutableStateOf(selectedKey) }
 
             val navBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
             Column(

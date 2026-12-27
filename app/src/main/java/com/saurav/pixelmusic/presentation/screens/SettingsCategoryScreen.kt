@@ -170,7 +170,6 @@ import com.saurav.pixelmusic.data.preferences.AppThemeMode
 import com.saurav.pixelmusic.data.preferences.AppFontMode
 import com.saurav.pixelmusic.data.preferences.LaunchTab
 import com.saurav.pixelmusic.data.preferences.LibraryNavigationMode
-import com.saurav.pixelmusic.data.preferences.NavBarStyle
 import com.saurav.pixelmusic.data.preferences.ThemePreference
 import com.saurav.pixelmusic.data.model.Song
 import com.saurav.pixelmusic.data.model.LyricsSourcePreference
@@ -712,6 +711,12 @@ fun SettingsCategoryScreen(
                                         }
                                         put(com.saurav.pixelmusic.data.preferences.AppBackgroundStyle.CUSTOM.name, stringResource(R.string.setcat_bg_style_custom))
                                     }
+                                    val currentPreviewSong = playerViewModel.stablePlayerState.collectAsStateWithLifecycle().value.currentSong
+                                    val previewSongTitle = currentPreviewSong?.title?.takeIf { it.isNotBlank() } ?: "Midnight Horizon"
+                                    val previewArtistName = currentPreviewSong?.displayArtist?.takeIf { it.isNotBlank() }
+                                        ?: currentPreviewSong?.artist?.takeIf { it.isNotBlank() }
+                                        ?: "PixelMusic"
+                                    val previewAlbumArtUri = currentPreviewSong?.albumArtUriString
                                     ThemeSelectorItem(
                                         label = stringResource(R.string.setcat_background_wallpaper_label),
                                         showBetaBadge = true,
@@ -728,6 +733,12 @@ fun SettingsCategoryScreen(
                                         },
                                         leadingIcon = {
                                             Icon(painterResource(R.drawable.rounded_palette_24), null, tint = MaterialTheme.colorScheme.secondary)
+                                        },
+                                        previewContent = { selectedKey ->
+                                            BackgroundWallpaperPreview(
+                                                styleKey = selectedKey,
+                                                albumArtUri = previewAlbumArtUri
+                                            )
                                         }
                                     )
                                     AnimatedVisibility(
@@ -840,6 +851,15 @@ fun SettingsCategoryScreen(
                                             put(ThemePreference.DYNAMIC, stringResource(R.string.setcat_player_theme_dynamic))
                                         }
                                     }
+                                    val activePreviewSong = playerViewModel.stablePlayerState.collectAsStateWithLifecycle().value.currentSong
+                                    val activeSongTitle = activePreviewSong?.title?.takeIf { it.isNotBlank() } ?: "Midnight Horizon"
+                                    val activeArtistName = activePreviewSong?.displayArtist?.takeIf { it.isNotBlank() }
+                                        ?: activePreviewSong?.artist?.takeIf { it.isNotBlank() }
+                                        ?: "PixelMusic"
+                                    val activeAlbumArtUri = activePreviewSong?.albumArtUriString
+                                    val blobHeroArtUris = remember(activeAlbumArtUri) {
+                                        listOfNotNull(activeAlbumArtUri)
+                                    }
                                     ThemeSelectorItem(
                                         label = stringResource(R.string.setcat_player_theme_label),
                                         description = stringResource(R.string.setcat_player_theme_desc),
@@ -848,6 +868,14 @@ fun SettingsCategoryScreen(
                                         onSelectionChanged = { settingsViewModel.setPlayerThemePreference(it) },
                                         leadingIcon = {
                                             Icon(painterResource(R.drawable.rounded_play_circle_24), null, tint = MaterialTheme.colorScheme.secondary)
+                                        },
+                                        previewContent = { selectedKey ->
+                                            PlayerThemePreview(
+                                                themeKey = selectedKey,
+                                                songTitle = activeSongTitle,
+                                                artistName = activeArtistName,
+                                                albumArtUri = activeAlbumArtUri
+                                            )
                                         }
                                     )
                                     ThemeSelectorItem(
@@ -876,6 +904,14 @@ fun SettingsCategoryScreen(
                                                 contentDescription = null,
                                                 tint = MaterialTheme.colorScheme.secondary
                                             )
+                                        },
+                                        previewContent = { selectedKey ->
+                                            PlayerDesignStylePreview(
+                                                styleKey = selectedKey,
+                                                songTitle = activeSongTitle,
+                                                artistName = activeArtistName,
+                                                albumArtUri = activeAlbumArtUri
+                                            )
                                         }
                                     )
                                     if (com.saurav.pixelmusic.presentation.components.isThinkingOrbsSupported()) {
@@ -899,6 +935,12 @@ fun SettingsCategoryScreen(
                                                     painterResource(R.drawable.rounded_auto_awesome_24),
                                                     contentDescription = null,
                                                     tint = MaterialTheme.colorScheme.secondary
+                                                )
+                                            },
+                                            previewContent = { selectedKey ->
+                                                BlobAnimationStylePreview(
+                                                    styleKey = selectedKey,
+                                                    heroArtworkUris = blobHeroArtUris
                                                 )
                                             }
                                         )
@@ -955,6 +997,9 @@ fun SettingsCategoryScreen(
                                                 contentDescription = null,
                                                 tint = MaterialTheme.colorScheme.secondary
                                             )
+                                        },
+                                        previewContent = { selectedKey ->
+                                            DefaultTabPreview(tabKey = selectedKey)
                                         }
                                     )
                                     ThemeSelectorItem(
@@ -968,6 +1013,9 @@ fun SettingsCategoryScreen(
                                         onSelectionChanged = { settingsViewModel.setLibraryNavigationMode(it) },
                                         leadingIcon = {
                                             Icon(painterResource(R.drawable.rounded_library_music_24), null, tint = MaterialTheme.colorScheme.secondary)
+                                        },
+                                        previewContent = { selectedKey ->
+                                            LibraryNavigationPreview(modeKey = selectedKey)
                                         }
                                     )
                                     SwitchSettingItem(
@@ -1151,6 +1199,9 @@ fun SettingsCategoryScreen(
                                         },
                                         leadingIcon = {
                                             Icon(painterResource(R.drawable.rounded_lyrics_24), null, tint = MaterialTheme.colorScheme.secondary)
+                                        },
+                                        previewContent = { selectedKey ->
+                                            LyricsStylePreview(styleKey = selectedKey)
                                         }
                                     )
                                     SettingsItem(
