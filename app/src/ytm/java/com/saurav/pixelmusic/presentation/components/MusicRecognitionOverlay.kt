@@ -32,6 +32,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
@@ -514,29 +515,37 @@ fun MusicRecognitionOverlay(
         when (val currentStatus = status) {
             is RecognitionStatus.Success -> {
                 val song = currentStatus.result
-                val cardModifier = Modifier
+                val velocityBlurDp = if (isExternalWindow && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    (abs(cardDropOffsetY.velocity) / 150f).coerceIn(0f, 24f)
+                } else 0f
+                // Keep generous padding inside the alpha/scale/blur layer so the drop shadow
+                // never clips against offscreen layer bounds during or after the reveal animation.
+                val animatedHostModifier = Modifier
                     .offset { IntOffset(0, cardDropOffsetY.value.roundToInt()) }
                     .scale(cardScale.value)
                     .alpha(cardAlpha.value)
-                    .blur(
-                        radiusX = 0.dp,
-                        radiusY = if (isExternalWindow && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                            (abs(cardDropOffsetY.velocity) / 150f).coerceIn(0f, 24f).dp
-                        } else 0.dp
-                    )
                     .then(
-                        if (isLandscape) {
-                            Modifier
-                                .widthIn(max = minOf(540.dp, (screenWidth - 64.dp).coerceAtLeast(320.dp)))
-                                .fillMaxWidth()
-                                .wrapContentHeight()
-                                .padding(horizontal = 16.dp, vertical = 12.dp)
-                        } else {
-                            Modifier
-                                .width(330.dp)
-                                .heightIn(min = 520.dp)
-                                .padding(horizontal = 16.dp)
-                        }
+                        if (velocityBlurDp > 0.5f) {
+                            Modifier.blur(
+                                radiusX = 0.dp,
+                                radiusY = velocityBlurDp.dp,
+                                edgeTreatment = BlurredEdgeTreatment.Unbounded
+                            )
+                        } else Modifier
+                    )
+                    .padding(24.dp)
+
+                val cardModifier = (
+                    if (isLandscape) {
+                        Modifier
+                            .widthIn(max = minOf(540.dp, (screenWidth - 64.dp).coerceAtLeast(320.dp)))
+                            .fillMaxWidth()
+                            .wrapContentHeight()
+                    } else {
+                        Modifier
+                            .width(298.dp)
+                            .heightIn(min = 520.dp)
+                    }
                     )
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
@@ -544,12 +553,13 @@ fun MusicRecognitionOverlay(
                         onClick = {}
                     )
 
+                Box(modifier = animatedHostModifier) {
                 Surface(
                     modifier = cardModifier,
                     shape = AbsoluteSmoothCornerShape(32.dp, 60),
                     color = Color(0xFF1E1E1E),
                     tonalElevation = 8.dp,
-                    shadowElevation = 18.dp
+                    shadowElevation = 12.dp
                 ) {
                     if (isLandscape) {
                         val artSize = minOf(196.dp, (screenHeight * 0.56f).coerceAtLeast(140.dp))
@@ -769,6 +779,7 @@ fun MusicRecognitionOverlay(
                             }
                         }
                     }
+                }
                 }
             }
 

@@ -903,15 +903,7 @@ fun SettingsCategoryScreen(
                                             }
                                         )
                                     }
-                                    SwitchSettingItem(
-                                        title = stringResource(R.string.setcat_show_player_file_info_title),
-                                        subtitle = stringResource(R.string.setcat_show_player_file_info_subtitle),
-                                        checked = uiState.showPlayerFileInfo,
-                                        onCheckedChange = { settingsViewModel.setShowPlayerFileInfo(it) },
-                                        leadingIcon = {
-                                            Icon(painterResource(R.drawable.rounded_attach_file_24), null, tint = MaterialTheme.colorScheme.secondary)
-                                        }
-                                    )
+
                                     SettingsItem(
                                         title = stringResource(R.string.setcat_album_art_palette_title),
                                         subtitle = stringResource(R.string.setcat_album_art_palette_subtitle, uiState.albumArtPaletteStyle.label),
@@ -1066,22 +1058,7 @@ fun SettingsCategoryScreen(
                                             }
                                         )
                                     }
-                                    val energyAuraEnabled by settingsViewModel.energyAuraEffectEnabled.collectAsStateWithLifecycle()
-                                    val liquidGlassForAura = com.saurav.pixelmusic.ui.liquidglass.LocalGlassEffectConfig.current
-                                    val isLiquidGlassActive = liquidGlassForAura.globalEnabled && com.saurav.pixelmusic.ui.liquidglass.isGlassAllowed()
-                                    SwitchSettingItem(
-                                        title = "Reactive Energy Aura",
-                                        subtitle = if (isLiquidGlassActive) {
-                                            "Turn off Liquid Glass to activate the gentle arrival energy aura on the navigation bar, AI generate pills, and bottom sheets."
-                                        } else {
-                                            "Gently pulses a soft blurred halftone aura on the navigation bar, AI generate pills, and bottom sheets when they appear, then settles back to normal."
-                                        },
-                                        checked = energyAuraEnabled,
-                                        onCheckedChange = { settingsViewModel.setEnergyAuraEffectEnabled(it) },
-                                        leadingIcon = {
-                                            Icon(painterResource(R.drawable.rounded_auto_awesome_24), null, tint = MaterialTheme.colorScheme.secondary)
-                                        }
-                                    )
+
                                     if (AndroidVersionCompat.supportsMotionBlur) {
                                         SwitchSettingItem(
                                             title = "Motion Blur",
@@ -3442,17 +3419,7 @@ fun SettingsCategoryScreen(
                                             Icon(painterResource(R.drawable.rounded_blur_on_24), null, tint = MaterialTheme.colorScheme.secondary)
                                         }
                                     )
-                                    if (!glassSupported || !liquidGlassConfig.globalEnabled) {
-                                        SwitchSettingItem(
-                                            title = "Reactive Energy Aura",
-                                            subtitle = "Gentle blurred halftone aura on the navigation bar, AI generate pills, and bottom sheets when Liquid Glass is off.",
-                                            checked = energyAuraEnabled,
-                                            onCheckedChange = { settingsViewModel.setEnergyAuraEffectEnabled(it) },
-                                            leadingIcon = {
-                                                Icon(painterResource(R.drawable.rounded_auto_awesome_24), null, tint = MaterialTheme.colorScheme.secondary)
-                                            }
-                                        )
-                                    }
+
                                 }
 
                                 AnimatedVisibility(

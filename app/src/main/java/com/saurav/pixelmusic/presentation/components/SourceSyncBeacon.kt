@@ -143,19 +143,24 @@ object SourceSyncBeacon {
         if (cleanTitle.isEmpty()) return
         val cleanSubtitle = subtitle?.trim()?.takeIf { it.isNotEmpty() }
 
+        // If a sync animation is already running, drop overlapping triggers so the
+        // active effect completes continuously without breaking mid-animation.
+        if (liveActive || _currentEvent.value != null) return
+
         val now = System.currentTimeMillis()
         val dedupeKey = "${source.name}|$cleanTitle|${cleanSubtitle.orEmpty()}|$isUpload"
         if (!force && dedupeKey == lastEmitKey && (now - lastEmitMs) < 1200L) return
-        lastEmitKey = dedupeKey
-        lastEmitMs = now
 
-        _currentEvent.value = SourceSyncEvent(
+        val newEvent = SourceSyncEvent(
             id = idCounter.getAndIncrement(),
             source = source,
             title = cleanTitle,
             subtitle = cleanSubtitle,
             isUpload = isUpload
         )
+        if (!_currentEvent.compareAndSet(null, newEvent)) return
+        lastEmitKey = dedupeKey
+        lastEmitMs = now
     }
 
     internal fun dismissIfMatches(id: Long) {

@@ -140,7 +140,7 @@ import com.saurav.pixelmusic.presentation.components.DrawerDestination
 import com.saurav.pixelmusic.presentation.components.MiniPlayerBottomSpacer
 import com.saurav.pixelmusic.presentation.components.MiniPlayerHeight
 import com.saurav.pixelmusic.presentation.components.PlayerInternalNavigationBar
-import com.saurav.pixelmusic.presentation.components.energyAuraBottomRiseReaction
+import com.saurav.pixelmusic.presentation.components.NavBarReactiveEnergyAuraOverlay
 import com.saurav.pixelmusic.presentation.components.PlayStoreAnnouncementDefaults
 import com.saurav.pixelmusic.presentation.components.PlayStoreAnnouncementDialog
 import com.saurav.pixelmusic.presentation.components.PlayStoreAnnouncementUiModel
@@ -1149,7 +1149,7 @@ class MainActivity : ComponentActivity() {
         }
 
         val liquidGlassConfig by playerViewModel.liquidGlassConfig.collectAsStateWithLifecycle()
-        val energyAuraEffectEnabled by userPreferencesRepository.energyAuraEffectEnabledFlow.collectAsStateWithLifecycle(initialValue = false)
+        val energyAuraEffectEnabled by userPreferencesRepository.energyAuraEffectEnabledFlow.collectAsStateWithLifecycle(initialValue = true)
         val liquidGlassAllowed = com.saurav.pixelmusic.ui.liquidglass.isGlassAllowed()
         val useLiquidGlassNavBar = liquidGlassConfig.isEnabledFor(
             com.saurav.pixelmusic.ui.liquidglass.GlassComponent.NAV_BAR
@@ -1208,7 +1208,7 @@ class MainActivity : ComponentActivity() {
             LocalMotionBlurIntensity provides motionBlurIntensity,
             LocalMotionBlurEnabled provides motionBlurEnabled,
             com.saurav.pixelmusic.ui.liquidglass.LocalGlassEffectConfig provides liquidGlassConfig,
-            com.saurav.pixelmusic.presentation.components.LocalEnergyAuraEnabled provides energyAuraEffectEnabled,
+            com.saurav.pixelmusic.presentation.components.LocalEnergyAuraEnabled provides true,
             com.saurav.pixelmusic.ui.liquidglass.LocalAppBackdrop provides appBackdropState.appBackdrop,
             com.saurav.pixelmusic.ui.liquidglass.LocalAppBackdropFrozen provides appBackdropState.frozenProvider,
             com.saurav.pixelmusic.ui.liquidglass.LocalAppMotionFrozen provides appBackdropState.motionFrozen
@@ -1424,15 +1424,6 @@ class MainActivity : ComponentActivity() {
                                             Modifier
                                         } else {
                                             Modifier
-                                                .energyAuraBottomRiseReaction(
-                                                    enabled = isMounted && !navLaunchAuraConsumed,
-                                                    triggerKey = isMounted,
-                                                    componentColor = MaterialTheme.colorScheme.primary,
-                                                    bottomExtension = bottomBarPadding,
-                                                    holdDurationMs = if (launchWithSplash) 2650L else 1050L,
-                                                    dissolveDurationMs = 1900L,
-                                                    onFinished = { navLaunchAuraConsumed = true }
-                                                )
                                                 .height(navBarHeight)
                                                 .padding(horizontal = horizontalPadding)
                                         }
@@ -2023,7 +2014,16 @@ class MainActivity : ComponentActivity() {
                     activityViewModel = activityViewModel
                 )
 
-                // 5. Global Material You Expressive Toast Pill & Top Source Sync Beacon overlays
+                // 5. Global Material You Expressive Toast Pill, Top Source Sync Beacon & continuous Nav Bar Aura overlays
+                NavBarReactiveEnergyAuraOverlay(
+                    enabled = !useLiquidGlassNavBar && !navLaunchAuraConsumed,
+                    componentColor = MaterialTheme.colorScheme.primary,
+                    height = navBarOccupiedHeight + 76.dp,
+                    holdDurationMs = if (launchWithSplash) 2650L else 1050L,
+                    dissolveDurationMs = 1900L,
+                    onFinished = { navLaunchAuraConsumed = true },
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                )
                 SourceSyncBeaconHost()
                 PixelToastHost()
                 }

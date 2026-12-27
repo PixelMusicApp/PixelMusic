@@ -393,8 +393,10 @@ fun HomeShuffleFab(
             if (renderMenuItems && libraryActions.isNotEmpty()) {
                 Column(
                     horizontalAlignment = Alignment.End,
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.padding(bottom = 12.dp)
+                    verticalArrangement = Arrangement.spacedBy((-8).dp),
+                    modifier = Modifier
+                        .offset(x = 12.dp)
+                        .padding(bottom = 2.dp)
                 ) {
                     val lastIndex = libraryActions.lastIndex
                     libraryActions.forEachIndexed { index, action ->
@@ -426,6 +428,20 @@ fun HomeShuffleFab(
                         }
 
                         val p = progress.value
+                        // Pad inside the alpha/scale graphicsLayer on all 4 sides so the 4.dp shadow
+                        // never clips against offscreen layer bounds while expanding or collapsing.
+                        Box(
+                            modifier = Modifier
+                                .graphicsLayer {
+                                    alpha = p
+                                    val s = 0.86f + (0.14f * p)
+                                    scaleX = s
+                                    scaleY = s
+                                    translationY = (1f - p) * slideOffsetPx
+                                    transformOrigin = TransformOrigin(1f, 1f)
+                                }
+                                .padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 10.dp)
+                        ) {
                         Surface(
                             onClick = {
                                 if (isLibraryMenuExpanded) {
@@ -438,17 +454,9 @@ fun HomeShuffleFab(
                             shape = if (useGlassFab) ContinuousRoundedRectangle(percent = 50) else CircleShape,
                             color = if (useGlassFab) Color.Transparent else MaterialTheme.colorScheme.primaryContainer,
                             contentColor = if (useGlassFab) glassContentColor else MaterialTheme.colorScheme.onPrimaryContainer,
-                            shadowElevation = if (useGlassFab) 0.dp else (4f * p).dp,
+                            shadowElevation = if (useGlassFab) 0.dp else 4.dp,
                             modifier = Modifier
                                 .heightIn(min = 56.dp)
-                                .graphicsLayer {
-                                    alpha = p
-                                    val s = 0.86f + (0.14f * p)
-                                    scaleX = s
-                                    scaleY = s
-                                    translationY = (1f - p) * slideOffsetPx
-                                    transformOrigin = TransformOrigin(1f, 1f)
-                                }
                                 .then(
                                     if (useGlassFab) {
                                         Modifier.liquidGlass(
@@ -492,6 +500,7 @@ fun HomeShuffleFab(
                                     maxLines = 1
                                 )
                             }
+                        }
                         }
                     }
                 }

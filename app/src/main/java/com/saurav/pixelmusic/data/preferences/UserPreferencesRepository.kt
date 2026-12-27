@@ -2307,7 +2307,7 @@ constructor(
 
     val energyAuraEffectEnabledFlow: Flow<Boolean> =
         dataStore.data.map { preferences ->
-            preferences[PreferencesKeys.ENERGY_AURA_EFFECT_ENABLED] ?: false
+            preferences[PreferencesKeys.ENERGY_AURA_EFFECT_ENABLED] ?: true
         }
 
     suspend fun setEnergyAuraEffectEnabled(enabled: Boolean) {

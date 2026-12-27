@@ -2684,3 +2684,127 @@ fun Modifier.energyAuraBottomRiseReaction(
         }
     }
 }
+
+/**
+ * Standalone, unclipped root-level overlay for the navigation bar Reactive Energy Aura.
+ * Because it renders in its own full-height canvas at the root Box (outside the nav bar's
+ * alpha/translation graphicsLayer), opening or closing the mini player never clips, shifts,
+ * or interrupts the running aura — it plays smoothly and continuously to completion.
+ */
+@Composable
+fun NavBarReactiveEnergyAuraOverlay(
+    enabled: Boolean,
+    componentColor: Color,
+    height: Dp,
+    holdDurationMs: Long = 920L,
+    dissolveDurationMs: Long = 1650L,
+    onFinished: () -> Unit = {},
+    modifier: Modifier = Modifier
+) {
+    val auraActive = enabled && isEnergyAuraActive()
+    if (!auraActive) return
+
+    val scheme = MaterialTheme.colorScheme
+    val isDark = scheme.surface.luminance() < 0.5f
+    val palette = remember(componentColor, isDark) {
+        buildComponentAuraPalette(componentColor, isDark)
+    }
+    val densityValue = LocalDensity.current.density
+    val supportsAgsl = AndroidVersionCompat.supportsInteractiveAgslButtonEffects &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM
+    val auraShader = remember(supportsAgsl) {
+        if (supportsAgsl) createEnergyAuraBottomRiseShader() else null
+    }
+    val auraPaint = remember { AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG) }
+
+    val intensity = remember { Animatable(0f) }
+    var timeSec by remember { mutableFloatStateOf(0f) }
+    var isRunning by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        isRunning = true
+        intensity.snapTo(0f)
+        intensity.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(durationMillis = 760, easing = EnergyBloomEasing)
+        )
+        delay(holdDurationMs)
+        intensity.animateTo(
+            targetValue = 0f,
+            animationSpec = tween(durationMillis = dissolveDurationMs.toInt(), easing = EnergyDissolveEasing)
+        )
+        isRunning = false
+        onFinished()
+    }
+
+    LaunchedEffect(isRunning) {
+        if (!isRunning) return@LaunchedEffect
+        var lastNanos = 0L
+        while (isRunning) {
+            withFrameNanos { frameNanos ->
+                if (lastNanos != 0L) {
+                    val dt = ((frameNanos - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
+                    timeSec = (timeSec + dt) % 3600f
+                }
+                lastNanos = frameNanos
+            }
+        }
+    }
+
+    androidx.compose.foundation.Canvas(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(height)
+    ) {
+        val currentIntensity = intensity.value
+        if (currentIntensity <= 0.002f || size.width <= 1f || size.height <= 1f) return@Canvas
+
+        if (supportsAgsl && auraShader != null) {
+            updateEnergyAuraBottomRisePaint(
+                shader = auraShader,
+                paint = auraPaint,
+                width = size.width,
+                height = size.height,
+                density = densityValue,
+                timeSec = timeSec,
+                intensity = currentIntensity,
+                pass = 0f,
+                isDark = isDark,
+                palette = palette
+            )
+            drawIntoCanvas { canvas ->
+                canvas.nativeCanvas.drawRect(0f, 0f, size.width, size.height, auraPaint)
+            }
+
+            updateEnergyAuraBottomRisePaint(
+                shader = auraShader,
+                paint = auraPaint,
+                width = size.width,
+                height = size.height,
+                density = densityValue,
+                timeSec = timeSec,
+                intensity = currentIntensity,
+                pass = 1f,
+                isDark = isDark,
+                palette = palette
+            )
+            drawIntoCanvas { canvas ->
+                canvas.nativeCanvas.drawRect(0f, 0f, size.width, size.height, auraPaint)
+            }
+        } else {
+            val pulse = 0.85f + 0.15f * sin(timeSec * 2.2f)
+            val baseAlpha = (if (isDark) 0.44f else 0.34f) * currentIntensity * pulse
+            drawRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        Color.Transparent,
+                        palette.glowOuter.copy(alpha = baseAlpha * 0.55f),
+                        palette.glowInner.copy(alpha = baseAlpha)
+                    ),
+                    startY = 0f,
+                    endY = size.height
+                )
+            )
+        }
+    }
+}
