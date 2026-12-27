@@ -47,7 +47,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavController
 import androidx.navigation.NavHostController
+import androidx.navigation.compose.rememberNavController
 import com.saurav.pixelmusic.BottomNavItem
 import com.saurav.pixelmusic.BuildConfig
 import com.saurav.pixelmusic.R
@@ -184,20 +186,21 @@ fun BlobAnimationStylePreview(
         when (style) {
             AiGenerationAnimationStyle.DEFAULT -> {
                 AiLibraryIndicatorsAnimation(
+                    isGenerating = true,
                     heroArtworkUris = heroArtworkUris,
                     modifier = Modifier.size(196.dp)
                 )
             }
             AiGenerationAnimationStyle.THINKING_ORBS -> {
                 ThinkingOrb(
-                    modifier = Modifier.size(196.dp),
-                    heroArtworkUris = heroArtworkUris
+                    size = 196.dp,
+                    modifier = Modifier.size(196.dp)
                 )
             }
             AiGenerationAnimationStyle.ENERGY_SHADER -> {
                 EnergyShaderStage(
-                    modifier = Modifier.size(196.dp),
-                    heroArtworkUris = heroArtworkUris
+                    isGenerating = true,
+                    modifier = Modifier.size(196.dp)
                 )
             }
         }
@@ -617,9 +620,10 @@ fun LyricsStylePreview(
 @Composable
 fun DefaultTabPreview(
     tabKey: String,
-    navController: NavHostController,
+    navController: NavController,
     compactMode: Boolean
 ) {
+    val previewNavController = (navController as? NavHostController) ?: rememberNavController()
     val isOffline = BuildConfig.IS_OFFLINE_EDITION
     val navItems = remember(isOffline) {
         if (isOffline) {
@@ -659,7 +663,7 @@ fun DefaultTabPreview(
         contentAlignment = Alignment.Center
     ) {
         PlayerInternalNavigationBar(
-            navController = navController,
+            navController = previewNavController,
             navItems = navItems,
             currentRoute = previewRoute,
             navBarStyle = NavBarStyle.DEFAULT,
