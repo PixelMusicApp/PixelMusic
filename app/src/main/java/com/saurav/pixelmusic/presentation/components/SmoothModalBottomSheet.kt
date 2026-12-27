@@ -282,6 +282,7 @@ fun SmoothModalBottomSheet(
     properties: ModalBottomSheetProperties = ModalBottomSheetProperties(shouldDismissOnBackPress = true),
     slowAndSmooth: Boolean = false,
     topPreviewContent: (@Composable BoxScope.() -> Unit)? = null,
+    floatingOverlayPreviewContent: (@Composable BoxScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -677,7 +678,7 @@ fun SmoothModalBottomSheet(
                 .fillMaxSize()
                 .imePadding()
         ) {
-            val effectivePortraitScrim = if (topPreviewContent != null) 0.66f else MaxScrimAlpha
+            val effectivePortraitScrim = if (topPreviewContent != null || floatingOverlayPreviewContent != null) 0.68f else MaxScrimAlpha
             // Live-synced dim scrim inside the Dialog (alpha tracks presence in graphicsLayer).
             Box(
                 modifier = Modifier
@@ -839,6 +840,31 @@ fun SmoothModalBottomSheet(
                 }
                 SourceSyncBeaconHost(usePopup = true)
                 PixelToastHost(usePopup = true)
+            }
+
+            // Floating overlay preview rendered ABOVE the wavy sheet so tall previews can span
+            // both the open blank area and the upper-right side of the sheet seamlessly.
+            if (floatingOverlayPreviewContent != null) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .statusBarsPadding()
+                        .padding(top = 12.dp, end = 16.dp)
+                        .graphicsLayer {
+                            val presence = if (sheetHeightPx > 0f) {
+                                (1f - offset.value).coerceIn(0f, 1f)
+                            } else {
+                                0f
+                            }
+                            alpha = presence
+                            val s = 0.90f + 0.10f * presence
+                            scaleX = s
+                            scaleY = s
+                            translationY = offset.value * sheetHeightPx * 0.45f
+                        },
+                    contentAlignment = Alignment.TopEnd,
+                    content = floatingOverlayPreviewContent
+                )
             }
         }
     }

@@ -275,7 +275,7 @@ fun PlayerDesignStylePreview(
         playerViewModel = playerViewModel,
         targetColorScheme = targetScheme,
         designStyleOverride = style,
-        maxPreviewHeight = 400.dp
+        maxPreviewHeight = 520.dp
     )
 }
 
@@ -592,10 +592,13 @@ fun LyricsStylePreview(
         }
     }
 
+    val darkBackdrop = remember(glowContainer) {
+        androidx.compose.ui.graphics.lerp(Color(0xFF0E0C0F), glowContainer, 0.28f)
+    }
+
     Box(
         modifier = Modifier
-            .fillMaxWidth()
-            .height(270.dp)
+            .fillMaxSize()
             .pointerInput(Unit) {
                 awaitPointerEventScope {
                     while (true) {
@@ -606,26 +609,56 @@ fun LyricsStylePreview(
             },
         contentAlignment = Alignment.Center
     ) {
-        // Soft ambient colored shadow/glow floating behind the lyrics (no rectangle edge)
+        // Wide, smooth dark-tinted atmospheric shadow that masks the Settings text cleanly
+        // without any hard rectangle or bright circular spotlight dot.
         Box(
             modifier = Modifier
-                .fillMaxSize()
+                .fillMaxWidth()
+                .height(320.dp)
+                .graphicsLayer {
+                    compositingStrategy = CompositingStrategy.Offscreen
+                }
+                .drawWithContent {
+                    drawContent()
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            colorStops = arrayOf(
+                                0.0f to Color.Transparent,
+                                0.16f to Color.Black,
+                                0.84f to Color.Black,
+                                1.0f to Color.Transparent
+                            )
+                        ),
+                        blendMode = BlendMode.DstIn
+                    )
+                    drawRect(
+                        brush = Brush.horizontalGradient(
+                            colorStops = arrayOf(
+                                0.0f to Color.Transparent,
+                                0.08f to Color.Black,
+                                0.92f to Color.Black,
+                                1.0f to Color.Transparent
+                            )
+                        ),
+                        blendMode = BlendMode.DstIn
+                    )
+                }
                 .background(
-                    Brush.radialGradient(
+                    Brush.verticalGradient(
                         colorStops = arrayOf(
-                            0.0f to glowContainer.copy(alpha = 0.72f),
-                            0.45f to glowPrimary.copy(alpha = 0.28f),
-                            0.78f to glowContainer.copy(alpha = 0.08f),
-                            1.0f to Color.Transparent
+                            0.0f to darkBackdrop.copy(alpha = 0.86f),
+                            0.5f to darkBackdrop.copy(alpha = 0.92f),
+                            1.0f to darkBackdrop.copy(alpha = 0.86f)
                         )
                     )
                 )
         )
 
-        // Floating real lyrics with smooth top & bottom alpha feathering
+        // Floating real lyrics centered cleanly over the dark atmospheric shadow
         Box(
             modifier = Modifier
-                .fillMaxSize()
+                .fillMaxWidth()
+                .height(280.dp)
                 .graphicsLayer {
                     compositingStrategy = CompositingStrategy.Offscreen
                 }
@@ -652,12 +685,12 @@ fun LyricsStylePreview(
                     lyricsSyncOffset = 0,
                     positionOverrideMs = null,
                     accentColor = Color.White,
-                    textStyle = MaterialTheme.typography.headlineSmall.copy(
+                    textStyle = MaterialTheme.typography.titleLarge.copy(
                         fontFamily = GoogleSansRounded,
                         fontWeight = FontWeight.Bold
                     ),
                     onLineClick = {},
-                    highlightZoneFraction = 0.40f,
+                    highlightZoneFraction = 0.42f,
                     highlightOffsetDp = 0.dp,
                     autoscrollAnimationSpec = tween(420),
                     useAnimatedLyrics = true,
@@ -668,7 +701,7 @@ fun LyricsStylePreview(
                     showTranslation = false,
                     showRomanization = false,
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 24.dp, vertical = 44.dp)
+                    contentPadding = PaddingValues(horizontal = 24.dp, vertical = 56.dp)
                 )
             } else {
                 PixelMusicSyncedLyricsView(
@@ -687,10 +720,10 @@ fun LyricsStylePreview(
                     immersiveMode = false,
                     onLineClick = {},
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 24.dp, vertical = 44.dp),
+                    contentPadding = PaddingValues(horizontal = 24.dp, vertical = 56.dp),
                     isPlaying = true,
                     blurStrength = 2.5f,
-                    fontSizeScale = 0.92f,
+                    fontSizeScale = 0.80f,
                     showFooter = false,
                     styleOverride = style
                 )

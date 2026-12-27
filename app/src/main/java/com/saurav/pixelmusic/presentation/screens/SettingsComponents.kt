@@ -1175,6 +1175,11 @@ fun ThemeSelectorItem(
     if (showSheet) {
         val optionEntries = remember(options) { options.entries.toList() }
         var pendingSelectedKey by remember(selectedKey) { mutableStateOf(selectedKey) }
+        val sheetConfig = androidx.compose.ui.platform.LocalConfiguration.current
+        val floatingPreviewWidth = (sheetConfig.screenWidthDp.dp * 0.52f).coerceIn(190.dp, 236.dp)
+        val floatingPreviewHeight = (sheetConfig.screenHeightDp.dp * 0.54f).coerceIn(390.dp, 490.dp)
+        val overlapEndInset = floatingPreviewWidth + 24.dp
+
         com.saurav.pixelmusic.presentation.components.SmoothModalBottomSheet(
             onDismissRequest = { showSheet = false },
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -1201,6 +1206,36 @@ fun ThemeSelectorItem(
                 }
             } else {
                 null
+            },
+            floatingOverlayPreviewContent = if (sideBySidePreview && previewContent != null) {
+                {
+                    Box(
+                        modifier = Modifier
+                            .width(floatingPreviewWidth)
+                            .height(floatingPreviewHeight),
+                        contentAlignment = Alignment.TopEnd
+                    ) {
+                        AnimatedContent(
+                            targetState = pendingSelectedKey,
+                            transitionSpec = {
+                                (fadeIn(tween(240, easing = FastOutSlowInEasing)) +
+                                    scaleIn(initialScale = 0.92f, animationSpec = tween(260, easing = FastOutSlowInEasing))) togetherWith
+                                    (fadeOut(tween(150)) + scaleOut(targetScale = 0.95f, animationSpec = tween(150)))
+                            },
+                            contentAlignment = Alignment.TopEnd,
+                            label = "floatingOverlayLivePreview"
+                        ) { activeKey ->
+                            Box(
+                                modifier = Modifier.fillMaxSize(),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                previewContent(activeKey)
+                            }
+                        }
+                    }
+                }
+            } else {
+                null
             }
         ) {
 
@@ -1210,113 +1245,55 @@ fun ThemeSelectorItem(
             ) {
                 Text(
                     text = label,
-                    style = MaterialTheme.typography.headlineSmall,
-                    modifier = Modifier.padding(horizontal = 22.dp, vertical = 14.dp),
-                    fontWeight = FontWeight.Bold
+                    style = if (sideBySidePreview) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall,
+                    modifier = Modifier.padding(
+                        start = 22.dp,
+                        end = if (sideBySidePreview) overlapEndInset else 22.dp,
+                        top = 14.dp,
+                        bottom = 14.dp
+                    ),
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2
                 )
 
-                if (sideBySidePreview && previewContent != null) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 18.dp, end = 18.dp, bottom = navBottomPadding + 20.dp),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        LazyColumn(
-                            modifier = Modifier
-                                .weight(0.45f)
-                                .heightIn(max = 420.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            itemsIndexed(optionEntries, key = { _, entry -> entry.key }) { idx, (key, optionLabel) ->
-                                val isSelected = key == pendingSelectedKey
-                                val cleanOptionLabel = optionLabel.removeSuffix(" (Beta)")
-                                val isBetaOption = optionLabel.endsWith(" (Beta)")
-                                var optionCenter by remember { mutableStateOf(Offset.Zero) }
+                LazyColumn(
+                    modifier = Modifier
+                        .padding(horizontal = 20.dp)
+                        .heightIn(max = 460.dp),
+                    contentPadding = PaddingValues(bottom = navBottomPadding + 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    itemsIndexed(optionEntries, key = { _, entry -> entry.key }) { idx, (key, optionLabel) ->
+                        val isSelected = key == pendingSelectedKey
+                        val cleanOptionLabel = optionLabel.removeSuffix(" (Beta)")
+                        val isBetaOption = optionLabel.endsWith(" (Beta)")
+                        var optionCenter by remember { mutableStateOf(Offset.Zero) }
+                        val overlapsFloatingPreview = sideBySidePreview && idx < 3
 
-                                ExpressivePreferenceOptionCard(
-                                    label = cleanOptionLabel,
-                                    isSelected = isSelected,
-                                    index = idx,
-                                    totalCount = optionEntries.size,
-                                    isBetaOption = isBetaOption,
-                                    compact = true,
-                                    onPositioned = { optionCenter = it },
-                                    onClick = {
-                                        performAppCompatHapticFeedback(
-                                            view,
-                                            appHapticsConfig,
-                                            HapticFeedbackConstantsCompat.GESTURE_START
-                                        )
-                                        themeTransitionController?.lastTouchOffset = optionCenter
-                                        pendingSelectedKey = key
-                                        onSelectionChanged(key)
-                                    }
+                        ExpressivePreferenceOptionCard(
+                            label = cleanOptionLabel,
+                            isSelected = isSelected,
+                            index = idx,
+                            totalCount = optionEntries.size,
+                            isBetaOption = isBetaOption,
+                            compact = overlapsFloatingPreview,
+                            modifier = if (overlapsFloatingPreview) {
+                                Modifier.padding(end = (overlapEndInset - 20.dp).coerceAtLeast(0.dp))
+                            } else {
+                                Modifier
+                            },
+                            onPositioned = { optionCenter = it },
+                            onClick = {
+                                performAppCompatHapticFeedback(
+                                    view,
+                                    appHapticsConfig,
+                                    HapticFeedbackConstantsCompat.GESTURE_START
                                 )
+                                themeTransitionController?.lastTouchOffset = optionCenter
+                                pendingSelectedKey = key
+                                onSelectionChanged(key)
                             }
-                        }
-
-                        Box(
-                            modifier = Modifier
-                                .weight(0.55f)
-                                .height(400.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            AnimatedContent(
-                                targetState = pendingSelectedKey,
-                                transitionSpec = {
-                                    (fadeIn(tween(240, easing = FastOutSlowInEasing)) +
-                                        scaleIn(initialScale = 0.92f, animationSpec = tween(260, easing = FastOutSlowInEasing))) togetherWith
-                                        (fadeOut(tween(150)) + scaleOut(targetScale = 0.95f, animationSpec = tween(150)))
-                                },
-                                contentAlignment = Alignment.Center,
-                                label = "sideBySideLivePreview"
-                            ) { activeKey ->
-                                Box(
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    previewContent(activeKey)
-                                }
-                            }
-                        }
-                    }
-                } else {
-                    LazyColumn(
-                        modifier = Modifier
-                            .padding(horizontal = 20.dp)
-                            .heightIn(max = 440.dp),
-                        contentPadding = PaddingValues(bottom = navBottomPadding + 20.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        itemsIndexed(optionEntries, key = { _, entry -> entry.key }) { idx, (key, optionLabel) ->
-                            val isSelected = key == pendingSelectedKey
-
-                            // Parse suffix for bottom sheet options
-                            val cleanOptionLabel = optionLabel.removeSuffix(" (Beta)")
-                            val isBetaOption = optionLabel.endsWith(" (Beta)")
-                            var optionCenter by remember { mutableStateOf(Offset.Zero) }
-
-                            ExpressivePreferenceOptionCard(
-                                label = cleanOptionLabel,
-                                isSelected = isSelected,
-                                index = idx,
-                                totalCount = optionEntries.size,
-                                isBetaOption = isBetaOption,
-                                onPositioned = { optionCenter = it },
-                                onClick = {
-                                    performAppCompatHapticFeedback(
-                                        view,
-                                        appHapticsConfig,
-                                        HapticFeedbackConstantsCompat.GESTURE_START
-                                    )
-                                    themeTransitionController?.lastTouchOffset = optionCenter
-                                    pendingSelectedKey = key
-                                    onSelectionChanged(key)
-                                }
-                            )
-                        }
+                        )
                     }
                 }
             }
