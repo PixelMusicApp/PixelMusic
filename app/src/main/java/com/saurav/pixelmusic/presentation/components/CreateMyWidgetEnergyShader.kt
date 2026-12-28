@@ -2280,6 +2280,133 @@ fun Modifier.energyAuraTopEdgeReaction(
     }
 }
 
+/**
+ * Landscape counterpart to [energyAuraTopEdgeReaction] for right-docked [SmoothModalBottomSheet]
+ * panels. Rotates the exact same AGSL top-edge aura -90° onto the left vertical edge so the
+ * outer glow/halftone dots spill leftward into the dimmed scrim while the inner wash fades
+ * rightward into the sheet surface, hugging both `topStart` and `bottomStart` corners.
+ */
+fun Modifier.energyAuraLeftEdgeReaction(
+    enabled: Boolean = true,
+    cornerRadius: Dp = 28.dp,
+    bandWidth: Dp = 196.dp,
+    outerSpread: Dp = 78.dp,
+    surfaceColor: Color? = null,
+    triggerKey: Any? = Unit
+): Modifier = composed {
+    val auraActive = enabled && isEnergyAuraActive()
+    if (!auraActive) return@composed this
+
+    val scheme = MaterialTheme.colorScheme
+    val isDark = scheme.surface.luminance() < 0.5f
+    val effectiveSurfaceColor = surfaceColor ?: scheme.surfaceContainerLow
+    val palette = remember(effectiveSurfaceColor, isDark) {
+        buildComponentAuraPalette(effectiveSurfaceColor, isDark)
+    }
+    val densityValue = LocalDensity.current.density
+    val supportsAgsl = AndroidVersionCompat.supportsInteractiveAgslButtonEffects &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM
+    val auraShader = remember(supportsAgsl) {
+        if (supportsAgsl) createEnergyAuraPillShader() else null
+    }
+    val auraPaint = remember { AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG) }
+
+    val intensity = remember { Animatable(0f) }
+    var timeSec by remember { mutableFloatStateOf(0f) }
+    var isRunning by remember { mutableStateOf(false) }
+
+    LaunchedEffect(triggerKey, auraActive) {
+        isRunning = true
+        intensity.snapTo(0f)
+        delay(60L)
+        intensity.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(durationMillis = 720, easing = EnergyBloomEasing)
+        )
+        delay(880L)
+        intensity.animateTo(
+            targetValue = 0f,
+            animationSpec = tween(durationMillis = 1650, easing = EnergyDissolveEasing)
+        )
+        isRunning = false
+    }
+
+    LaunchedEffect(isRunning) {
+        if (!isRunning) return@LaunchedEffect
+        var lastNanos = 0L
+        while (isRunning) {
+            withFrameNanos { frameNanos ->
+                if (lastNanos != 0L) {
+                    val dt = ((frameNanos - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
+                    timeSec = (timeSec + dt) % 3600f
+                }
+                lastNanos = frameNanos
+            }
+        }
+    }
+
+    this.drawWithContent {
+        drawContent()
+        val currentIntensity = intensity.value
+        if (currentIntensity <= 0.002f || size.width <= 1f || size.height <= 1f) return@drawWithContent
+        val cornerPx = cornerRadius.toPx().coerceIn(0f, size.minDimension * 0.5f)
+        val bandPx = bandWidth.toPx().coerceAtMost(size.width)
+        val outerPx = outerSpread.toPx().coerceAtLeast(1f)
+        val drawPadOuter = outerPx * 1.35f
+        val drawPadY = outerPx * 0.65f
+
+        if (supportsAgsl && auraShader != null) {
+            updateEnergyAuraPillPaint(
+                shader = auraShader,
+                paint = auraPaint,
+                width = size.height,
+                height = size.width,
+                cornerRadiusPx = cornerPx,
+                spreadPx = bandPx,
+                outerSpreadPx = outerPx,
+                density = densityValue,
+                timeSec = timeSec,
+                intensity = currentIntensity,
+                topOnly = true,
+                pass = 0f,
+                isDark = isDark,
+                palette = palette
+            )
+            drawIntoCanvas { canvas ->
+                val native = canvas.nativeCanvas
+                native.save()
+                // Map shader's top edge (y'=0, x' in 0..H) onto the sheet's left edge (x=0, y in H..0)
+                native.translate(0f, size.height)
+                native.rotate(-90f)
+                native.drawRect(
+                    -drawPadY,
+                    -drawPadOuter,
+                    size.height + drawPadY,
+                    bandPx,
+                    auraPaint
+                )
+                native.restore()
+            }
+        } else {
+            drawRect(
+                brush = Brush.horizontalGradient(
+                    colors = listOf(
+                        Color.Transparent,
+                        palette.glowOuter.copy(alpha = 0.22f * currentIntensity),
+                        palette.glowInner.copy(alpha = 0.30f * currentIntensity),
+                        palette.glowOuter.copy(alpha = 0.12f * currentIntensity),
+                        Color.Transparent
+                    ),
+                    startX = -outerPx,
+                    endX = bandPx
+                ),
+                topLeft = Offset(-outerPx, -drawPadY),
+                size = Size(bandPx + outerPx, size.height + drawPadY * 2f)
+            )
+        }
+    }
+}
+
 private const val ENERGY_AURA_BOTTOM_RISE_AGSL = """
 uniform float2 uSize;
 uniform float uDensity;

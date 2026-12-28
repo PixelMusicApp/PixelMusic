@@ -1180,6 +1180,8 @@ fun ThemeSelectorItem(
         val optionEntries = remember(options) { options.entries.toList() }
         var pendingSelectedKey by remember(selectedKey) { mutableStateOf(selectedKey) }
         val sheetConfig = androidx.compose.ui.platform.LocalConfiguration.current
+        val isLandscapeSheet = sheetConfig.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+        val effectiveSideBySide = sideBySidePreview && !isLandscapeSheet
         val floatingPreviewWidth = (sheetConfig.screenWidthDp.dp * 0.52f).coerceIn(190.dp, 236.dp)
         val floatingPreviewHeight = (sheetConfig.screenHeightDp.dp * 0.54f).coerceIn(390.dp, 490.dp)
         val overlapEndInset = floatingPreviewWidth + 24.dp
@@ -1191,7 +1193,7 @@ fun ThemeSelectorItem(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             contentColor = MaterialTheme.colorScheme.onSurface,
             shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-            topPreviewContent = if (!sideBySidePreview) {
+            topPreviewContent = if (!effectiveSideBySide) {
                 previewContent?.let { renderer ->
                     {
                         AnimatedContent(
@@ -1213,7 +1215,7 @@ fun ThemeSelectorItem(
             } else {
                 null
             },
-            floatingOverlayPreviewContent = if (sideBySidePreview && previewContent != null) {
+            floatingOverlayPreviewContent = if (effectiveSideBySide && previewContent != null) {
                 {
                     Box(
                         modifier = Modifier
@@ -1253,7 +1255,7 @@ fun ThemeSelectorItem(
                         sheetContentTopInRoot = coords.positionInRoot().y
                     }
             ) {
-                val titleOverlapsPreview = sideBySidePreview && restingOverlapDepthPx > sheetTopChromePx
+                val titleOverlapsPreview = effectiveSideBySide && restingOverlapDepthPx > sheetTopChromePx
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1268,7 +1270,7 @@ fun ThemeSelectorItem(
                 ) {
                     Text(
                         text = label,
-                        style = if (sideBySidePreview) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall,
+                        style = if (effectiveSideBySide) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall,
                         modifier = Modifier.weight(1f),
                         fontWeight = FontWeight.Bold,
                         maxLines = 2
@@ -1279,10 +1281,10 @@ fun ThemeSelectorItem(
                     }
                 }
 
-                val maxSheetListHeight = if (previewContent != null && !sideBySidePreview && optionEntries.size > 6) {
-                    330.dp
-                } else {
-                    460.dp
+                val maxSheetListHeight = when {
+                    isLandscapeSheet -> 640.dp
+                    previewContent != null && !effectiveSideBySide && optionEntries.size > 6 -> 330.dp
+                    else -> 460.dp
                 }
                 LazyColumn(
                     modifier = Modifier
@@ -1297,7 +1299,7 @@ fun ThemeSelectorItem(
                         val isBetaOption = optionLabel.endsWith(" (Beta)")
                         var optionCenter by remember { mutableStateOf(Offset.Zero) }
                         var optionOffsetInSheetPx by remember { mutableFloatStateOf(-1f) }
-                        val overlapsFloatingPreview = sideBySidePreview &&
+                        val overlapsFloatingPreview = effectiveSideBySide &&
                             restingOverlapDepthPx > 0f &&
                             optionOffsetInSheetPx >= 0f &&
                             (sheetTopChromePx + optionOffsetInSheetPx) < (restingOverlapDepthPx + overlapMarginPx)

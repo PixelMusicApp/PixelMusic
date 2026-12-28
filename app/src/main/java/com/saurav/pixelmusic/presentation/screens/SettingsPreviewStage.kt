@@ -32,7 +32,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import android.content.res.Configuration
 import android.os.Build
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
@@ -342,11 +344,12 @@ private fun RealFullPlayerPreviewStage(
         else -> targetColorScheme.primaryContainer
     }
 
+    val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     ScaledLiveViewport(
-        virtualWidth = 390.dp,
-        virtualHeight = 820.dp,
+        virtualWidth = if (isLandscape) 820.dp else 390.dp,
+        virtualHeight = if (isLandscape) 420.dp else 820.dp,
         maxPreviewHeight = maxPreviewHeight,
-        cornerRadius = 32.dp,
+        cornerRadius = if (isLandscape) 24.dp else 32.dp,
         containerColor = stageBgColor
     ) {
         CompositionLocalProvider(
@@ -426,11 +429,12 @@ fun BackgroundWallpaperPreview(
     val currentArtUri = stableState.currentSong?.albumArtUriString
     val scheme = MaterialTheme.colorScheme
 
+    val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     ScaledLiveViewport(
-        virtualWidth = 390.dp,
-        virtualHeight = 640.dp,
+        virtualWidth = if (isLandscape) 640.dp else 390.dp,
+        virtualHeight = if (isLandscape) 400.dp else 640.dp,
         maxPreviewHeight = 360.dp,
-        cornerRadius = 32.dp,
+        cornerRadius = if (isLandscape) 24.dp else 32.dp,
         containerColor = scheme.background
     ) {
         Box(

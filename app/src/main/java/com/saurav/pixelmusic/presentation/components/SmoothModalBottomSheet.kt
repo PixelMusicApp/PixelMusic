@@ -371,7 +371,8 @@ fun SmoothModalBottomSheet(
                 dismissRightSheetSmoothly()
             }
 
-            val effectiveScrimAlpha = if (topPreviewContent != null) 0.66f else MaxScrimAlpha
+            val landscapePreviewContent = topPreviewContent ?: floatingOverlayPreviewContent
+            val effectiveScrimAlpha = if (landscapePreviewContent != null) 0.66f else MaxScrimAlpha
             Box(modifier = Modifier.fillMaxSize()) {
                 Box(
                     modifier = Modifier
@@ -389,11 +390,13 @@ fun SmoothModalBottomSheet(
                         }
                 )
 
-                if (topPreviewContent != null) {
+                if (landscapePreviewContent != null) {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(end = panelWidthDp, start = 24.dp, top = 24.dp, bottom = 24.dp)
+                            .statusBarsPadding()
+                            .navigationBarsPadding()
+                            .padding(start = 16.dp, end = panelWidthDp + 16.dp, top = 16.dp, bottom = 16.dp)
                             .graphicsLayer {
                                 val presence = (1f - offset.value).coerceIn(0f, 1f)
                                 alpha = presence
@@ -402,7 +405,7 @@ fun SmoothModalBottomSheet(
                                 scaleY = s
                             },
                         contentAlignment = Alignment.Center,
-                        content = topPreviewContent
+                        content = landscapePreviewContent
                     )
                 }
 
@@ -463,9 +466,9 @@ fun SmoothModalBottomSheet(
                             if (useFrostedGlass) {
                                 Modifier
                             } else {
-                                Modifier.energyAuraTopEdgeReaction(
+                                Modifier.energyAuraLeftEdgeReaction(
                                     cornerRadius = 28.dp,
-                                    bandHeight = 196.dp,
+                                    bandWidth = 196.dp,
                                     outerSpread = 78.dp,
                                     surfaceColor = containerColor
                                 )
