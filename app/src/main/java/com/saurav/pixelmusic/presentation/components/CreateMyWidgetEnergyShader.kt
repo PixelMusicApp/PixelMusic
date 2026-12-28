@@ -2551,65 +2551,63 @@ half4 main(float2 fragCoord) {
 
     half4 finalColor = half4(0.0);
 
+    // Pure drifting particles (no glow wash, rim, or veil) using the 3 exact component colors:
+    // uGlowInner = navigation bar color, uBorderColor = selected tab color, uGlowOuter = mini player color
+    float colorBand = fract(u * 2.3 + v * 1.1 - uTime * 0.24 + sin(u * 9.0 + v * 6.0) * 0.12);
+    half3 particleRgb;
+    if (colorBand < 0.38) {
+        particleRgb = uGlowInner.rgb;
+    } else if (colorBand < 0.70) {
+        particleRgb = uBorderColor.rgb;
+    } else {
+        particleRgb = uGlowOuter.rgb;
+    }
+
     if (uPass < 0.5) {
-        // BEHIND/AROUND PASS: lush soft blurred aura + slow-moving halftone particles around the nav bar
-        half3 washRgb = mix(uGlowOuter.rgb, uGlowInner.rgb, half(pulse * 0.55 + (1.0 - v) * 0.35));
-        float washAlpha = mix(0.50, 0.62, uIsDark) * fxBlur * domeWeight;
-        finalColor = normalBlendPreMulti(finalColor, half4(washRgb, half(1.0)) * half(washAlpha));
-
-        float rimBand = 1.0 - smoothstep(0.0, 0.45, abs(v - 0.36));
-        half3 rimRgb = mix(uGlowInner.rgb, uBorderColor.rgb, half(0.45 + 0.45 * pulse));
-        float rimAlpha = mix(0.28, 0.38, uIsDark) * fxSpread * mix(0.72, 1.0, pulse) * rimBand * domeWeight;
-        finalColor = normalBlendPreMulti(finalColor, half4(rimRgb, half(1.0)) * half(rimAlpha));
-
+        // BEHIND/AROUND PASS: slow-moving halftone particles around the nav bar (zero glow)
         float dotArea = domeWeight * fxDots;
         if (dotArea > 0.004) {
-            float gridPx = 3.5 * px;
+            float gridPx = 3.8 * px;
             float spatialScale = 0.0020 * px;
             float dotMask = computeHalftoneDots(
                 fragCoord,
                 float2(size.x * 0.5, size.y),
                 gridPx,
                 spatialScale,
-                -0.07,
-                0.39,
-                0.10,
+                -0.06,
+                0.40,
+                0.08,
                 2.6,
                 uTime * 0.58
             );
-            float rippleDotMix = mix(0.32, 1.0, pulse);
-            float dotsAlpha = mix(0.76, 0.88, uIsDark);
-            float finalDotMask = clamp(dotMask * dotArea * rippleDotMix * dotsAlpha, 0.0, 0.90);
-            half4 coloredDots = half4(uDotsColor.rgb * half(finalDotMask), half(finalDotMask));
+            float rippleDotMix = mix(0.45, 1.0, pulse);
+            float dotsAlpha = mix(0.84, 0.92, uIsDark);
+            float finalDotMask = clamp(dotMask * dotArea * rippleDotMix * dotsAlpha, 0.0, 0.94);
+            half4 coloredDots = half4(particleRgb * half(finalDotMask), half(finalDotMask));
             finalColor = normalBlendPreMulti(finalColor, coloredDots);
         }
     } else {
-        // OVER PASS: gentle translucent shimmer & sparse slow-moving sparkles kissing over the nav bar
-        // while keeping the solid pill shape and icons 100% crisp and legible
-        float overFade = (1.0 - smoothstep(0.0, 0.72, v)) * mix(0.65, 1.0, sideSoft);
-        half3 veilRgb = mix(uGlowInner.rgb, uBorderColor.rgb, half(pulse * 0.6 + 0.25));
-        float veilAlpha = mix(0.18, 0.24, uIsDark) * fxBlur * overFade;
-        finalColor = normalBlendPreMulti(finalColor, half4(veilRgb, half(1.0)) * half(veilAlpha));
-
+        // OVER PASS: sparse crisp drifting particles kissing gently over the nav bar (zero glow)
+        float overFade = (1.0 - smoothstep(0.0, 0.78, v)) * mix(0.65, 1.0, sideSoft);
         float dotArea = overFade * fxDots;
         if (dotArea > 0.004) {
-            float gridPx = 3.6 * px;
+            float gridPx = 4.0 * px;
             float spatialScale = 0.0020 * px;
             float dotMask = computeHalftoneDots(
                 fragCoord,
                 float2(size.x * 0.5, size.y),
                 gridPx,
                 spatialScale,
-                -0.07,
-                0.36,
-                0.10,
+                -0.08,
+                0.35,
+                0.08,
                 2.6,
-                uTime * 0.58
+                uTime * 0.58 + 0.4
             );
-            float rippleDotMix = mix(0.28, 1.0, pulse);
-            float dotsAlpha = mix(0.34, 0.44, uIsDark);
-            float finalDotMask = clamp(dotMask * dotArea * rippleDotMix * dotsAlpha, 0.0, 0.48);
-            half4 coloredDots = half4(uDotsColor.rgb * half(finalDotMask), half(finalDotMask));
+            float rippleDotMix = mix(0.35, 1.0, pulse);
+            float dotsAlpha = mix(0.48, 0.56, uIsDark);
+            float finalDotMask = clamp(dotMask * dotArea * rippleDotMix * dotsAlpha, 0.0, 0.58);
+            half4 coloredDots = half4(particleRgb * half(finalDotMask), half(finalDotMask));
             finalColor = normalBlendPreMulti(finalColor, coloredDots);
         }
     }
@@ -2822,6 +2820,8 @@ fun Modifier.energyAuraBottomRiseReaction(
 fun NavBarReactiveEnergyAuraOverlay(
     enabled: Boolean,
     componentColor: Color,
+    selectedTabColor: Color = MaterialTheme.colorScheme.background,
+    miniPlayerColor: Color = MaterialTheme.colorScheme.primaryContainer,
     height: Dp,
     holdDurationMs: Long = 920L,
     dissolveDurationMs: Long = 1650L,
@@ -2833,8 +2833,13 @@ fun NavBarReactiveEnergyAuraOverlay(
 
     val scheme = MaterialTheme.colorScheme
     val isDark = scheme.surface.luminance() < 0.5f
-    val palette = remember(componentColor, isDark) {
-        buildComponentAuraPalette(componentColor, isDark)
+    val palette = remember(componentColor, selectedTabColor, miniPlayerColor) {
+        EnergyShaderPalette(
+            glowInner = componentColor,
+            glowOuter = miniPlayerColor,
+            border = selectedTabColor,
+            dots = componentColor
+        )
     }
     val densityValue = LocalDensity.current.density
     val supportsAgsl = AndroidVersionCompat.supportsInteractiveAgslButtonEffects &&
@@ -2919,19 +2924,23 @@ fun NavBarReactiveEnergyAuraOverlay(
                 canvas.nativeCanvas.drawRect(0f, 0f, size.width, size.height, auraPaint)
             }
         } else {
-            val pulse = 0.85f + 0.15f * sin(timeSec * 2.2f)
-            val baseAlpha = (if (isDark) 0.44f else 0.34f) * currentIntensity * pulse
-            drawRect(
-                brush = Brush.verticalGradient(
-                    colors = listOf(
-                        Color.Transparent,
-                        palette.glowOuter.copy(alpha = baseAlpha * 0.55f),
-                        palette.glowInner.copy(alpha = baseAlpha)
-                    ),
-                    startY = 0f,
-                    endY = size.height
-                )
-            )
+            // Particle-only fallback for Android 10–14 (zero glow wash)
+            val colors = listOf(componentColor, selectedTabColor, miniPlayerColor)
+            val count = 28
+            for (i in 0 until count) {
+                val seed = (i * 0.6180339f) % 1f
+                val xFrac = ((seed + sin(timeSec * 0.9f + i * 1.3f) * 0.03f) + 1f) % 1f
+                val yFrac = (1f - ((timeSec * 0.22f + i * 0.13f) % 1f)).coerceIn(0f, 1f)
+                val alpha = (1f - yFrac) * currentIntensity * 0.82f
+                if (alpha > 0.02f) {
+                    val radius = (2.2f + (i % 3) * 1.1f) * densityValue
+                    drawCircle(
+                        color = colors[i % colors.size].copy(alpha = alpha),
+                        radius = radius,
+                        center = Offset(xFrac * size.width, yFrac * size.height)
+                    )
+                }
+            }
         }
     }
 }

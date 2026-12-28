@@ -2019,6 +2019,8 @@ class MainActivity : ComponentActivity() {
                 NavBarReactiveEnergyAuraOverlay(
                     enabled = !useLiquidGlassNavBar && !navLaunchAuraConsumed,
                     componentColor = MaterialTheme.colorScheme.primary,
+                    selectedTabColor = MaterialTheme.colorScheme.background,
+                    miniPlayerColor = MaterialTheme.colorScheme.primaryContainer,
                     height = navBarOccupiedHeight + 76.dp,
                     holdDurationMs = if (launchWithSplash) 2650L else 1050L,
                     dissolveDurationMs = 1900L,

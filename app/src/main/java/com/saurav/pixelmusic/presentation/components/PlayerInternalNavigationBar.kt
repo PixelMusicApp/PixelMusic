@@ -395,6 +395,20 @@ private fun DockedNavigationBar(
     val latestNavigationEnabled by rememberUpdatedState(currentRoute != null)
     val haptic = LocalHapticFeedback.current
 
+    // Online commonNavItems omits Search (Default pill detaches it), so synthesize it here
+    val dockedItems = remember(navItems) {
+        if (navItems.any { it.screen.route == Screen.Search.route }) {
+            navItems
+        } else {
+            (navItems + BottomNavItem(
+                label = "Search",
+                iconResId = R.drawable.rounded_search_24,
+                selectedIconResId = R.drawable.rounded_search_24,
+                screen = Screen.Search
+            )).toImmutableList()
+        }
+    }
+
     val dockedShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp, bottomStart = 0.dp, bottomEnd = 0.dp)
     val topInnerPadding = if (compactMode) 8.dp else 10.dp
     val bottomInnerPadding = bottomBarPadding + if (compactMode) 6.dp else 8.dp
@@ -418,7 +432,7 @@ private fun DockedNavigationBar(
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            navItems.forEach { item ->
+            dockedItems.forEach { item ->
                 val isSelected = latestCurrentRoute == item.screen.route
                 val iconRes = if (isSelected && item.selectedIconResId != null && item.selectedIconResId != 0) {
                     item.selectedIconResId
