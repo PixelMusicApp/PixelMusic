@@ -35,6 +35,7 @@ import androidx.compose.ui.Modifier
 import android.content.res.Configuration
 import android.os.Build
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
@@ -104,6 +105,91 @@ import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+
+@Composable
+private fun rememberDefaultPreviewArtUri(): String {
+    val context = LocalContext.current
+    return remember(context.packageName) {
+        "android.resource://${context.packageName}/${R.drawable.preview_ocean_eyes}"
+    }
+}
+
+@Composable
+private fun rememberDefaultPreviewSong(): Song {
+    val artUri = rememberDefaultPreviewArtUri()
+    return remember(artUri) {
+        Song.emptySong().copy(
+            id = "preview_ocean_eyes",
+            title = "ocean eyes",
+            artist = "Billie Eilish",
+            album = "dont smile at me",
+            duration = 200_000L,
+            albumArtUriString = artUri,
+            mimeType = "audio/mp4",
+            bitrate = 320_000
+        )
+    }
+}
+
+@Composable
+private fun rememberOceanEyesColorScheme(
+    isDark: Boolean,
+    base: androidx.compose.material3.ColorScheme
+): androidx.compose.material3.ColorScheme = remember(isDark, base) {
+    if (isDark) {
+        base.copy(
+            primary = Color(0xFFFFB59A),
+            onPrimary = Color(0xFF551D05),
+            primaryContainer = Color(0xFF3E1C12),
+            onPrimaryContainer = Color(0xFFFFDCCF),
+            secondary = Color(0xFFE7BDB0),
+            onSecondary = Color(0xFF442A20),
+            secondaryContainer = Color(0xFF5D3F35),
+            onSecondaryContainer = Color(0xFFFFDCCF),
+            tertiary = Color(0xFFD6C68D),
+            onTertiary = Color(0xFF393005),
+            tertiaryContainer = Color(0xFF51461A),
+            onTertiaryContainer = Color(0xFFF3E2A7),
+            background = Color(0xFF1A110E),
+            onBackground = Color(0xFFF0DED7),
+            surface = Color(0xFF261510),
+            onSurface = Color(0xFFF0DED7),
+            surfaceVariant = Color(0xFF53433E),
+            onSurfaceVariant = Color(0xFFD8C2BA),
+            surfaceContainerLowest = Color(0xFF140C09),
+            surfaceContainerLow = Color(0xFF231916),
+            surfaceContainer = Color(0xFF271D1A),
+            surfaceContainerHigh = Color(0xFF322724),
+            surfaceContainerHighest = Color(0xFF3D322E)
+        )
+    } else {
+        base.copy(
+            primary = Color(0xFF8B4324),
+            onPrimary = Color(0xFFFFFFFF),
+            primaryContainer = Color(0xFFFFDCCF),
+            onPrimaryContainer = Color(0xFF3A1202),
+            secondary = Color(0xFF77574B),
+            onSecondary = Color(0xFFFFFFFF),
+            secondaryContainer = Color(0xFFFFEDE6),
+            onSecondaryContainer = Color(0xFF2C160D),
+            tertiary = Color(0xFF6A5E2F),
+            onTertiary = Color(0xFFFFFFFF),
+            tertiaryContainer = Color(0xFFF3E2A7),
+            onTertiaryContainer = Color(0xFF221B00),
+            background = Color(0xFFFFF8F6),
+            onBackground = Color(0xFF231916),
+            surface = Color(0xFFFFDCCF),
+            onSurface = Color(0xFF231916),
+            surfaceVariant = Color(0xFFF5DDD5),
+            onSurfaceVariant = Color(0xFF53433E),
+            surfaceContainerLowest = Color(0xFFFFFFFF),
+            surfaceContainerLow = Color(0xFFFFF1EC),
+            surfaceContainer = Color(0xFFFCEAE3),
+            surfaceContainerHigh = Color(0xFFF6E4DD),
+            surfaceContainerHighest = Color(0xFFF0DED7)
+        )
+    }
+}
 
 /**
  * Measures [content] at full phone/component dimensions ([virtualWidth] x [virtualHeight])
@@ -193,6 +279,8 @@ fun BlobAnimationStylePreview(
 ) {
     val style = runCatching { AiGenerationAnimationStyle.valueOf(styleKey) }
         .getOrDefault(AiGenerationAnimationStyle.DEFAULT)
+    val defaultArtUri = rememberDefaultPreviewArtUri()
+    val previewArtUris = remember(defaultArtUri) { listOf(defaultArtUri) }
 
     Box(
         modifier = Modifier.size(210.dp),
@@ -202,7 +290,7 @@ fun BlobAnimationStylePreview(
             AiGenerationAnimationStyle.DEFAULT -> {
                 AiLibraryIndicatorsAnimation(
                     isGenerating = true,
-                    heroArtworkUris = heroArtworkUris,
+                    heroArtworkUris = previewArtUris,
                     modifier = Modifier.size(196.dp)
                 )
             }
@@ -233,28 +321,9 @@ fun PlayerThemePreview(
 ) {
     val isDark = LocalPixelMusicDarkTheme.current
     val systemScheme = MaterialTheme.colorScheme
-    val albumPair by playerViewModel.currentAlbumArtColorSchemePair.collectAsStateWithLifecycle()
+    val oceanEyesScheme = rememberOceanEyesColorScheme(isDark = isDark, base = systemScheme)
     val isAlbumTheme = themeKey == ThemePreference.ALBUM_ART
-
-    val targetScheme = remember(isAlbumTheme, albumPair, isDark, systemScheme) {
-        if (isAlbumTheme) {
-            val extracted = albumPair?.let { if (isDark) it.dark else it.light }
-            extracted ?: systemScheme.copy(
-                primary = Color(0xFFFFB59D),
-                onPrimary = Color(0xFF561F0E),
-                primaryContainer = Color(0xFF47251B),
-                onPrimaryContainer = Color(0xFFFFDBD0),
-                secondaryContainer = Color(0xFF5E3A2F),
-                onSecondaryContainer = Color(0xFFFFDBD0),
-                surface = Color(0xFF231410),
-                onSurface = Color(0xFFFFEDE6),
-                background = Color(0xFF231410),
-                onBackground = Color(0xFFFFEDE6)
-            )
-        } else {
-            systemScheme
-        }
-    }
+    val targetScheme = if (isAlbumTheme) oceanEyesScheme else systemScheme
 
     RealFullPlayerPreviewStage(
         playerViewModel = playerViewModel,
@@ -277,10 +346,7 @@ fun PlayerDesignStylePreview(
         .getOrDefault(PlayerDesignStyle.DEFAULT)
     val isDark = LocalPixelMusicDarkTheme.current
     val systemScheme = MaterialTheme.colorScheme
-    val activePair by playerViewModel.activePlayerColorSchemePair.collectAsStateWithLifecycle()
-    val targetScheme = remember(activePair, isDark, systemScheme) {
-        activePair?.let { if (isDark) it.dark else it.light } ?: systemScheme
-    }
+    val targetScheme = rememberOceanEyesColorScheme(isDark = isDark, base = systemScheme)
 
     RealFullPlayerPreviewStage(
         playerViewModel = playerViewModel,
@@ -301,41 +367,29 @@ private fun RealFullPlayerPreviewStage(
     val storedDesignStyle by playerViewModel.playerDesignStyle.collectAsStateWithLifecycle()
     val effectiveStyle = designStyleOverride ?: storedDesignStyle
 
-    val previewSong = remember(stableState.currentSong) {
-        stableState.currentSong ?: Song.emptySong().copy(
-            id = "preview_song",
-            title = "Midnight Horizon",
-            artist = "PixelMusic",
-            album = "Now Playing",
-            duration = 228_000L
-        )
-    }
-    val previewQueue = remember(stableState.currentSong, previewSong) {
+    val previewSong = rememberDefaultPreviewSong()
+    val previewQueue = remember(previewSong) {
         persistentListOf(previewSong)
     }
     val previewCarouselStyle by playerViewModel.carouselStyle.collectAsStateWithLifecycle()
 
     val needsSampleLyrics = effectiveStyle == PlayerDesignStyle.LYRIC_STAGE
-    val previewLyrics = remember(needsSampleLyrics, stableState.lyrics) {
-        if (needsSampleLyrics) {
-            Lyrics(
-                synced = PreviewSampleLyrics,
-                plain = PreviewSampleLyrics.map { it.line },
-                providerName = "PixelMusic"
-            )
-        } else {
-            stableState.lyrics
-        }
+    val previewLyrics = remember {
+        Lyrics(
+            synced = PreviewSampleLyrics,
+            plain = PreviewSampleLyrics.map { it.line },
+            providerName = "PixelMusic"
+        )
     }
-    val lyricStagePositionFlow = remember { MutableStateFlow(3600L) }
+    val lyricStagePositionFlow = remember { MutableStateFlow(6_570L) }
     LaunchedEffect(needsSampleLyrics) {
         if (!needsSampleLyrics) return@LaunchedEffect
-        var elapsed = 3400L
+        var elapsed = 6_570L
         while (true) {
             lyricStagePositionFlow.value = elapsed
             delay(33L)
             elapsed += 33L
-            if (elapsed > 13_800L) elapsed = 0L
+            if (elapsed > 59_000L) elapsed = 0L
         }
     }
 
@@ -382,14 +436,14 @@ private fun RealFullPlayerPreviewStage(
                         playerViewModel = playerViewModel,
                         currentPositionProvider = {
                             if (needsSampleLyrics) lyricStagePositionFlow.value
-                            else (previewSong.duration * 0.42f).toLong().coerceAtLeast(35_000L)
+                            else 66_000L
                         },
-                        isPlayingProvider = { if (needsSampleLyrics) true else stableState.isPlaying },
-                        playWhenReadyProvider = { if (needsSampleLyrics) true else stableState.playWhenReady },
-                        isFavoriteProvider = { true },
+                        isPlayingProvider = { needsSampleLyrics },
+                        playWhenReadyProvider = { needsSampleLyrics },
+                        isFavoriteProvider = { false },
                         repeatModeProvider = { stableState.repeatMode },
                         isShuffleEnabledProvider = { stableState.isShuffleEnabled },
-                        totalDurationProvider = { previewSong.duration.coerceAtLeast(180_000L) },
+                        totalDurationProvider = { previewSong.duration },
                         lyricsProvider = { previewLyrics },
                         isCastConnecting = false,
                         onPlayPause = {},
@@ -425,8 +479,7 @@ fun BackgroundWallpaperPreview(
 ) {
     val style = runCatching { AppBackgroundStyle.valueOf(styleKey) }
         .getOrDefault(AppBackgroundStyle.DEFAULT)
-    val stableState by playerViewModel.stablePlayerState.collectAsStateWithLifecycle()
-    val currentArtUri = stableState.currentSong?.albumArtUriString
+    val currentArtUri = rememberDefaultPreviewArtUri()
     val scheme = MaterialTheme.colorScheme
 
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
@@ -527,51 +580,135 @@ fun BackgroundWallpaperPreview(
 private val PreviewSampleLyrics: List<SyncedLine> = listOf(
     SyncedLine(
         time = 0,
-        line = "Chasing golden light across the sky",
+        line = "i've been watching you for some time",
         words = listOf(
-            SyncedWord(0, "Chasing", true, 550),
-            SyncedWord(550, "golden", true, 1100),
-            SyncedWord(1100, "light", true, 1650),
-            SyncedWord(1650, "across", true, 2200),
-            SyncedWord(2200, "the", true, 2500),
-            SyncedWord(2500, "sky", true, 3200)
+            SyncedWord(0, "i've", true, 530),
+            SyncedWord(530, "been", true, 1160),
+            SyncedWord(1160, "watching", true, 2450),
+            SyncedWord(2450, "you", true, 3300),
+            SyncedWord(3300, "for", true, 3900),
+            SyncedWord(3900, "some", true, 4530),
+            SyncedWord(4530, "time", true, 5600)
         )
     ),
     SyncedLine(
-        time = 3400,
-        line = "Every melody feels alive tonight",
+        time = 6570,
+        line = "can't stop staring at those ocean eyes",
         words = listOf(
-            SyncedWord(3400, "Every", true, 3950),
-            SyncedWord(3950, "melody", true, 4650),
-            SyncedWord(4650, "feels", true, 5200),
-            SyncedWord(5200, "alive", true, 5850),
-            SyncedWord(5850, "tonight", true, 6600)
+            SyncedWord(6570, "can't", true, 7120),
+            SyncedWord(7120, "stop", true, 7770),
+            SyncedWord(7770, "staring", true, 9040),
+            SyncedWord(9040, "at", true, 9480),
+            SyncedWord(9480, "those", true, 9860),
+            SyncedWord(9860, "ocean", true, 11240),
+            SyncedWord(11240, "eyes", true, 12600)
         )
     ),
     SyncedLine(
-        time = 6800,
-        line = "Dancing through the rhythm in the dark",
+        time = 13220,
+        line = "burning cities and napalm skies",
         words = listOf(
-            SyncedWord(6800, "Dancing", true, 7400),
-            SyncedWord(7400, "through", true, 7950),
-            SyncedWord(7950, "the", true, 8250),
-            SyncedWord(8250, "rhythm", true, 8900),
-            SyncedWord(8900, "in", true, 9200),
-            SyncedWord(9200, "the", true, 9500),
-            SyncedWord(9500, "dark", true, 10200)
+            SyncedWord(13220, "burning", true, 14390),
+            SyncedWord(14390, "cities", true, 15660),
+            SyncedWord(15660, "and", true, 16440),
+            SyncedWord(16440, "napalm", true, 17720),
+            SyncedWord(17720, "skies", true, 19200)
         )
     ),
     SyncedLine(
-        time = 10400,
-        line = "Hold this feeling till the morning comes",
+        time = 19850,
+        line = "fifteen flares inside those ocean eyes",
         words = listOf(
-            SyncedWord(10400, "Hold", true, 10950),
-            SyncedWord(10950, "this", true, 11350),
-            SyncedWord(11350, "feeling", true, 12000),
-            SyncedWord(12000, "till", true, 12450),
-            SyncedWord(12450, "the", true, 12750),
-            SyncedWord(12750, "morning", true, 13400),
-            SyncedWord(13400, "comes", true, 14000)
+            SyncedWord(19850, "fifteen", true, 21000),
+            SyncedWord(21000, "flares", true, 21850),
+            SyncedWord(21850, "inside", true, 22730),
+            SyncedWord(22730, "those", true, 23100),
+            SyncedWord(23100, "ocean", true, 24350),
+            SyncedWord(24350, "eyes", true, 25600)
+        )
+    ),
+    SyncedLine(
+        time = 26050,
+        line = "your ocean eyes",
+        words = listOf(
+            SyncedWord(26050, "your", true, 26500),
+            SyncedWord(26500, "ocean", true, 27760),
+            SyncedWord(27760, "eyes", true, 28750)
+        )
+    ),
+    SyncedLine(
+        time = 29010,
+        line = "no fair",
+        words = listOf(
+            SyncedWord(29010, "no", true, 29300),
+            SyncedWord(29300, "fair", true, 31200)
+        )
+    ),
+    SyncedLine(
+        time = 35810,
+        line = "you really know how to make me cry",
+        words = listOf(
+            SyncedWord(35810, "you", true, 36040),
+            SyncedWord(36040, "really", true, 36400),
+            SyncedWord(36400, "know", true, 36600),
+            SyncedWord(36600, "how", true, 36820),
+            SyncedWord(36820, "to", true, 37020),
+            SyncedWord(37020, "make", true, 37420),
+            SyncedWord(37420, "me", true, 37590),
+            SyncedWord(37590, "cry", true, 38350)
+        )
+    ),
+    SyncedLine(
+        time = 38500,
+        line = "when you gimme those ocean eyes",
+        words = listOf(
+            SyncedWord(38500, "when", true, 38800),
+            SyncedWord(38800, "you", true, 38970),
+            SyncedWord(38970, "gimme", true, 39370),
+            SyncedWord(39370, "those", true, 39720),
+            SyncedWord(39720, "ocean", true, 40930),
+            SyncedWord(40930, "eyes", true, 42000)
+        )
+    ),
+    SyncedLine(
+        time = 42200,
+        line = "i'm scared",
+        words = listOf(
+            SyncedWord(42200, "i'm", true, 42530),
+            SyncedWord(42530, "scared", true, 44500)
+        )
+    ),
+    SyncedLine(
+        time = 49080,
+        line = "i've never fallen from quite this high",
+        words = listOf(
+            SyncedWord(49080, "i've", true, 49270),
+            SyncedWord(49270, "never", true, 49670),
+            SyncedWord(49670, "fallen", true, 50090),
+            SyncedWord(50090, "from", true, 50270),
+            SyncedWord(50270, "quite", true, 50670),
+            SyncedWord(50670, "this", true, 50850),
+            SyncedWord(50850, "high", true, 51550)
+        )
+    ),
+    SyncedLine(
+        time = 51680,
+        line = "falling into your ocean eyes",
+        words = listOf(
+            SyncedWord(51680, "falling", true, 52110),
+            SyncedWord(52110, "into", true, 52500),
+            SyncedWord(52500, "your", true, 52900),
+            SyncedWord(52900, "ocean", true, 54130),
+            SyncedWord(54130, "eyes", true, 55500)
+        )
+    ),
+    SyncedLine(
+        time = 55840,
+        line = "those ocean eyes",
+        words = listOf(
+            SyncedWord(55840, "those", true, 56150),
+            SyncedWord(56150, "ocean", true, 57500),
+            SyncedWord(57500, "eyes", true, 58900)
         )
     )
 )
@@ -588,24 +725,21 @@ fun LyricsStylePreview(
     val style = PixelMusicLyricsStyle.fromName(styleKey)
     val isDark = LocalPixelMusicDarkTheme.current
     val scheme = MaterialTheme.colorScheme
-    val activePair by playerViewModel.activePlayerColorSchemePair.collectAsStateWithLifecycle()
-    val lyricsScheme = remember(activePair, isDark, scheme) {
-        activePair?.let { if (isDark) it.dark else it.light } ?: scheme
-    }
+    val lyricsScheme = rememberOceanEyesColorScheme(isDark = isDark, base = scheme)
     val solidSurfaceColor = lyricsScheme.primaryContainer
     val lyricsContentColor = lyricsScheme.onPrimaryContainer
     val lyricsAccentColor = lyricsScheme.primary
 
     val listState = rememberLazyListState()
-    val positionFlow = remember { MutableStateFlow(3600L) }
+    val positionFlow = remember { MutableStateFlow(6_570L) }
 
     LaunchedEffect(style) {
-        var elapsed = 3400L
+        var elapsed = 6_570L
         while (true) {
             positionFlow.value = elapsed
             delay(33L)
             elapsed += 33L
-            if (elapsed > 13_800L) {
+            if (elapsed > 59_000L) {
                 elapsed = 0L
             }
         }
@@ -613,7 +747,8 @@ fun LyricsStylePreview(
 
     Box(
         modifier = Modifier
-            .fillMaxSize()
+            .fillMaxWidth()
+            .height(310.dp)
             .pointerInput(Unit) {
                 awaitPointerEventScope {
                     while (true) {
@@ -624,48 +759,49 @@ fun LyricsStylePreview(
             },
         contentAlignment = Alignment.Center
     ) {
-        // Solid tonal rounded rectangle with infinite-edge Gaussian blur:
-        // Outer wide blur dissolves the edges into infinity; inner tighter blur keeps
-        // the center 100% solid opaque so zero Settings text bleeds through.
+        // Solid tonal rounded rectangle with infinite-edge Gaussian blur.
+        // Generous horizontal/vertical inset inside the 310dp stage guarantees the blur tail
+        // decays to 0% alpha completely inside the layer bounds (preventing edge clipping
+        // while the bottom sheet opens/closes with graphicsLayer alpha < 1f).
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             Box(
                 modifier = Modifier
-                    .fillMaxWidth(0.92f)
-                    .height(250.dp)
-                    .blur(radius = 32.dp, edgeTreatment = BlurredEdgeTreatment.Unbounded)
+                    .fillMaxWidth(0.76f)
+                    .height(190.dp)
+                    .blur(radius = 22.dp, edgeTreatment = BlurredEdgeTreatment.Unbounded)
                     .background(
                         color = solidSurfaceColor,
-                        shape = RoundedCornerShape(48.dp)
+                        shape = RoundedCornerShape(42.dp)
                     )
             )
             Box(
                 modifier = Modifier
-                    .fillMaxWidth(0.84f)
-                    .height(210.dp)
-                    .blur(radius = 16.dp, edgeTreatment = BlurredEdgeTreatment.Unbounded)
+                    .fillMaxWidth(0.70f)
+                    .height(166.dp)
+                    .blur(radius = 10.dp, edgeTreatment = BlurredEdgeTreatment.Unbounded)
                     .background(
                         color = solidSurfaceColor,
-                        shape = RoundedCornerShape(38.dp)
+                        shape = RoundedCornerShape(34.dp)
                     )
             )
         } else {
             Box(
                 modifier = Modifier
-                    .fillMaxWidth(0.92f)
-                    .height(244.dp)
+                    .fillMaxWidth(0.84f)
+                    .height(216.dp)
                     .background(
                         color = solidSurfaceColor.copy(alpha = 0.45f),
-                        shape = RoundedCornerShape(48.dp)
+                        shape = RoundedCornerShape(44.dp)
                     ),
                 contentAlignment = Alignment.Center
             ) {
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth(0.92f)
-                        .height(214.dp)
+                        .fillMaxWidth(0.90f)
+                        .height(186.dp)
                         .background(
                             color = solidSurfaceColor,
-                            shape = RoundedCornerShape(36.dp)
+                            shape = RoundedCornerShape(34.dp)
                         )
                 )
             }
@@ -674,8 +810,8 @@ fun LyricsStylePreview(
         // Floating real lyrics centered cleanly over the solid blurred rounded rectangle
         Box(
             modifier = Modifier
-                .fillMaxWidth(0.90f)
-                .height(250.dp)
+                .fillMaxWidth(0.84f)
+                .height(230.dp)
                 .graphicsLayer {
                     compositingStrategy = CompositingStrategy.Offscreen
                 }
@@ -933,7 +1069,10 @@ fun CollageStylePreview(
     songs: List<Song>
 ) {
     val cs = MaterialTheme.colorScheme
-    val immutableSongs = remember(songs) { songs.take(6).toImmutableList() }
+    val defaultPreviewSong = rememberDefaultPreviewSong()
+    val immutableSongs = remember(defaultPreviewSong) {
+        List(6) { idx -> defaultPreviewSong.copy(id = "preview_ocean_eyes_$idx") }.toImmutableList()
+    }
     val tonalPairs = remember(cs) {
         listOf(
             cs.primaryContainer to cs.onPrimaryContainer,

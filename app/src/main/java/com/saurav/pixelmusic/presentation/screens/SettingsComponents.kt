@@ -1199,9 +1199,10 @@ fun ThemeSelectorItem(
                         AnimatedContent(
                             targetState = pendingSelectedKey,
                             transitionSpec = {
-                                (fadeIn(tween(240, easing = FastOutSlowInEasing)) +
+                                ((fadeIn(tween(240, easing = FastOutSlowInEasing)) +
                                     scaleIn(initialScale = 0.90f, animationSpec = tween(260, easing = FastOutSlowInEasing))) togetherWith
-                                    (fadeOut(tween(150)) + scaleOut(targetScale = 0.94f, animationSpec = tween(150)))
+                                    (fadeOut(tween(150)) + scaleOut(targetScale = 0.94f, animationSpec = tween(150)))) using
+                                    androidx.compose.animation.SizeTransform(clip = false)
                             },
                             contentAlignment = Alignment.Center,
                             label = "optionSheetLivePreview"
@@ -1226,9 +1227,10 @@ fun ThemeSelectorItem(
                         AnimatedContent(
                             targetState = pendingSelectedKey,
                             transitionSpec = {
-                                (fadeIn(tween(240, easing = FastOutSlowInEasing)) +
+                                ((fadeIn(tween(240, easing = FastOutSlowInEasing)) +
                                     scaleIn(initialScale = 0.92f, animationSpec = tween(260, easing = FastOutSlowInEasing))) togetherWith
-                                    (fadeOut(tween(150)) + scaleOut(targetScale = 0.95f, animationSpec = tween(150)))
+                                    (fadeOut(tween(150)) + scaleOut(targetScale = 0.95f, animationSpec = tween(150)))) using
+                                    androidx.compose.animation.SizeTransform(clip = false)
                             },
                             contentAlignment = Alignment.TopEnd,
                             label = "floatingOverlayLivePreview"
