@@ -1034,6 +1034,34 @@ fun SettingsCategoryScreen(
                                     title = stringResource(R.string.setcat_app_navigation_section),
                                     addBottomSpace = false
                                 ) {
+                                    ThemeSelectorItem(
+                                        label = "Navigation Bar Style",
+                                        description = "Choose between the floating pill and docked navigation bar.",
+                                        options = linkedMapOf(
+                                            com.saurav.pixelmusic.data.preferences.NavBarStyle.DEFAULT to "Default",
+                                            com.saurav.pixelmusic.data.preferences.NavBarStyle.FULL_WIDTH to "Docked Bar"
+                                        ),
+                                        selectedKey = if (uiState.navBarStyle == com.saurav.pixelmusic.data.preferences.NavBarStyle.FULL_WIDTH) {
+                                            com.saurav.pixelmusic.data.preferences.NavBarStyle.FULL_WIDTH
+                                        } else {
+                                            com.saurav.pixelmusic.data.preferences.NavBarStyle.DEFAULT
+                                        },
+                                        onSelectionChanged = { settingsViewModel.setNavBarStyle(it) },
+                                        leadingIcon = {
+                                            Icon(
+                                                painterResource(R.drawable.rounded_home_24),
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.secondary
+                                            )
+                                        },
+                                        previewContent = { selectedKey ->
+                                            NavBarStylePreview(
+                                                styleKey = selectedKey,
+                                                navController = navController,
+                                                compactMode = uiState.navBarCompactMode
+                                            )
+                                        }
+                                    )
                                     val defaultTabIconRes = when (uiState.launchTab) {
                                         LaunchTab.EXPLORE -> R.drawable.rounded_album_24
                                         LaunchTab.LIBRARY -> R.drawable.rounded_library_music_24
@@ -1073,7 +1101,8 @@ fun SettingsCategoryScreen(
                                             DefaultTabPreview(
                                                 tabKey = selectedKey,
                                                 navController = navController,
-                                                compactMode = uiState.navBarCompactMode
+                                                compactMode = uiState.navBarCompactMode,
+                                                navBarStyle = uiState.navBarStyle
                                             )
                                         }
                                     )

@@ -1294,6 +1294,7 @@ class MainActivity : ComponentActivity() {
                                 navController = navController,
                                 navItems = commonNavItems,
                                 currentRoute = currentRoute,
+                                navBarStyle = navBarStyle,
                                 profileAvatarSpec = railAvatarSpec,
                                 profileDisplayName = railAvatarName,
                                 profileAvatarCacheKey = railUserProfile.updatedAt,
@@ -1446,7 +1447,7 @@ class MainActivity : ComponentActivity() {
                                         currentRoute = currentRoute,
                                         navBarStyle = navBarStyle,
                                         compactMode = navBarCompactMode,
-                                        bottomBarPadding = bottomBarPadding,
+                                        bottomBarPadding = if (navBarStyle == NavBarStyle.FULL_WIDTH) systemNavBarInset else bottomBarPadding,
                                         onSearchIconDoubleTap = onSearchIconDoubleTap,
                                         modifier = Modifier.fillMaxSize()
                                     )

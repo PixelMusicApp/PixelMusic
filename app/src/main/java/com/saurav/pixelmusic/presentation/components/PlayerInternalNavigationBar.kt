@@ -95,6 +95,7 @@ import kotlinx.coroutines.launch
 import androidx.navigation.NavHostController
 import com.saurav.pixelmusic.BottomNavItem
 import com.saurav.pixelmusic.R
+import com.saurav.pixelmusic.data.preferences.NavBarStyle
 import com.saurav.pixelmusic.presentation.navigation.Screen
 import com.saurav.pixelmusic.presentation.navigation.navigateSafely
 import com.saurav.pixelmusic.presentation.navigation.navigateToSettingsSafely
@@ -159,7 +160,11 @@ internal fun resolveNavBarSurfaceHeight(
     systemNavBarInset: Dp,
     compactMode: Boolean
 ): Dp {
-    return resolveNavBarContentHeight(compactMode)
+    return if (navBarStyle == NavBarStyle.FULL_WIDTH) {
+        resolveNavBarContentHeight(compactMode) + systemNavBarInset
+    } else {
+        resolveNavBarContentHeight(compactMode)
+    }
 }
 
 internal fun resolveNavBarOccupiedHeight(
@@ -179,6 +184,19 @@ fun PlayerInternalNavigationBar(
     bottomBarPadding: Dp = 0.dp,
     onSearchIconDoubleTap: () -> Unit = {}
 ) {
+    if (navBarStyle == NavBarStyle.FULL_WIDTH) {
+        DockedNavigationBar(
+            navController = navController,
+            navItems = navItems,
+            currentRoute = currentRoute,
+            modifier = modifier,
+            compactMode = compactMode,
+            bottomBarPadding = bottomBarPadding,
+            onSearchIconDoubleTap = onSearchIconDoubleTap
+        )
+        return
+    }
+
     val latestCurrentRoute by rememberUpdatedState(currentRoute)
     val latestNavigationEnabled by rememberUpdatedState(currentRoute != null)
 
@@ -364,11 +382,201 @@ fun PlayerInternalNavigationBar(
 }
 
 @Composable
+private fun DockedNavigationBar(
+    navController: NavHostController,
+    navItems: ImmutableList<BottomNavItem>,
+    currentRoute: String?,
+    modifier: Modifier = Modifier,
+    compactMode: Boolean,
+    bottomBarPadding: Dp = 0.dp,
+    onSearchIconDoubleTap: () -> Unit = {}
+) {
+    val latestCurrentRoute by rememberUpdatedState(currentRoute)
+    val latestNavigationEnabled by rememberUpdatedState(currentRoute != null)
+    val haptic = LocalHapticFeedback.current
+
+    val dockedShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp, bottomStart = 0.dp, bottomEnd = 0.dp)
+    val topInnerPadding = if (compactMode) 8.dp else 10.dp
+    val bottomInnerPadding = bottomBarPadding + if (compactMode) 6.dp else 8.dp
+
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = dockedShape,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        tonalElevation = 2.dp,
+        shadowElevation = 4.dp
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(
+                    start = 12.dp,
+                    end = 12.dp,
+                    top = topInnerPadding,
+                    bottom = bottomInnerPadding
+                ),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            navItems.forEach { item ->
+                val isSelected = latestCurrentRoute == item.screen.route
+                val iconRes = if (isSelected && item.selectedIconResId != null && item.selectedIconResId != 0) {
+                    item.selectedIconResId
+                } else {
+                    item.iconResId
+                }
+
+                DockedNavigationBarItem(
+                    label = item.label,
+                    iconRes = iconRes,
+                    isSelected = isSelected,
+                    compact = compactMode,
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        if (!latestNavigationEnabled) return@DockedNavigationBarItem
+                        if (latestCurrentRoute != item.screen.route) {
+                            navController.navigateToTopLevelSafely(item.screen.route)
+                        } else if (item.screen.route == Screen.Search.route) {
+                            onSearchIconDoubleTap()
+                        }
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DockedNavigationBarItem(
+    label: String,
+    iconRes: Int,
+    isSelected: Boolean,
+    compact: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val coroutineScope = rememberCoroutineScope()
+    val tapBounce = remember { Animatable(1f) }
+
+    val pillMaxWidth = if (compact) 56.dp else 64.dp
+    val pillHeight = if (compact) 28.dp else 32.dp
+    val iconSize = if (compact) 21.dp else 24.dp
+
+    val indicatorWidth by animateDpAsState(
+        targetValue = when {
+            isSelected -> pillMaxWidth
+            isPressed -> pillMaxWidth * 0.78f
+            else -> 0.dp
+        },
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "docked_nav_indicator_width_$label"
+    )
+    val indicatorColor by animateColorAsState(
+        targetValue = when {
+            isSelected -> MaterialTheme.colorScheme.primaryContainer
+            isPressed -> MaterialTheme.colorScheme.surfaceContainerHighest
+            else -> Color.Transparent
+        },
+        animationSpec = tween(180),
+        label = "docked_nav_indicator_color_$label"
+    )
+    val iconTint by animateColorAsState(
+        targetValue = if (isSelected) {
+            MaterialTheme.colorScheme.primary
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        },
+        animationSpec = tween(200),
+        label = "docked_nav_icon_tint_$label"
+    )
+    val labelColor by animateColorAsState(
+        targetValue = if (isSelected) {
+            MaterialTheme.colorScheme.primary
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        },
+        animationSpec = tween(200),
+        label = "docked_nav_label_color_$label"
+    )
+
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = {
+                    coroutineScope.launch {
+                        tapBounce.snapTo(0.86f)
+                        tapBounce.animateTo(
+                            targetValue = 1f,
+                            animationSpec = spring(
+                                dampingRatio = 0.5f,
+                                stiffness = Spring.StiffnessMediumLow
+                            )
+                        )
+                    }
+                    onClick()
+                }
+            )
+            .padding(vertical = 2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.size(width = pillMaxWidth, height = pillHeight)
+        ) {
+            if (indicatorWidth > 1.dp) {
+                Box(
+                    modifier = Modifier
+                        .size(width = indicatorWidth, height = pillHeight)
+                        .clip(CircleShape)
+                        .background(indicatorColor)
+                )
+            }
+            Icon(
+                painter = painterResource(id = iconRes),
+                contentDescription = label,
+                tint = iconTint,
+                modifier = Modifier
+                    .size(iconSize)
+                    .graphicsLayer {
+                        scaleX = tapBounce.value
+                        scaleY = tapBounce.value
+                    }
+            )
+        }
+        Spacer(modifier = Modifier.height(if (compact) 2.dp else 4.dp))
+        Text(
+            text = label,
+            fontFamily = GoogleSansRounded,
+            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+            fontSize = if (compact) 11.sp else 12.sp,
+            lineHeight = if (compact) 14.sp else 16.sp,
+            color = labelColor,
+            maxLines = 1,
+            softWrap = false,
+            style = MaterialTheme.typography.labelMedium.copy(
+                platformStyle = PlatformTextStyle(includeFontPadding = false)
+            )
+        )
+    }
+}
+
+@Composable
 fun PlayerInternalNavigationRail(
     navController: NavHostController,
     navItems: ImmutableList<BottomNavItem>,
     currentRoute: String?,
     modifier: Modifier = Modifier,
+    navBarStyle: String = NavBarStyle.DEFAULT,
     profileAvatarSpec: String = "",
     profileDisplayName: String = "Guest",
     profileAvatarCacheKey: Long = 0L,
@@ -436,6 +644,111 @@ fun PlayerInternalNavigationRail(
     val profileSpacing = if (isCompactHeight) 8.dp else 12.dp
     val profileButtonSize = if (isCompactHeight) 48.dp else 54.dp
     val profileAvatarSize = if (isCompactHeight) 38.dp else 42.dp
+
+    if (navBarStyle == NavBarStyle.FULL_WIDTH) {
+        val glassConfig = LocalGlassEffectConfig.current
+        val useSidePanelGlass = glassConfig.isEnabledFor(GlassComponent.SIDE_PANEL) && isGlassAllowed()
+        val isDarkTheme = MaterialTheme.colorScheme.surface.luminance() <= 0.5f
+        val dockedRailShape = RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp)
+
+        Surface(
+            shape = dockedRailShape,
+            color = if (useSidePanelGlass) Color.Transparent else MaterialTheme.colorScheme.surfaceContainer,
+            tonalElevation = if (useSidePanelGlass) 0.dp else 2.dp,
+            shadowElevation = if (useSidePanelGlass) 0.dp else 4.dp,
+            modifier = modifier
+                .fillMaxHeight()
+                .padding(end = 6.dp)
+                .then(
+                    if (useSidePanelGlass) {
+                        Modifier.liquidGlass(
+                            config = glassConfig.forSidePanel(isDarkTheme),
+                            shape = ContinuousRoundedRectangle(28.dp),
+                            outerShadow = false
+                        )
+                    } else {
+                        Modifier
+                    }
+                )
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Start))
+                    .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Start))
+                    .statusBarsPadding()
+                    .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))
+                    .verticalScroll(rememberScrollState())
+                    .width(78.dp)
+                    .padding(vertical = if (isCompactHeight) 8.dp else 14.dp, horizontal = 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 4.dp else 8.dp, Alignment.CenterVertically)
+            ) {
+                railItems.forEach { item ->
+                    val isSelected = latestCurrentRoute == item.screen.route
+                    val iconRes = if (isSelected && item.selectedIconResId != null && item.selectedIconResId != 0) {
+                        item.selectedIconResId
+                    } else {
+                        item.iconResId
+                    }
+                    DockedNavigationBarItem(
+                        label = item.label,
+                        iconRes = iconRes,
+                        isSelected = isSelected,
+                        compact = isCompactHeight,
+                        onClick = {
+                            if (!latestNavigationEnabled) return@DockedNavigationBarItem
+                            performExpressiveHaptic(!isSelected)
+                            if (item.screen.route == Screen.Search.route && isSelected) {
+                                onSearchIconDoubleTap()
+                            } else if (!isSelected) {
+                                navController.navigateToTopLevelSafely(item.screen.route)
+                            }
+                        }
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(if (isCompactHeight) 4.dp else 8.dp))
+
+                Surface(
+                    onClick = {
+                        if (!latestNavigationEnabled) return@Surface
+                        performExpressiveHaptic(!isAtSettingsRoot)
+                        if (!isAtSettingsRoot) {
+                            onProfileClick()
+                        }
+                    },
+                    shape = CircleShape,
+                    color = if (isSettingsSelected) {
+                        MaterialTheme.colorScheme.primaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerHigh
+                    },
+                    modifier = Modifier.size(if (isCompactHeight) 44.dp else 48.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                        if (com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION) {
+                            Icon(
+                                painter = painterResource(R.drawable.rounded_settings_24),
+                                contentDescription = "Settings",
+                                tint = if (isSettingsSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        } else {
+                            ProfileAvatar(
+                                avatarSpec = profileAvatarSpec,
+                                displayName = profileDisplayName,
+                                size = if (isCompactHeight) 36.dp else 40.dp,
+                                cacheKey = profileAvatarCacheKey,
+                                fallbackInitial = "G"
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        return
+    }
 
     Column(
         modifier = modifier

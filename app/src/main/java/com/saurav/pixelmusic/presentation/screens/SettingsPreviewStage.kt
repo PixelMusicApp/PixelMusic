@@ -89,6 +89,7 @@ import com.saurav.pixelmusic.presentation.components.collage.ExpressiveCollageFr
 import com.saurav.pixelmusic.presentation.components.LocalDisableMarquee
 import com.saurav.pixelmusic.presentation.components.LocalMaterialTheme
 import com.saurav.pixelmusic.presentation.components.PlayerInternalNavigationBar
+import com.saurav.pixelmusic.presentation.components.PlayerInternalNavigationRail
 import com.saurav.pixelmusic.presentation.components.SyncedLyricsList
 import com.saurav.pixelmusic.presentation.components.ThinkingOrb
 import com.saurav.pixelmusic.presentation.components.TopHalfBackgroundLayer
@@ -886,18 +887,10 @@ fun LyricsStylePreview(
     }
 }
 
-/**
- * Live copy of the real [PlayerInternalNavigationBar] highlighting the selected default tab.
- */
 @Composable
-fun DefaultTabPreview(
-    tabKey: String,
-    navController: NavController,
-    compactMode: Boolean
-) {
-    val previewNavController = (navController as? NavHostController) ?: rememberNavController()
+private fun rememberPreviewNavItems(): kotlinx.collections.immutable.ImmutableList<BottomNavItem> {
     val isOffline = BuildConfig.IS_OFFLINE_EDITION
-    val navItems = remember(isOffline) {
+    return remember(isOffline) {
         if (isOffline) {
             persistentListOf(
                 BottomNavItem("Home", R.drawable.rounded_home_24, R.drawable.home_24_rounded_filled, Screen.Home),
@@ -908,10 +901,161 @@ fun DefaultTabPreview(
             persistentListOf(
                 BottomNavItem("Home", R.drawable.rounded_home_24, R.drawable.home_24_rounded_filled, Screen.Home),
                 BottomNavItem("Explore", R.drawable.rounded_album_24, R.drawable.rounded_album_24, Screen.Explore),
-                BottomNavItem("Library", R.drawable.rounded_library_music_24, R.drawable.round_library_music_24, Screen.Library)
+                BottomNavItem("Library", R.drawable.rounded_library_music_24, R.drawable.round_library_music_24, Screen.Library),
+                BottomNavItem("Search", R.drawable.rounded_search_24, R.drawable.rounded_search_24, Screen.Search)
             )
         }
     }
+}
+
+/**
+ * Live preview for the Navigation Bar Style bottom sheet.
+ * Portrait renders the real bottom navigation bar (Floating Pill vs. Docked Bar);
+ * landscape renders the real left navigation rail (Floating Capsule vs. Docked Rail) in context.
+ */
+@Composable
+fun NavBarStylePreview(
+    styleKey: String,
+    navController: NavController,
+    compactMode: Boolean
+) {
+    val previewNavController = (navController as? NavHostController) ?: rememberNavController()
+    val navItems = rememberPreviewNavItems()
+    val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val scheme = MaterialTheme.colorScheme
+    val barHeight = if (compactMode) 72.dp else 84.dp
+
+    if (isLandscape) {
+        ScaledLiveViewport(
+            virtualWidth = 640.dp,
+            virtualHeight = 380.dp,
+            maxPreviewHeight = 300.dp,
+            cornerRadius = 24.dp,
+            containerColor = scheme.surfaceContainerLow
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(scheme.surfaceContainerLow)
+            ) {
+                PlayerInternalNavigationRail(
+                    navController = previewNavController,
+                    navItems = navItems,
+                    currentRoute = Screen.Home.route,
+                    navBarStyle = styleKey
+                )
+                Surface(
+                    color = scheme.background,
+                    shape = RoundedCornerShape(topStart = 28.dp, bottomStart = 28.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxSize()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(24.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
+                        Text(
+                            text = "Quick Picks",
+                            fontFamily = GoogleSansRounded,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 24.sp,
+                            color = scheme.onBackground
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            repeat(3) {
+                                Surface(
+                                    color = scheme.surfaceContainerHigh,
+                                    shape = RoundedCornerShape(22.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(140.dp)
+                                ) {}
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    } else {
+        Surface(
+            color = scheme.background,
+            shape = RoundedCornerShape(32.dp),
+            shadowElevation = 0.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp)
+                .pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            event.changes.forEach { it.consume() }
+                        }
+                    }
+                }
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 18.dp, end = 18.dp, top = 18.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    repeat(2) {
+                        Surface(
+                            color = scheme.surfaceContainerHigh,
+                            shape = RoundedCornerShape(20.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(64.dp)
+                        ) {}
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(barHeight),
+                    contentAlignment = Alignment.BottomCenter
+                ) {
+                    PlayerInternalNavigationBar(
+                        navController = previewNavController,
+                        navItems = navItems,
+                        currentRoute = Screen.Home.route,
+                        navBarStyle = styleKey,
+                        compactMode = compactMode,
+                        bottomBarPadding = 0.dp,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Live copy of the real [PlayerInternalNavigationBar] (or [PlayerInternalNavigationRail] in landscape)
+ * highlighting the selected default tab using the user's active navigation bar style.
+ */
+@Composable
+fun DefaultTabPreview(
+    tabKey: String,
+    navController: NavController,
+    compactMode: Boolean,
+    navBarStyle: String = NavBarStyle.DEFAULT
+) {
+    val previewNavController = (navController as? NavHostController) ?: rememberNavController()
+    val navItems = rememberPreviewNavItems()
+    val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val scheme = MaterialTheme.colorScheme
+    val barHeight = if (compactMode) 72.dp else 84.dp
 
     val previewRoute = when (tabKey) {
         LaunchTab.EXPLORE -> Screen.Explore.route
@@ -920,28 +1064,61 @@ fun DefaultTabPreview(
         else -> Screen.Home.route
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 8.dp)
-            .pointerInput(Unit) {
-                awaitPointerEventScope {
-                    while (true) {
-                        val event = awaitPointerEvent(PointerEventPass.Initial)
-                        event.changes.forEach { it.consume() }
+    if (isLandscape) {
+        ScaledLiveViewport(
+            virtualWidth = 640.dp,
+            virtualHeight = 380.dp,
+            maxPreviewHeight = 300.dp,
+            cornerRadius = 24.dp,
+            containerColor = scheme.surfaceContainerLow
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(scheme.surfaceContainerLow)
+            ) {
+                PlayerInternalNavigationRail(
+                    navController = previewNavController,
+                    navItems = navItems,
+                    currentRoute = previewRoute,
+                    navBarStyle = navBarStyle
+                )
+                Surface(
+                    color = scheme.background,
+                    shape = RoundedCornerShape(topStart = 28.dp, bottomStart = 28.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxSize()
+                ) {}
+            }
+        }
+    } else {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp)
+                .clip(RoundedCornerShape(28.dp))
+                .height(barHeight)
+                .pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            event.changes.forEach { it.consume() }
+                        }
                     }
-                }
-            },
-        contentAlignment = Alignment.Center
-    ) {
-        PlayerInternalNavigationBar(
-            navController = previewNavController,
-            navItems = navItems,
-            currentRoute = previewRoute,
-            navBarStyle = NavBarStyle.DEFAULT,
-            compactMode = compactMode,
-            bottomBarPadding = 0.dp
-        )
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            PlayerInternalNavigationBar(
+                navController = previewNavController,
+                navItems = navItems,
+                currentRoute = previewRoute,
+                navBarStyle = navBarStyle,
+                compactMode = compactMode,
+                bottomBarPadding = 0.dp,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
     }
 }
 
