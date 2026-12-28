@@ -140,7 +140,7 @@ import com.saurav.pixelmusic.presentation.components.DrawerDestination
 import com.saurav.pixelmusic.presentation.components.MiniPlayerBottomSpacer
 import com.saurav.pixelmusic.presentation.components.MiniPlayerHeight
 import com.saurav.pixelmusic.presentation.components.PlayerInternalNavigationBar
-import com.saurav.pixelmusic.presentation.components.NavBarReactiveEnergyAuraOverlay
+import com.saurav.pixelmusic.presentation.components.BorealisNavBarOverlay
 import com.saurav.pixelmusic.presentation.components.PlayStoreAnnouncementDefaults
 import com.saurav.pixelmusic.presentation.components.PlayStoreAnnouncementDialog
 import com.saurav.pixelmusic.presentation.components.PlayStoreAnnouncementUiModel
@@ -2015,17 +2015,16 @@ class MainActivity : ComponentActivity() {
                     activityViewModel = activityViewModel
                 )
 
-                // 5. Global Material You Expressive Toast Pill, Top Source Sync Beacon & continuous Nav Bar Aura overlays
-                NavBarReactiveEnergyAuraOverlay(
-                    enabled = !useLiquidGlassNavBar && !navLaunchAuraConsumed,
-                    componentColor = MaterialTheme.colorScheme.primary,
-                    selectedTabColor = MaterialTheme.colorScheme.background,
-                    miniPlayerColor = MaterialTheme.colorScheme.primaryContainer,
-                    height = navBarOccupiedHeight + 76.dp,
+                // 5. Global Material You Expressive Toast Pill, Top Source Sync Beacon & Borealis Nav Bar overlay
+                BorealisNavBarOverlay(
+                    enabled = !useLiquidGlassNavBar && energyAuraEffectEnabled && !navLaunchAuraConsumed,
+                    height = if (isLandscape) 132.dp else navBarOccupiedHeight + 88.dp,
+                    plateCornerRadius = if (navBarStyle == NavBarStyle.FULL_WIDTH) 28.dp else 32.dp,
+                    isLandscapeRail = isLandscape,
                     holdDurationMs = if (launchWithSplash) 2650L else 1050L,
                     dissolveDurationMs = 1900L,
                     onFinished = { navLaunchAuraConsumed = true },
-                    modifier = Modifier.align(Alignment.BottomCenter)
+                    modifier = Modifier.align(if (isLandscape) Alignment.CenterStart else Alignment.BottomCenter)
                 )
                 SourceSyncBeaconHost()
                 PixelToastHost()
