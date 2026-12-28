@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -27,6 +28,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalDensity
@@ -41,12 +43,6 @@ private val BorealisExitEasing = CubicBezierEasing(0.40f, 0.0f, 0.20f, 1.0f)
 
 private data class BorealisRgb(val r: Float, val g: Float, val b: Float) {
     companion object {
-        fun fromHex(rgb: Int): BorealisRgb = BorealisRgb(
-            r = ((rgb ushr 16) and 0xFF) / 255f,
-            g = ((rgb ushr 8) and 0xFF) / 255f,
-            b = (rgb and 0xFF) / 255f
-        )
-
         fun fromColor(c: Color): BorealisRgb = BorealisRgb(c.red, c.green, c.blue)
     }
 }
@@ -83,69 +79,70 @@ private data class BorealisPreset(
     val edge4: BorealisRgb
 )
 
-private val BorealisLightPreset = BorealisPreset(
-    noiseDensity = 0.5f,
-    processingWave = 1.0f,
-    listeningMix = 0.0f,
-    heightScale = 0.6f,
-    gelHeight = 15.0f,
-    bgBlurScale = 2.0f,
-    bgNoiseScale = 0.3f,
-    sideSoftness = 0.1f,
-    waveAmplitude = 60.0f,
-    noiseFalloffStart = 1.2f,
-    noiseFalloffSoftness = 0.5f,
-    edgeHeight = 3.0f,
-    edgeLift = 9.5f,
-    edgeWidth = 1.275f,
-    lightAdditive = 0.0f,
-    lightAngle = -166.0f,
-    rimWidth = 0.5f,
-    rimSoftness = 0.7f,
-    bevelDepth = 0.9f,
-    shadowAmount = 0.5f,
-    shadowColor = BorealisRgb.fromHex(0x2B00FF),
-    base0 = BorealisRgb.fromHex(0x3186FF),
-    base1 = BorealisRgb.fromHex(0x346BF1),
-    base2 = BorealisRgb.fromHex(0x4FA0FF),
-    edge0 = BorealisRgb.fromHex(0xFC413D),
-    edge1 = BorealisRgb.fromHex(0xFFCC00),
-    edge2 = BorealisRgb.fromHex(0x00A557),
-    edge3 = BorealisRgb.fromHex(0x0E86FF),
-    edge4 = BorealisRgb.fromHex(0x9D82FF)
-)
+private fun buildThemedBorealisPreset(
+    scheme: ColorScheme,
+    isDark: Boolean
+): BorealisPreset {
+    val base0Color = if (isDark) {
+        lerp(scheme.primary, scheme.primaryContainer, 0.45f)
+    } else {
+        scheme.primary
+    }
+    val base1Color = if (isDark) {
+        scheme.primary
+    } else {
+        lerp(scheme.primary, scheme.tertiary, 0.30f)
+    }
+    val base2Color = if (isDark) {
+        lerp(scheme.primary, scheme.primaryContainer, 0.45f)
+    } else {
+        lerp(scheme.primary, scheme.primaryContainer, 0.25f)
+    }
 
-private val BorealisDarkPreset = BorealisPreset(
-    noiseDensity = 0.5f,
-    processingWave = 1.0f,
-    listeningMix = 0.0f,
-    heightScale = 0.6f,
-    gelHeight = 15.0f,
-    bgBlurScale = 2.0f,
-    bgNoiseScale = 0.3f,
-    sideSoftness = 0.1f,
-    waveAmplitude = 60.0f,
-    noiseFalloffStart = 1.2f,
-    noiseFalloffSoftness = 0.5f,
-    edgeHeight = 3.0f,
-    edgeLift = 9.5f,
-    edgeWidth = 1.275f,
-    lightAdditive = 1.0f,
-    lightAngle = 24.0f,
-    rimWidth = 10.0f,
-    rimSoftness = 0.7f,
-    bevelDepth = 0.9f,
-    shadowAmount = 0.5f,
-    shadowColor = BorealisRgb.fromHex(0xFFFFFF),
-    base0 = BorealisRgb.fromHex(0x00429E),
-    base1 = BorealisRgb.fromHex(0x2462FF),
-    base2 = BorealisRgb.fromHex(0x00429E),
-    edge0 = BorealisRgb.fromHex(0x3186FF),
-    edge1 = BorealisRgb.fromHex(0x0EBC5F),
-    edge2 = BorealisRgb.fromHex(0xFEC700),
-    edge3 = BorealisRgb.fromHex(0xFC413D),
-    edge4 = BorealisRgb.fromHex(0xF96BD6)
-)
+    val edge0Color = scheme.primary
+    val edge1Color = scheme.tertiary
+    val edge2Color = lerp(scheme.primaryContainer, scheme.primary, if (isDark) 0.35f else 0.55f)
+    val edge3Color = scheme.secondary
+    val edge4Color = lerp(scheme.tertiaryContainer, scheme.tertiary, if (isDark) 0.45f else 0.55f)
+
+    val shadowTint = if (isDark) {
+        lerp(scheme.primaryContainer, Color.White, 0.72f)
+    } else {
+        lerp(scheme.primary, scheme.onPrimaryContainer, 0.45f)
+    }
+
+    return BorealisPreset(
+        noiseDensity = 0.5f,
+        processingWave = 1.0f,
+        listeningMix = 0.0f,
+        heightScale = 0.6f,
+        gelHeight = 15.0f,
+        bgBlurScale = 2.0f,
+        bgNoiseScale = 0.3f,
+        sideSoftness = 0.1f,
+        waveAmplitude = 60.0f,
+        noiseFalloffStart = 1.2f,
+        noiseFalloffSoftness = 0.5f,
+        edgeHeight = 3.0f,
+        edgeLift = 9.5f,
+        edgeWidth = 1.275f,
+        lightAdditive = if (isDark) 1.0f else 0.0f,
+        lightAngle = if (isDark) 24.0f else -166.0f,
+        rimWidth = if (isDark) 10.0f else 0.5f,
+        rimSoftness = 0.7f,
+        bevelDepth = 0.9f,
+        shadowAmount = 0.5f,
+        shadowColor = BorealisRgb.fromColor(shadowTint),
+        base0 = BorealisRgb.fromColor(base0Color),
+        base1 = BorealisRgb.fromColor(base1Color),
+        base2 = BorealisRgb.fromColor(base2Color),
+        edge0 = BorealisRgb.fromColor(edge0Color),
+        edge1 = BorealisRgb.fromColor(edge1Color),
+        edge2 = BorealisRgb.fromColor(edge2Color),
+        edge3 = BorealisRgb.fromColor(edge3Color),
+        edge4 = BorealisRgb.fromColor(edge4Color)
+    )
+}
 
 private const val BOREALIS_GLOW_AGSL = """
 uniform float4 uGlowParams[3];
@@ -601,7 +598,7 @@ fun BorealisNavBarOverlay(
 
     val scheme = MaterialTheme.colorScheme
     val isDark = scheme.surface.luminance() < 0.5f
-    val preset = if (isDark) BorealisDarkPreset else BorealisLightPreset
+    val preset = remember(scheme, isDark) { buildThemedBorealisPreset(scheme, isDark) }
     val surfaceRgb = remember(scheme.surface) { BorealisRgb.fromColor(scheme.surface) }
     val density = LocalDensity.current.density
 
