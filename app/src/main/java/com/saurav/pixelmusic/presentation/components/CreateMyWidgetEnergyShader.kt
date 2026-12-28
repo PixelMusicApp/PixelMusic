@@ -2835,6 +2835,7 @@ fun NavBarReactiveEnergyAuraOverlay(
     val isDark = scheme.surface.luminance() < 0.5f
     val palette = remember(componentColor, selectedTabColor, miniPlayerColor) {
         EnergyShaderPalette(
+            panel = componentColor,
             glowInner = componentColor,
             glowOuter = miniPlayerColor,
             border = selectedTabColor,
