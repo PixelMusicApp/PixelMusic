@@ -140,7 +140,8 @@ import com.saurav.pixelmusic.presentation.components.DrawerDestination
 import com.saurav.pixelmusic.presentation.components.MiniPlayerBottomSpacer
 import com.saurav.pixelmusic.presentation.components.MiniPlayerHeight
 import com.saurav.pixelmusic.presentation.components.PlayerInternalNavigationBar
-import com.saurav.pixelmusic.presentation.components.ParticleRevealNavBarOverlay
+import com.saurav.pixelmusic.presentation.components.ParticleRevealMode
+import com.saurav.pixelmusic.presentation.components.ParticleRevealOverlay
 import com.saurav.pixelmusic.presentation.components.PlayStoreAnnouncementDefaults
 import com.saurav.pixelmusic.presentation.components.PlayStoreAnnouncementDialog
 import com.saurav.pixelmusic.presentation.components.PlayStoreAnnouncementUiModel
@@ -2015,16 +2016,13 @@ class MainActivity : ComponentActivity() {
                     activityViewModel = activityViewModel
                 )
 
-                // 5. Global Material You Expressive Toast Pill, Top Source Sync Beacon & Particle Reveal Nav Bar overlay
-                ParticleRevealNavBarOverlay(
+                // 5. Global Material You Expressive Toast Pill, Top Source Sync Beacon & Full-Screen Particle Reveal overlay
+                ParticleRevealOverlay(
                     enabled = !useLiquidGlassNavBar && energyAuraEffectEnabled && !navLaunchAuraConsumed,
-                    height = if (isLandscape) 132.dp else navBarOccupiedHeight + 88.dp,
-                    plateCornerRadius = if (navBarStyle == NavBarStyle.FULL_WIDTH) 28.dp else 32.dp,
-                    isLandscapeRail = isLandscape,
-                    holdDurationMs = if (launchWithSplash) 2650L else 1050L,
-                    dissolveDurationMs = 1900L,
+                    mode = ParticleRevealMode.NULL_CARD,
+                    creating = true,
                     onFinished = { navLaunchAuraConsumed = true },
-                    modifier = Modifier.align(if (isLandscape) Alignment.CenterStart else Alignment.BottomCenter)
+                    modifier = Modifier.fillMaxSize()
                 )
                 SourceSyncBeaconHost()
                 PixelToastHost()

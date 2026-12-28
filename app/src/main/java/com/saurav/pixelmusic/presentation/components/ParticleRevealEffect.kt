@@ -1,18 +1,17 @@
 package com.saurav.pixelmusic.presentation.components
 
+import android.graphics.Color as AndroidColor
 import android.graphics.Paint as AndroidPaint
 import android.graphics.RuntimeShader
 import android.os.Build
+import android.provider.Settings
 import androidx.annotation.RequiresApi
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.width
-import androidx.compose.material3.ColorScheme
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -28,23 +27,35 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlin.math.cos
 import kotlin.math.min
-import kotlin.math.sin
+import kotlin.math.roundToInt
 
-private val ParticleRevealEnterEasing = CubicBezierEasing(0.16f, 1.0f, 0.30f, 1.0f)
-private val ParticleRevealExitEasing = CubicBezierEasing(0.40f, 0.0f, 0.20f, 1.0f)
+/** Exact REF_DUR constant from particle-reveal-shader.txt (seconds). */
+const val PARTICLE_REVEAL_REF_DUR_SEC = 3.4095f
+private val PARTICLE_REVEAL_REF_DUR_MS = (PARTICLE_REVEAL_REF_DUR_SEC * 1000f).roundToInt()
 
-private data class ParticleRevealConfig(
+private val ParticleCreatingEasing = CubicBezierEasing(0.25f, 0.1f, 0.25f, 1.0f)
+private val ParticleDissolveEasing = CubicBezierEasing(0.40f, 0.0f, 0.20f, 1.0f)
+
+/** Exact aosu mode enum from classes12. */
+enum class ParticleRevealMode(val modeValue: Float) {
+    EMPTY_REFERENCES(0.0f),
+    SHARE_MODAL(1.0f),
+    NULL_CARD(2.0f)
+}
+
+/** Exact aotp preset container from classes12. */
+private data class ParticleRevealPreset(
     val primary: Color,
     val secondary: Color,
     val tertiary: Color,
@@ -67,46 +78,123 @@ private data class ParticleRevealConfig(
     val isDark: Boolean
 )
 
-private fun buildThemedParticleRevealConfig(
-    scheme: ColorScheme,
-    isDark: Boolean
-): ParticleRevealConfig {
-    val cPrimary = scheme.primary
-    val cSecondary = if (isDark) {
-        scheme.secondary
-    } else {
-        lerp(scheme.primaryContainer, scheme.primary, 0.28f)
-    }
-    val cTertiary = scheme.tertiary
-    val cParticle = if (isDark) {
-        lerp(scheme.primary, Color.White, 0.58f)
-    } else {
-        lerp(scheme.surfaceContainerLowest, Color.White, 0.55f)
-    }
-    val cPaperBase = scheme.surface
+/**
+ * Exact preset builder matching `aotv.an` and `PRESET-VALUES.md`.
+ * Derives primary, secondary, tertiary, particle, and paperBase from the app seed color
+ * and active light/dark mode with zero guessed parameters.
+ */
+private fun buildParticleRevealPreset(
+    seedColor: Color,
+    isDark: Boolean,
+    surfaceColor: Color,
+    mode: ParticleRevealMode
+): ParticleRevealPreset {
+    val hsv = FloatArray(3)
+    AndroidColor.colorToHSV(seedColor.toArgb(), hsv)
+    val seedHue = hsv[0]
+    val seedSat = hsv[1]
+    val fB = (seedSat / 0.25f).coerceIn(0f, 1f)
 
-    return ParticleRevealConfig(
-        primary = cPrimary,
-        secondary = cSecondary,
-        tertiary = cTertiary,
-        particle = cParticle,
-        paperBase = cPaperBase,
-        effectOpacity = if (isDark) 0.94f else 0.90f,
-        veilDepth = if (isDark) 0.58f else 0.48f,
-        veilSoftness = 0.85f,
-        veilSpeed = 0.55f,
-        dotSpacing = 0.42f,
-        dotSize = 64.0f,
-        edgeRadius = 0.36f,
-        dispForce = 0.24f,
-        lumaWarp = 0.34f,
-        visibleWaveAffect = 0.62f,
-        noise3DContrast = 1.35f,
-        particleBoost = if (isDark) 1.25f else 1.15f,
-        rgbShift = 0.36f,
-        rgbOpacity = 0.55f,
+    fun wrapHue(h: Float): Float = ((h % 360f) + 360f) % 360f
+
+    val primary = Color.hsv(
+        hue = wrapHue(seedHue),
+        saturation = if (isDark) (0.76f * fB).coerceIn(0.18f, 0.85f) else (0.52f * fB).coerceIn(0.14f, 0.65f),
+        value = if (isDark) 0.48f else 0.98f
+    )
+    val secondary = Color.hsv(
+        hue = wrapHue(seedHue + 36f),
+        saturation = if (isDark) (0.64f * fB).coerceIn(0.18f, 0.85f) else (0.42f * fB).coerceIn(0.14f, 0.65f),
+        value = if (isDark) 0.44f else 0.99f
+    )
+    val tertiary = Color.hsv(
+        hue = wrapHue(seedHue + 328f),
+        saturation = if (isDark) (0.55f * fB).coerceIn(0.18f, 0.85f) else (0.36f * fB).coerceIn(0.14f, 0.65f),
+        value = if (isDark) 0.56f else 1.0f
+    )
+
+    // Exact Compose Color longs from PRESET-VALUES.md:
+    // particle dark: lerp(0xFFE0F0FF, seed, 0.16); light: 0xFFFFFFFF
+    // paperBase NULL_CARD: dark 0xFF151517, light 0xFFF9F9FB; else passed surface
+    val particle = if (isDark) {
+        lerp(Color(0xFFE0F0FF), seedColor, 0.16f)
+    } else {
+        Color(0xFFFFFFFF)
+    }
+    val paperBase = if (mode == ParticleRevealMode.NULL_CARD) {
+        if (isDark) Color(0xFF151517) else Color(0xFFF9F9FB)
+    } else {
+        surfaceColor
+    }
+
+    val isNull = mode == ParticleRevealMode.NULL_CARD
+    val effectOpacity = when (mode) {
+        ParticleRevealMode.EMPTY_REFERENCES -> if (isDark) 0.56f else 0.82f
+        ParticleRevealMode.SHARE_MODAL -> if (isDark) 0.86f else 0.92f
+        ParticleRevealMode.NULL_CARD -> if (isDark) 0.56f else 0.92f
+    }
+    val veilDepth = if (isDark) 0.476f else 0.2504f
+    val veilSoftness = if (isDark) 0.916f else 0.2104f
+    val veilSpeed = if (isDark) 0.1716f else 0.78f
+
+    val dotSpacing = if (isNull) 0.348f else 0.35f
+    val dotSize = if (isNull) 63.3f else 64.5f
+    val edgeRadius = if (isNull) 0.9267f else 0.9f
+    val dispForce = if (isNull) 0.196f else 0.22f
+    val lumaWarp = if (isNull) 11.42f else if (isDark) 8.4f else 8.8f
+    val visibleWaveAffect = if (isNull) {
+        if (isDark) 0.017f else 0.931f
+    } else {
+        if (!isDark) 0.68f else if (mode == ParticleRevealMode.EMPTY_REFERENCES) 0.42f else 0.44f
+    }
+    val noise3DContrast = if (isNull) {
+        if (isDark) 0.26f else 2.74f
+    } else {
+        if (!isDark) 2.2f else if (mode == ParticleRevealMode.EMPTY_REFERENCES) 1.45f else 1.5f
+    }
+    val particleBoost = when (mode) {
+        ParticleRevealMode.EMPTY_REFERENCES -> if (isDark) 0.94f else 0.54f
+        ParticleRevealMode.SHARE_MODAL -> if (isDark) 0.94f else 0.56f
+        ParticleRevealMode.NULL_CARD -> 1.192f
+    }
+    val rgbShift = if (isNull) {
+        if (isDark) 17.4944f else 8.9908f
+    } else {
+        if (isDark) 8.8f else 15.5f
+    }
+    val rgbOpacity = if (isNull) {
+        if (isDark) 0.5528f else 0.4904f
+    } else {
+        if (isDark) 0.48f else 0.56f
+    }
+
+    return ParticleRevealPreset(
+        primary = primary,
+        secondary = secondary,
+        tertiary = tertiary,
+        particle = particle,
+        paperBase = paperBase,
+        effectOpacity = effectOpacity,
+        veilDepth = veilDepth,
+        veilSoftness = veilSoftness,
+        veilSpeed = veilSpeed,
+        dotSpacing = dotSpacing,
+        dotSize = dotSize,
+        edgeRadius = edgeRadius,
+        dispForce = dispForce,
+        lumaWarp = lumaWarp,
+        visibleWaveAffect = visibleWaveAffect,
+        noise3DContrast = noise3DContrast,
+        particleBoost = particleBoost,
+        rgbShift = rgbShift,
+        rgbOpacity = rgbOpacity,
         isDark = isDark
     )
+}
+
+private class ParticleUniformCache {
+    var preset: ParticleRevealPreset? = null
+    var mode: ParticleRevealMode? = null
 }
 
 private const val PARTICLE_REVEAL_AGSL = """
@@ -186,7 +274,7 @@ float sdRoundedBox(float2 p, float2 b, float r) {
   return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;
 }
 
-// Exact 3-wave relay evaluation (Wave A 143.9 deg, Wave B Rev 225 deg, Wave C 45 deg).
+// Exact 3-wave relay evaluation from passA.frag (Wave A 143.9 deg, Wave B Rev 225 deg, Wave C 45 deg).
 float evalSingleWave(
     int idx,
     float2 q,
@@ -438,7 +526,6 @@ float fbm3D(float3 p) {
   return val * 0.55;
 }
 
-// Evaluates a single RGB channel of the 135-degree staggered soft-bell honeycomb.
 float evalHoneycombChannel(
     float2 samplePixel,
     float localLuma,
@@ -602,31 +689,48 @@ private fun createParticleRevealShader(): RuntimeShader? = runCatching {
 }.getOrNull()
 
 /**
- * Authentic Particle Reveal AGSL shader (135-degree staggered soft-bell honeycomb lattice
- * with 99-degree RGB chromatic prism shift, 2D turbulence drift, 3D FBM size waves, and
- * gaseous FBM iris reveal) themed to the app's active Material 3 [ColorScheme].
- *
- * Anchored around PixelMusic's bottom navigation bar (portrait) or left navigation rail
- * (landscape), with an Android 10–12 Canvas fallback.
+ * Exact full-screen Google Assistant Particle Reveal overlay driven by `aotv.j`,
+ * `PRESET-VALUES.md` (`NULL_CARD`, `SHARE_MODAL`, `EMPTY_REFERENCES`), and
+ * `particle-reveal-shader.txt` (`REF_DUR = 3.4095s`).
  */
 @Composable
-fun ParticleRevealNavBarOverlay(
+fun ParticleRevealOverlay(
     enabled: Boolean,
-    height: Dp,
-    plateCornerRadius: Dp = 32.dp,
-    isLandscapeRail: Boolean = false,
-    holdDurationMs: Long = 1050L,
-    dissolveDurationMs: Long = 1900L,
+    mode: ParticleRevealMode = ParticleRevealMode.NULL_CARD,
+    seedColor: Color = MaterialTheme.colorScheme.primary,
+    creating: Boolean = true,
+    dissolveDurationMs: Int = 900,
     onFinished: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     if (!enabled) return
 
+    val context = LocalContext.current
+    val reduceMotion = remember(context) {
+        Settings.Global.getFloat(
+            context.contentResolver,
+            Settings.Global.ANIMATOR_DURATION_SCALE,
+            1.0f
+        ) == 0.0f
+    }
+
     val scheme = MaterialTheme.colorScheme
     val isDark = scheme.surface.luminance() < 0.5f
-    val config = remember(scheme, isDark) { buildThemedParticleRevealConfig(scheme, isDark) }
-    val density = LocalDensity.current.density
+    val surfaceColor = if (mode == ParticleRevealMode.SHARE_MODAL) {
+        scheme.surfaceBright
+    } else {
+        scheme.surface
+    }
+    val preset = remember(seedColor, isDark, surfaceColor, mode) {
+        buildParticleRevealPreset(
+            seedColor = seedColor,
+            isDark = isDark,
+            surfaceColor = surfaceColor,
+            mode = mode
+        )
+    }
 
+    val density = LocalDensity.current.density
     val supportsAgsl = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
     val shader = remember(supportsAgsl) {
         if (supportsAgsl && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -636,182 +740,166 @@ fun ParticleRevealNavBarOverlay(
         }
     }
     val paint = remember { AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG) }
+    val uniformCache = remember(shader) { ParticleUniformCache() }
 
-    val revealProgress = remember { Animatable(0f) }
-    val opacityEnvelope = remember { Animatable(0f) }
-    var elapsedSec by remember { mutableFloatStateOf(0f) }
-    var isRunning by remember { mutableStateOf(false) }
+    // Exact aotv.j state: iTime starts at 1.45f, advances at 0.78f for NULL_CARD / 1.0f otherwise.
+    var shaderTime by remember { mutableFloatStateOf(1.45f) }
+    val timeSpeed = if (mode == ParticleRevealMode.NULL_CARD) 0.78f else 1.0f
 
-    LaunchedEffect(Unit) {
+    // Exact aotv.j iCreating animation: 2500ms CubicBezierEasing(0.25f, 0.1f, 0.25f, 1.0f).
+    var isCreatingActive by remember(creating) { mutableStateOf(false) }
+    val animatedCreating by animateFloatAsState(
+        targetValue = if (isCreatingActive) 1.0f else 0.0f,
+        animationSpec = if (reduceMotion) {
+            tween(durationMillis = 0)
+        } else {
+            tween(durationMillis = 2500, easing = ParticleCreatingEasing)
+        },
+        label = "luma_veil_creating"
+    )
+
+    // Exact aotv.j iReveal animation across REF_DUR (3.4095s).
+    val revealAnim = remember(mode, reduceMotion) {
+        Animatable(if (reduceMotion) 1.0f else 0.0f)
+    }
+    val overlayAlpha = remember { Animatable(1.0f) }
+    var isRunning by remember { mutableStateOf(true) }
+
+    LaunchedEffect(mode, reduceMotion) {
         isRunning = true
-        revealProgress.snapTo(0f)
-        opacityEnvelope.snapTo(0f)
+        overlayAlpha.snapTo(1.0f)
+        if (reduceMotion) {
+            revealAnim.snapTo(1.0f)
+            isCreatingActive = creating
+            delay(350L)
+            overlayAlpha.snapTo(0.0f)
+            isRunning = false
+            onFinished()
+            return@LaunchedEffect
+        }
+
+        isCreatingActive = creating
         coroutineScope {
             launch {
-                opacityEnvelope.animateTo(
-                    targetValue = 1f,
-                    animationSpec = tween(durationMillis = 420, easing = ParticleRevealEnterEasing)
+                revealAnim.snapTo(0.0f)
+                revealAnim.animateTo(
+                    targetValue = 1.0f,
+                    animationSpec = tween(
+                        durationMillis = PARTICLE_REVEAL_REF_DUR_MS,
+                        easing = ParticleCreatingEasing
+                    )
                 )
             }
             launch {
-                revealProgress.animateTo(
-                    targetValue = 1f,
-                    animationSpec = tween(durationMillis = 820, easing = ParticleRevealEnterEasing)
+                delay(PARTICLE_REVEAL_REF_DUR_MS.toLong())
+                isCreatingActive = false
+                overlayAlpha.animateTo(
+                    targetValue = 0.0f,
+                    animationSpec = tween(
+                        durationMillis = dissolveDurationMs,
+                        easing = ParticleDissolveEasing
+                    )
                 )
             }
         }
-        delay(holdDurationMs)
-        opacityEnvelope.animateTo(
-            targetValue = 0f,
-            animationSpec = tween(durationMillis = dissolveDurationMs.toInt(), easing = ParticleRevealExitEasing)
-        )
         isRunning = false
         onFinished()
     }
 
-    LaunchedEffect(isRunning) {
-        if (!isRunning) return@LaunchedEffect
+    LaunchedEffect(isRunning, reduceMotion, timeSpeed) {
+        if (!isRunning || reduceMotion) return@LaunchedEffect
         var lastNanos = 0L
         while (isRunning) {
             withFrameNanos { frameNanos ->
                 if (lastNanos != 0L) {
                     val dt = ((frameNanos - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
-                    elapsedSec = (elapsedSec + dt) % 3600f
+                    shaderTime += dt * timeSpeed
                 }
                 lastNanos = frameNanos
             }
         }
     }
 
-    val canvasModifier = if (isLandscapeRail) {
-        modifier
-            .fillMaxHeight()
-            .width(height)
-    } else {
-        modifier
-            .fillMaxWidth()
-            .height(height)
-    }
-
-    Canvas(modifier = canvasModifier) {
-        val currentOpacity = opacityEnvelope.value
-        val currentReveal = revealProgress.value
-        if (currentOpacity <= 0.002f || size.width <= 1f || size.height <= 1f) return@Canvas
-
-        val virtualWidth = if (isLandscapeRail) size.height else size.width
-        val virtualHeight = if (isLandscapeRail) size.width else size.height
-        val safeDensity = density.coerceAtLeast(1f)
+    Canvas(
+        modifier = modifier
+            .fillMaxSize()
+            .graphicsLayer { alpha = overlayAlpha.value }
+    ) {
+        if (overlayAlpha.value <= 0.002f || size.width <= 1f || size.height <= 1f) return@Canvas
 
         if (supportsAgsl && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && shader != null) {
-            val widthDp = (virtualWidth / safeDensity).coerceAtLeast(1f)
-            val heightDp = (virtualHeight / safeDensity).coerceAtLeast(1f)
-            val shortSide = maxOf(84f, (maxOf(80f, min(widthDp, heightDp)) * 1.1692308f) / 1.02f)
+            val safeDensity = density.coerceAtLeast(1f)
+            val widthDp = maxOf(1.0f, size.width / safeDensity)
+            val heightDp = maxOf(1.0f, size.height / safeDensity)
+            val shortSide = maxOf(
+                84.0f,
+                (maxOf(80.0f, min(widthDp, heightDp)) * 1.1692308f) / 1.02f
+            )
             val canvasW: Float
             val canvasH: Float
-            if (virtualWidth > virtualHeight) {
+            if (size.width > size.height) {
                 canvasH = shortSide
-                canvasW = (virtualWidth / virtualHeight.coerceAtLeast(1f)) * shortSide
+                canvasW = (size.width / maxOf(1.0f, size.height)) * shortSide
             } else {
                 canvasW = shortSide
-                canvasH = (virtualHeight / virtualWidth.coerceAtLeast(1f)) * shortSide
+                canvasH = (size.height / maxOf(1.0f, size.width)) * shortSide
             }
-            val cornerRadiusCanvas = min(
-                (plateCornerRadius.value / widthDp) * canvasW,
-                min(canvasW, canvasH) * 0.5f
-            )
+            val cornerRadius = min((28.0f / widthDp) * canvasW, min(canvasW, canvasH) * 0.5f)
 
-            // Offset iTime into the luminous peak of the 18s contour sweep so the reveal
-            // opens immediately with crisp honeycomb particles.
-            val shaderTime = 4.4f + elapsedSec
+            if (uniformCache.preset != preset || uniformCache.mode != mode) {
+                shader.setFloatUniform("iMode", mode.modeValue)
+                shader.setFloatUniform("cPrimary", preset.primary.red, preset.primary.green, preset.primary.blue)
+                shader.setFloatUniform("cSecondary", preset.secondary.red, preset.secondary.green, preset.secondary.blue)
+                shader.setFloatUniform("cTertiary", preset.tertiary.red, preset.tertiary.green, preset.tertiary.blue)
+                shader.setFloatUniform("cParticle", preset.particle.red, preset.particle.green, preset.particle.blue)
+                shader.setFloatUniform("cPaperBase", preset.paperBase.red, preset.paperBase.green, preset.paperBase.blue)
+                shader.setFloatUniform("iEffectOpacity", preset.effectOpacity)
+                shader.setFloatUniform("iVeilDepth", preset.veilDepth)
+                shader.setFloatUniform("iVeilSoftness", preset.veilSoftness)
+                shader.setFloatUniform("iVeilSpeed", preset.veilSpeed)
+                shader.setFloatUniform("iDotSpacing", preset.dotSpacing)
+                shader.setFloatUniform("iDotSize", preset.dotSize)
+                shader.setFloatUniform("iEdgeRadius", preset.edgeRadius)
+                shader.setFloatUniform("iDispForce", preset.dispForce)
+                shader.setFloatUniform("iLumaWarp", preset.lumaWarp)
+                shader.setFloatUniform("iVisibleWaveAffect", preset.visibleWaveAffect)
+                shader.setFloatUniform("iNoise3DContrast", preset.noise3DContrast)
+                shader.setFloatUniform("iParticleBoost", preset.particleBoost)
+                shader.setFloatUniform("iRgbShift", preset.rgbShift)
+                shader.setFloatUniform("iRgbOpacity", preset.rgbOpacity)
+                shader.setFloatUniform("isDark", if (preset.isDark) 1.0f else 0.0f)
+                uniformCache.preset = preset
+                uniformCache.mode = mode
+            }
 
-            shader.setFloatUniform("iResolution", virtualWidth, virtualHeight)
+            shader.setFloatUniform("iResolution", size.width, size.height)
             shader.setFloatUniform("iCanvasRes", canvasW, canvasH)
-            shader.setFloatUniform("iCornerRadius", cornerRadiusCanvas)
+            shader.setFloatUniform("iCornerRadius", cornerRadius)
             shader.setFloatUniform("iTime", shaderTime)
-            shader.setFloatUniform("iMode", 0.0f)
-            shader.setFloatUniform("iCreating", 0.0f)
-            shader.setFloatUniform("iReveal", (0.18f + 0.82f * currentReveal).coerceIn(0f, 1f))
-            shader.setFloatUniform("cPrimary", config.primary.red, config.primary.green, config.primary.blue)
-            shader.setFloatUniform("cSecondary", config.secondary.red, config.secondary.green, config.secondary.blue)
-            shader.setFloatUniform("cTertiary", config.tertiary.red, config.tertiary.green, config.tertiary.blue)
-            shader.setFloatUniform("cParticle", config.particle.red, config.particle.green, config.particle.blue)
-            shader.setFloatUniform("cPaperBase", config.paperBase.red, config.paperBase.green, config.paperBase.blue)
-            shader.setFloatUniform("iEffectOpacity", config.effectOpacity * currentOpacity)
-            shader.setFloatUniform("iVeilDepth", config.veilDepth)
-            shader.setFloatUniform("iVeilSoftness", config.veilSoftness)
-            shader.setFloatUniform("iVeilSpeed", config.veilSpeed)
-            shader.setFloatUniform("iDotSpacing", config.dotSpacing)
-            shader.setFloatUniform("iDotSize", config.dotSize)
-            shader.setFloatUniform("iEdgeRadius", config.edgeRadius)
-            shader.setFloatUniform("iDispForce", config.dispForce)
-            shader.setFloatUniform("iLumaWarp", config.lumaWarp)
-            shader.setFloatUniform("iVisibleWaveAffect", config.visibleWaveAffect)
-            shader.setFloatUniform("iNoise3DContrast", config.noise3DContrast)
-            shader.setFloatUniform("iParticleBoost", config.particleBoost)
-            shader.setFloatUniform("iRgbShift", config.rgbShift)
-            shader.setFloatUniform("iRgbOpacity", config.rgbOpacity)
-            shader.setFloatUniform("isDark", if (config.isDark) 1.0f else 0.0f)
+            shader.setFloatUniform("iCreating", animatedCreating)
+            shader.setFloatUniform("iReveal", revealAnim.value)
             paint.shader = shader
 
             drawIntoCanvas { canvas ->
-                val native = canvas.nativeCanvas
-                native.save()
-                if (isLandscapeRail) {
-                    native.translate(size.width, 0f)
-                    native.rotate(90f)
-                }
-                native.drawRect(0f, 0f, virtualWidth, virtualHeight, paint)
-                native.restore()
+                canvas.nativeCanvas.drawRect(0f, 0f, size.width, size.height, paint)
             }
         } else {
-            // Smooth themed particle + gaseous aurora fallback for Android 10–12
-            val alpha = currentOpacity * (if (isDark) 0.56f else 0.44f)
-            val brush = if (isLandscapeRail) {
-                Brush.horizontalGradient(
+            // Non-AGSL fallback (Android 10–12)
+            drawRect(color = preset.paperBase, topLeft = Offset.Zero, size = Size(size.width, size.height))
+            val radius = maxOf(size.width, size.height) * 0.72f
+            drawRect(
+                brush = Brush.radialGradient(
                     colors = listOf(
-                        config.primary.copy(alpha = alpha),
-                        config.secondary.copy(alpha = alpha * 0.5f),
+                        preset.primary.copy(alpha = preset.effectOpacity * 0.45f),
+                        preset.secondary.copy(alpha = preset.effectOpacity * 0.25f),
                         Color.Transparent
                     ),
-                    startX = 0f,
-                    endX = size.width
-                )
-            } else {
-                Brush.verticalGradient(
-                    colors = listOf(
-                        Color.Transparent,
-                        config.secondary.copy(alpha = alpha * 0.5f),
-                        config.primary.copy(alpha = alpha)
-                    ),
-                    startY = size.height * 0.15f,
-                    endY = size.height
-                )
-            }
-            drawRect(brush = brush, topLeft = Offset.Zero, size = Size(size.width, size.height))
-
-            val dotCount = 26
-            val baseDotRadius = 2.4f * safeDensity
-            for (i in 0 until dotCount) {
-                val frac = (i + 0.5f) / dotCount
-                val wave = sin(elapsedSec * 2.1f + i * 0.9f)
-                val drift = cos(elapsedSec * 1.4f + i * 1.3f)
-                val cx = if (isLandscapeRail) {
-                    size.width * (0.18f + 0.55f * ((i * 37 % 100) / 100f)) + drift * 6f
-                } else {
-                    size.width * frac + drift * 6f
-                }
-                val cy = if (isLandscapeRail) {
-                    size.height * frac + wave * 6f
-                } else {
-                    size.height * (0.35f + 0.55f * ((i * 53 % 100) / 100f)) + wave * 6f
-                }
-                val dotAlpha = (0.35f + 0.65f * (wave * 0.5f + 0.5f)) * currentOpacity * currentReveal
-                drawCircle(
-                    color = config.particle.copy(alpha = dotAlpha.coerceIn(0f, 0.85f)),
-                    radius = baseDotRadius * (0.7f + 0.5f * (wave * 0.5f + 0.5f)),
-                    center = Offset(cx, cy)
-                )
-            }
+                    center = Offset(size.width * 0.5f, size.height * 0.5f),
+                    radius = radius
+                ),
+                topLeft = Offset.Zero,
+                size = Size(size.width, size.height)
+            )
         }
     }
 }
