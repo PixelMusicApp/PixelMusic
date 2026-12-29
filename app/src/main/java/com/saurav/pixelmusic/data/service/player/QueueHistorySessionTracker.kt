@@ -45,10 +45,10 @@ internal class QueueHistorySessionTracker {
     ): QueueHistoryEntry? = synchronized(lock) {
         val outgoing = flushLocked()
 
-        val deduped = ArrayList<Song>(songs.size.coerceAtMost(MAX_TRACKS_PER_SAVED_QUEUE))
+        val deduped = ArrayList<Song>(songs.size.coerceAtMost(MAX_TRACKED_SONGS_IN_SESSION))
         val idSet = HashSet<String>()
         for (song in songs) {
-            if (deduped.size >= MAX_TRACKS_PER_SAVED_QUEUE) break
+            if (deduped.size >= MAX_TRACKED_SONGS_IN_SESSION) break
             if (idSet.add(song.id)) {
                 deduped.add(song)
             }
@@ -106,7 +106,7 @@ internal class QueueHistorySessionTracker {
     fun onResolvedTrackPlaying(song: Song) = synchronized(lock) {
         val active = session ?: return@synchronized
         if (!active.isRadioOrStandalone) return@synchronized
-        if (active.userSongs.size < MAX_TRACKS_PER_SAVED_QUEUE && active.userSongIds.add(song.id)) {
+        if (active.userSongs.size < MAX_TRACKED_SONGS_IN_SESSION && active.userSongIds.add(song.id)) {
             active.userSongs.add(song)
         }
         if (active.activeTrackId == song.id) {
@@ -148,7 +148,7 @@ internal class QueueHistorySessionTracker {
         }
 
         for (song in songs) {
-            if (active.userSongs.size >= MAX_TRACKS_PER_SAVED_QUEUE) break
+            if (active.userSongs.size >= MAX_TRACKED_SONGS_IN_SESSION) break
             if (active.userSongIds.add(song.id)) {
                 active.userSongs.add(insertAt, song)
                 insertAt++
@@ -224,21 +224,46 @@ internal class QueueHistorySessionTracker {
         if (!qualifiedByTime && !qualifiedByTracks) return null
 
         val resolvedTitle = resolveDisplayTitle(active)
-        val startId = active.lastUserTrackId?.takeIf { it in active.userSongIds }
+        val rawStartId = active.lastUserTrackId?.takeIf { it in active.userSongIds }
             ?: active.userSongs.first().id
+        val savedSongs = sliceFocusedQueue(active, rawStartId)
+        val startId = rawStartId.takeIf { id -> savedSongs.any { it.id == id } }
+            ?: savedSongs.first().id
         val signature = computeQueueHistorySignature(
             title = resolvedTitle,
-            trackIds = active.userSongs.map { it.id },
+            trackIds = savedSongs.map { it.id },
         )
 
         return QueueHistoryEntry(
             id = active.existingEntryId ?: UUID.randomUUID().toString(),
             title = resolvedTitle,
             signature = signature,
-            tracks = active.userSongs.map { it.toQueueHistoryTrack() },
+            tracks = savedSongs.map { it.toQueueHistoryTrack() },
             startTrackId = startId,
             savedAtEpochMs = System.currentTimeMillis(),
         )
+    }
+
+    /**
+     * Keeps a focused window of at most [MAX_TRACKS_PER_SAVED_QUEUE] tracks centered around
+     * the songs the user actually listened to and the active track, instead of saving an entire
+     * 100+ track artist discography or library list.
+     */
+    private fun sliceFocusedQueue(active: ActiveSession, anchorTrackId: String): List<Song> {
+        val all = active.userSongs
+        if (all.size <= MAX_TRACKS_PER_SAVED_QUEUE) return all
+
+        val anchorIdx = all.indexOfFirst { it.id == anchorTrackId }.coerceAtLeast(0)
+        val firstListenedIdx = all.indexOfFirst { it.id in active.listenedTrackIds }
+        val preferredStart = if (firstListenedIdx in 0..anchorIdx && (anchorIdx - firstListenedIdx) < MAX_TRACKS_PER_SAVED_QUEUE) {
+            firstListenedIdx
+        } else {
+            (anchorIdx - 4).coerceAtLeast(0)
+        }
+        val maxStart = (all.size - MAX_TRACKS_PER_SAVED_QUEUE).coerceAtLeast(0)
+        val startIdx = preferredStart.coerceIn(0, maxStart)
+        val endIdx = (startIdx + MAX_TRACKS_PER_SAVED_QUEUE).coerceAtMost(all.size)
+        return all.subList(startIdx, endIdx)
     }
 
     private fun resolveDisplayTitle(active: ActiveSession): String {
@@ -257,7 +282,8 @@ internal class QueueHistorySessionTracker {
     }
 
     private companion object {
-        const val MAX_TRACKS_PER_SAVED_QUEUE = 200
+        const val MAX_TRACKED_SONGS_IN_SESSION = 1000
+        const val MAX_TRACKS_PER_SAVED_QUEUE = 30
         const val MIN_QUEUE_SIZE = 2
         const val MIN_TRACK_LISTEN_MS = 10_000L
         const val MIN_TOTAL_LISTEN_MS = 120_000L
