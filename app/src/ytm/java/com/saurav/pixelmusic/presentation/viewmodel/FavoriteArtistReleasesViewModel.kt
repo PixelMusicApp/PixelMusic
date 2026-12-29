@@ -130,7 +130,7 @@ class FavoriteArtistReleasesViewModel @Inject constructor(
                     .filter { item ->
                         (item is AlbumItem || item is SongItem) &&
                             item.title.isNotBlank() &&
-                            item.thumbnail.isNotBlank()
+                            !item.thumbnail.isNullOrBlank()
                     }
                     .distinctBy { item ->
                         val artistKey = when (item) {

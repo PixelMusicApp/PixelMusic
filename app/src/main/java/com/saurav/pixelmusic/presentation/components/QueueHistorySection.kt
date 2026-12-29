@@ -304,8 +304,7 @@ private fun QueueHistoryCard(
 ) {
     val startTrack = entry.startTrack
     val coverArt = remember(entry.id, entry.startTrackId, entry.tracks.size) {
-        startTrack?.albumArtUri?.takeIf { it.isNotBlank() }
-            ?: entry.tracks.firstOrNull { !it.albumArtUri.isNullOrBlank() }?.albumArtUri
+        entry.previewArtworks(maxCount = 1).firstOrNull()
     }
     val relativeTime = remember(entry.savedAtEpochMs) {
         formatQueueRelativeTime(entry.savedAtEpochMs)
