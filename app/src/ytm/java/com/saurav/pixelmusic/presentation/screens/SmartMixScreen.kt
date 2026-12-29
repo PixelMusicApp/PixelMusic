@@ -1268,17 +1268,20 @@ private fun SeedSearchResultItem(
 private fun GenerationProgressDialog(
     progress: String
 ) {
-    Dialog(
+    com.saurav.pixelmusic.presentation.components.SmoothModalBottomSheet(
         onDismissRequest = {},
-        properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false)
+        properties = androidx.compose.material3.ModalBottomSheetProperties(
+            shouldDismissOnBackPress = false
+        ),
+        slowAndSmooth = true,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
     ) {
         Surface(
-            shape = RoundedCornerShape(28.dp),
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            tonalElevation = 6.dp,
+            tonalElevation = 0.dp,
             modifier = Modifier
-                .width(280.dp)
-                .padding(16.dp)
+                .fillMaxWidth()
+                .padding(bottom = 24.dp)
         ) {
             Column(
                 modifier = Modifier.padding(24.dp),

@@ -138,17 +138,17 @@ fun FetchLyricsDialog(
         }
     }
 
-    Dialog(
+    com.saurav.pixelmusic.presentation.components.SmoothModalBottomSheet(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        slowAndSmooth = true,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
     ) {
         Surface(
             modifier = Modifier
-                .padding(24.dp)
-                .fillMaxWidth(),
-            shape = RoundedCornerShape(32.dp),
+                .fillMaxWidth()
+                .padding(bottom = 24.dp),
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            tonalElevation = 6.dp
+            tonalElevation = 0.dp
         ) {
             Column(
                 modifier = Modifier.padding(24.dp),

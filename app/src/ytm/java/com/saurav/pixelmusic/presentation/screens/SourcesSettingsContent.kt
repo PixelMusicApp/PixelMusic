@@ -783,12 +783,17 @@ private fun MonochromeVerificationDialog(
     onDismiss: () -> Unit,
     onTokenReceived: (String) -> Unit
 ) {
-    Dialog(onDismissRequest = onDismiss) {
+    com.saurav.pixelmusic.presentation.components.SmoothModalBottomSheet(
+        onDismissRequest = onDismiss,
+        slowAndSmooth = true,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+    ) {
         Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(28.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 24.dp),
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            tonalElevation = 6.dp
+            tonalElevation = 0.dp
         ) {
             Column(
                 modifier = Modifier
@@ -1017,12 +1022,17 @@ private fun ZarzVerificationDialog(
         """.trimIndent()
     }
 
-    Dialog(onDismissRequest = onDismiss) {
+    com.saurav.pixelmusic.presentation.components.SmoothModalBottomSheet(
+        onDismissRequest = onDismiss,
+        slowAndSmooth = true,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+    ) {
         Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(28.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 24.dp),
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            tonalElevation = 6.dp
+            tonalElevation = 0.dp
         ) {
             Column(
                 modifier = Modifier

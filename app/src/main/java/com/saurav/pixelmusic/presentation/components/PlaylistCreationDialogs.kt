@@ -93,7 +93,6 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.ui.res.painterResource
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.BottomAppBar
@@ -318,15 +317,18 @@ fun PlaylistCreationTypeDialog(
         smoothnessAsPercentBR = 60
     )
 
-    Dialog(
+    SmoothModalBottomSheet(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = true)
+        slowAndSmooth = true,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
     ) {
         Surface(
-            shape = dialogShape,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 24.dp),
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            tonalElevation = 6.dp,
-            shadowElevation = 6.dp
+            tonalElevation = 0.dp,
+            shadowElevation = 0.dp
         ) {
             Column(
                 modifier = Modifier

@@ -91,7 +91,7 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.AlertDialog
+import com.saurav.pixelmusic.presentation.components.SmoothAlertBottomSheet
 import androidx.compose.material3.BottomAppBar
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CenterAlignedTopAppBar
@@ -2726,7 +2726,7 @@ fun SettingsCategoryScreen(
                                 }
 
                                 if (showLastFmLoginDialog) {
-                                    AlertDialog(
+                                    SmoothAlertBottomSheet(
                                         onDismissRequest = {
                                             if (!isLoggingIn) {
                                                 showLastFmLoginDialog = false
@@ -3112,7 +3112,7 @@ fun SettingsCategoryScreen(
                                 val isLibreConnected = uiState.librefmSession.isNotBlank()
 
                                 if (showLibreFmLoginDialog) {
-                                    AlertDialog(
+                                    SmoothAlertBottomSheet(
                                         onDismissRequest = {
                                             if (!isLibreLoggingIn) {
                                                 showLibreFmLoginDialog = false
@@ -3358,7 +3358,7 @@ fun SettingsCategoryScreen(
                                 val isLbConnected = uiState.listenbrainzToken.isNotBlank()
 
                                 if (showLbLoginDialog) {
-                                    AlertDialog(
+                                    SmoothAlertBottomSheet(
                                         onDismissRequest = {
                                             if (!isLbValidating) {
                                                 showLbLoginDialog = false
@@ -3873,7 +3873,7 @@ fun SettingsCategoryScreen(
     }
 
     if (com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION && showRegenerateAllPalettesDialog) {
-        AlertDialog(
+        SmoothAlertBottomSheet(
             icon = {
                 Icon(
                     painterResource(R.drawable.rounded_style_24),
@@ -3987,7 +3987,7 @@ fun SettingsCategoryScreen(
     }
 
     if (showClearLyricsDialog) {
-        AlertDialog(
+        SmoothAlertBottomSheet(
             icon = { Icon(Icons.Outlined.Warning, null) },
             title = { Text(stringResource(R.string.dialog_reset_lyrics_title)) },
             text = { Text(stringResource(R.string.dialog_cannot_undo)) },
@@ -4006,7 +4006,7 @@ fun SettingsCategoryScreen(
     }
 
     if (showRebuildDatabaseWarning) {
-        AlertDialog(
+        SmoothAlertBottomSheet(
             icon = { Icon(Icons.Outlined.Warning, null, tint = MaterialTheme.colorScheme.error) },
             title = { Text(stringResource(R.string.dialog_rebuild_database_title)) },
             text = { Text(stringResource(R.string.dialog_rebuild_database_message)) },
@@ -4035,7 +4035,7 @@ fun SettingsCategoryScreen(
     }
 
     if (com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION && showRebuildAllCachesDialog) {
-        AlertDialog(
+        SmoothAlertBottomSheet(
             icon = { Icon(Icons.Rounded.Refresh, null, tint = MaterialTheme.colorScheme.primary) },
             title = { Text("Rebuild all local caches?") },
             text = {
@@ -4105,7 +4105,7 @@ fun SettingsCategoryScreen(
     }
 
     if (com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION && showRegenerateDailyMixDialog) {
-        AlertDialog(
+        SmoothAlertBottomSheet(
             icon = { Icon(painterResource(R.drawable.rounded_instant_mix_24), null, tint = MaterialTheme.colorScheme.primary) },
             title = { Text(stringResource(R.string.dialog_regenerate_daily_mix_title)) },
             text = { Text(stringResource(R.string.dialog_regenerate_daily_mix_body)) },
@@ -4137,7 +4137,7 @@ fun SettingsCategoryScreen(
     }
 
     if (com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION && showRegenerateStatsDialog) {
-        AlertDialog(
+        SmoothAlertBottomSheet(
             icon = { Icon(painterResource(R.drawable.rounded_monitoring_24), null, tint = MaterialTheme.colorScheme.primary) },
             title = { Text(stringResource(R.string.dialog_regenerate_stats_title)) },
             text = { Text(stringResource(R.string.dialog_regenerate_stats_body)) },
@@ -4833,17 +4833,20 @@ private fun BackupTransferProgressDialog(progress: BackupTransferProgressUpdate)
         progress.totalSteps
     )
 
-    Dialog(
+    com.saurav.pixelmusic.presentation.components.SmoothModalBottomSheet(
         onDismissRequest = {},
-        properties = DialogProperties(
-            dismissOnBackPress = false,
-            dismissOnClickOutside = false
-        )
+        properties = androidx.compose.material3.ModalBottomSheetProperties(
+            shouldDismissOnBackPress = false
+        ),
+        slowAndSmooth = true,
+        containerColor = MaterialTheme.colorScheme.surface
     ) {
         Surface(
-            shape = RoundedCornerShape(28.dp),
-            tonalElevation = 6.dp,
-            color = MaterialTheme.colorScheme.surface
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 24.dp),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 0.dp
         ) {
             Column(
                 modifier = Modifier

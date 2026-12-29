@@ -391,17 +391,18 @@ fun SettingsScreen(
         }
         
         if (showLoginOptionsDialog) {
-            androidx.compose.ui.window.Dialog(
+            com.saurav.pixelmusic.presentation.components.SmoothModalBottomSheet(
                 onDismissRequest = { showLoginOptionsDialog = false },
-                properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+                slowAndSmooth = true,
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
             ) {
                 Surface(
                     modifier = Modifier
-                        .width(320.dp)
-                        .height(460.dp),
-                    shape = RoundedCornerShape(28.dp),
+                        .fillMaxWidth()
+                        .height(460.dp)
+                        .padding(bottom = 16.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    tonalElevation = 4.dp
+                    tonalElevation = 0.dp
                 ) {
                     Column(
                         modifier = Modifier.fillMaxSize(),
