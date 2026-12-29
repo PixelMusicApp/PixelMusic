@@ -472,6 +472,9 @@ constructor(
         val RESUME_ON_HEADSET_RECONNECT = booleanPreferencesKey("resume_on_headset_reconnect")
         val SHOW_QUEUE_HISTORY = booleanPreferencesKey("show_queue_history")
         val PLAYBACK_QUEUE_SNAPSHOT = stringPreferencesKey("playback_queue_snapshot_v1")
+        val SAVED_QUEUE_HISTORY_JSON = stringPreferencesKey("saved_queue_history_json_v1")
+        val HOME_SECTION_ORDER = stringPreferencesKey("home_section_order_v1")
+        val HIDDEN_HOME_SECTIONS = stringPreferencesKey("hidden_home_sections_v1")
         val FULL_PLAYER_SHOW_FILE_INFO = booleanPreferencesKey("full_player_show_file_info")
         val FULL_PLAYER_DELAY_ALL = booleanPreferencesKey("full_player_delay_all")
         val FULL_PLAYER_DELAY_ALBUM = booleanPreferencesKey("full_player_delay_album")
@@ -3652,6 +3655,116 @@ constructor(
         dataStore.edit { prefs ->
             val updated = (prefs[PreferencesKeys.WRAPPED_SEEN_RECAPS] ?: emptySet()) + periodId
             prefs[PreferencesKeys.WRAPPED_SEEN_RECAPS] = updated
+        }
+    }
+
+    // ===== Saved Queue History (Home) =====
+
+    val savedQueueHistoryFlow: Flow<List<com.saurav.pixelmusic.data.model.QueueHistoryEntry>> =
+        dataStore.data.map { prefs ->
+            val raw = prefs[PreferencesKeys.SAVED_QUEUE_HISTORY_JSON] ?: return@map emptyList()
+            runCatching {
+                json.decodeFromString<List<com.saurav.pixelmusic.data.model.QueueHistoryEntry>>(raw)
+            }.getOrDefault(emptyList())
+        }.distinctUntilChanged()
+
+    suspend fun upsertQueueHistoryEntry(entry: com.saurav.pixelmusic.data.model.QueueHistoryEntry) {
+        if (entry.tracks.isEmpty()) return
+        dataStore.edit { prefs ->
+            val existing = prefs[PreferencesKeys.SAVED_QUEUE_HISTORY_JSON]?.let { raw ->
+                runCatching {
+                    json.decodeFromString<List<com.saurav.pixelmusic.data.model.QueueHistoryEntry>>(raw)
+                }.getOrDefault(emptyList())
+            }.orEmpty()
+
+            val matchedExisting = existing.firstOrNull {
+                it.id == entry.id || it.signature == entry.signature
+            }
+            val updatedEntry = if (matchedExisting != null) {
+                entry.copy(id = matchedExisting.id)
+            } else {
+                entry
+            }
+            val remaining = existing.filterNot {
+                it.id == updatedEntry.id || it.signature == updatedEntry.signature
+            }
+            val merged = (listOf(updatedEntry) + remaining)
+                .take(com.saurav.pixelmusic.data.model.MAX_QUEUE_HISTORY_ENTRIES)
+            prefs[PreferencesKeys.SAVED_QUEUE_HISTORY_JSON] = json.encodeToString(merged)
+        }
+    }
+
+    suspend fun deleteQueueHistoryEntry(entryId: String) {
+        dataStore.edit { prefs ->
+            val existing = prefs[PreferencesKeys.SAVED_QUEUE_HISTORY_JSON]?.let { raw ->
+                runCatching {
+                    json.decodeFromString<List<com.saurav.pixelmusic.data.model.QueueHistoryEntry>>(raw)
+                }.getOrDefault(emptyList())
+            }.orEmpty()
+            val filtered = existing.filterNot { it.id == entryId }
+            if (filtered.isEmpty()) {
+                prefs.remove(PreferencesKeys.SAVED_QUEUE_HISTORY_JSON)
+            } else {
+                prefs[PreferencesKeys.SAVED_QUEUE_HISTORY_JSON] = json.encodeToString(filtered)
+            }
+        }
+    }
+
+    suspend fun clearQueueHistory() {
+        dataStore.edit { prefs ->
+            prefs.remove(PreferencesKeys.SAVED_QUEUE_HISTORY_JSON)
+        }
+    }
+
+    // ===== Home Screen Customization =====
+
+    val homeSectionOrderFlow: Flow<List<com.saurav.pixelmusic.data.model.HomeSection>> =
+        dataStore.data.map { prefs ->
+            val raw = prefs[PreferencesKeys.HOME_SECTION_ORDER].orEmpty()
+            val savedIds = raw.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+            com.saurav.pixelmusic.data.model.HomeSection.normalizeOrder(
+                savedIds = savedIds,
+                isOffline = com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION,
+            )
+        }.distinctUntilChanged()
+
+    val hiddenHomeSectionsFlow: Flow<Set<com.saurav.pixelmusic.data.model.HomeSection>> =
+        dataStore.data.map { prefs ->
+            val raw = prefs[PreferencesKeys.HIDDEN_HOME_SECTIONS].orEmpty()
+            raw.split(",")
+                .mapNotNull { com.saurav.pixelmusic.data.model.HomeSection.fromId(it.trim()) }
+                .toSet()
+        }.distinctUntilChanged()
+
+    suspend fun setHomeSectionOrder(order: List<com.saurav.pixelmusic.data.model.HomeSection>) {
+        dataStore.edit { prefs ->
+            prefs[PreferencesKeys.HOME_SECTION_ORDER] = order.joinToString(",") { it.id }
+        }
+    }
+
+    suspend fun setHomeSectionVisible(
+        section: com.saurav.pixelmusic.data.model.HomeSection,
+        visible: Boolean,
+    ) {
+        dataStore.edit { prefs ->
+            val current = prefs[PreferencesKeys.HIDDEN_HOME_SECTIONS]
+                .orEmpty()
+                .split(",")
+                .mapNotNull { com.saurav.pixelmusic.data.model.HomeSection.fromId(it.trim()) }
+                .toMutableSet()
+            if (visible) current.remove(section) else current.add(section)
+            if (current.isEmpty()) {
+                prefs.remove(PreferencesKeys.HIDDEN_HOME_SECTIONS)
+            } else {
+                prefs[PreferencesKeys.HIDDEN_HOME_SECTIONS] = current.joinToString(",") { it.id }
+            }
+        }
+    }
+
+    suspend fun resetHomeCustomization() {
+        dataStore.edit { prefs ->
+            prefs.remove(PreferencesKeys.HOME_SECTION_ORDER)
+            prefs.remove(PreferencesKeys.HIDDEN_HOME_SECTIONS)
         }
     }
 }
