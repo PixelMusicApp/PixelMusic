@@ -222,7 +222,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.AlertDialog
+import com.saurav.pixelmusic.presentation.components.SmoothAlertBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.TextButton
@@ -2039,7 +2039,7 @@ onViewToggleChange = { isChecked ->
     if (playlistToDelete != null) {
         val targetPlaylist = playlistToDelete!!
         val isCloud = targetPlaylist.source == "YOUTUBE"
-        AlertDialog(
+        SmoothAlertBottomSheet(
             onDismissRequest = { playlistToDelete = null },
             title = { Text(stringResource(R.string.presentation_batch_b_delete_playlist_confirm_title)) },
             text = {
@@ -2071,7 +2071,7 @@ onViewToggleChange = { isChecked ->
 
     if (showBatchDeletePlaylistsConfirm) {
         val count = selectedPlaylistIds.size
-        AlertDialog(
+        SmoothAlertBottomSheet(
             onDismissRequest = { showBatchDeletePlaylistsConfirm = false },
             title = { Text(stringResource(R.string.delete_batch_playlists_confirm_title)) },
             text = {
@@ -2169,7 +2169,7 @@ onViewToggleChange = { isChecked ->
     if (showMergePlaylistDialog && pendingMergePlaylistIds.isNotEmpty()) {
         var mergePlaylistName by remember { mutableStateOf("") }
 
-        AlertDialog(
+        SmoothAlertBottomSheet(
             onDismissRequest = {
                 showMergePlaylistDialog = false
                 pendingMergePlaylistIds = emptyList()
@@ -4951,7 +4951,7 @@ private fun ImportPlaylistFileDialog(
     }
 
     if (isVisible && !showDuplicateDialog) {
-        AlertDialog(
+        SmoothAlertBottomSheet(
             onDismissRequest = {
                 if (!isImporting) {
                     resetState()
@@ -5069,7 +5069,7 @@ private fun ImportPlaylistFileDialog(
     }
 
     if (showDuplicateDialog && existingPlaylist != null) {
-        AlertDialog(
+        SmoothAlertBottomSheet(
             onDismissRequest = {
                 if (!isProcessingDuplicate) {
                     resetState()

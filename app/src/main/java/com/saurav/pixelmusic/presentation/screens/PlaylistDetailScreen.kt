@@ -59,7 +59,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
-import androidx.compose.material3.AlertDialog
+import com.saurav.pixelmusic.presentation.components.SmoothAlertBottomSheet
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -1033,7 +1033,7 @@ fun PlaylistDetailScreen(
     }
     if (showDeleteConfirmation && currentPlaylist != null) {
         val isCloud = currentPlaylist.source == "YOUTUBE"
-        AlertDialog(
+        SmoothAlertBottomSheet(
             onDismissRequest = { showDeleteConfirmation = false },
             title = { Text(deletePlaylistConfirmTitle) },
             text = {
@@ -1067,7 +1067,7 @@ fun PlaylistDetailScreen(
     if (songToRemoveFromPlaylist != null && currentPlaylist != null) {
         val targetSong = songToRemoveFromPlaylist!!
         val isCloud = currentPlaylist.source == "YOUTUBE"
-        AlertDialog(
+        SmoothAlertBottomSheet(
             onDismissRequest = { songToRemoveFromPlaylist = null },
             title = { Text(stringResource(R.string.remove_song_from_playlist_confirm_title)) },
             text = {
@@ -1348,7 +1348,7 @@ fun RenamePlaylistDialog(currentName: String, onDismiss: () -> Unit, onRename: (
     val renameTitle = stringResource(R.string.presentation_batch_b_rename_playlist_dialog_title)
     val newNameLabel = stringResource(R.string.presentation_batch_b_new_name)
     val renameAction = stringResource(R.string.action_rename)
-    AlertDialog(
+    SmoothAlertBottomSheet(
         onDismissRequest = onDismiss,
         title = { Text(renameTitle) },
         text = {
