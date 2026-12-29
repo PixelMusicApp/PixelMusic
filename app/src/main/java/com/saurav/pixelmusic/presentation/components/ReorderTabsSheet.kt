@@ -24,7 +24,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import com.saurav.pixelmusic.ui.modifiers.scrollMotionBlur
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -90,7 +89,7 @@ fun ReorderTabsSheet(
     }
 
     if (showResetDialog) {
-        AlertDialog(
+        SmoothAlertBottomSheet(
             onDismissRequest = { showResetDialog = false },
             title = { Text(stringResource(R.string.reorder_tabs_reset_dialog_title)) },
             text = { Text(stringResource(R.string.reorder_tabs_reset_dialog_body)) },

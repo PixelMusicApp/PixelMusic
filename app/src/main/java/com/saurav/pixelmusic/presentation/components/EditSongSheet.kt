@@ -22,7 +22,6 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.*
-import androidx.compose.material3.BasicAlertDialog
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -292,7 +291,7 @@ private fun EditSongContent(
 
     // --- Diálogo de Información ---
     if (showInfoDialog) {
-        AlertDialog(
+        SmoothAlertBottomSheet(
             onDismissRequest = { showInfoDialog = false },
             icon = { Icon(Icons.Rounded.Info, contentDescription = stringResource(R.string.cd_info_icon)) },
             title = { Text(stringResource(R.string.edit_song_info_dialog_title)) },
@@ -910,14 +909,18 @@ private fun OnlineCoverArtPickerDialog(
         }
     }
 
-    BasicAlertDialog(
+    SmoothModalBottomSheet(
         onDismissRequest = {
             if (!isDownloading) onDismiss()
-        }
+        },
+        slowAndSmooth = true,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
     ) {
         Surface(
-            shape = RoundedCornerShape(32.dp),
-            tonalElevation = 6.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .imePadding()
+                .navigationBarsPadding(),
             color = MaterialTheme.colorScheme.surfaceContainerHigh
         ) {
             Column(
@@ -1152,14 +1155,17 @@ private fun CoverArtCropperDialog(
 
     val gridColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f)
 
-    BasicAlertDialog(
+    SmoothModalBottomSheet(
         onDismissRequest = {
             if (!isSaving) onDismiss()
-        }
+        },
+        slowAndSmooth = true,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
     ) {
         Surface(
-            shape = RoundedCornerShape(32.dp),
-            tonalElevation = 6.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding(),
             color = MaterialTheme.colorScheme.surfaceContainerHigh
         ) {
             Column(

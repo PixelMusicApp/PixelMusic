@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -19,7 +20,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.ui.res.painterResource
 import com.saurav.pixelmusic.R
-import androidx.compose.material3.BasicAlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -173,21 +173,18 @@ fun ExpressiveOfflineDialog(
     onDismiss: () -> Unit,
     onRetry: () -> Unit
 ) {
-    BasicAlertDialog(
-        onDismissRequest = onDismiss
+    SmoothModalBottomSheet(
+        onDismissRequest = onDismiss,
+        slowAndSmooth = true,
+        containerColor = MaterialTheme.colorScheme.surfaceContainer
     ) {
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
-            shape = AbsoluteSmoothCornerShape(
-                cornerRadiusTR = 32.dp, cornerRadiusTL = 32.dp,
-                cornerRadiusBR = 32.dp, cornerRadiusBL = 32.dp,
-                smoothnessAsPercentTR = 60, smoothnessAsPercentTL = 60,
-                smoothnessAsPercentBR = 60, smoothnessAsPercentBL = 60
-            ),
+                .navigationBarsPadding()
+                .padding(bottom = 12.dp),
             color = MaterialTheme.colorScheme.surfaceContainer,
-            tonalElevation = 6.dp
+            tonalElevation = 0.dp
         ) {
             ExpressiveOfflineState(
                 onRetry = {

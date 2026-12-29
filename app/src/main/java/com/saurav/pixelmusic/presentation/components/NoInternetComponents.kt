@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.res.painterResource
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -30,7 +29,7 @@ import androidx.compose.ui.text.style.TextOverflow
 fun NoInternetDialog(
     onDismiss: () -> Unit
 ) {
-    AlertDialog(
+    SmoothAlertBottomSheet(
         onDismissRequest = onDismiss,
         icon = {
             Icon(

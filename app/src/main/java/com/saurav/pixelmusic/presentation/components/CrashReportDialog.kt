@@ -20,7 +20,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.ui.res.painterResource
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -51,7 +50,7 @@ fun CrashReportDialog(
 ) {
     val context = LocalContext.current
 
-    AlertDialog(
+    SmoothAlertBottomSheet(
         onDismissRequest = onDismiss,
         icon = {
             Icon(
