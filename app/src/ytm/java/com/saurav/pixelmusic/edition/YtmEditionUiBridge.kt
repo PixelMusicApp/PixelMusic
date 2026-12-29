@@ -481,11 +481,19 @@ class YtmEditionUiBridge @Inject constructor(
     ) {
         val viewModel: FavoriteArtistReleasesViewModel = hiltViewModel()
         val releases by viewModel.releases.collectAsStateWithLifecycle()
+        val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
+        val isPersonalized by viewModel.isPersonalized.collectAsStateWithLifecycle()
         FavoriteArtistReleasesSection(
             releases = releases,
+            isLoading = isLoading,
+            isPersonalized = isPersonalized,
+            onRefresh = { viewModel.refresh() },
             onSongClick = { songItem ->
                 val song = songItem.toNativeSong()
-                playerViewModel.showAndPlaySong(song, listOf(song), "New Releases")
+                val allSongs = releases.filterIsInstance<saurav.shru.pixelmusic.innertube.models.SongItem>()
+                    .map { it.toNativeSong() }
+                    .ifEmpty { listOf(song) }
+                playerViewModel.showAndPlaySong(song, allSongs, "New Releases")
             },
             onAlbumClick = { albumItem ->
                 navController.navigateSafely(Screen.AlbumDetail.createRoute(albumItem.browseId))

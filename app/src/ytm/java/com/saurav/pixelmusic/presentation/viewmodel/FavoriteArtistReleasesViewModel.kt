@@ -3,31 +3,40 @@ package com.saurav.pixelmusic.presentation.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.saurav.pixelmusic.data.database.MusicDao
-import com.saurav.pixelmusic.data.remote.youtube.toNativeSong
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.drop
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
-import timber.log.Timber
 import saurav.shru.pixelmusic.innertube.YouTube as InnerTubeYouTube
+import saurav.shru.pixelmusic.innertube.models.AlbumItem
+import saurav.shru.pixelmusic.innertube.models.SongItem
 import saurav.shru.pixelmusic.innertube.models.YTItem
+import timber.log.Timber
 import javax.inject.Inject
 
 @HiltViewModel
 class FavoriteArtistReleasesViewModel @Inject constructor(
-    private val musicDao: MusicDao
+    private val musicDao: MusicDao,
 ) : ViewModel() {
 
     companion object {
+        private const val CACHE_TTL_MS = 30 * 60_000L
+
         @Volatile
         private var cachedReleases: List<YTItem> = emptyList()
+
+        @Volatile
+        private var cachedPersonalized: Boolean = false
+
+        @Volatile
+        private var lastLoadedAtMs: Long = 0L
     }
 
     private val _releases = MutableStateFlow<List<YTItem>>(cachedReleases)
@@ -36,8 +45,12 @@ class FavoriteArtistReleasesViewModel @Inject constructor(
     private val _isLoading = MutableStateFlow(false)
     val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
 
+    private val _isPersonalized = MutableStateFlow(cachedPersonalized)
+    val isPersonalized: StateFlow<Boolean> = _isPersonalized.asStateFlow()
+
     init {
-        if (cachedReleases.isEmpty()) {
+        val isStale = System.currentTimeMillis() - lastLoadedAtMs > CACHE_TTL_MS
+        if (cachedReleases.isEmpty() || isStale) {
             loadReleases(forceRefresh = false)
         }
     }
@@ -47,84 +60,121 @@ class FavoriteArtistReleasesViewModel @Inject constructor(
     }
 
     fun loadReleases(forceRefresh: Boolean = false) {
-        if (!forceRefresh && cachedReleases.isNotEmpty()) {
+        val isFresh = System.currentTimeMillis() - lastLoadedAtMs <= CACHE_TTL_MS
+        if (!forceRefresh && cachedReleases.isNotEmpty() && isFresh) {
             _releases.value = cachedReleases
+            _isPersonalized.value = cachedPersonalized
             return
         }
+        if (_isLoading.value && !forceRefresh) return
+
         viewModelScope.launch {
             _isLoading.value = true
             try {
-                val browseIds = withContext(Dispatchers.IO) {
-                    val favJson = musicDao.getFavoriteSongsArtistsJson()
-                    val mostPlayedJson = musicDao.getMostPlayedYoutubeArtistsJson()
+                val artistBrowseIds = withContext(Dispatchers.IO) {
+                    val favJson = runCatching { musicDao.getFavoriteSongsArtistsJson() }.getOrDefault(emptyList())
+                    val mostPlayedJson = runCatching { musicDao.getMostPlayedYoutubeArtistsJson() }.getOrDefault(emptyList())
                     val combinedJson = favJson + mostPlayedJson
-                    
+
                     val ids = mutableListOf<String>()
                     combinedJson.forEach { json ->
-                        try {
+                        if (json.isBlank()) return@forEach
+                        runCatching {
                             val arr = JSONArray(json)
                             for (i in 0 until arr.length()) {
-                                val obj = arr.getJSONObject(i)
-                                val id = obj.optString("id")
-                                if (!id.isNullOrBlank() && id.startsWith("UC")) {
+                                val obj = arr.optJSONObject(i) ?: continue
+                                val id = obj.optString("id").trim()
+                                if (id.startsWith("UC") && id.length >= 12) {
                                     ids.add(id)
                                 }
                             }
-                        } catch (e: Exception) {
-                            Timber.e(e, "Error parsing artists_json in FavoriteArtistReleasesViewModel")
                         }
                     }
-                    
-                    // Count occurrences and get top 3 unique browseIds
+
                     ids.groupingBy { it }
                         .eachCount()
                         .entries
                         .sortedByDescending { it.value }
                         .map { it.key }
-                        .take(3)
+                        .take(4)
                 }
 
-                // Default popular artists fallback if user has no favorited/most played artists yet
-                val effectiveBrowseIds = if (browseIds.isEmpty()) {
-                    listOf(
-                        "UCq-Fj5jknLsUf-MWSy4_brA", // Coldplay
-                        "UCYvmuw-JdgEUTgZdGMs058A", // Taylor Swift
-                        "UC0C-w0Yj5F07rYgUx50xHyw"  // The Weeknd
-                    )
-                } else {
-                    browseIds
-                }
-
-                val allReleases = mutableListOf<YTItem>()
-                withContext(Dispatchers.IO) {
-                    effectiveBrowseIds.forEach { browseId ->
-                        InnerTubeYouTube.artist(browseId).onSuccess { artistPage ->
-                            artistPage.sections.forEach { section ->
-                                if (section.title.contains("Albums", ignoreCase = true) ||
-                                    section.title.contains("Singles", ignoreCase = true) ||
-                                    section.title.contains("Latest release", ignoreCase = true) ||
-                                    section.title.contains("Releases", ignoreCase = true) ||
-                                    section.items.any { it is saurav.shru.pixelmusic.innertube.models.AlbumItem }) {
-                                    allReleases.addAll(section.items)
-                                }
+                val (artistReleases, globalNewReleases) = withContext(Dispatchers.IO) {
+                    coroutineScope {
+                        val artistJobs = artistBrowseIds.map { browseId ->
+                            async {
+                                fetchReleasesForArtist(browseId)
                             }
-                        }.onFailure { e ->
-                            Timber.e(e, "Failed to load releases for artist: $browseId")
                         }
+                        val globalJob = async {
+                            InnerTubeYouTube.newReleaseAlbums()
+                                .onFailure { Timber.w(it, "newReleaseAlbums() failed") }
+                                .getOrDefault(emptyList())
+                        }
+                        val fromArtists = artistJobs.awaitAll().flatten()
+                        val fromGlobal = globalJob.await()
+                        fromArtists to fromGlobal
                     }
                 }
 
-                // Remove duplicates and limit to 15 items
-                val deduped = allReleases.distinctBy { it.id }.take(15)
-                if (deduped.isNotEmpty()) {
-                    cachedReleases = deduped
-                    _releases.value = deduped
+                val personalized = artistReleases.isNotEmpty()
+                val combined = buildList {
+                    // Prioritize newest artist releases first, then live YTM new release albums
+                    addAll(
+                        artistReleases.sortedByDescending { item ->
+                            (item as? AlbumItem)?.year ?: 0
+                        }
+                    )
+                    addAll(globalNewReleases)
+                }
+                    .filter { item ->
+                        (item is AlbumItem || item is SongItem) &&
+                            item.title.isNotBlank() &&
+                            item.thumbnail.isNotBlank()
+                    }
+                    .distinctBy { item ->
+                        val artistKey = when (item) {
+                            is AlbumItem -> item.artists?.joinToString(",") { it.name }.orEmpty()
+                            is SongItem -> item.artists.joinToString(",") { it.name }
+                            else -> ""
+                        }
+                        "${item.id.lowercase()}|${item.title.trim().lowercase()}|${artistKey.lowercase()}"
+                    }
+                    .distinctBy { it.title.trim().lowercase() }
+                    .take(18)
+
+                if (combined.isNotEmpty()) {
+                    cachedReleases = combined
+                    cachedPersonalized = personalized
+                    lastLoadedAtMs = System.currentTimeMillis()
+                    _releases.value = combined
+                    _isPersonalized.value = personalized
                 }
             } catch (e: Exception) {
-                Timber.e(e, "Error in loadReleases")
+                Timber.e(e, "Error loading New Releases")
             } finally {
                 _isLoading.value = false
             }
         }
+    }
+
+    private suspend fun fetchReleasesForArtist(browseId: String): List<YTItem> {
+        val result = InnerTubeYouTube.artist(browseId)
+            .onFailure { Timber.w(it, "Failed to load releases for artist: $browseId") }
+            .getOrNull() ?: return emptyList()
+
+        val collected = mutableListOf<YTItem>()
+        for (section in result.sections) {
+            val title = section.title
+            val isReleaseSection = title.contains("Latest", ignoreCase = true) ||
+                title.contains("Single", ignoreCase = true) ||
+                title.contains("Album", ignoreCase = true) ||
+                title.contains("Release", ignoreCase = true)
+            if (isReleaseSection) {
+                val playable = section.items.filter { it is AlbumItem || it is SongItem }
+                collected.addAll(playable.take(4))
+            }
+        }
+        return collected
     }
 }
