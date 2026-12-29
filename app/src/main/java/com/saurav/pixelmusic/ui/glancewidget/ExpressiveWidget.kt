@@ -27,6 +27,7 @@ import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.actionRunCallback
+import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
 import androidx.glance.currentState
 import androidx.glance.layout.Alignment
@@ -130,7 +131,8 @@ open class ExpressiveWidget(
     private fun Content(ui: Ui) {
         val size = LocalSize.current
         val layout = ui.config.layout
-        val selfRenderedBg = layout in floatingWidgetLayouts ||
+        val isFloating = layout in floatingWidgetLayouts
+        val selfRenderedBg = isFloating ||
             layout == "FULL_ART_SCRIM" ||
             layout == "MEDIA_WAVY" ||
             layout == "PROGRESS_PILL" ||
@@ -138,20 +140,44 @@ open class ExpressiveWidget(
             layout == "COOKIE_BAR" ||
             layout == "EXPRESSIVE_OVAL" ||
             layout == "LYRICS_BLOBS"
-        val rounded = ui.config.base == "ROUNDED" || ui.config.transparent || selfRenderedBg
+        val usesDynamicBlobsCard = layout == "M3_PLAYER_CARD" ||
+            layout == "SPLIT_STADIUM" ||
+            layout == "COMPACT_DISC" ||
+            layout == "WAVY_MINI" ||
+            layout == "HERO" ||
+            layout == "LYRICS"
+        val rounded = ui.config.base == "ROUNDED" || ui.config.transparent || selfRenderedBg || usesDynamicBlobsCard
         val insetX = if (rounded) 0.dp else size.width * 0.07f
         val insetY = if (rounded) 0.dp else size.height * 0.07f
         val w = (size.width - insetX * 2).coerceAtLeast(64.dp)
         val h = (size.height - insetY * 2).coerceAtLeast(44.dp)
+        val rootModifier = if (isFloating || ui.config.transparent) {
+            GlanceModifier.fillMaxSize().clickable(actionStartActivity<MainActivity>())
+        } else {
+            GlanceModifier.fillMaxSize().cornerRadius(28.dp).clickable(actionStartActivity<MainActivity>())
+        }
         Box(
-            modifier = GlanceModifier
-                .fillMaxSize()
-                .clickable(actionStartActivity<MainActivity>()),
+            modifier = rootModifier,
             contentAlignment = Alignment.Center
         ) {
             if (!ui.config.transparent && !selfRenderedBg) {
-                if (rounded) Shape(R.drawable.widget_expr_bg, ui.colors.background)
-                else {
+                if (usesDynamicBlobsCard) {
+                    val density = ui.context.resources.displayMetrics.density
+                    val bw = (size.width.value * density).toInt().coerceIn(96, 560)
+                    val bh = (size.height.value * density).toInt().coerceIn(96, 480)
+                    val cornerPx = 28f * density
+                    val blobsBg = renderLyricsBlobsBgBitmap(
+                        widthPx = bw,
+                        heightPx = bh,
+                        bgColor = ui.colors.background.getColor(ui.context).toArgb(),
+                        blobColorA = ui.colors.accent.getColor(ui.context).toArgb(),
+                        blobColorB = ui.colors.container.getColor(ui.context).toArgb(),
+                        cornerRadiusPx = cornerPx
+                    )
+                    Image(ImageProvider(blobsBg), null, GlanceModifier.fillMaxSize(), ContentScale.FillBounds)
+                } else if (rounded) {
+                    Shape(R.drawable.widget_expr_bg, ui.colors.background)
+                } else {
                     val scale = minOf(ui.context.resources.displayMetrics.density, 400f / maxOf(size.width.value, size.height.value))
                     val bw = (size.width.value * scale).toInt().coerceAtLeast(1)
                     val bh = (size.height.value * scale).toInt().coerceAtLeast(1)
@@ -209,23 +235,21 @@ open class ExpressiveWidget(
     @Composable
     private fun FloatingDisc(ui: Ui, w: Dp, h: Dp) {
         val side = minOf(w, h).coerceAtLeast(88.dp)
-        val artSide = side * 0.92f
+        val artSide = side * 0.94f
         val playSize = (side * 0.34f).coerceIn(36.dp, 64.dp)
-        val nextSize = (side * 0.27f).coerceIn(30.dp, 52.dp)
+        val nextSize = (side * 0.28f).coerceIn(32.dp, 52.dp)
         val density = ui.context.resources.displayMetrics.density
-        val px = (artSide.value * density).toInt().coerceIn(96, 420)
-        val art = shapedArtwork(ui.context, ui.info, "CIRCLE", px)
+        val px = (artSide.value * density).toInt().coerceIn(112, 420)
+        val rawArt = loadSquareWidgetArtwork(ui.context, ui.info, px)
+        val borderedDisc = renderBorderedShapedArtBitmap(
+            art = rawArt,
+            shapeName = "CIRCLE",
+            sizePx = px,
+            borderColor = ui.colors.accent.getColor(ui.context).toArgb(),
+            fallbackBgColor = ui.colors.background.getColor(ui.context).toArgb()
+        )
         Box(modifier = GlanceModifier.size(side), contentAlignment = Alignment.Center) {
-            if (art != null) {
-                Image(ImageProvider(art), ui.context.getString(R.string.widget_album_art), GlanceModifier.size(artSide))
-            } else {
-                Image(
-                    ImageProvider(shapeMask("CIRCLE", px)),
-                    null,
-                    GlanceModifier.size(artSide),
-                    colorFilter = ColorFilter.tint(ui.colors.background)
-                )
-            }
+            Image(ImageProvider(borderedDisc), ui.context.getString(R.string.widget_album_art), GlanceModifier.size(artSide))
             Box(modifier = GlanceModifier.size(side).padding(4.dp), contentAlignment = Alignment.TopEnd) {
                 ShapedButton(
                     modifier = GlanceModifier.size(nextSize),
@@ -247,24 +271,22 @@ open class ExpressiveWidget(
     @Composable
     private fun CookieArt(ui: Ui, w: Dp, h: Dp) {
         val side = minOf(w, h).coerceAtLeast(88.dp)
-        val artSide = side * 0.92f
+        val artSide = side * 0.94f
         val playSize = (side * 0.34f).coerceIn(36.dp, 62.dp)
         val pillH = (side * 0.24f).coerceIn(28.dp, 44.dp)
         val pillW = (side * 0.46f).coerceIn(58.dp, 92.dp)
         val density = ui.context.resources.displayMetrics.density
-        val px = (artSide.value * density).toInt().coerceIn(96, 420)
-        val art = shapedArtwork(ui.context, ui.info, "COOKIE", px)
+        val px = (artSide.value * density).toInt().coerceIn(112, 420)
+        val rawArt = loadSquareWidgetArtwork(ui.context, ui.info, px)
+        val borderedCookie = renderBorderedShapedArtBitmap(
+            art = rawArt,
+            shapeName = "COOKIE_9",
+            sizePx = px,
+            borderColor = ui.colors.accent.getColor(ui.context).toArgb(),
+            fallbackBgColor = ui.colors.background.getColor(ui.context).toArgb()
+        )
         Box(modifier = GlanceModifier.size(side), contentAlignment = Alignment.Center) {
-            if (art != null) {
-                Image(ImageProvider(art), ui.context.getString(R.string.widget_album_art), GlanceModifier.size(artSide))
-            } else {
-                Image(
-                    ImageProvider(shapeMask("COOKIE", px)),
-                    null,
-                    GlanceModifier.size(artSide),
-                    colorFilter = ColorFilter.tint(ui.colors.background)
-                )
-            }
+            Image(ImageProvider(borderedCookie), ui.context.getString(R.string.widget_album_art), GlanceModifier.size(artSide))
             // Top-right overlapping Prev/Next pill
             Box(modifier = GlanceModifier.size(side).padding(4.dp), contentAlignment = Alignment.TopEnd) {
                 Box(modifier = GlanceModifier.width(pillW).height(pillH), contentAlignment = Alignment.Center) {
@@ -431,16 +453,19 @@ open class ExpressiveWidget(
     @Composable
     private fun AppIconBadge(
         ui: Ui,
-        size: Dp = 26.dp,
+        size: Dp = 36.dp,
         bgColor: ColorProvider = ui.colors.container,
         tintColor: ColorProvider = ui.colors.onContainer
     ) {
+        val density = ui.context.resources.displayMetrics.density
+        val px = (size.value * density).toInt().coerceIn(48, 160)
+        val badgeBg = renderScallopButtonBitmap(px, "CIRCLE", bgColor.getColor(ui.context).toArgb())
         Box(modifier = GlanceModifier.size(size), contentAlignment = Alignment.Center) {
-            Shape(R.drawable.widget_bg_pill, bgColor)
+            Image(ImageProvider(badgeBg), null, GlanceModifier.fillMaxSize())
             Image(
                 provider = ImageProvider(R.drawable.ic_launcher_monochrome),
                 contentDescription = "PixelMusic",
-                modifier = GlanceModifier.size(size * 0.96f),
+                modifier = GlanceModifier.size(size),
                 colorFilter = ColorFilter.tint(tintColor)
             )
         }
@@ -480,35 +505,35 @@ open class ExpressiveWidget(
     @Composable
     private fun FullArtScrim(ui: Ui, w: Dp, h: Dp) {
         val density = ui.context.resources.displayMetrics.density
-        val bw = (w.value * density).toInt().coerceIn(96, 480)
-        val bh = (h.value * density).toInt().coerceIn(96, 480)
+        val bw = (w.value * density).toInt().coerceIn(120, 520)
+        val bh = (h.value * density).toInt().coerceIn(120, 520)
         val rawArt = loadSquareWidgetArtwork(ui.context, ui.info, maxOf(bw, bh))
         val scrimArgb = ui.colors.background.getColor(ui.context).toArgb()
-        val bgBitmap = renderFullArtScrimBitmap(rawArt, bw, bh, minOf(bw, bh) * 0.14f, scrimArgb)
+        val bgBitmap = renderFullArtScrimBitmap(rawArt, bw, bh, 28f * density, scrimArgb)
         val white = ColorProvider(Color.White)
         val whiteSub = ColorProvider(Color.White.copy(alpha = 0.84f))
         val progress = progressFraction(ui.info)
         val barBitmap = renderLinearProgressBitmap(
-            (bw * 0.86f).toInt().coerceAtLeast(64),
-            (12 * density).toInt().coerceAtLeast(14),
+            (bw * 0.86f).toInt().coerceAtLeast(80),
+            (22 * density).toInt().coerceAtLeast(28),
             progress,
             android.graphics.Color.WHITE,
             android.graphics.Color.WHITE
         )
-        val playSize = (minOf(w, h) * 0.28f).coerceIn(36.dp, 52.dp)
-        val skipSize = (playSize * 0.78f).coerceIn(30.dp, 42.dp)
+        val playSize = (minOf(w, h) * 0.27f).coerceIn(36.dp, 50.dp)
+        val skipSize = (playSize * 0.80f).coerceIn(30.dp, 42.dp)
         val pad = (minOf(w, h) * 0.08f).coerceIn(10.dp, 16.dp)
 
-        Box(modifier = GlanceModifier.fillMaxSize()) {
-            Image(ImageProvider(bgBitmap), null, GlanceModifier.fillMaxSize(), ContentScale.Crop)
+        Box(modifier = GlanceModifier.fillMaxSize().cornerRadius(28.dp)) {
+            Image(ImageProvider(bgBitmap), null, GlanceModifier.fillMaxSize(), ContentScale.FillBounds)
             Column(modifier = GlanceModifier.fillMaxSize().padding(pad)) {
-                AppIconBadge(ui, size = 24.dp, bgColor = ui.colors.container, tintColor = ui.colors.onContainer)
+                AppIconBadge(ui, size = 30.dp, bgColor = ui.colors.container, tintColor = ui.colors.onContainer)
                 Spacer(GlanceModifier.defaultWeight())
                 Label(ui.title, if (minOf(w, h) >= 165.dp) 15 else 13, white, FontWeight.Bold, 2)
                 Label(ui.subtitle, if (minOf(w, h) >= 165.dp) 12 else 11, whiteSub, FontWeight.Normal, 1)
+                Spacer(GlanceModifier.height(4.dp))
+                Image(ImageProvider(barBitmap), null, GlanceModifier.fillMaxWidth().height(20.dp), ContentScale.FillBounds)
                 Spacer(GlanceModifier.height(6.dp))
-                Image(ImageProvider(barBitmap), null, GlanceModifier.fillMaxWidth().height(10.dp), ContentScale.FillBounds)
-                Spacer(GlanceModifier.height(8.dp))
                 Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Spacer(GlanceModifier.defaultWeight())
                     MaterialShapeButton(
@@ -567,8 +592,8 @@ open class ExpressiveWidget(
         val btnH = (h * 0.25f).coerceIn(34.dp, 48.dp)
         val skipH = (btnH * 0.84f).coerceAtLeast(30.dp)
         val barBitmap = renderLinearProgressBitmap(
-            (artPxW * 0.95f).toInt().coerceAtLeast(64),
-            (12 * density).toInt().coerceAtLeast(14),
+            (artPxW * 0.95f).toInt().coerceAtLeast(80),
+            (22 * density).toInt().coerceAtLeast(28),
             progressFraction(ui.info),
             accentArgb,
             ui.colors.onBackground.getColor(ui.context).toArgb()
@@ -621,7 +646,7 @@ open class ExpressiveWidget(
                 )
             }
             Spacer(GlanceModifier.defaultWeight())
-            Image(ImageProvider(barBitmap), null, GlanceModifier.fillMaxWidth().height(10.dp), ContentScale.FillBounds)
+            Image(ImageProvider(barBitmap), null, GlanceModifier.fillMaxWidth().height(20.dp), ContentScale.FillBounds)
             Spacer(GlanceModifier.height(2.dp))
             if (ui.info.totalDurationMs > 0L) {
                 Label(timeText, 10, ui.colors.onBackground, FontWeight.Medium)
@@ -728,7 +753,7 @@ open class ExpressiveWidget(
                     }
                 }
                 Box(modifier = GlanceModifier.fillMaxWidth(), contentAlignment = Alignment.TopStart) {
-                    AppIconBadge(ui, size = 22.dp)
+                    AppIconBadge(ui, size = 30.dp)
                 }
             }
             Spacer(GlanceModifier.defaultWeight())
@@ -805,14 +830,14 @@ open class ExpressiveWidget(
             Box(modifier = GlanceModifier.size(side).padding(top = edgePad), contentAlignment = Alignment.TopCenter) {
                 MaterialShapeButton(
                     ui = ui,
-                    size = btnSz,
-                    shapeName = "HEART",
+                    size = (btnSz * 1.12f).coerceIn(32.dp, 44.dp),
+                    shapeName = "COOKIE_9",
                     background = ui.colors.container,
                     tint = ui.colors.onContainer,
                     icon = if (ui.info.isFavorite) R.drawable.round_favorite_24 else R.drawable.rounded_favorite_24,
                     description = ui.context.getString(R.string.cd_favorite),
                     action = PlayerActions.FAVORITE,
-                    iconSize = (btnSz * 0.52f).coerceIn(14.dp, 20.dp)
+                    iconSize = (btnSz * 0.56f).coerceIn(16.dp, 22.dp)
                 )
             }
             Box(modifier = GlanceModifier.size(side).padding(bottom = edgePad), contentAlignment = Alignment.BottomCenter) {
@@ -967,7 +992,7 @@ open class ExpressiveWidget(
                     Label(ui.subtitle, 12, ui.colors.onBackground, FontWeight.Medium)
                 }
                 Spacer(GlanceModifier.width(8.dp))
-                AppIconBadge(ui, size = 26.dp, bgColor = ui.colors.background, tintColor = ui.colors.accent)
+                AppIconBadge(ui, size = 34.dp, bgColor = ui.colors.background, tintColor = ui.colors.accent)
             }
         }
     }
@@ -1054,7 +1079,7 @@ open class ExpressiveWidget(
                 modifier = GlanceModifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                AppIconBadge(ui, size = 28.dp)
+                AppIconBadge(ui, size = 38.dp)
                 Spacer(GlanceModifier.defaultWeight())
                 MaterialShapeButton(
                     ui = ui,
@@ -1067,7 +1092,7 @@ open class ExpressiveWidget(
                     action = PlayerActions.PREVIOUS,
                     iconSize = 22.dp
                 )
-                Spacer(GlanceModifier.width(14.dp))
+                Spacer(GlanceModifier.width(10.dp))
                 MaterialShapeButton(
                     ui = ui,
                     size = playSz,
@@ -1079,7 +1104,7 @@ open class ExpressiveWidget(
                     action = PlayerActions.PLAY_PAUSE,
                     iconSize = 26.dp
                 )
-                Spacer(GlanceModifier.width(14.dp))
+                Spacer(GlanceModifier.width(10.dp))
                 MaterialShapeButton(
                     ui = ui,
                     size = skipSz,
@@ -1094,14 +1119,14 @@ open class ExpressiveWidget(
                 Spacer(GlanceModifier.defaultWeight())
                 MaterialShapeButton(
                     ui = ui,
-                    size = 32.dp,
-                    shapeName = "HEART",
+                    size = 42.dp,
+                    shapeName = "COOKIE_9",
                     background = ui.colors.container,
                     tint = ui.colors.onContainer,
                     icon = if (ui.info.isFavorite) R.drawable.round_favorite_24 else R.drawable.rounded_favorite_24,
                     description = ui.context.getString(R.string.cd_favorite),
                     action = PlayerActions.FAVORITE,
-                    iconSize = 16.dp
+                    iconSize = 20.dp
                 )
             }
         }
@@ -1117,39 +1142,39 @@ open class ExpressiveWidget(
             rawArt,
             bw,
             bh,
-            minOf(bw, bh) * 0.16f,
+            28f * density,
             ui.colors.background.getColor(ui.context).toArgb()
         )
         val white = ColorProvider(Color.White)
         val whiteSub = ColorProvider(Color.White.copy(alpha = 0.86f))
         val playSize = (h * 0.34f).coerceIn(44.dp, 58.dp)
-        val skipSize = 34.dp
-        val pad = (minOf(w, h) * 0.09f).coerceIn(12.dp, 18.dp)
+        val skipSize = 36.dp
+        val pad = (minOf(w, h) * 0.085f).coerceIn(12.dp, 18.dp)
         val barW = (bw * 0.54f).toInt().coerceAtLeast(80)
         val barBitmap = renderLinearProgressBitmap(
             barW,
-            (12 * density).toInt().coerceAtLeast(14),
+            (22 * density).toInt().coerceAtLeast(28),
             progressFraction(ui.info),
             android.graphics.Color.WHITE,
             android.graphics.Color.WHITE
         )
 
-        Box(modifier = GlanceModifier.fillMaxSize()) {
-            Image(ImageProvider(bgBitmap), null, GlanceModifier.fillMaxSize(), ContentScale.Crop)
+        Box(modifier = GlanceModifier.fillMaxSize().cornerRadius(28.dp)) {
+            Image(ImageProvider(bgBitmap), null, GlanceModifier.fillMaxSize(), ContentScale.FillBounds)
             Column(modifier = GlanceModifier.fillMaxSize().padding(pad)) {
                 Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    AppIconBadge(ui, size = 26.dp, bgColor = ui.colors.container, tintColor = ui.colors.onContainer)
+                    AppIconBadge(ui, size = 34.dp, bgColor = ui.colors.container, tintColor = ui.colors.onContainer)
                     Spacer(GlanceModifier.defaultWeight())
                     MaterialShapeButton(
                         ui = ui,
-                        size = 30.dp,
-                        shapeName = "HEART",
+                        size = 40.dp,
+                        shapeName = "COOKIE_9",
                         background = ui.colors.container,
                         tint = ui.colors.onContainer,
                         icon = if (ui.info.isFavorite) R.drawable.round_favorite_24 else R.drawable.rounded_favorite_24,
                         description = ui.context.getString(R.string.cd_favorite),
                         action = PlayerActions.FAVORITE,
-                        iconSize = 16.dp
+                        iconSize = 20.dp
                     )
                 }
                 Spacer(GlanceModifier.defaultWeight())
@@ -1171,7 +1196,7 @@ open class ExpressiveWidget(
                         iconSize = (playSize * 0.48f).coerceIn(20.dp, 28.dp)
                     )
                 }
-                Spacer(GlanceModifier.height(8.dp))
+                Spacer(GlanceModifier.height(6.dp))
                 Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     MaterialShapeButton(
                         ui = ui,
@@ -1189,7 +1214,7 @@ open class ExpressiveWidget(
                         Label(formatWidgetTime(ui.info.currentPositionMs), 10, whiteSub, FontWeight.Medium)
                         Spacer(GlanceModifier.width(6.dp))
                     }
-                    Image(ImageProvider(barBitmap), null, GlanceModifier.defaultWeight().height(10.dp), ContentScale.FillBounds)
+                    Image(ImageProvider(barBitmap), null, GlanceModifier.defaultWeight().height(20.dp), ContentScale.FillBounds)
                     if (w >= 240.dp && ui.info.totalDurationMs > 0L) {
                         Spacer(GlanceModifier.width(6.dp))
                         Label(formatWidgetTime(ui.info.totalDurationMs), 10, whiteSub, FontWeight.Medium)
@@ -1232,7 +1257,7 @@ open class ExpressiveWidget(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = GlanceModifier.defaultWeight().fillMaxHeight()) {
-                AppIconBadge(ui, size = 26.dp)
+                AppIconBadge(ui, size = 34.dp)
                 Spacer(GlanceModifier.defaultWeight())
                 Label(ui.title, if (h >= 150.dp) 16 else 14, ui.colors.onBackground, FontWeight.Bold)
                 Label(ui.subtitle, 12, ui.colors.onBackground, FontWeight.Normal)
@@ -1294,7 +1319,7 @@ open class ExpressiveWidget(
         val playW = (w * 0.34f).coerceIn(76.dp, 124.dp)
         val barBitmap = renderLinearProgressBitmap(
             ((w - pad * 2).value * density).toInt().coerceIn(96, 480),
-            (12 * density).toInt().coerceAtLeast(14),
+            (22 * density).toInt().coerceAtLeast(28),
             progressFraction(ui.info),
             ui.colors.accent.getColor(ui.context).toArgb(),
             ui.colors.onBackground.getColor(ui.context).toArgb()
@@ -1304,7 +1329,7 @@ open class ExpressiveWidget(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                AppIconBadge(ui, size = 26.dp)
+                AppIconBadge(ui, size = 34.dp)
                 Spacer(GlanceModifier.width(8.dp))
                 Column(modifier = GlanceModifier.defaultWeight()) {
                     Label(ui.title, 15, ui.colors.onBackground, FontWeight.Bold)
@@ -1312,14 +1337,14 @@ open class ExpressiveWidget(
                 }
                 MaterialShapeButton(
                     ui = ui,
-                    size = 30.dp,
-                    shapeName = "HEART",
+                    size = 40.dp,
+                    shapeName = "COOKIE_9",
                     background = ui.colors.container,
                     tint = ui.colors.onContainer,
                     icon = if (ui.info.isFavorite) R.drawable.round_favorite_24 else R.drawable.rounded_favorite_24,
                     description = ui.context.getString(R.string.cd_favorite),
                     action = PlayerActions.FAVORITE,
-                    iconSize = 16.dp
+                    iconSize = 20.dp
                 )
             }
             Spacer(GlanceModifier.defaultWeight())
@@ -1360,7 +1385,7 @@ open class ExpressiveWidget(
                 )
             }
             Spacer(GlanceModifier.defaultWeight())
-            Image(ImageProvider(barBitmap), null, GlanceModifier.fillMaxWidth().height(11.dp), ContentScale.FillBounds)
+            Image(ImageProvider(barBitmap), null, GlanceModifier.fillMaxWidth().height(21.dp), ContentScale.FillBounds)
         }
     }
 
@@ -1375,12 +1400,13 @@ open class ExpressiveWidget(
             heightPx = bh,
             bgColor = ui.colors.background.getColor(ui.context).toArgb(),
             blobColorA = ui.colors.accent.getColor(ui.context).toArgb(),
-            blobColorB = ui.colors.container.getColor(ui.context).toArgb()
+            blobColorB = ui.colors.container.getColor(ui.context).toArgb(),
+            cornerRadiusPx = 28f * density
         )
         val pad = (minOf(w, h) * 0.09f).coerceIn(12.dp, 18.dp)
         val ctrlSz = (h * 0.22f).coerceIn(30.dp, 40.dp)
 
-        Box(modifier = GlanceModifier.fillMaxSize()) {
+        Box(modifier = GlanceModifier.fillMaxSize().cornerRadius(28.dp)) {
             if (!ui.config.transparent) {
                 Image(ImageProvider(bgBmp), null, GlanceModifier.fillMaxSize(), ContentScale.FillBounds)
             }
@@ -1389,7 +1415,7 @@ open class ExpressiveWidget(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    AppIconBadge(ui, size = 24.dp)
+                    AppIconBadge(ui, size = 32.dp)
                     Spacer(GlanceModifier.width(8.dp))
                     Label(ui.title, 12, ui.colors.onBackground, FontWeight.Medium)
                     Spacer(GlanceModifier.defaultWeight())
@@ -1827,16 +1853,22 @@ open class ExpressiveWidget(
 
     @Composable
     private fun FavoriteButton(ui: Ui, modifier: GlanceModifier) {
-        ShapedButton(
-            modifier = modifier,
-            shape = R.drawable.widget_expr_heart,
-            background = ui.colors.container,
-            tint = ui.colors.onContainer,
-            icon = if (ui.info.isFavorite) R.drawable.round_favorite_24 else R.drawable.rounded_favorite_24,
-            description = ui.context.getString(R.string.cd_favorite),
-            action = PlayerActions.FAVORITE,
-            iconSize = 30.dp
-        )
+        val density = ui.context.resources.displayMetrics.density
+        val cookieBg = renderScallopButtonBitmap((64 * density).toInt().coerceIn(64, 192), "COOKIE_9", ui.colors.container.getColor(ui.context).toArgb())
+        Box(
+            modifier = modifier.clickable(
+                actionRunCallback<PlayerControlActionCallback>(actionParametersOf(PlayerActions.key to PlayerActions.FAVORITE))
+            ),
+            contentAlignment = Alignment.Center
+        ) {
+            Image(ImageProvider(cookieBg), null, GlanceModifier.fillMaxSize())
+            Image(
+                provider = ImageProvider(if (ui.info.isFavorite) R.drawable.round_favorite_24 else R.drawable.rounded_favorite_24),
+                contentDescription = ui.context.getString(R.string.cd_favorite),
+                modifier = GlanceModifier.size(30.dp),
+                colorFilter = ColorFilter.tint(ui.colors.onContainer)
+            )
+        }
     }
 
     @Composable

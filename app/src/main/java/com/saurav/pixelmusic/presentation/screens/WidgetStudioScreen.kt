@@ -81,6 +81,7 @@ import com.saurav.pixelmusic.ui.glancewidget.WidgetSlotType
 import com.saurav.pixelmusic.ui.glancewidget.WidgetStudioStore
 import com.saurav.pixelmusic.ui.glancewidget.floatingWidgetLayouts
 import com.saurav.pixelmusic.ui.glancewidget.formatWidgetTime
+import com.saurav.pixelmusic.ui.glancewidget.renderBorderedShapedArtBitmap
 import com.saurav.pixelmusic.ui.glancewidget.renderCircularProgressArtBitmap
 import com.saurav.pixelmusic.ui.glancewidget.renderDiagonalArtBitmap
 import com.saurav.pixelmusic.ui.glancewidget.renderDiagonalCornerButtonBitmap
@@ -534,9 +535,15 @@ private fun ReadyWidgetPreview(
             "FLOATING_DISC" -> {
                 val side = minOf(width, height)
                 val playSz = (side * 0.34f).coerceIn(34.dp, 56.dp)
-                val nextSz = (side * 0.27f).coerceIn(28.dp, 46.dp)
+                val nextSz = (side * 0.28f).coerceIn(30.dp, 46.dp)
+                val accentArgb = accent.toArgb()
+                val bgArgb = theme.surfaceContainerHigh.toArgb()
+                val artHash = albumArt?.hashCode() ?: 0
+                val borderedDisc = remember(artHash, accentArgb, bgArgb) {
+                    renderBorderedShapedArtBitmap(albumArt, "CIRCLE", 280, accentArgb, bgArgb).asImageBitmap()
+                }
                 Box(Modifier.size(side), contentAlignment = Alignment.Center) {
-                    PreviewArt("CIRCLE", side * 0.92f, albumArt)
+                    Image(bitmap = borderedDisc, contentDescription = null, modifier = Modifier.size(side * 0.94f))
                     Box(Modifier.size(side).padding(3.dp), contentAlignment = Alignment.TopEnd) {
                         Box(Modifier.size(nextSz).clip(CircleShape).background(container), contentAlignment = Alignment.Center) {
                             Icon(painterResource(R.drawable.rounded_skip_next_filled_24), null, tint = onContainer, modifier = Modifier.size(nextSz * 0.5f))
@@ -553,8 +560,14 @@ private fun ReadyWidgetPreview(
                 val playSz = (side * 0.34f).coerceIn(34.dp, 54.dp)
                 val pillH = (side * 0.24f).coerceIn(24.dp, 40.dp)
                 val pillW = (side * 0.46f).coerceIn(50.dp, 82.dp)
+                val accentArgb = accent.toArgb()
+                val bgArgb = theme.surfaceContainerHigh.toArgb()
+                val artHash = albumArt?.hashCode() ?: 0
+                val borderedCookie = remember(artHash, accentArgb, bgArgb) {
+                    renderBorderedShapedArtBitmap(albumArt, "COOKIE_9", 280, accentArgb, bgArgb).asImageBitmap()
+                }
                 Box(Modifier.size(side), contentAlignment = Alignment.Center) {
-                    PreviewArt("COOKIE", side * 0.92f, albumArt)
+                    Image(bitmap = borderedCookie, contentDescription = null, modifier = Modifier.size(side * 0.94f))
                     Box(Modifier.size(side).padding(3.dp), contentAlignment = Alignment.TopEnd) {
                         Row(
                             modifier = Modifier.size(pillW, pillH).clip(CircleShape).background(container),
@@ -628,20 +641,20 @@ private fun ReadyWidgetPreview(
             "FULL_ART_SCRIM" -> {
                 val scrimArgb = theme.primary.toArgb()
                 val artHash = albumArt?.hashCode() ?: 0
-                val bgBmp = remember(artHash, scrimArgb) { renderFullArtScrimBitmap(albumArt, 320, 320, 44f, scrimArgb).asImageBitmap() }
-                val barBmp = remember((progress * 40).toInt()) { renderLinearProgressBitmap(240, 22, progress, android.graphics.Color.WHITE, android.graphics.Color.WHITE).asImageBitmap() }
+                val bgBmp = remember(artHash, scrimArgb) { renderFullArtScrimBitmap(albumArt, 336, 336, 56f, scrimArgb).asImageBitmap() }
+                val barBmp = remember((progress * 40).toInt()) { renderLinearProgressBitmap(280, 42, progress, android.graphics.Color.WHITE, android.graphics.Color.WHITE).asImageBitmap() }
                 val playSz = (minOf(width, height) * 0.27f).coerceIn(34.dp, 46.dp)
                 val skipSz = (playSz * 0.78f).coerceIn(28.dp, 38.dp)
                 Box(Modifier.fillMaxSize()) {
-                    Image(bitmap = bgBmp, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                    Image(bitmap = bgBmp, contentDescription = null, contentScale = ContentScale.FillBounds, modifier = Modifier.fillMaxSize())
                     Column(Modifier.fillMaxSize().padding(12.dp)) {
-                        PreviewAppIconBadge(container, onContainer, 22.dp)
+                        PreviewAppIconBadge(container, onContainer, 28.dp)
                         Spacer(Modifier.weight(1f))
                         PreviewText(songTitle, 14, Color.White, FontWeight.Bold, maxLines = 2)
                         PreviewText(artistName, 11, Color.White.copy(alpha = 0.84f))
+                        Spacer(Modifier.height(4.dp))
+                        Image(bitmap = barBmp, contentDescription = null, contentScale = ContentScale.FillBounds, modifier = Modifier.fillMaxWidth().height(19.dp))
                         Spacer(Modifier.height(6.dp))
-                        Image(bitmap = barBmp, contentDescription = null, contentScale = ContentScale.FillBounds, modifier = Modifier.fillMaxWidth().height(9.dp))
-                        Spacer(Modifier.height(8.dp))
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
                             PreviewShapeButton("SQUIRCLE", skipSz, container, onContainer, R.drawable.rounded_skip_previous_filled_24, 16.dp)
                             PreviewShapeButton(if (isPlaying) "SQUIRCLE" else "COOKIE_9", playSz, accent, onAccent, if (isPlaying) R.drawable.rounded_pause_filled_24 else R.drawable.rounded_play_arrow_filled_24, 20.dp)
@@ -653,24 +666,30 @@ private fun ReadyWidgetPreview(
 
             "WAVY_MINI" -> {
                 val artHash = albumArt?.hashCode() ?: 0
+                val bgArgb = background.toArgb()
                 val containerArgb = container.toArgb()
                 val accentArgb = accent.toArgb()
                 val onBgArgb = onBackground.toArgb()
+                val blobsBg = remember(bgArgb, accentArgb, containerArgb) {
+                    renderLyricsBlobsBgBitmap(336, 336, bgArgb, accentArgb, containerArgb, 56f).asImageBitmap()
+                }
                 val stadiumBmp = remember(artHash, containerArgb) { renderStadiumArtBitmap(albumArt, 280, 110, containerArgb).asImageBitmap() }
-                val barBmp = remember((progress * 40).toInt(), accentArgb, onBgArgb) { renderLinearProgressBitmap(240, 22, progress, accentArgb, onBgArgb).asImageBitmap() }
+                val barBmp = remember((progress * 40).toInt(), accentArgb, onBgArgb) { renderLinearProgressBitmap(280, 42, progress, accentArgb, onBgArgb).asImageBitmap() }
                 val btnH = (height * 0.25f).coerceIn(30.dp, 42.dp)
-                Column(Modifier.fillMaxSize().padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Image(bitmap = stadiumBmp, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxWidth().height(height * 0.34f).clip(CircleShape))
-                    Spacer(Modifier.weight(1f))
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        PreviewShapeButton("SQUIRCLE", btnH * 0.84f, container, onContainer, R.drawable.rounded_skip_previous_filled_24, 16.dp)
-                        PreviewShapeButton(if (isPlaying) "SQUIRCLE" else "COOKIE_9", btnH, accent, onAccent, if (isPlaying) R.drawable.rounded_pause_filled_24 else R.drawable.rounded_play_arrow_filled_24, 18.dp)
-                        PreviewShapeButton("SQUIRCLE", btnH * 0.84f, container, onContainer, R.drawable.rounded_skip_next_filled_24, 16.dp)
+                Box(Modifier.fillMaxSize()) {
+                    Image(bitmap = blobsBg, contentDescription = null, contentScale = ContentScale.FillBounds, modifier = Modifier.fillMaxSize())
+                    Column(Modifier.fillMaxSize().padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Image(bitmap = stadiumBmp, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxWidth().height(height * 0.34f).clip(CircleShape))
+                        Spacer(Modifier.weight(1f))
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            PreviewShapeButton("SQUIRCLE", btnH * 0.84f, container, onContainer, R.drawable.rounded_skip_previous_filled_24, 16.dp)
+                            PreviewShapeButton(if (isPlaying) "SQUIRCLE" else "COOKIE_9", btnH, accent, onAccent, if (isPlaying) R.drawable.rounded_pause_filled_24 else R.drawable.rounded_play_arrow_filled_24, 18.dp)
+                            PreviewShapeButton("SQUIRCLE", btnH * 0.84f, container, onContainer, R.drawable.rounded_skip_next_filled_24, 16.dp)
+                        }
+                        Spacer(Modifier.weight(1f))
+                        Image(bitmap = barBmp, contentDescription = null, contentScale = ContentScale.FillBounds, modifier = Modifier.fillMaxWidth().height(19.dp))
+                        PreviewText("1:38 / 3:29", 10, onBackground.copy(alpha = 0.8f))
                     }
-                    Spacer(Modifier.weight(1f))
-                    Image(bitmap = barBmp, contentDescription = null, contentScale = ContentScale.FillBounds, modifier = Modifier.fillMaxWidth().height(9.dp))
-                    Spacer(Modifier.height(2.dp))
-                    PreviewText("1:38 / 3:29", 10, onBackground.copy(alpha = 0.8f))
                 }
             }
 
@@ -697,13 +716,21 @@ private fun ReadyWidgetPreview(
 
             "COMPACT_DISC" -> {
                 val side = minOf(width, height)
-                Column(Modifier.fillMaxSize().padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        PreviewArt("CIRCLE", side * 0.34f, albumArt)
-                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopStart) {
-                            PreviewAppIconBadge(container, onContainer, 22.dp)
+                val bgArgb = background.toArgb()
+                val accentArgb = accent.toArgb()
+                val containerArgb = container.toArgb()
+                val blobsBg = remember(bgArgb, accentArgb, containerArgb) {
+                    renderLyricsBlobsBgBitmap(336, 336, bgArgb, accentArgb, containerArgb, 56f).asImageBitmap()
+                }
+                Box(Modifier.fillMaxSize()) {
+                    Image(bitmap = blobsBg, contentDescription = null, contentScale = ContentScale.FillBounds, modifier = Modifier.fillMaxSize())
+                    Column(Modifier.fillMaxSize().padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            PreviewArt("CIRCLE", side * 0.34f, albumArt)
+                            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopStart) {
+                                PreviewAppIconBadge(container, onContainer, 28.dp)
+                            }
                         }
-                    }
                     Spacer(Modifier.weight(1f))
                     PreviewText(songTitle, 13, onBackground, FontWeight.Bold)
                     PreviewText(artistName, 11, onBackground.copy(alpha = 0.82f))
@@ -713,6 +740,7 @@ private fun ReadyWidgetPreview(
                         PreviewShapeButton(if (isPlaying) "SQUIRCLE" else "COOKIE_9", 38.dp, accent, onAccent, if (isPlaying) R.drawable.rounded_pause_filled_24 else R.drawable.rounded_play_arrow_filled_24, 18.dp)
                         PreviewShapeButton("SQUIRCLE", 32.dp, container, onContainer, R.drawable.rounded_skip_next_filled_24, 16.dp)
                     }
+                }
                 }
             }
 
@@ -729,7 +757,7 @@ private fun ReadyWidgetPreview(
                 Box(Modifier.size(side), contentAlignment = Alignment.Center) {
                     Image(bitmap = wheelBmp, contentDescription = null, modifier = Modifier.size(side))
                     Box(Modifier.size(side).padding(top = 6.dp), contentAlignment = Alignment.TopCenter) {
-                        PreviewShapeButton("HEART", btnSz, container, onContainer, R.drawable.round_favorite_24, 15.dp)
+                        PreviewShapeButton("COOKIE_9", 36.dp, container, onContainer, R.drawable.round_favorite_24, 17.dp)
                     }
                     Box(Modifier.size(side).padding(bottom = 6.dp), contentAlignment = Alignment.BottomCenter) {
                         PreviewShapeButton(if (isPlaying) "SQUIRCLE" else "COOKIE_9", btnSz, accent, onAccent, if (isPlaying) R.drawable.rounded_pause_filled_24 else R.drawable.rounded_play_arrow_filled_24, 17.dp)
@@ -774,7 +802,7 @@ private fun ReadyWidgetPreview(
                             PreviewText(songTitle, 14, onBackground, FontWeight.Bold)
                             PreviewText(artistName, 11, onBackground.copy(alpha = 0.85f))
                         }
-                        PreviewAppIconBadge(background, accent, 26.dp)
+                        PreviewAppIconBadge(background, accent, 34.dp)
                     }
                 }
             }
@@ -800,31 +828,31 @@ private fun ReadyWidgetPreview(
 
             "EXPRESSIVE_OVAL" -> {
                 Row(
-                    modifier = Modifier.fillMaxSize().clip(CircleShape).background(background).padding(horizontal = 16.dp, vertical = 8.dp),
+                    modifier = Modifier.fillMaxSize().clip(CircleShape).background(background).padding(horizontal = 14.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    PreviewAppIconBadge(container, onContainer, 28.dp)
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    PreviewAppIconBadge(container, onContainer, 36.dp)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         PreviewShapeButton("SQUIRCLE", 42.dp, container, onContainer, R.drawable.rounded_skip_previous_filled_24, 20.dp)
                         PreviewShapeButton(if (isPlaying) "SQUIRCLE" else "COOKIE_9", 54.dp, accent, onAccent, if (isPlaying) R.drawable.rounded_pause_filled_24 else R.drawable.rounded_play_arrow_filled_24, 24.dp)
                         PreviewShapeButton("SQUIRCLE", 42.dp, container, onContainer, R.drawable.rounded_skip_next_filled_24, 20.dp)
                     }
-                    PreviewShapeButton("HEART", 30.dp, container, onContainer, R.drawable.round_favorite_24, 15.dp)
+                    PreviewShapeButton("COOKIE_9", 40.dp, container, onContainer, R.drawable.round_favorite_24, 19.dp)
                 }
             }
 
             "MEDIA_WAVY" -> {
                 val scrimArgb = theme.primary.toArgb()
                 val artHash = albumArt?.hashCode() ?: 0
-                val bgBmp = remember(artHash, scrimArgb) { renderFullArtScrimBitmap(albumArt, 460, 240, 40f, scrimArgb).asImageBitmap() }
-                val barBmp = remember((progress * 40).toInt()) { renderLinearProgressBitmap(280, 22, progress, android.graphics.Color.WHITE, android.graphics.Color.WHITE).asImageBitmap() }
+                val bgBmp = remember(artHash, scrimArgb) { renderFullArtScrimBitmap(albumArt, 632, 312, 56f, scrimArgb).asImageBitmap() }
+                val barBmp = remember((progress * 40).toInt()) { renderLinearProgressBitmap(320, 42, progress, android.graphics.Color.WHITE, android.graphics.Color.WHITE).asImageBitmap() }
                 Box(Modifier.fillMaxSize()) {
-                    Image(bitmap = bgBmp, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                    Image(bitmap = bgBmp, contentDescription = null, contentScale = ContentScale.FillBounds, modifier = Modifier.fillMaxSize())
                     Column(Modifier.fillMaxSize().padding(14.dp)) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                            PreviewAppIconBadge(container, onContainer, 24.dp)
-                            PreviewShapeButton("HEART", 28.dp, container, onContainer, R.drawable.round_favorite_24, 15.dp)
+                            PreviewAppIconBadge(container, onContainer, 32.dp)
+                            PreviewShapeButton("COOKIE_9", 38.dp, container, onContainer, R.drawable.round_favorite_24, 19.dp)
                         }
                         Spacer(Modifier.weight(1f))
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -835,13 +863,13 @@ private fun ReadyWidgetPreview(
                             Spacer(Modifier.width(10.dp))
                             PreviewShapeButton(if (isPlaying) "SQUIRCLE" else "COOKIE_9", 46.dp, accent, onAccent, if (isPlaying) R.drawable.rounded_pause_filled_24 else R.drawable.rounded_play_arrow_filled_24, 22.dp)
                         }
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(6.dp))
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            PreviewShapeButton("SQUIRCLE", 30.dp, container, onContainer, R.drawable.rounded_skip_previous_filled_24, 16.dp)
+                            PreviewShapeButton("SQUIRCLE", 32.dp, container, onContainer, R.drawable.rounded_skip_previous_filled_24, 17.dp)
                             PreviewText(formatWidgetTime(98000L), 10, Color.White.copy(alpha = 0.86f))
-                            Image(bitmap = barBmp, contentDescription = null, contentScale = ContentScale.FillBounds, modifier = Modifier.weight(1f).height(9.dp))
+                            Image(bitmap = barBmp, contentDescription = null, contentScale = ContentScale.FillBounds, modifier = Modifier.weight(1f).height(19.dp))
                             PreviewText(formatWidgetTime(209000L), 10, Color.White.copy(alpha = 0.86f))
-                            PreviewShapeButton("SQUIRCLE", 30.dp, container, onContainer, R.drawable.rounded_skip_next_filled_24, 16.dp)
+                            PreviewShapeButton("SQUIRCLE", 32.dp, container, onContainer, R.drawable.rounded_skip_next_filled_24, 17.dp)
                         }
                     }
                 }
@@ -849,50 +877,66 @@ private fun ReadyWidgetPreview(
 
             "SPLIT_STADIUM" -> {
                 val artHash = albumArt?.hashCode() ?: 0
+                val bgArgb = background.toArgb()
+                val accentArgb = accent.toArgb()
                 val containerArgb = container.toArgb()
+                val blobsBg = remember(bgArgb, accentArgb, containerArgb) {
+                    renderLyricsBlobsBgBitmap(632, 312, bgArgb, accentArgb, containerArgb, 56f).asImageBitmap()
+                }
                 val stadiumBmp = remember(artHash, containerArgb) { renderStadiumArtBitmap(albumArt, 180, 260, containerArgb).asImageBitmap() }
-                Row(Modifier.fillMaxSize().padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Column(Modifier.weight(1f).fillMaxHeight()) {
-                        PreviewAppIconBadge(container, onContainer, 24.dp)
-                        Spacer(Modifier.weight(1f))
-                        PreviewText(songTitle, 15, onBackground, FontWeight.Bold)
-                        PreviewText(artistName, 12, onBackground.copy(alpha = 0.82f))
-                        Spacer(Modifier.weight(1f))
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            PreviewShapeButton("SQUIRCLE", 34.dp, container, onContainer, R.drawable.rounded_skip_previous_filled_24, 18.dp)
-                            PreviewShapeButton(if (isPlaying) "SQUIRCLE" else "COOKIE_9", 40.dp, accent, onAccent, if (isPlaying) R.drawable.rounded_pause_filled_24 else R.drawable.rounded_play_arrow_filled_24, 20.dp)
-                            PreviewShapeButton("SQUIRCLE", 34.dp, container, onContainer, R.drawable.rounded_skip_next_filled_24, 18.dp)
+                Box(Modifier.fillMaxSize()) {
+                    Image(bitmap = blobsBg, contentDescription = null, contentScale = ContentScale.FillBounds, modifier = Modifier.fillMaxSize())
+                    Row(Modifier.fillMaxSize().padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Column(Modifier.weight(1f).fillMaxHeight()) {
+                            PreviewAppIconBadge(container, onContainer, 32.dp)
+                            Spacer(Modifier.weight(1f))
+                            PreviewText(songTitle, 15, onBackground, FontWeight.Bold)
+                            PreviewText(artistName, 12, onBackground.copy(alpha = 0.82f))
+                            Spacer(Modifier.weight(1f))
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                PreviewShapeButton("SQUIRCLE", 34.dp, container, onContainer, R.drawable.rounded_skip_previous_filled_24, 18.dp)
+                                PreviewShapeButton(if (isPlaying) "SQUIRCLE" else "COOKIE_9", 40.dp, accent, onAccent, if (isPlaying) R.drawable.rounded_pause_filled_24 else R.drawable.rounded_play_arrow_filled_24, 20.dp)
+                                PreviewShapeButton("SQUIRCLE", 34.dp, container, onContainer, R.drawable.rounded_skip_next_filled_24, 18.dp)
+                            }
                         }
+                        Image(bitmap = stadiumBmp, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.width(width * 0.34f).fillMaxHeight().clip(CircleShape))
                     }
-                    Image(bitmap = stadiumBmp, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.width(width * 0.34f).fillMaxHeight().clip(CircleShape))
                 }
             }
 
             "M3_PLAYER_CARD" -> {
+                val bgArgb = background.toArgb()
                 val accentArgb = accent.toArgb()
+                val containerArgb = container.toArgb()
                 val onBgArgb = onBackground.toArgb()
-                val barBmp = remember((progress * 40).toInt(), accentArgb, onBgArgb) {
-                    renderLinearProgressBitmap(320, 22, progress, accentArgb, onBgArgb).asImageBitmap()
+                val blobsBg = remember(bgArgb, accentArgb, containerArgb) {
+                    renderLyricsBlobsBgBitmap(632, 312, bgArgb, accentArgb, containerArgb, 56f).asImageBitmap()
                 }
-                Column(Modifier.fillMaxSize().padding(14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        PreviewAppIconBadge(container, onContainer, 24.dp)
-                        Column(Modifier.weight(1f)) {
-                            PreviewText(songTitle, 14, onBackground, FontWeight.Bold)
-                            PreviewText(artistName, 11, onBackground.copy(alpha = 0.82f))
+                val barBmp = remember((progress * 40).toInt(), accentArgb, onBgArgb) {
+                    renderLinearProgressBitmap(360, 42, progress, accentArgb, onBgArgb).asImageBitmap()
+                }
+                Box(Modifier.fillMaxSize()) {
+                    Image(bitmap = blobsBg, contentDescription = null, contentScale = ContentScale.FillBounds, modifier = Modifier.fillMaxSize())
+                    Column(Modifier.fillMaxSize().padding(14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            PreviewAppIconBadge(container, onContainer, 32.dp)
+                            Column(Modifier.weight(1f)) {
+                                PreviewText(songTitle, 14, onBackground, FontWeight.Bold)
+                                PreviewText(artistName, 11, onBackground.copy(alpha = 0.82f))
+                            }
+                            PreviewShapeButton("COOKIE_9", 38.dp, container, onContainer, R.drawable.round_favorite_24, 19.dp)
                         }
-                        PreviewShapeButton("HEART", 28.dp, container, onContainer, R.drawable.round_favorite_24, 15.dp)
-                    }
-                    Spacer(Modifier.weight(1f))
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        PreviewShapeButton("COOKIE_9", 44.dp, container, onContainer, R.drawable.rounded_skip_previous_filled_24, 20.dp)
-                        Box(Modifier.width(96.dp).height(44.dp).clip(CircleShape).background(accent), contentAlignment = Alignment.Center) {
-                            Icon(painterResource(if (isPlaying) R.drawable.rounded_pause_filled_24 else R.drawable.rounded_play_arrow_filled_24), null, tint = onAccent, modifier = Modifier.size(22.dp))
+                        Spacer(Modifier.weight(1f))
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            PreviewShapeButton("COOKIE_9", 44.dp, container, onContainer, R.drawable.rounded_skip_previous_filled_24, 20.dp)
+                            Box(Modifier.width(96.dp).height(44.dp).clip(CircleShape).background(accent), contentAlignment = Alignment.Center) {
+                                Icon(painterResource(if (isPlaying) R.drawable.rounded_pause_filled_24 else R.drawable.rounded_play_arrow_filled_24), null, tint = onAccent, modifier = Modifier.size(22.dp))
+                            }
+                            PreviewShapeButton("COOKIE_9", 44.dp, container, onContainer, R.drawable.rounded_skip_next_filled_24, 20.dp)
                         }
-                        PreviewShapeButton("COOKIE_9", 44.dp, container, onContainer, R.drawable.rounded_skip_next_filled_24, 20.dp)
+                        Spacer(Modifier.weight(1f))
+                        Image(bitmap = barBmp, contentDescription = null, contentScale = ContentScale.FillBounds, modifier = Modifier.fillMaxWidth().height(20.dp))
                     }
-                    Spacer(Modifier.weight(1f))
-                    Image(bitmap = barBmp, contentDescription = null, contentScale = ContentScale.FillBounds, modifier = Modifier.fillMaxWidth().height(10.dp))
                 }
             }
 
@@ -901,13 +945,13 @@ private fun ReadyWidgetPreview(
                 val accentArgb = accent.toArgb()
                 val containerArgb = container.toArgb()
                 val bgBmp = remember(bgArgb, accentArgb, containerArgb) {
-                    renderLyricsBlobsBgBitmap(460, 240, bgArgb, accentArgb, containerArgb).asImageBitmap()
+                    renderLyricsBlobsBgBitmap(632, 312, bgArgb, accentArgb, containerArgb, 56f).asImageBitmap()
                 }
                 Box(Modifier.fillMaxSize()) {
                     Image(bitmap = bgBmp, contentDescription = null, contentScale = ContentScale.FillBounds, modifier = Modifier.fillMaxSize())
                     Column(Modifier.fillMaxSize().padding(14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            PreviewAppIconBadge(container, onContainer, 24.dp)
+                            PreviewAppIconBadge(container, onContainer, 30.dp)
                             PreviewText(songTitle, 12, onBackground.copy(alpha = 0.85f), FontWeight.Medium)
                             Spacer(Modifier.weight(1f))
                             PreviewShapeButton("SQUIRCLE", 30.dp, container, onContainer, R.drawable.rounded_skip_previous_filled_24, 16.dp)

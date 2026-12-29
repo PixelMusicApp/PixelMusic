@@ -1068,12 +1068,28 @@ class MainActivity : ComponentActivity() {
         }
         var navLaunchAuraConsumed by remember { mutableStateOf(false) }
         var navParticleRevealProgress by remember { mutableStateOf(0f) }
-        val particleOverlayExternalAlpha by remember {
+        var particleDismissedByPlayerDrag by remember { mutableStateOf(false) }
+        val isPlayerSheetDraggingOrExpanded by remember {
             derivedStateOf {
-                val playerExpand = playerViewModel.playerContentExpansionFraction.value.coerceIn(0f, 1f)
-                (1f - playerExpand * 3.0f).coerceIn(0f, 1f)
+                playerViewModel.playerContentExpansionFraction.value > 0.03f
             }
         }
+        LaunchedEffect(isPlayerSheetDraggingOrExpanded) {
+            if (isPlayerSheetDraggingOrExpanded && !navLaunchAuraConsumed) {
+                particleDismissedByPlayerDrag = true
+            }
+        }
+        val particleOverlayExternalAlpha by animateFloatAsState(
+            targetValue = if (particleDismissedByPlayerDrag) 0f else 1f,
+            animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+            finishedListener = { finalAlpha ->
+                if (finalAlpha <= 0.01f && particleDismissedByPlayerDrag) {
+                    navParticleRevealProgress = 0f
+                    navLaunchAuraConsumed = true
+                }
+            },
+            label = "ParticleOverlayPlayerDismissAlpha"
+        )
 
         // 2. Dynamically switch between fading out and springing up
         val targetNavVisibility = if (!isMounted || shouldHideNavigationBar) 0f else 1f
@@ -1604,6 +1620,21 @@ class MainActivity : ComponentActivity() {
                             )
                         }
 
+                        // Opening particle reveal sits behind the player sheet so dragging up
+                        // the mini player into Now Playing never clips or breaks the effect.
+                        ParticleRevealOverlay(
+                            enabled = !useLiquidGlassNavBar && energyAuraEffectEnabled && !navLaunchAuraConsumed,
+                            mode = ParticleRevealMode.NULL_CARD,
+                            creating = true,
+                            externalAlpha = particleOverlayExternalAlpha,
+                            onProgressChanged = { navParticleRevealProgress = it },
+                            onFinished = {
+                                navParticleRevealProgress = 0f
+                                navLaunchAuraConsumed = true
+                            },
+                            modifier = Modifier.fillMaxSize()
+                        )
+
                         val isExpandedOrExpanding by remember {
                             derivedStateOf {
                                 playerViewModel.playerContentExpansionFraction.value > 0.01f
@@ -2024,19 +2055,7 @@ class MainActivity : ComponentActivity() {
                     activityViewModel = activityViewModel
                 )
 
-                // 5. Global Material You Expressive Toast Pill, Top Source Sync Beacon & Full-Screen Particle Reveal overlay
-                ParticleRevealOverlay(
-                    enabled = !useLiquidGlassNavBar && energyAuraEffectEnabled && !navLaunchAuraConsumed,
-                    mode = ParticleRevealMode.NULL_CARD,
-                    creating = true,
-                    externalAlpha = particleOverlayExternalAlpha,
-                    onProgressChanged = { navParticleRevealProgress = it },
-                    onFinished = {
-                        navParticleRevealProgress = 0f
-                        navLaunchAuraConsumed = true
-                    },
-                    modifier = Modifier.fillMaxSize()
-                )
+                // 5. Global Material You Expressive Toast Pill & Top Source Sync Beacon
                 SourceSyncBeaconHost()
                 PixelToastHost()
                 }

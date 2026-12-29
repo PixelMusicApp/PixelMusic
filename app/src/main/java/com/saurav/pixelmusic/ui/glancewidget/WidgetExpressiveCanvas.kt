@@ -120,8 +120,8 @@ fun materialExpressivePath(shapeName: String, sizePx: Int): Path {
 }
 
 /**
- * Draws a thick Material You Expressive linear progress bar:
- * bold rounded active capsule + clean M3 segmented gap + thick remaining track + end stop dot.
+ * Draws a Material You Expressive progress bar with a scalloped Cookie thumb,
+ * thick rounded active capsule on the left, and thick rounded track on the right.
  */
 fun renderLinearProgressBitmap(
     widthPx: Int,
@@ -130,17 +130,21 @@ fun renderLinearProgressBitmap(
     activeColor: Int,
     trackColor: Int
 ): Bitmap {
-    val w = widthPx.coerceAtLeast(48)
-    val h = heightPx.coerceAtLeast(12)
+    val w = widthPx.coerceAtLeast(64)
+    val h = heightPx.coerceAtLeast(24)
     val p = progress.coerceIn(0f, 1f)
     val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
     val c = Canvas(out)
 
-    val barH = (h * 0.84f).coerceIn(8f, h.toFloat())
-    val top = (h - barH) / 2f
-    val bottom = top + barH
-    val r = barH / 2f
-    val gap = (barH * 0.45f).coerceIn(4f, 10f)
+    val thumbDiam = (h * 0.92f).toInt().coerceIn(18, h)
+    val thumbR = thumbDiam / 2f
+    val trackH = (h * 0.44f).coerceIn(8f, h * 0.52f)
+    val top = (h - trackH) / 2f
+    val bottom = top + trackH
+    val r = trackH / 2f
+    val gap = (trackH * 0.30f).coerceIn(3f, 8f)
+
+    val thumbCx = thumbR + (w - thumbDiam).coerceAtLeast(0) * p
 
     val activePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = activeColor
@@ -151,18 +155,80 @@ fun renderLinearProgressBitmap(
         style = Paint.Style.FILL
     }
 
-    val fillW = (w * p).coerceAtLeast(if (p > 0.01f) barH else 0f).coerceAtMost(w.toFloat())
-    if (fillW > 0f) {
-        c.drawRoundRect(RectF(0f, top, fillW, bottom), r, r, activePaint)
+    // Active filled pill to the left of the Cookie thumb
+    val activeEnd = (thumbCx - thumbR - gap).coerceAtLeast(0f)
+    if (activeEnd >= trackH * 0.6f) {
+        c.drawRoundRect(RectF(0f, top, activeEnd, bottom), r, r, activePaint)
     }
 
-    val trackStart = if (fillW > 0f) (fillW + gap).coerceAtMost(w.toFloat()) else 0f
-    if (w - trackStart >= barH * 0.6f) {
+    // Remaining pill track to the right of the Cookie thumb
+    val trackStart = (thumbCx + thumbR + gap).coerceAtMost(w.toFloat())
+    if (w - trackStart >= trackH * 0.6f) {
         c.drawRoundRect(RectF(trackStart, top, w.toFloat(), bottom), r, r, trackPaint)
-        // Subtle Material 3 Expressive end-stop indicator dot
-        val dotR = (barH * 0.24f).coerceAtLeast(2f)
-        c.drawCircle(w - r, h / 2f, dotR, activePaint)
     }
+
+    // Scalloped Material You Cookie thumb centered at current progress
+    val cookiePath = materialExpressivePath("COOKIE_12", thumbDiam)
+    c.save()
+    c.translate(thumbCx - thumbR, (h - thumbDiam) / 2f)
+    c.drawPath(cookiePath, activePaint)
+    c.restore()
+
+    return out
+}
+
+/**
+ * Draws shaped album artwork (e.g., CIRCLE or COOKIE_9) wrapped in a bold Material You border.
+ */
+fun renderBorderedShapedArtBitmap(
+    art: Bitmap?,
+    shapeName: String,
+    sizePx: Int,
+    borderColor: Int,
+    fallbackBgColor: Int
+): Bitmap {
+    val s = sizePx.coerceAtLeast(64)
+    val out = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
+    val c = Canvas(out)
+
+    // Bold outer Material You shape border
+    val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = borderColor
+        style = Paint.Style.FILL
+    }
+    c.drawPath(materialExpressivePath(shapeName, s), borderPaint)
+
+    // Inset shaped artwork inside the bold border
+    val borderPx = (s * 0.055f).coerceIn(6f, 20f)
+    val innerSize = (s - borderPx * 2f).toInt().coerceAtLeast(32)
+    val offset = (s - innerSize) / 2f
+    val innerPath = materialExpressivePath(shapeName, innerSize)
+
+    c.save()
+    c.translate(offset, offset)
+    c.clipPath(innerPath)
+    if (art != null && !art.isRecycled) {
+        val scale = maxOf(innerSize.toFloat() / art.width.toFloat(), innerSize.toFloat() / art.height.toFloat())
+        val dx = (innerSize - art.width * scale) * 0.5f
+        val dy = (innerSize - art.height * scale) * 0.5f
+        val matrix = Matrix().apply {
+            setScale(scale, scale)
+            postTranslate(dx, dy)
+        }
+        val artPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+            shader = BitmapShader(art, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
+                setLocalMatrix(matrix)
+            }
+        }
+        c.drawRect(0f, 0f, innerSize.toFloat(), innerSize.toFloat(), artPaint)
+    } else {
+        val fallbackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = fallbackBgColor
+            style = Paint.Style.FILL
+        }
+        c.drawRect(0f, 0f, innerSize.toFloat(), innerSize.toFloat(), fallbackPaint)
+    }
+    c.restore()
     return out
 }
 
@@ -353,20 +419,28 @@ fun renderCircularProgressArtBitmap(
     return out
 }
 
-/** Draws a rounded M3 card decorated with soft Material You Cookie blobs in opposite corners (Lyrics Stage). */
+/**
+ * Draws a smooth rounded M3 card decorated with dynamically scaled Material You Cookie blobs
+ * peeking cleanly from opposite corners. Adapts cleanly to any resized widget aspect ratio.
+ */
 fun renderLyricsBlobsBgBitmap(
     widthPx: Int,
     heightPx: Int,
     bgColor: Int,
     blobColorA: Int,
-    blobColorB: Int
+    blobColorB: Int,
+    cornerRadiusPx: Float = -1f
 ): Bitmap {
     val w = widthPx.coerceAtLeast(96)
     val h = heightPx.coerceAtLeast(96)
     val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
     val c = Canvas(out)
     val rect = RectF(0f, 0f, w.toFloat(), h.toFloat())
-    val r = minOf(w, h) * 0.16f
+    val r = if (cornerRadiusPx > 0f) {
+        cornerRadiusPx.coerceIn(16f, minOf(w, h) * 0.45f)
+    } else {
+        (minOf(w, h) * 0.20f).coerceIn(24f, 84f)
+    }
     val clip = Path().apply { addRoundRect(rect, r, r, Path.Direction.CW) }
     c.clipPath(clip)
 
@@ -376,19 +450,23 @@ fun renderLyricsBlobsBgBitmap(
     }
     c.drawRect(rect, paint)
 
-    val blobSize = (minOf(w, h) * 0.62f).toInt().coerceAtLeast(48)
-    val blobPath = materialExpressivePath("COOKIE_9", blobSize)
+    // Dynamically scale blobs proportionally to the current widget dimensions
+    val minSide = minOf(w, h).toFloat()
+    val blobA = (minSide * 0.66f).toInt().coerceIn(56, (w * 0.58f).toInt().coerceAtLeast(56))
+    val blobB = (minSide * 0.58f).toInt().coerceIn(48, (w * 0.52f).toInt().coerceAtLeast(48))
+    val pathA = materialExpressivePath("COOKIE_9", blobA)
+    val pathB = materialExpressivePath("COOKIE_7", blobB)
 
     c.save()
-    c.translate(w * 0.08f, -blobSize * 0.58f)
-    paint.color = blendRgb(blobColorA, 78)
-    c.drawPath(blobPath, paint)
+    c.translate(w * 0.06f, -blobA * 0.54f)
+    paint.color = blendRgb(blobColorA, 72)
+    c.drawPath(pathA, paint)
     c.restore()
 
     c.save()
-    c.translate(w - blobSize * 0.72f, h - blobSize * 0.36f)
-    paint.color = blendRgb(blobColorB, 85)
-    c.drawPath(blobPath, paint)
+    c.translate(w - blobB * 0.68f, h - blobB * 0.40f)
+    paint.color = blendRgb(blobColorB, 82)
+    c.drawPath(pathB, paint)
     c.restore()
 
     return out
