@@ -1068,6 +1068,12 @@ class MainActivity : ComponentActivity() {
         }
         var navLaunchAuraConsumed by remember { mutableStateOf(false) }
         var navParticleRevealProgress by remember { mutableStateOf(0f) }
+        val particleOverlayExternalAlpha by remember {
+            derivedStateOf {
+                val playerExpand = playerViewModel.playerContentExpansionFraction.value.coerceIn(0f, 1f)
+                (1f - playerExpand * 3.0f).coerceIn(0f, 1f)
+            }
+        }
 
         // 2. Dynamically switch between fading out and springing up
         val targetNavVisibility = if (!isMounted || shouldHideNavigationBar) 0f else 1f
@@ -1450,7 +1456,7 @@ class MainActivity : ComponentActivity() {
                                         navBarStyle = navBarStyle,
                                         compactMode = navBarCompactMode,
                                         bottomBarPadding = if (navBarStyle == NavBarStyle.FULL_WIDTH) systemNavBarInset else bottomBarPadding,
-                                        particleRevealProgress = navParticleRevealProgress,
+                                        particleRevealProgress = navParticleRevealProgress * particleOverlayExternalAlpha,
                                         onSearchIconDoubleTap = onSearchIconDoubleTap,
                                         modifier = Modifier.fillMaxSize()
                                     )
@@ -2023,6 +2029,7 @@ class MainActivity : ComponentActivity() {
                     enabled = !useLiquidGlassNavBar && energyAuraEffectEnabled && !navLaunchAuraConsumed,
                     mode = ParticleRevealMode.NULL_CARD,
                     creating = true,
+                    externalAlpha = particleOverlayExternalAlpha,
                     onProgressChanged = { navParticleRevealProgress = it },
                     onFinished = {
                         navParticleRevealProgress = 0f

@@ -255,7 +255,7 @@ fun PlayerInternalNavigationBar(
     val navColorScheme = MaterialTheme.colorScheme
     val isDarkNav = navColorScheme.surface.luminance() < 0.5f
     val revealP = particleRevealProgress.coerceIn(0f, 1f)
-    val pillContainerAlpha = lerp(1f, 0.84f, revealP)
+    val pillContainerAlpha = lerp(1f, 0.90f, revealP)
     val pillOuterHaloColor = remember(navColorScheme, isDarkNav) {
         lerpColor(navColorScheme.primary, navColorScheme.scrim, if (isDarkNav) 0.62f else 0.16f)
             .copy(alpha = if (isDarkNav) 0.62f else 0.36f)
@@ -442,51 +442,52 @@ private fun Modifier.geminiPillBlurHalo(
     innerBlurRadius: Dp = 8.dp
 ): Modifier = drawBehind {
     val p = revealProgress.coerceIn(0f, 1f)
-    val outerBlurPx = lerp(outerBlurRadius.toPx(), outerBlurRadius.toPx() * 1.9f, p).coerceAtLeast(1f)
-    val innerBlurPx = lerp(innerBlurRadius.toPx(), innerBlurRadius.toPx() * 2.0f, p).coerceAtLeast(1f)
-    val expandPx = lerp(3.dp.toPx(), 10.dp.toPx(), p)
+    // Remove all blur/halo/shadow completely once the particle reveal finishes
+    if (p <= 0.002f) return@drawBehind
+
+    val outerBlurPx = lerp(outerBlurRadius.toPx() * 0.7f, outerBlurRadius.toPx() * 1.45f, p).coerceAtLeast(1f)
+    val innerBlurPx = lerp(innerBlurRadius.toPx() * 0.7f, innerBlurRadius.toPx() * 1.45f, p).coerceAtLeast(1f)
+    val expandPx = lerp(1.dp.toPx(), 6.dp.toPx(), p)
     val cornerRadius = size.height * 0.5f + expandPx
 
     drawIntoCanvas { canvas ->
         val native = canvas.nativeCanvas
 
-        // 99°-axis RGB prism dispersion along the pill edge while particle reveal is active
-        if (p > 0.005f) {
-            val prismShiftPx = 5.5.dp.toPx() * p
-            val dx = -0.156434f * prismShiftPx
-            val dy = 0.987688f * prismShiftPx
-            val prismBlurPx = (14.dp.toPx() * (0.65f + 0.65f * p)).coerceAtLeast(1f)
+        // Subtle 99°-axis RGB prism dispersion along the pill edge while particle reveal is active
+        val prismShiftPx = 4.dp.toPx() * p
+        val dx = -0.156434f * prismShiftPx
+        val dy = 0.987688f * prismShiftPx
+        val prismBlurPx = (11.dp.toPx() * (0.6f + 0.5f * p)).coerceAtLeast(1f)
 
-            val redPaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
-                color = prismRedColor.copy(alpha = (prismRedColor.alpha * p).coerceIn(0f, 1f)).toArgb()
-                maskFilter = BlurMaskFilter(prismBlurPx, BlurMaskFilter.Blur.NORMAL)
-            }
-            native.drawRoundRect(
-                -expandPx - dx,
-                -expandPx - dy,
-                size.width + expandPx - dx,
-                size.height + expandPx - dy,
-                cornerRadius,
-                cornerRadius,
-                redPaint
-            )
-
-            val bluePaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
-                color = prismBlueColor.copy(alpha = (prismBlueColor.alpha * p).coerceIn(0f, 1f)).toArgb()
-                maskFilter = BlurMaskFilter(prismBlurPx, BlurMaskFilter.Blur.NORMAL)
-            }
-            native.drawRoundRect(
-                -expandPx + dx,
-                -expandPx + dy,
-                size.width + expandPx + dx,
-                size.height + expandPx + dy,
-                cornerRadius,
-                cornerRadius,
-                bluePaint
-            )
+        val redPaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+            color = prismRedColor.copy(alpha = (prismRedColor.alpha * 0.55f * p).coerceIn(0f, 1f)).toArgb()
+            maskFilter = BlurMaskFilter(prismBlurPx, BlurMaskFilter.Blur.NORMAL)
         }
+        native.drawRoundRect(
+            -expandPx - dx,
+            -expandPx - dy,
+            size.width + expandPx - dx,
+            size.height + expandPx - dy,
+            cornerRadius,
+            cornerRadius,
+            redPaint
+        )
 
-        val outerAlpha = (outerColor.alpha * lerp(0.85f, 1.35f, p)).coerceIn(0f, 1f)
+        val bluePaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+            color = prismBlueColor.copy(alpha = (prismBlueColor.alpha * 0.55f * p).coerceIn(0f, 1f)).toArgb()
+            maskFilter = BlurMaskFilter(prismBlurPx, BlurMaskFilter.Blur.NORMAL)
+        }
+        native.drawRoundRect(
+            -expandPx + dx,
+            -expandPx + dy,
+            size.width + expandPx + dx,
+            size.height + expandPx + dy,
+            cornerRadius,
+            cornerRadius,
+            bluePaint
+        )
+
+        val outerAlpha = (outerColor.alpha * 0.55f * p).coerceIn(0f, 1f)
         val outerPaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
             color = outerColor.copy(alpha = outerAlpha).toArgb()
             maskFilter = BlurMaskFilter(outerBlurPx, BlurMaskFilter.Blur.NORMAL)
@@ -501,7 +502,7 @@ private fun Modifier.geminiPillBlurHalo(
             outerPaint
         )
 
-        val innerAlpha = (innerColor.alpha * lerp(0.85f, 1.30f, p)).coerceIn(0f, 1f)
+        val innerAlpha = (innerColor.alpha * 0.45f * p).coerceIn(0f, 1f)
         val innerPaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
             color = innerColor.copy(alpha = innerAlpha).toArgb()
             maskFilter = BlurMaskFilter(innerBlurPx, BlurMaskFilter.Blur.NORMAL)

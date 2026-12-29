@@ -47,7 +47,8 @@ private val PARTICLE_REVEAL_REF_DUR_MS = (PARTICLE_REVEAL_REF_DUR_SEC * 1000f).r
 
 private val ParticleRevealAppearEasing = CubicBezierEasing(0.16f, 1.0f, 0.30f, 1.0f)
 private val ParticleCreatingEasing = CubicBezierEasing(0.25f, 0.1f, 0.25f, 1.0f)
-private val ParticleVanishEasing = CubicBezierEasing(0.40f, 0.0f, 0.20f, 1.0f)
+private val ParticleVanishIrisEasing = CubicBezierEasing(0.37f, 0.0f, 0.63f, 1.0f)
+private val ParticleVanishFadeEasing = CubicBezierEasing(0.22f, 0.0f, 0.25f, 1.0f)
 
 /** Exact aosu mode enum from classes12. */
 enum class ParticleRevealMode(val modeValue: Float) {
@@ -610,7 +611,7 @@ half4 main(float2 fragCoord) {
     float bottomBand = smoothstep(0.58 + veilWarp, 0.96, uv.y);
     float bottomCornerLift = smoothstep(0.30, 0.95, uv.y) * sideEdge;
     bottomPillZone = clamp(bottomBand + bottomCornerLift * 0.65, 0.0, 1.0);
-    float edgeDensity = clamp(max(max(bottomPillZone, sideEdge * 0.78), topEdge * sideEdge * 0.40), 0.0, 1.0);
+    float edgeDensity = clamp(max(max(bottomPillZone, sideEdge * 0.50), topEdge * sideEdge * 0.20), 0.0, 1.0);
     overlayMask = clamp(irisMask * edgeDensity, 0.0, 1.0);
     if (overlayMask <= 0.002) {
       return half4(0.0);
@@ -669,8 +670,8 @@ half4 main(float2 fragCoord) {
 
   if (isNull > 0.5) {
     float effOp = min(1.0, iEffectOpacity + 0.10 * tapEase);
-    float mistAlpha = clamp(overlayMask * (0.44 + 0.34 * waveSample.a) * effOp, 0.0, 0.82);
-    float particleAlpha = clamp(pAvg * overlayMask * (0.86 + 0.24 * bottomPillZone) * effOp, 0.0, 0.96);
+    float mistAlpha = clamp(overlayMask * (0.11 + 0.14 * waveSample.a) * effOp, 0.0, 0.32);
+    float particleAlpha = clamp(pAvg * overlayMask * (0.72 + 0.18 * bottomPillZone) * effOp, 0.0, 0.88);
     float outAlpha = clamp(max(mistAlpha, particleAlpha), 0.0, 1.0);
     float particleMix = clamp(particleAlpha / max(outAlpha, 0.001), 0.0, 1.0);
     float3 outRgb = mix(waveSample.rgb, loaderRGB, particleMix);
@@ -702,7 +703,8 @@ fun ParticleRevealOverlay(
     mode: ParticleRevealMode = ParticleRevealMode.NULL_CARD,
     seedColor: Color = MaterialTheme.colorScheme.primary,
     creating: Boolean = true,
-    vanishDurationMs: Int = 1050,
+    vanishDurationMs: Int = 2200,
+    externalAlpha: Float = 1f,
     onProgressChanged: (Float) -> Unit = {},
     onFinished: () -> Unit = {},
     modifier: Modifier = Modifier
@@ -802,24 +804,24 @@ fun ParticleRevealOverlay(
         val stayMs = (PARTICLE_REVEAL_REF_DUR_MS - 800).coerceAtLeast(800).toLong()
         delay(stayMs)
 
-        // Stage 3: Vanish — iReveal reverses 1->0 (iris contracts), dots dissolve into veil, pill solidifies
+        // Stage 3: Vanish — slow, smooth dissolve: iReveal contracts gently, dots dissolve into veil, pill solidifies
         coroutineScope {
             launch {
                 creatingAnim.animateTo(
                     targetValue = 0.0f,
-                    animationSpec = tween(durationMillis = vanishDurationMs, easing = ParticleVanishEasing)
+                    animationSpec = tween(durationMillis = (vanishDurationMs * 0.72f).roundToInt(), easing = ParticleVanishIrisEasing)
                 )
             }
             launch {
                 revealAnim.animateTo(
                     targetValue = 0.0f,
-                    animationSpec = tween(durationMillis = vanishDurationMs, easing = ParticleVanishEasing)
+                    animationSpec = tween(durationMillis = vanishDurationMs, easing = ParticleVanishIrisEasing)
                 )
             }
             launch {
                 overlayAlpha.animateTo(
                     targetValue = 0.0f,
-                    animationSpec = tween(durationMillis = vanishDurationMs, easing = ParticleVanishEasing)
+                    animationSpec = tween(durationMillis = vanishDurationMs + 350, easing = ParticleVanishFadeEasing)
                 )
             }
         }
@@ -839,17 +841,18 @@ fun ParticleRevealOverlay(
                     shaderTime += dt * timeSpeed
                 }
                 lastNanos = frameNanos
-                onProgressChanged((revealAnim.value * overlayAlpha.value).coerceIn(0f, 1f))
+                onProgressChanged((revealAnim.value * 0.45f + overlayAlpha.value * 0.55f).coerceIn(0f, 1f))
             }
         }
     }
 
+    val effectiveOverlayAlpha = (overlayAlpha.value * externalAlpha).coerceIn(0f, 1f)
     Canvas(
         modifier = modifier
             .fillMaxSize()
-            .graphicsLayer { alpha = overlayAlpha.value }
+            .graphicsLayer { alpha = effectiveOverlayAlpha }
     ) {
-        if (overlayAlpha.value <= 0.002f || size.width <= 1f || size.height <= 1f) return@Canvas
+        if (effectiveOverlayAlpha <= 0.002f || size.width <= 1f || size.height <= 1f) return@Canvas
 
         if (supportsAgsl && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && shader != null) {
             val safeDensity = density.coerceAtLeast(1f)
@@ -910,7 +913,7 @@ fun ParticleRevealOverlay(
         } else {
             // Transparent iris + edge particle fallback (Android 10–12)
             val safeDensity = density.coerceAtLeast(1f)
-            val glowAlpha = preset.effectOpacity * 0.55f * revealAnim.value
+            val glowAlpha = preset.effectOpacity * 0.22f * revealAnim.value
             drawRect(
                 brush = Brush.verticalGradient(
                     colors = listOf(
