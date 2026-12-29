@@ -1,0 +1,280 @@
+package com.saurav.pixelmusic.data.service.player
+
+import android.os.SystemClock
+import com.saurav.pixelmusic.data.model.QueueHistoryEntry
+import com.saurav.pixelmusic.data.model.Song
+import com.saurav.pixelmusic.data.model.computeQueueHistorySignature
+import com.saurav.pixelmusic.data.model.toQueueHistoryTrack
+import java.util.UUID
+
+/**
+ * Tracks the user's active playback queue (excluding autoplay/radio refill tracks)
+ * and produces a [QueueHistoryEntry] when a meaningful queue finishes or gets replaced
+ * after the user actually listened to it.
+ */
+internal class QueueHistorySessionTracker {
+
+    private data class ActiveSession(
+        val existingEntryId: String?,
+        var queueName: String,
+        val userSongs: MutableList<Song>,
+        val userSongIds: MutableSet<String>,
+        val isMeaningfulSource: Boolean,
+        var isUserBuilt: Boolean,
+        var activeTrackId: String?,
+        var lastUserTrackId: String?,
+        var playingSinceElapsedMs: Long?,
+        var currentTrackPlayedMs: Long,
+        var totalListenedMs: Long,
+        val listenedTrackIds: MutableSet<String>,
+    )
+
+    private val lock = Any()
+    private var session: ActiveSession? = null
+
+    fun onNewQueueStarted(
+        songs: List<Song>,
+        startSong: Song,
+        queueName: String,
+        skipAutoQueueRefill: Boolean,
+        replayEntryId: String? = null,
+    ): QueueHistoryEntry? = synchronized(lock) {
+        val outgoing = flushLocked()
+
+        val deduped = ArrayList<Song>(songs.size.coerceAtMost(MAX_TRACKS_PER_SAVED_QUEUE))
+        val idSet = HashSet<String>()
+        for (song in songs) {
+            if (deduped.size >= MAX_TRACKS_PER_SAVED_QUEUE) break
+            if (idSet.add(song.id)) {
+                deduped.add(song)
+            }
+        }
+        if (deduped.isEmpty()) {
+            session = null
+            return@synchronized outgoing
+        }
+
+        val meaningful = isMeaningfulSource(
+            queueName = queueName,
+            initialSize = deduped.size,
+            skipAutoQueueRefill = skipAutoQueueRefill,
+            isReplayFromHistory = replayEntryId != null,
+        )
+        val resolvedStartId = if (startSong.id in idSet) startSong.id else deduped.first().id
+
+        session = ActiveSession(
+            existingEntryId = replayEntryId,
+            queueName = queueName,
+            userSongs = deduped,
+            userSongIds = idSet,
+            isMeaningfulSource = meaningful,
+            isUserBuilt = false,
+            activeTrackId = resolvedStartId,
+            lastUserTrackId = resolvedStartId,
+            playingSinceElapsedMs = SystemClock.elapsedRealtime(),
+            currentTrackPlayedMs = 0L,
+            totalListenedMs = 0L,
+            listenedTrackIds = LinkedHashSet(),
+        )
+        outgoing
+    }
+
+    fun onIsPlayingChanged(isPlaying: Boolean) = synchronized(lock) {
+        val active = session ?: return@synchronized
+        val now = SystemClock.elapsedRealtime()
+        if (isPlaying) {
+            if (active.playingSinceElapsedMs == null) {
+                active.playingSinceElapsedMs = now
+            }
+        } else {
+            accumulateElapsedLocked(active, now)
+            active.playingSinceElapsedMs = null
+        }
+    }
+
+    fun onTrackTransition(newTrackId: String?, isPlaying: Boolean) = synchronized(lock) {
+        val active = session ?: return@synchronized
+        val now = SystemClock.elapsedRealtime()
+        accumulateElapsedLocked(active, now)
+        active.currentTrackPlayedMs = 0L
+        active.activeTrackId = newTrackId
+        if (newTrackId != null && newTrackId in active.userSongIds) {
+            active.lastUserTrackId = newTrackId
+        }
+        active.playingSinceElapsedMs = if (isPlaying) now else null
+    }
+
+    fun onUserAddedSongs(
+        songs: List<Song>,
+        insertNext: Boolean,
+        currentSong: Song?,
+    ) = synchronized(lock) {
+        if (songs.isEmpty()) return@synchronized
+        val active = session ?: run {
+            val seed = currentSong ?: songs.first()
+            ActiveSession(
+                existingEntryId = null,
+                queueName = "Custom Queue",
+                userSongs = mutableListOf(seed),
+                userSongIds = mutableSetOf(seed.id),
+                isMeaningfulSource = false,
+                isUserBuilt = true,
+                activeTrackId = seed.id,
+                lastUserTrackId = seed.id,
+                playingSinceElapsedMs = SystemClock.elapsedRealtime(),
+                currentTrackPlayedMs = 0L,
+                totalListenedMs = 0L,
+                listenedTrackIds = LinkedHashSet(),
+            ).also { session = it }
+        }
+
+        val currentIdx = active.lastUserTrackId?.let { id ->
+            active.userSongs.indexOfFirst { it.id == id }
+        } ?: -1
+        var insertAt = if (insertNext && currentIdx >= 0) {
+            (currentIdx + 1).coerceAtMost(active.userSongs.size)
+        } else {
+            active.userSongs.size
+        }
+
+        for (song in songs) {
+            if (active.userSongs.size >= MAX_TRACKS_PER_SAVED_QUEUE) break
+            if (active.userSongIds.add(song.id)) {
+                active.userSongs.add(insertAt, song)
+                insertAt++
+            }
+        }
+        active.isUserBuilt = true
+        if (!isMeaningfulSourceName(active.queueName)) {
+            active.queueName = "Custom Queue"
+        }
+    }
+
+    fun onUserRemovedSong(songId: String) = synchronized(lock) {
+        val active = session ?: return@synchronized
+        if (active.userSongIds.remove(songId)) {
+            active.userSongs.removeAll { it.id == songId }
+            if (active.lastUserTrackId == songId) {
+                active.lastUserTrackId = active.userSongs.firstOrNull()?.id
+            }
+        }
+    }
+
+    fun onQueueFinished(): QueueHistoryEntry? = synchronized(lock) {
+        val entry = flushLocked()
+        session = null
+        entry
+    }
+
+    fun onQueueClearedExceptCurrent(): QueueHistoryEntry? = synchronized(lock) {
+        val entry = flushLocked()
+        session = null
+        entry
+    }
+
+    fun flushIfQualified(): QueueHistoryEntry? = synchronized(lock) {
+        val entry = flushLocked()
+        session = null
+        entry
+    }
+
+    private fun accumulateElapsedLocked(active: ActiveSession, nowMs: Long) {
+        val started = active.playingSinceElapsedMs ?: return
+        val delta = (nowMs - started).coerceIn(0L, MAX_SINGLE_TICK_MS)
+        if (delta <= 0L) return
+        val trackId = active.activeTrackId
+        if (trackId != null && trackId in active.userSongIds) {
+            active.currentTrackPlayedMs += delta
+            active.totalListenedMs += delta
+            if (active.currentTrackPlayedMs >= MIN_TRACK_LISTEN_MS) {
+                active.listenedTrackIds.add(trackId)
+            }
+        }
+        active.playingSinceElapsedMs = nowMs
+    }
+
+    private fun flushLocked(): QueueHistoryEntry? {
+        val active = session ?: return null
+        val now = SystemClock.elapsedRealtime()
+        if (active.playingSinceElapsedMs != null) {
+            accumulateElapsedLocked(active, now)
+            active.playingSinceElapsedMs = null
+        }
+
+        if (!(active.isMeaningfulSource || active.isUserBuilt)) return null
+        if (active.userSongs.size < MIN_QUEUE_SIZE) return null
+
+        val qualifiedByTime = active.totalListenedMs >= MIN_TOTAL_LISTEN_MS
+        val qualifiedByTracks = active.listenedTrackIds.size >= MIN_DISTINCT_TRACKS ||
+            (active.userSongs.size == 2 && active.listenedTrackIds.size >= 2)
+        if (!qualifiedByTime && !qualifiedByTracks) return null
+
+        val resolvedTitle = resolveDisplayTitle(active)
+        val startId = active.lastUserTrackId?.takeIf { it in active.userSongIds }
+            ?: active.userSongs.first().id
+        val signature = computeQueueHistorySignature(
+            title = resolvedTitle,
+            trackIds = active.userSongs.map { it.id },
+        )
+
+        return QueueHistoryEntry(
+            id = active.existingEntryId ?: UUID.randomUUID().toString(),
+            title = resolvedTitle,
+            signature = signature,
+            tracks = active.userSongs.map { it.toQueueHistoryTrack() },
+            startTrackId = startId,
+            savedAtEpochMs = System.currentTimeMillis(),
+        )
+    }
+
+    private fun resolveDisplayTitle(active: ActiveSession): String {
+        val trimmed = active.queueName.trim()
+        if (trimmed.isNotEmpty() &&
+            !trimmed.equals("None", ignoreCase = true) &&
+            !trimmed.equals("Current Context", ignoreCase = true)
+        ) {
+            return trimmed
+        }
+        if (active.isUserBuilt) return "Custom Queue"
+        val firstAlbum = active.userSongs.firstOrNull()?.album?.trim().orEmpty()
+        return firstAlbum.ifBlank { "Saved Queue" }
+    }
+
+    private fun isMeaningfulSource(
+        queueName: String,
+        initialSize: Int,
+        skipAutoQueueRefill: Boolean,
+        isReplayFromHistory: Boolean,
+    ): Boolean {
+        if (isReplayFromHistory) return true
+        if (initialSize < MIN_QUEUE_SIZE) return false
+        if (skipAutoQueueRefill) return false
+        return isMeaningfulSourceName(queueName)
+    }
+
+    private fun isMeaningfulSourceName(queueName: String): Boolean {
+        val lower = queueName.trim().lowercase()
+        if (lower.isEmpty() || lower == "none" || lower == "current context") return true
+        return NON_MEANINGFUL_KEYWORDS.none { keyword -> lower.contains(keyword) }
+    }
+
+    private companion object {
+        const val MAX_TRACKS_PER_SAVED_QUEUE = 200
+        const val MIN_QUEUE_SIZE = 2
+        const val MIN_TRACK_LISTEN_MS = 10_000L
+        const val MIN_TOTAL_LISTEN_MS = 120_000L
+        const val MIN_DISTINCT_TRACKS = 3
+        const val MAX_SINGLE_TICK_MS = 30 * 60_000L
+
+        val NON_MEANINGFUL_KEYWORDS = listOf(
+            "radio",
+            "search",
+            "explore",
+            "quick picks",
+            "picked for you",
+            "your mix",
+            "all songs (shuffled)",
+            "random",
+        )
+    }
+}

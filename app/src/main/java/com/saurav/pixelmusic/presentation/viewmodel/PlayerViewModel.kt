@@ -393,6 +393,127 @@ class PlayerViewModel @Inject constructor(
         dualPlayerEngine.activeDecoderInfo
     val losslessUpgradeState: StateFlow<com.saurav.pixelmusic.data.service.player.LosslessUpgradeUiState> =
         dualPlayerEngine.losslessUpgradeState
+
+    private val queueHistoryTracker = com.saurav.pixelmusic.data.service.player.QueueHistorySessionTracker()
+
+    val savedQueueHistory: StateFlow<List<com.saurav.pixelmusic.data.model.QueueHistoryEntry>> =
+        userPreferencesRepository.savedQueueHistoryFlow.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
+
+    val homeSectionOrder: StateFlow<List<com.saurav.pixelmusic.data.model.HomeSection>> =
+        userPreferencesRepository.homeSectionOrderFlow.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = com.saurav.pixelmusic.data.model.HomeSection.available(
+                com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION
+            )
+        )
+
+    val hiddenHomeSections: StateFlow<Set<com.saurav.pixelmusic.data.model.HomeSection>> =
+        userPreferencesRepository.hiddenHomeSectionsFlow.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptySet()
+        )
+
+    private fun persistQualifiedQueueHistory(entry: com.saurav.pixelmusic.data.model.QueueHistoryEntry?) {
+        if (entry == null) return
+        viewModelScope.launch(Dispatchers.IO) {
+            userPreferencesRepository.upsertQueueHistoryEntry(entry)
+        }
+    }
+
+    fun replayQueueHistoryEntry(
+        entry: com.saurav.pixelmusic.data.model.QueueHistoryEntry,
+        startSongId: String? = null,
+        shuffled: Boolean = false,
+    ) {
+        if (entry.tracks.isEmpty()) return
+        val libraryById = libraryStateHolder.allSongsById.value
+        val resolvedSongs = entry.tracks.map { track ->
+            libraryById[track.id] ?: track.toSong()
+        }
+        val targetStartId = startSongId ?: entry.startTrackId
+        val startSong = resolvedSongs.firstOrNull { it.id == targetStartId } ?: resolvedSongs.first()
+        if (shuffled) {
+            val shuffledList = (listOf(startSong) + resolvedSongs.filter { it.id != startSong.id }.shuffled())
+            viewModelScope.launch {
+                val outgoing = queueHistoryTracker.onNewQueueStarted(
+                    songs = shuffledList,
+                    startSong = startSong,
+                    queueName = entry.title,
+                    skipAutoQueueRefill = false,
+                    replayEntryId = entry.id,
+                )
+                persistQualifiedQueueHistory(outgoing)
+                internalPlaySongs(
+                    songsToPlay = shuffledList,
+                    startSong = startSong,
+                    queueName = entry.title,
+                    playlistId = null,
+                    skipAutoQueueRefill = false,
+                    replayHistoryEntryId = entry.id,
+                    queueAlreadyTracked = true,
+                )
+            }
+        } else {
+            viewModelScope.launch {
+                val outgoing = queueHistoryTracker.onNewQueueStarted(
+                    songs = resolvedSongs,
+                    startSong = startSong,
+                    queueName = entry.title,
+                    skipAutoQueueRefill = false,
+                    replayEntryId = entry.id,
+                )
+                persistQualifiedQueueHistory(outgoing)
+                internalPlaySongs(
+                    songsToPlay = resolvedSongs,
+                    startSong = startSong,
+                    queueName = entry.title,
+                    playlistId = null,
+                    skipAutoQueueRefill = false,
+                    replayHistoryEntryId = entry.id,
+                    queueAlreadyTracked = true,
+                )
+            }
+        }
+    }
+
+    fun deleteQueueHistoryEntry(entryId: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            userPreferencesRepository.deleteQueueHistoryEntry(entryId)
+        }
+    }
+
+    fun clearQueueHistory() {
+        viewModelScope.launch(Dispatchers.IO) {
+            userPreferencesRepository.clearQueueHistory()
+        }
+    }
+
+    fun setHomeSectionOrder(order: List<com.saurav.pixelmusic.data.model.HomeSection>) {
+        viewModelScope.launch(Dispatchers.IO) {
+            userPreferencesRepository.setHomeSectionOrder(order)
+        }
+    }
+
+    fun setHomeSectionVisible(
+        section: com.saurav.pixelmusic.data.model.HomeSection,
+        visible: Boolean,
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            userPreferencesRepository.setHomeSectionVisible(section, visible)
+        }
+    }
+
+    fun resetHomeCustomization() {
+        viewModelScope.launch(Dispatchers.IO) {
+            userPreferencesRepository.resetHomeCustomization()
+        }
+    }
     val albumArtPaletteStyle: StateFlow<AlbumArtPaletteStyle> = themePreferencesRepository
         .albumArtPaletteStyleFlow
         .stateIn(
@@ -3442,6 +3563,7 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun removeSongFromQueue(songId: String) {
+        queueHistoryTracker.onUserRemovedSong(songId)
         queueUndoStateHolder.removeSongFromQueue(
             scope = viewModelScope,
             mediaController = mediaController,
@@ -4187,6 +4309,7 @@ class PlayerViewModel @Inject constructor(
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (isRemoteSessionControllingPlayback()) return
+                queueHistoryTracker.onIsPlayingChanged(isPlaying)
                 val intent = playbackStateHolder.activeTransportPlayIntent()
                 playbackStateHolder.updateStablePlayerState {
                     it.copy(
@@ -4226,6 +4349,7 @@ class PlayerViewModel @Inject constructor(
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 if (isRemoteSessionControllingPlayback()) return
+                queueHistoryTracker.onTrackTransition(mediaItem?.mediaId, playerCtrl.isPlaying)
                 playbackStateHolder.onPlaybackOccurrenceTransition(mediaItem?.mediaId)
                 preparePlaybackAudioMetadataForMedia(mediaItem?.mediaId)
                 transitionSchedulerJob?.cancel()
@@ -4345,6 +4469,9 @@ class PlayerViewModel @Inject constructor(
                     }
                 }
 
+                if (playbackState == Player.STATE_ENDED) {
+                    persistQualifiedQueueHistory(queueHistoryTracker.onQueueFinished())
+                }
                 if (playbackState == Player.STATE_READY) {
                     playerCtrl.currentMediaItem?.mediaId?.let { readyId ->
                         http403RetriedIds.remove(readyId)
@@ -4705,7 +4832,9 @@ class PlayerViewModel @Inject constructor(
         startSong: Song,
         queueName: String = "None",
         playlistId: String? = null,
-        skipAutoQueueRefill: Boolean = false
+        skipAutoQueueRefill: Boolean = false,
+        replayHistoryEntryId: String? = null,
+        queueAlreadyTracked: Boolean = false,
     ) {
         if (songsToPlay.isEmpty()) {
             clearPreparingSongIfMatching()
@@ -4717,6 +4846,16 @@ class PlayerViewModel @Inject constructor(
             editionHooks.setAutoQueueSongRadioMode(false)
         }
         val effectiveStartSong = songsToPlay.firstOrNull { it.id == startSong.id } ?: songsToPlay.first()
+        if (!queueAlreadyTracked) {
+            val outgoingHistory = queueHistoryTracker.onNewQueueStarted(
+                songs = songsToPlay,
+                startSong = effectiveStartSong,
+                queueName = queueName,
+                skipAutoQueueRefill = skipAutoQueueRefill,
+                replayEntryId = replayHistoryEntryId,
+            )
+            persistQualifiedQueueHistory(outgoingHistory)
+        }
 
         // Update dynamic shortcut for last played playlist
         if (playlistId != null && queueName != "None") {
@@ -5016,6 +5155,11 @@ class PlayerViewModel @Inject constructor(
     }
     
     fun addSongToQueue(song: Song) {
+        queueHistoryTracker.onUserAddedSongs(
+            songs = listOf(song),
+            insertNext = false,
+            currentSong = playbackStateHolder.stablePlayerState.value.currentSong,
+        )
         if (song.id.startsWith("youtube_") || song.youtubeId != null) {
             viewModelScope.launch(Dispatchers.IO) {
                 saveYoutubeSongsToDb(listOf(song))
@@ -5041,6 +5185,11 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun addSongNextToQueue(song: Song) {
+        queueHistoryTracker.onUserAddedSongs(
+            songs = listOf(song),
+            insertNext = true,
+            currentSong = playbackStateHolder.stablePlayerState.value.currentSong,
+        )
         if (song.id.startsWith("youtube_") || song.youtubeId != null) {
             viewModelScope.launch(Dispatchers.IO) {
                 saveYoutubeSongsToDb(listOf(song))
@@ -5101,6 +5250,11 @@ class PlayerViewModel @Inject constructor(
      */
     fun addSongsToQueue(songs: List<Song>) {
         if (songs.isEmpty()) return
+        queueHistoryTracker.onUserAddedSongs(
+            songs = songs,
+            insertNext = false,
+            currentSong = playbackStateHolder.stablePlayerState.value.currentSong,
+        )
         val youtubeSongs = songs.filter { it.id.startsWith("youtube_") || it.youtubeId != null }
         if (youtubeSongs.isNotEmpty()) {
             viewModelScope.launch(Dispatchers.IO) {
@@ -6172,6 +6326,7 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun clearQueueExceptCurrent() {
+        persistQualifiedQueueHistory(queueHistoryTracker.onQueueClearedExceptCurrent())
         mediaController?.let { controller ->
             val currentSongIndex = controller.currentMediaItemIndex
             if (currentSongIndex == C.INDEX_UNSET || controller.mediaItemCount <= 1) return@let
@@ -6210,6 +6365,12 @@ class PlayerViewModel @Inject constructor(
 
 
     override fun onCleared() {
+        val finalQueueEntry = queueHistoryTracker.flushIfQualified()
+        if (finalQueueEntry != null) {
+            kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
+                userPreferencesRepository.upsertQueueHistoryEntry(finalQueueEntry)
+            }
+        }
         val isActiveOwner = activeViewModelInstance === this
         if (isActiveOwner) {
             activeViewModelInstance = null
