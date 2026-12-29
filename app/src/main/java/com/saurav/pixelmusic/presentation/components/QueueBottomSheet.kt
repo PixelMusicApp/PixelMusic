@@ -58,7 +58,6 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.ui.res.vectorResource
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.AssistChip
@@ -1161,7 +1160,7 @@ fun QueueBottomSheet(
 
 
         if (showClearQueueDialog) {
-            AlertDialog(
+            SmoothAlertBottomSheet(
                 onDismissRequest = { showClearQueueDialog = false },
                 title = { Text(stringResource(R.string.presentation_batch_e_clear_queue_dialog_title)) },
                 text = { Text(stringResource(R.string.presentation_batch_e_clear_queue_dialog_message)) },

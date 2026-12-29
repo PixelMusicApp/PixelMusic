@@ -27,7 +27,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material3.AlertDialog
+import com.saurav.pixelmusic.presentation.components.SmoothAlertBottomSheet
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -237,7 +237,7 @@ fun PixelJamSettingsScreen(
     }
 
     if (showServerDialog) {
-        AlertDialog(
+        SmoothAlertBottomSheet(
             onDismissRequest = { showServerDialog = false },
             shape = RoundedCornerShape(28.dp),
             containerColor = colors.surfaceContainerHigh,

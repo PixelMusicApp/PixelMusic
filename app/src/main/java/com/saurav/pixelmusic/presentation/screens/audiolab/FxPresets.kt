@@ -10,7 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.AlertDialog
+import com.saurav.pixelmusic.presentation.components.SmoothAlertBottomSheet
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -141,7 +141,7 @@ private fun EditFxPresetDialog(
 ) {
     var name by remember(preset.id) { mutableStateOf(preset.name) }
     val cs = MaterialTheme.colorScheme
-    AlertDialog(
+    SmoothAlertBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = cs.surfaceContainerHigh,
         titleContentColor = cs.onSurface,

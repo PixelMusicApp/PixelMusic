@@ -558,7 +558,7 @@ fun LyricsSheet(
         val hasSynced = !lyrics?.synced.isNullOrEmpty()
         val hasPlain = !lyrics?.plain.isNullOrEmpty()
         
-        AlertDialog(
+        SmoothAlertBottomSheet(
             onDismissRequest = { showSaveLyricsDialog = false },
             title = { Text(stringResource(R.string.save_lyrics_dialog_title)) },
             text = {

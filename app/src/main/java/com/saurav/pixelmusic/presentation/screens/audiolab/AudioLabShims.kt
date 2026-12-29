@@ -46,7 +46,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
+import com.saurav.pixelmusic.presentation.components.SmoothAlertBottomSheet
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -276,7 +276,7 @@ internal fun TextFieldDialog(
 ) {
     var text by remember(initialValue) { mutableStateOf(initialValue) }
     val cs = MaterialTheme.colorScheme
-    AlertDialog(
+    SmoothAlertBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = cs.surfaceContainerHigh,
         titleContentColor = cs.onSurface,
@@ -327,7 +327,7 @@ internal fun ActionPromptDialog(
     content: @Composable ColumnScope.() -> Unit = {},
 ) {
     val cs = MaterialTheme.colorScheme
-    AlertDialog(
+    SmoothAlertBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = cs.surfaceContainerHigh,
         titleContentColor = cs.onSurface,

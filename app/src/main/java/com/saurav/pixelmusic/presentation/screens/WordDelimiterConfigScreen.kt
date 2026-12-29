@@ -35,7 +35,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.ui.res.painterResource
-import androidx.compose.material3.AlertDialog
+import com.saurav.pixelmusic.presentation.components.SmoothAlertBottomSheet
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -387,7 +387,7 @@ fun WordDelimiterConfigScreen(
         )
 
         if (showResetDialog) {
-            AlertDialog(
+            SmoothAlertBottomSheet(
                 onDismissRequest = { showResetDialog = false },
                 title = {
                     Text(

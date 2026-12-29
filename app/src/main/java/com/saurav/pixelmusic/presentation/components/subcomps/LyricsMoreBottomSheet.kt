@@ -244,7 +244,7 @@ fun LyricsMoreBottomSheet(
             }
 
             if (showResetDialog) {
-                androidx.compose.material3.AlertDialog(
+                com.saurav.pixelmusic.presentation.components.SmoothAlertBottomSheet(
                     onDismissRequest = { showResetDialog = false },
                     title = { Text(stringResource(R.string.lyrics_more_dialog_reset_title)) },
                     text = { Text(stringResource(R.string.lyrics_more_dialog_reset_message)) },

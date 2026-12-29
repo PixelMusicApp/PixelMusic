@@ -189,7 +189,7 @@ fun RingtoneTrimmerSheet(
     }
 
     if (showWriteSettingsDialog) {
-        AlertDialog(
+        SmoothAlertBottomSheet(
             onDismissRequest = { showWriteSettingsDialog = false },
             icon = { Icon(Icons.Rounded.Notifications, contentDescription = null) },
             title = { Text(stringResource(R.string.ringtone_permission_title)) },

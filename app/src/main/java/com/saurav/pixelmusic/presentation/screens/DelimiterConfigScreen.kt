@@ -390,7 +390,7 @@ fun DelimiterConfigScreen(
         )
 
         if (showResetDialog) {
-            androidx.compose.material3.AlertDialog(
+            com.saurav.pixelmusic.presentation.components.SmoothAlertBottomSheet(
                 onDismissRequest = { showResetDialog = false },
                 title = {
                     Text(

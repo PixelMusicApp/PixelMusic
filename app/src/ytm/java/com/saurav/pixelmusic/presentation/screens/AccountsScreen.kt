@@ -87,7 +87,7 @@ import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.AlertDialog
+import com.saurav.pixelmusic.presentation.components.SmoothAlertBottomSheet
 
 import androidx.compose.ui.text.font.FontFamily
 import com.saurav.pixelmusic.presentation.screens.youtube.AuthViewModel
@@ -1100,7 +1100,7 @@ fun AdvancedTokenLoginDialog(
         }
     }
 
-    AlertDialog(
+    SmoothAlertBottomSheet(
         onDismissRequest = onDismiss,
         shape = AbsoluteSmoothCornerShape(28.dp, 60),
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
