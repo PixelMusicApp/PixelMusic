@@ -15,10 +15,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -35,7 +37,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheetProperties
+import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.SheetState
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
@@ -78,6 +83,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 
@@ -85,6 +91,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import com.saurav.pixelmusic.ui.liquidglass.LocalGlassEffectConfig
+import com.saurav.pixelmusic.ui.theme.GoogleSansRounded
 import com.saurav.pixelmusic.ui.liquidglass.frostedSheetGlass
 import com.saurav.pixelmusic.ui.liquidglass.isGlassAllowed
 import java.util.concurrent.atomic.AtomicInteger
@@ -907,6 +914,109 @@ fun SmoothModalBottomSheet(
                     contentAlignment = Alignment.TopEnd,
                     content = floatingOverlayPreviewContent
                 )
+            }
+        }
+    }
+}
+
+/**
+ * PixelMusic expressive replacement for Material `AlertDialog`, backed by [SmoothModalBottomSheet].
+ *
+ * Accepts the same high-level slots as `AlertDialog` (`icon`, `title`, `text`, `confirmButton`,
+ * `dismissButton`) while presenting inside a smooth, slow-animated wavy bottom sheet with
+ * keyboard/nav-bar insets and rounded PixelMusic typography.
+ */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun SmoothAlertBottomSheet(
+    onDismissRequest: () -> Unit,
+    confirmButton: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    dismissButton: (@Composable () -> Unit)? = null,
+    icon: (@Composable () -> Unit)? = null,
+    title: (@Composable () -> Unit)? = null,
+    text: (@Composable () -> Unit)? = null,
+    shape: Shape = BottomSheetDefaults.ExpandedShape,
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    iconContentColor: Color = MaterialTheme.colorScheme.secondary,
+    titleContentColor: Color = MaterialTheme.colorScheme.onSurface,
+    textContentColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    tonalElevation: Dp = 0.dp,
+    properties: DialogProperties = DialogProperties(),
+    slowAndSmooth: Boolean = true,
+) {
+    SmoothModalBottomSheet(
+        onDismissRequest = onDismissRequest,
+        modifier = modifier,
+        shape = shape,
+        containerColor = containerColor,
+        contentColor = titleContentColor,
+        tonalElevation = tonalElevation,
+        properties = ModalBottomSheetProperties(
+            shouldDismissOnBackPress = properties.dismissOnBackPress
+        ),
+        slowAndSmooth = slowAndSmooth,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .imePadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 24.dp)
+                .padding(top = 4.dp, bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            if (icon != null) {
+                Box(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CompositionLocalProvider(LocalContentColor provides iconContentColor) {
+                        icon()
+                    }
+                }
+            }
+            if (title != null) {
+                Box(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = if (icon != null) Alignment.Center else Alignment.CenterStart
+                ) {
+                    CompositionLocalProvider(LocalContentColor provides titleContentColor) {
+                        ProvideTextStyle(
+                            value = MaterialTheme.typography.headlineSmall.copy(
+                                fontFamily = GoogleSansRounded,
+                                fontWeight = FontWeight.Bold
+                            )
+                        ) {
+                            title()
+                        }
+                    }
+                }
+            }
+            if (text != null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                ) {
+                    CompositionLocalProvider(LocalContentColor provides textContentColor) {
+                        ProvideTextStyle(value = MaterialTheme.typography.bodyMedium) {
+                            text()
+                        }
+                    }
+                }
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (dismissButton != null) {
+                    dismissButton()
+                }
+                confirmButton()
             }
         }
     }
