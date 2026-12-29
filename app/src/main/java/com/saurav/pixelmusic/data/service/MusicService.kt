@@ -1582,6 +1582,9 @@ class MusicService : MediaLibraryService() {
 
 
         override fun onRepeatModeChanged(repeatMode: Int) {
+            if (repeatMode == Player.REPEAT_MODE_ALL) {
+                com.saurav.pixelmusic.utils.QueueUtils.removeUpcomingAutoplayItems(engine.masterPlayer)
+            }
             requestWidgetFullUpdate(force = true)
             mediaSession?.let { refreshMediaSessionUi(it) }
             schedulePlaybackSnapshotPersist()

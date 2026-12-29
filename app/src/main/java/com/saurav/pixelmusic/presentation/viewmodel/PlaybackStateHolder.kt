@@ -948,21 +948,61 @@ class PlaybackStateHolder @Inject constructor(
                             currentSongs to currentIndex
                         }
 
-                        val shuffledQueue = withContext(Dispatchers.Default) {
-                            QueueUtils.buildAnchoredShuffleQueueSuspending(cappedSongs, safeCurrentIndex)
+                        // Snapshot live MediaItems so manual/autoplay queue tags are preserved during smart shuffle
+                        val (liveMediaItems, liveCurrentIndex, livePosition, shouldResume) = withContext(Dispatchers.Main) {
+                            val count = player.mediaItemCount
+                            val items = List(count) { idx -> player.getMediaItemAt(idx) }
+                            val idx = player.currentMediaItemIndex.takeIf { it in items.indices } ?: safeCurrentIndex
+                            listOf(items, idx, player.currentPosition, player.playWhenReady || player.isPlaying)
+                        }.let {
+                            @Suppress("UNCHECKED_CAST")
+                            Quadruple(it[0] as List<MediaItem>, it[1] as Int, it[2] as Long, it[3] as Boolean)
                         }
 
-                        // Apply shuffled queue atomically and smoothly
-                        applyNewQueueToPlayer(shuffledQueue, safeCurrentIndex)
-
-                        withContext(Dispatchers.Main) {
-                            player.shuffleModeEnabled = true
-                            (player as? androidx.media3.exoplayer.ExoPlayer)?.setShuffleOrder(
-                                androidx.media3.exoplayer.source.ShuffleOrder.DefaultShuffleOrder(IntArray(shuffledQueue.size) { it }, System.currentTimeMillis())
-                            )
+                        val canUseLiveItems = liveMediaItems.isNotEmpty() && liveMediaItems.size <= 500
+                        val (finalSongs, targetIdx) = if (canUseLiveItems) {
+                            val songById = cappedSongs.associateBy { it.id }
+                            val (reorderedItems, newCurrentIdx) = withContext(Dispatchers.Default) {
+                                QueueUtils.buildSmartShuffledMediaItems(
+                                    items = liveMediaItems,
+                                    currentIndex = liveCurrentIndex,
+                                    keepHistory = true
+                                )
+                            }
+                            withContext(Dispatchers.Main) {
+                                player.setMediaItems(reorderedItems, newCurrentIdx, livePosition)
+                                if (shouldResume) {
+                                    player.playWhenReady = true
+                                    if (!player.isPlaying) player.play()
+                                }
+                                player.shuffleModeEnabled = true
+                                (player as? androidx.media3.exoplayer.ExoPlayer)?.setShuffleOrder(
+                                    androidx.media3.exoplayer.source.ShuffleOrder.DefaultShuffleOrder(
+                                        IntArray(reorderedItems.size) { it },
+                                        System.currentTimeMillis()
+                                    )
+                                )
+                            }
+                            val reorderedSongs = reorderedItems.mapNotNull { item -> songById[item.mediaId] }
+                            (if (reorderedSongs.size == reorderedItems.size) reorderedSongs else cappedSongs) to newCurrentIdx
+                        } else {
+                            val shuffledQueue = withContext(Dispatchers.Default) {
+                                QueueUtils.buildAnchoredShuffleQueueSuspending(cappedSongs, safeCurrentIndex)
+                            }
+                            applyNewQueueToPlayer(shuffledQueue, safeCurrentIndex)
+                            withContext(Dispatchers.Main) {
+                                player.shuffleModeEnabled = true
+                                (player as? androidx.media3.exoplayer.ExoPlayer)?.setShuffleOrder(
+                                    androidx.media3.exoplayer.source.ShuffleOrder.DefaultShuffleOrder(
+                                        IntArray(shuffledQueue.size) { it },
+                                        System.currentTimeMillis()
+                                    )
+                                )
+                            }
+                            shuffledQueue to safeCurrentIndex
                         }
 
-                        updateQueueCallback(shuffledQueue)
+                        updateQueueCallback(finalSongs)
                         _stablePlayerState.update { it.copy(isShuffleEnabled = true) }
 
                         scope.launch {
@@ -1006,10 +1046,17 @@ class PlaybackStateHolder @Inject constructor(
                             originalQueue to originalIndex
                         }
 
-                        // Apply original queue atomically and smoothly
+                        // Preserve any upcoming manually queued items right after the current song
+                        val upcomingManual = withContext(Dispatchers.Main) {
+                            QueueUtils.upcomingManualItems(player)
+                        }
                         applyNewQueueToPlayer(cappedOriginalQueue, safeOriginalIndex)
 
                         withContext(Dispatchers.Main) {
+                            if (upcomingManual.isNotEmpty()) {
+                                val insertAt = (safeOriginalIndex + 1).coerceIn(0, player.mediaItemCount)
+                                player.addMediaItems(insertAt, upcomingManual)
+                            }
                             player.shuffleModeEnabled = false
                         }
 
@@ -1026,6 +1073,8 @@ class PlaybackStateHolder @Inject constructor(
             }
         }
     }
+
+    private data class Quadruple<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
 
     fun onCleared() {
         stopProgressUpdates()

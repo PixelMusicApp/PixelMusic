@@ -938,6 +938,7 @@ class PlayerViewModel @Inject constructor(
     private var fullQueuePlaybackToken: Long = 0L
     private var directPlaybackJob: Job? = null
     private var directPlaybackToken: Long = 0L
+    private var radioLoadGeneration: Long = 0L
     private var pendingQueueSegmentsJob: Job? = null
 
     fun requestLocateCurrentSong() {
@@ -2958,8 +2959,11 @@ class PlayerViewModel @Inject constructor(
                             saveYoutubeSongsToDb(songs)
                         }
                         val startSong = songs.first()
-                        playSongs(songs, startSong, title)
-                        val startVideoId = startSong.youtubeId ?: startSong.id.substringAfter("youtube_")
+                        playSongs(songs, startSong, title, skipAutoQueueRefill = true)
+                        editionHooks.setAutoQueueSongRadioMode(true)
+                        val startVideoId = nextResult.videoId
+                            ?: startSong.youtubeId
+                            ?: startSong.id.substringAfter("youtube_")
                         editionHooks.seedAutoQueue(
                             videoId = startVideoId,
                             playlistId = nextResult.playlistId,
@@ -3174,11 +3178,12 @@ class PlayerViewModel @Inject constructor(
     fun playQuickPicksRadio(quickPicks: List<Song>) {
         if (quickPicks.isEmpty()) return
         val first = quickPicks.first()
+        val generation = ++radioLoadGeneration
         viewModelScope.launch {
             withContext(Dispatchers.IO) {
                 saveYoutubeSongsToDb(listOf(first))
             }
-            playSongs(listOf(first), first, "Quick Picks Radio")
+            playSongs(listOf(first), first, "Quick Picks Radio", skipAutoQueueRefill = true)
         }
 
         viewModelScope.launch {
@@ -3192,6 +3197,10 @@ class PlayerViewModel @Inject constructor(
             val result = withContext(Dispatchers.IO) {
                 editionHooks.fetchRadioNext(videoId, "RDAMVM$videoId", null, minDurationSec)
             }
+            if (generation != radioLoadGeneration) {
+                _playerUiState.update { it.copy(isLoadingInitialSongs = false) }
+                return@launch
+            }
             result.onSuccess { nextResult ->
                 val relatedSongs = nextResult.songs
                 if (relatedSongs.isNotEmpty()) {
@@ -3200,20 +3209,19 @@ class PlayerViewModel @Inject constructor(
                     saveYoutubeSongsToDb(fullQueue)
                     var retries = 0
                     while (stablePlayerState.value.currentSong?.id != first.id && retries < 50) {
+                        if (generation != radioLoadGeneration) return@onSuccess
                         delay(100)
                         retries++
                     }
-                    if (stablePlayerState.value.currentSong?.id == first.id) {
+                    if (generation == radioLoadGeneration && stablePlayerState.value.currentSong?.id == first.id) {
                         withContext(Dispatchers.Main) {
                             try {
                                 val player = dualPlayerEngine.masterPlayer
+                                if (player.currentMediaItem?.mediaId != first.id) return@withContext
                                 val newSongs = fullQueue.drop(1)
                                 val mediaItems = newSongs.map { MediaItemBuilder.build(it) }
-                                val totalCount = player.mediaItemCount
-                                if (totalCount > 1) {
-                                    player.removeMediaItems(1, totalCount)
-                                }
-                                player.addMediaItems(mediaItems)
+                                QueueUtils.removeUpcomingExceptManualItems(player)
+                                player.addMediaItems(player.mediaItemCount, mediaItems)
                                 _playerUiState.update {
                                     it.copy(
                                         currentPlaybackQueue = fullQueue.toPlaybackQueue(),
@@ -3224,14 +3232,11 @@ class PlayerViewModel @Inject constructor(
                                 Timber.e(e, "Error dynamically updating ExoPlayer queue for quick picks radio")
                             }
                         }
-                    }
-                    val lastSong = fullQueue.last()
-                    val lastVideoId = lastSong.youtubeId
-                        ?: if (lastSong.id.startsWith("youtube_")) lastSong.id.substringAfter("youtube_") else videoId
-                    if (!lastVideoId.isNullOrBlank()) {
+                        editionHooks.setAutoQueueSongRadioMode(true)
+                        val seedVideoId = nextResult.videoId ?: videoId
                         editionHooks.seedAutoQueue(
-                            videoId = lastVideoId,
-                            playlistId = nextResult.playlistId,
+                            videoId = seedVideoId,
+                            playlistId = nextResult.playlistId ?: "RDAMVM$seedVideoId",
                             continuation = nextResult.continuation
                         )
                     }
@@ -3249,23 +3254,28 @@ class PlayerViewModel @Inject constructor(
         queueName: String = "Current Context",
         playlistId: String? = null
     ) {
+        val generation = ++radioLoadGeneration
         viewModelScope.launch {
             withContext(Dispatchers.IO) {
                 saveYoutubeSongsToDb(listOf(song))
             }
-            playSongs(listOf(song), song, queueName, playlistId)
+            playSongs(listOf(song), song, queueName, playlistId, skipAutoQueueRefill = true)
         }
 
         viewModelScope.launch {
             val videoId = resolveQuickPicksVideoId(song)
             if (videoId.isNullOrBlank()) {
-                Timber.w("ArchiveTune Queue Builder: Could not resolve videoId for seed song '${song.title}'")
+                Timber.w("PixelMusic Radio Builder: Could not resolve videoId for seed song '${song.title}'")
                 return@launch
             }
             _playerUiState.update { it.copy(isLoadingInitialSongs = true) }
             val minDurationSec = userPreferencesRepository.getMinSongDuration() / 1000
             val result = withContext(Dispatchers.IO) {
                 editionHooks.fetchRadioNext(videoId, "RDAMVM$videoId", null, minDurationSec)
+            }
+            if (generation != radioLoadGeneration) {
+                _playerUiState.update { it.copy(isLoadingInitialSongs = false) }
+                return@launch
             }
             result.onSuccess { nextResult ->
                 val relatedSongs = nextResult.songs
@@ -3276,20 +3286,19 @@ class PlayerViewModel @Inject constructor(
                     saveYoutubeSongsToDb(fullQueue)
                     var retries = 0
                     while (stablePlayerState.value.currentSong?.id != song.id && retries < 50) {
+                        if (generation != radioLoadGeneration) return@onSuccess
                         delay(100)
                         retries++
                     }
-                    if (stablePlayerState.value.currentSong?.id == song.id) {
+                    if (generation == radioLoadGeneration && stablePlayerState.value.currentSong?.id == song.id) {
                         withContext(Dispatchers.Main) {
                             try {
                                 val player = dualPlayerEngine.masterPlayer
+                                if (player.currentMediaItem?.mediaId != song.id) return@withContext
                                 val newSongs = fullQueue.drop(1)
                                 val mediaItems = newSongs.map { MediaItemBuilder.build(it) }
-                                val totalCount = player.mediaItemCount
-                                if (totalCount > 1) {
-                                    player.removeMediaItems(1, totalCount)
-                                }
-                                player.addMediaItems(mediaItems)
+                                QueueUtils.removeUpcomingExceptManualItems(player)
+                                player.addMediaItems(player.mediaItemCount, mediaItems)
                                 _playerUiState.update {
                                     it.copy(
                                         currentPlaybackQueue = fullQueue.toPlaybackQueue(),
@@ -3297,24 +3306,21 @@ class PlayerViewModel @Inject constructor(
                                     )
                                 }
                             } catch (e: Exception) {
-                                Timber.e(e, "ArchiveTune Queue Builder: Error dynamically updating ExoPlayer queue")
+                                Timber.e(e, "PixelMusic Radio Builder: Error dynamically updating ExoPlayer queue")
                             }
                         }
-                    }
-                    val lastSong = fullQueue.last()
-                    val lastVideoId = lastSong.youtubeId
-                        ?: if (lastSong.id.startsWith("youtube_")) lastSong.id.substringAfter("youtube_") else videoId
-                    if (!lastVideoId.isNullOrBlank()) {
+                        editionHooks.setAutoQueueSongRadioMode(true)
+                        val seedVideoId = nextResult.videoId ?: videoId
                         editionHooks.seedAutoQueue(
-                            videoId = lastVideoId,
-                            playlistId = nextResult.playlistId,
+                            videoId = seedVideoId,
+                            playlistId = nextResult.playlistId ?: "RDAMVM$seedVideoId",
                             continuation = nextResult.continuation
                         )
                     }
                 }
                 _playerUiState.update { it.copy(isLoadingInitialSongs = false) }
             }.onFailure { e ->
-                Timber.e(e, "ArchiveTune Queue Builder: Failed to fetch related queue")
+                Timber.e(e, "PixelMusic Radio Builder: Failed to fetch related queue")
                 sendToast("Failed to generate mix: ${e.localizedMessage ?: "Unknown error"}")
                 _playerUiState.update { it.copy(isLoadingInitialSongs = false) }
             }
@@ -4473,8 +4479,17 @@ class PlayerViewModel @Inject constructor(
 
 
     // rebuildPlayerQueue functionality moved to PlaybackStateHolder (simplified)
-    fun playSongs(songsToPlay: List<Song>, startSong: Song, queueName: String = "None", playlistId: String? = null) {
+    fun playSongs(
+        songsToPlay: List<Song>,
+        startSong: Song,
+        queueName: String = "None",
+        playlistId: String? = null,
+        skipAutoQueueRefill: Boolean = false
+    ) {
         if (blockTransportForGuest()) return
+        if (!skipAutoQueueRefill) {
+            radioLoadGeneration++
+        }
         cancelPendingFullQueuePlayback()
         val requestToken = beginDirectPlaybackRequest()
         directPlaybackJob = viewModelScope.launch {
@@ -4523,7 +4538,7 @@ class PlayerViewModel @Inject constructor(
             throwIfDirectPlaybackRequestIsStale(requestToken)
 
             // Send the final list (shuffled or not) to the player engine
-            internalPlaySongs(finalSongsToPlay, validStartSong, queueName, playlistId)
+            internalPlaySongs(finalSongsToPlay, validStartSong, queueName, playlistId, skipAutoQueueRefill = skipAutoQueueRefill)
             if (requestToken == directPlaybackToken) {
                 directPlaybackJob = null
             }
@@ -4684,13 +4699,22 @@ class PlayerViewModel @Inject constructor(
 
 
 
-    private suspend fun internalPlaySongs(songsToPlay: List<Song>, startSong: Song, queueName: String = "None", playlistId: String? = null) {
+    private suspend fun internalPlaySongs(
+        songsToPlay: List<Song>,
+        startSong: Song,
+        queueName: String = "None",
+        playlistId: String? = null,
+        skipAutoQueueRefill: Boolean = false
+    ) {
         if (songsToPlay.isEmpty()) {
             clearPreparingSongIfMatching()
             return
         }
         saveYoutubeSongsToDb(songsToPlay)
         editionHooks.resetAutoQueue()
+        if (!skipAutoQueueRefill) {
+            editionHooks.setAutoQueueSongRadioMode(false)
+        }
         val effectiveStartSong = songsToPlay.firstOrNull { it.id == startSong.id } ?: songsToPlay.first()
 
         // Update dynamic shortcut for last played playlist
@@ -4771,15 +4795,25 @@ class PlayerViewModel @Inject constructor(
                 val enginePlayer = dualPlayerEngine.masterPlayer
 
                 if (preparedPlaybackQueue.mediaItems.isNotEmpty()) {
+                    // Carry over manually queued upcoming items so user-queued tracks survive new queues
+                    val carriedManual = QueueUtils.upcomingManualItems(enginePlayer)
+                    val finalItems = if (carriedManual.isEmpty()) {
+                        preparedPlaybackQueue.mediaItems
+                    } else {
+                        preparedPlaybackQueue.mediaItems.toMutableList().apply {
+                            val insertAt = (preparedPlaybackQueue.startIndex + 1).coerceAtMost(size)
+                            addAll(insertAt, carriedManual)
+                        }
+                    }
                     // Direct access: No IPC limit involved
                     enginePlayer.setMediaItems(
-                        preparedPlaybackQueue.mediaItems,
+                        finalItems,
                         preparedPlaybackQueue.startIndex,
                         0L
                     )
                     enginePlayer.shuffleModeEnabled = playbackStateHolder.stablePlayerState.value.isShuffleEnabled
                     (enginePlayer as? androidx.media3.exoplayer.ExoPlayer)?.setShuffleOrder(
-                        androidx.media3.exoplayer.source.ShuffleOrder.DefaultShuffleOrder(IntArray(preparedPlaybackQueue.mediaItems.size) { it }, System.currentTimeMillis())
+                        androidx.media3.exoplayer.source.ShuffleOrder.DefaultShuffleOrder(IntArray(finalItems.size) { it }, System.currentTimeMillis())
                     )
                     enginePlayer.prepare()
                     enginePlayer.play()
@@ -4797,7 +4831,9 @@ class PlayerViewModel @Inject constructor(
             } else {
                 playSongsAction()
             }
-            editionHooks.forceRefillAutoQueue()
+            if (!skipAutoQueueRefill) {
+                editionHooks.forceRefillAutoQueue()
+            }
         }
     }
 
@@ -4985,8 +5021,20 @@ class PlayerViewModel @Inject constructor(
             }
         }
         mediaController?.let { controller ->
-            val mediaItem = buildPlaybackMediaItem(song)
-            controller.addMediaItem(mediaItem)
+            val mediaItem = buildPlaybackMediaItem(song).asManualQueueItem()
+            if (controller.mediaItemCount == 0) {
+                controller.addMediaItem(mediaItem)
+                controller.prepare()
+                return
+            }
+            // Insert FIFO at the end of the manual queue block, ahead of remaining queue & autoplay
+            val anchor = QueueUtils.manualQueueAnchorIndex(controller)
+            val insertionIndex = if (anchor != C.INDEX_UNSET) {
+                (anchor + 1).coerceIn(0, controller.mediaItemCount)
+            } else {
+                controller.mediaItemCount
+            }
+            controller.addMediaItem(insertionIndex, mediaItem)
             // Queue UI is synced via onTimelineChanged listener
         }
     }
@@ -4998,14 +5046,18 @@ class PlayerViewModel @Inject constructor(
             }
         }
         mediaController?.let { controller ->
-            val mediaItem = buildPlaybackMediaItem(song)
-
+            val mediaItem = buildPlaybackMediaItem(song).asManualQueueItem()
+            if (controller.mediaItemCount == 0 || controller.playbackState == Player.STATE_IDLE) {
+                controller.setMediaItem(mediaItem)
+                controller.prepare()
+                controller.play()
+                return
+            }
             val insertionIndex = if (controller.currentMediaItemIndex != C.INDEX_UNSET) {
-                (controller.currentMediaItemIndex + 1).coerceAtMost(controller.mediaItemCount)
+                (controller.currentMediaItemIndex + 1).coerceIn(0, controller.mediaItemCount)
             } else {
                 controller.mediaItemCount
             }
-
             controller.addMediaItem(insertionIndex, mediaItem)
             // Queue UI is synced via onTimelineChanged listener
         }
@@ -5055,8 +5107,19 @@ class PlayerViewModel @Inject constructor(
             }
         }
         mediaController?.let { controller ->
-            val mediaItems = songs.map { buildPlaybackMediaItem(it) }
-            controller.addMediaItems(mediaItems)
+            val mediaItems = songs.map { buildPlaybackMediaItem(it).asManualQueueItem() }
+            if (controller.mediaItemCount == 0) {
+                controller.addMediaItems(mediaItems)
+                controller.prepare()
+            } else {
+                val anchor = QueueUtils.manualQueueAnchorIndex(controller)
+                val insertionIndex = if (anchor != C.INDEX_UNSET) {
+                    (anchor + 1).coerceIn(0, controller.mediaItemCount)
+                } else {
+                    controller.mediaItemCount
+                }
+                controller.addMediaItems(insertionIndex, mediaItems)
+            }
         }
         viewModelScope.launch {
             val n = songs.size

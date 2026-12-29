@@ -102,6 +102,8 @@ object MediaItemBuilder {
     const val EXTERNAL_EXTRA_ALBUM_ID = EXTERNAL_EXTRA_PREFIX + "ALBUM_ID"
     const val EXTERNAL_EXTRA_ARTIST_ID = EXTERNAL_EXTRA_PREFIX + "ARTIST_ID"
     const val EXTERNAL_EXTRA_ALBUM_BROWSE_ID = EXTERNAL_EXTRA_PREFIX + "ALBUM_BROWSE_ID"
+    const val EXTRA_QUEUE_IS_MANUAL = "com.saurav.pixelmusic.queue.IS_MANUAL"
+    const val EXTRA_QUEUE_IS_AUTOPLAY = "com.saurav.pixelmusic.queue.IS_AUTOPLAY"
 
     fun build(song: Song): MediaItem {
         val yId = song.youtubeId?.takeIf { it.isNotBlank() }
@@ -377,3 +379,30 @@ object MediaItemBuilder {
         }
     }
 }
+
+val MediaItem.isManualQueued: Boolean
+    get() = mediaMetadata.extras?.getBoolean(MediaItemBuilder.EXTRA_QUEUE_IS_MANUAL, false) == true
+
+val MediaItem.isAutoplayItem: Boolean
+    get() = mediaMetadata.extras?.getBoolean(MediaItemBuilder.EXTRA_QUEUE_IS_AUTOPLAY, false) == true
+
+fun MediaItem.withQueueFlags(
+    isManual: Boolean = this.isManualQueued,
+    isAutoplay: Boolean = this.isAutoplayItem
+): MediaItem {
+    val mergedExtras = Bundle(mediaMetadata.extras ?: Bundle()).apply {
+        putBoolean(MediaItemBuilder.EXTRA_QUEUE_IS_MANUAL, isManual)
+        putBoolean(MediaItemBuilder.EXTRA_QUEUE_IS_AUTOPLAY, isAutoplay)
+    }
+    return buildUpon()
+        .setMediaMetadata(
+            mediaMetadata.buildUpon()
+                .setExtras(mergedExtras)
+                .build()
+        )
+        .build()
+}
+
+fun MediaItem.asManualQueueItem(): MediaItem = withQueueFlags(isManual = true, isAutoplay = false)
+
+fun MediaItem.asAutoplayQueueItem(): MediaItem = withQueueFlags(isManual = false, isAutoplay = true)

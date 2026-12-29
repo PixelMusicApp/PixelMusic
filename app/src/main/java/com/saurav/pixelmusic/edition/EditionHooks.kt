@@ -509,6 +509,8 @@ interface EditionHooks {
 
     fun seedAutoQueue(videoId: String, playlistId: String?, continuation: String?)
 
+    fun setAutoQueueSongRadioMode(isSongRadio: Boolean) {}
+
     fun forceRefillAutoQueue()
 
     fun buildMixQueue(seedSong: Song, relatedSongs: List<Song>): List<Song>

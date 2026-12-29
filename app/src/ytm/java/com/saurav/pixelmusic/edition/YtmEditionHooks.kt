@@ -2680,6 +2680,7 @@ class YtmEditionHooks @Inject constructor(
 
     override suspend fun setYoutubeAutoQueueEnabled(enabled: Boolean) {
         datastoreRepository.save(DatastoreRepository.PreferenceKeys.AUTO_QUEUE_ENABLED, enabled)
+        AutoQueueManager.onAutoQueueEnabledChanged(enabled)
     }
 
     override suspend fun setYoutubeAvoidRepetitiveSongs(enabled: Boolean) {
@@ -2978,24 +2979,145 @@ class YtmEditionHooks @Inject constructor(
         minDurationSec: Int
     ): Result<RadioNextResult> = withContext(Dispatchers.IO) {
         runCatching {
-            val resolvedPlaylistId = playlistId ?: videoId?.let { "RDAMVM$it" }
-            val next = YouTube.next(
-                endpoint = WatchEndpoint(videoId = videoId, playlistId = resolvedPlaylistId, params = params),
-                followAutomixPreview = resolvedPlaylistId.isNullOrBlank()
-            ).getOrThrow()
-            val songs = next.items
-                .filter { item ->
-                    // Keep the explicitly requested seed if the user chose it, but never auto-recommend podcasts
-                    (videoId != null && item.id == videoId) || !item.isLikelyPodcast()
-                }
-                .map { it.toNativeSong() }
-                .filter { minDurationSec <= 0 || it.duration <= 0L || it.duration >= minDurationSec * 1000L }
-            RadioNextResult(
-                songs = songs,
-                videoId = next.endpoint.videoId,
-                playlistId = next.endpoint.playlistId,
-                continuation = next.continuation
+            val maxRetries = 2
+            val retryDelayMs = 750L
+            val initialPlaylistId = playlistId ?: videoId?.let { "RDAMVM$it" }
+            var activeEndpoint = WatchEndpoint(
+                videoId = videoId,
+                playlistId = initialPlaylistId,
+                params = params
             )
+
+            fun isMixEndpoint(ep: WatchEndpoint): Boolean {
+                val pid = ep.playlistId ?: return true
+                return pid.startsWith("RD") && !pid.startsWith("RDCLAK")
+            }
+
+            fun isSongRadioEndpoint(ep: WatchEndpoint): Boolean =
+                ep.playlistId?.startsWith("RDAMVM") == true
+
+            suspend fun fetchFallbackSimilarItems(
+                seedId: String,
+                relatedEndpoint: BrowseEndpoint?
+            ): List<SongItem> {
+                val resolvedRelated = relatedEndpoint
+                    ?: YouTube.next(WatchEndpoint(videoId = seedId), followAutomixPreview = false)
+                        .getOrNull()?.relatedEndpoint
+                val relatedSongs = resolvedRelated?.let { ep ->
+                    YouTube.related(ep).getOrNull()?.songs.orEmpty()
+                }.orEmpty()
+                if (relatedSongs.isNotEmpty()) return relatedSongs
+
+                // Fallback to the seed artist's tracks if related tab came back empty
+                val seedMeta = YouTube.next(WatchEndpoint(videoId = seedId), followAutomixPreview = false)
+                    .getOrNull()?.items?.firstOrNull { it.id == seedId }
+                val artistBrowseId = seedMeta?.artists?.firstNotNullOfOrNull { it.id }
+                if (!artistBrowseId.isNullOrBlank()) {
+                    val artistSongs = YouTube.artist(artistBrowseId).getOrNull()
+                        ?.sections.orEmpty()
+                        .flatMap { it.items }
+                        .filterIsInstance<SongItem>()
+                        .distinctBy { it.id }
+                    if (artistSongs.isNotEmpty()) return artistSongs
+                }
+                return emptyList()
+            }
+
+            fun filterRadioSongs(rawItems: List<SongItem>, isMix: Boolean): List<Song> {
+                val mapped = rawItems.map { it to it.toNativeSong() }
+                if (!isMix) {
+                    return mapped.map { it.second }
+                }
+                val filtered = mapped.filter { (item, song) ->
+                    val isSeed = videoId != null && item.id == videoId
+                    if (isSeed) return@filter true
+                    if (item.isLikelyPodcast()) return@filter false
+                    if (minDurationSec > 0 && song.duration > 0L && song.duration < minDurationSec * 1000L) {
+                        return@filter false
+                    }
+                    true
+                }.map { it.second }
+                // Never filter a non-empty radio page down to empty
+                return filtered.ifEmpty { mapped.map { it.second } }
+            }
+
+            var lastException: Throwable? = null
+            for (attempt in 0..maxRetries) {
+                try {
+                    var next = YouTube.next(
+                        endpoint = activeEndpoint,
+                        followAutomixPreview = activeEndpoint.playlistId.isNullOrBlank()
+                    ).getOrThrow()
+
+                    // Upgrade bare videoId -> RDAMVM song radio if <= 1 item returned
+                    if (next.items.size <= 1 && activeEndpoint.playlistId.isNullOrBlank() && !videoId.isNullOrBlank()) {
+                        val radioEp = WatchEndpoint(videoId = videoId, playlistId = "RDAMVM$videoId")
+                        YouTube.next(radioEp, followAutomixPreview = false).getOrNull()
+                            ?.takeIf { it.items.size > next.items.size }
+                            ?.let { next = it }
+                    }
+
+                    // Downgrade RDAMVM -> bare videoId (automix preview) if radio returned <= 1 item
+                    if (next.items.size <= 1 && isSongRadioEndpoint(activeEndpoint) && !videoId.isNullOrBlank()) {
+                        YouTube.next(WatchEndpoint(videoId = videoId), followAutomixPreview = true).getOrNull()
+                            ?.takeIf { it.items.size > next.items.size }
+                            ?.let { next = it }
+                    }
+
+                    val mix = isMixEndpoint(next.endpoint)
+                    var items = next.items
+
+                    // If mix still has <= 1 item, fill from related tab or seed artist tracks
+                    if (mix && items.size <= 1 && !videoId.isNullOrBlank()) {
+                        val extra = fetchFallbackSimilarItems(videoId, next.relatedEndpoint)
+                        if (extra.isNotEmpty()) {
+                            val seed = items.firstOrNull()
+                            val combined = buildList {
+                                if (seed != null) add(seed)
+                                extra.forEach { candidate ->
+                                    if (candidate.id != videoId) add(candidate)
+                                }
+                            }.distinctBy { it.id }
+                            if (combined.size > items.size) {
+                                items = combined
+                            }
+                        }
+                    }
+
+                    val songs = filterRadioSongs(items, mix)
+                    return@runCatching RadioNextResult(
+                        songs = songs,
+                        videoId = next.endpoint.videoId ?: videoId,
+                        playlistId = next.endpoint.playlistId,
+                        continuation = next.continuation
+                    )
+                } catch (e: Exception) {
+                    lastException = e
+                    // Flip endpoint flavour (RDAMVM <-> bare videoId) before retrying
+                    if (!videoId.isNullOrBlank()) {
+                        activeEndpoint = if (isSongRadioEndpoint(activeEndpoint)) {
+                            WatchEndpoint(videoId = videoId)
+                        } else {
+                            WatchEndpoint(videoId = videoId, playlistId = "RDAMVM$videoId")
+                        }
+                    }
+                    if (attempt < maxRetries) kotlinx.coroutines.delay(retryDelayMs * (attempt + 1))
+                }
+            }
+
+            // Final fallback after all retries: try related / artist tracks so radio never stalls
+            if (!videoId.isNullOrBlank() && isMixEndpoint(activeEndpoint)) {
+                val extra = fetchFallbackSimilarItems(videoId, relatedEndpoint = null)
+                if (extra.isNotEmpty()) {
+                    return@runCatching RadioNextResult(
+                        songs = filterRadioSongs(extra, isMix = true),
+                        videoId = videoId,
+                        playlistId = "RDAMVM$videoId",
+                        continuation = null
+                    )
+                }
+            }
+            throw lastException ?: IllegalStateException("Failed to load YouTube radio")
         }
     }
 
@@ -3033,6 +3155,10 @@ class YtmEditionHooks @Inject constructor(
 
     override fun seedAutoQueue(videoId: String, playlistId: String?, continuation: String?) {
         AutoQueueManager.seed(WatchEndpoint(videoId = videoId, playlistId = playlistId), continuation, videoId)
+    }
+
+    override fun setAutoQueueSongRadioMode(isSongRadio: Boolean) {
+        AutoQueueManager.setSongRadioMode(isSongRadio)
     }
 
     override fun forceRefillAutoQueue() {
