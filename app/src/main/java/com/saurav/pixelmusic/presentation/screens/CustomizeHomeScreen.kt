@@ -24,10 +24,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -76,22 +78,78 @@ import com.saurav.pixelmusic.R
 import com.saurav.pixelmusic.data.model.HomeSection
 import com.saurav.pixelmusic.data.wrapped.WrappedHomeCardMode
 import com.saurav.pixelmusic.presentation.components.ClearQueueHistoryDialog
+import com.saurav.pixelmusic.presentation.components.LocalSmoothDismiss
+import com.saurav.pixelmusic.presentation.components.MiniPlayerBottomSpacer
+import com.saurav.pixelmusic.presentation.components.MiniPlayerHeight
+import com.saurav.pixelmusic.presentation.components.SmoothModalBottomSheet
 import com.saurav.pixelmusic.presentation.navigation.Screen
 import com.saurav.pixelmusic.presentation.navigation.navigateSafely
 import com.saurav.pixelmusic.presentation.viewmodel.PlayerViewModel
 import com.saurav.pixelmusic.ui.theme.GoogleSansRounded
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
+
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+fun CustomizeHomeBottomSheet(
+    navController: NavController,
+    playerViewModel: PlayerViewModel,
+    onDismiss: () -> Unit,
+) {
+    SmoothModalBottomSheet(
+        onDismissRequest = onDismiss,
+        slowAndSmooth = true,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        containerColor = MaterialTheme.colorScheme.surface,
+    ) {
+        val smoothDismiss = LocalSmoothDismiss.current
+        CustomizeHomeBody(
+            navController = navController,
+            playerViewModel = playerViewModel,
+            isBottomSheet = true,
+            onClose = { smoothDismiss(null) },
+            onNavigate = { route ->
+                smoothDismiss {
+                    navController.navigateSafely(route)
+                }
+            },
+        )
+    }
+}
 
 @Composable
 fun CustomizeHomeScreen(
     navController: NavController,
     playerViewModel: PlayerViewModel,
 ) {
+    CustomizeHomeBody(
+        navController = navController,
+        playerViewModel = playerViewModel,
+        isBottomSheet = false,
+        onClose = { navController.popBackStack() },
+        onNavigate = { route -> navController.navigateSafely(route) },
+    )
+}
+
+@Composable
+private fun CustomizeHomeBody(
+    navController: NavController,
+    playerViewModel: PlayerViewModel,
+    isBottomSheet: Boolean,
+    onClose: () -> Unit,
+    onNavigate: (String) -> Unit,
+) {
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val isOffline = BuildConfig.IS_OFFLINE_EDITION
+    val hasActiveSong by remember(playerViewModel.stablePlayerState) {
+        playerViewModel.stablePlayerState
+            .map { it.currentSong != null }
+            .distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = false)
 
     val persistedOrder by playerViewModel.homeSectionOrder.collectAsStateWithLifecycle()
     val hiddenSections by playerViewModel.hiddenHomeSections.collectAsStateWithLifecycle()
@@ -142,16 +200,34 @@ fun CustomizeHomeScreen(
 
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val doneBottomPadding by animateDpAsState(
+        targetValue = when {
+            isBottomSheet -> navBottom + 16.dp
+            hasActiveSong -> navBottom + MiniPlayerHeight + MiniPlayerBottomSpacer + 16.dp
+            else -> navBottom + 20.dp
+        },
+        animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing),
+        label = "customizeDoneBottomPadding",
+    )
 
     Box(
         modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.surface),
+            .then(
+                if (isBottomSheet) {
+                    Modifier
+                        .fillMaxWidth()
+                        .fillMaxHeight(0.88f)
+                } else {
+                    Modifier
+                        .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.surface)
+                }
+            ),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(top = statusTop + 10.dp),
+                .padding(top = if (isBottomSheet) 4.dp else statusTop + 10.dp),
         ) {
             // Top bar: Close, Title, Reset
             Row(
@@ -162,7 +238,7 @@ fun CustomizeHomeScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Surface(
-                    onClick = { navController.popBackStack() },
+                    onClick = onClose,
                     shape = CircleShape,
                     color = MaterialTheme.colorScheme.surfaceContainerLowest,
                     tonalElevation = 1.dp,
@@ -532,7 +608,7 @@ fun CustomizeHomeScreen(
 
                         item(key = "opt_collage_style") {
                             Surface(
-                                onClick = { navController.navigateSafely(Screen.CollageStyle.route) },
+                                onClick = { onNavigate(Screen.CollageStyle.route) },
                                 shape = RoundedCornerShape(28.dp),
                                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                                 modifier = Modifier.fillMaxWidth(),
@@ -592,11 +668,11 @@ fun CustomizeHomeScreen(
             }
         }
 
-        // Floating "Done" pill FAB
+        // Floating "Done" pill FAB (dynamically clears mini player or sheet inset)
         ExtendedFloatingActionButton(
             onClick = {
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                navController.popBackStack()
+                onClose()
             },
             shape = CircleShape,
             containerColor = MaterialTheme.colorScheme.tertiaryContainer,
@@ -619,7 +695,7 @@ fun CustomizeHomeScreen(
             },
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(end = 20.dp, bottom = navBottom + 20.dp),
+                .padding(end = 20.dp, bottom = doneBottomPadding),
         )
     }
 

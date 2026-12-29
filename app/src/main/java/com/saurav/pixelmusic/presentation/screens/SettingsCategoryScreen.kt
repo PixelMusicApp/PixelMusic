@@ -959,6 +959,7 @@ fun SettingsCategoryScreen(
                                 SettingsSubsection(title = "Home Screen") {
                                     val hiddenHomeSections by playerViewModel.hiddenHomeSections.collectAsStateWithLifecycle()
                                     val showHomeQueueHistory = com.saurav.pixelmusic.data.model.HomeSection.QUEUE_HISTORY !in hiddenHomeSections
+                                    var showCustomizeHomeSheet by remember { mutableStateOf(false) }
                                     SettingsItem(
                                         title = "Customize Home",
                                         subtitle = "Reorder, show, or hide Home screen sections",
@@ -976,8 +977,15 @@ fun SettingsCategoryScreen(
                                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         },
-                                        onClick = { navController.navigateSafely(Screen.CustomizeHome.route) }
+                                        onClick = { showCustomizeHomeSheet = true }
                                     )
+                                    if (showCustomizeHomeSheet) {
+                                        com.saurav.pixelmusic.presentation.screens.CustomizeHomeBottomSheet(
+                                            navController = navController,
+                                            playerViewModel = playerViewModel,
+                                            onDismiss = { showCustomizeHomeSheet = false },
+                                        )
+                                    }
                                     SwitchSettingItem(
                                         title = "Queue history",
                                         subtitle = "Show saved queues on the Home screen",

@@ -368,6 +368,7 @@ fun HomeScreen(
     val bottomGradientHeight = resolveMainScreenBottomGradientHeight(navBarCompactMode)
 
     var showOptionsBottomSheet by remember { mutableStateOf(false) }
+    var showCustomizeHomeSheet by remember { mutableStateOf(false) }
     var showChangelogBottomSheet by remember { mutableStateOf(false) }
     var showBetaInfoBottomSheet by remember { mutableStateOf(false) }
     var showStreamingProviderSheet by remember { mutableStateOf(false) }
@@ -1065,7 +1066,7 @@ fun HomeScreen(
                             contentAlignment = Alignment.Center
                         ) {
                             Surface(
-                                onClick = { navController.navigateSafely(Screen.CustomizeHome.route) },
+                                onClick = { showCustomizeHomeSheet = true },
                                 shape = CircleShape,
                                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                                 tonalElevation = 1.dp,
@@ -1278,6 +1279,14 @@ fun HomeScreen(
             }
         }
 
+    }
+
+    if (showCustomizeHomeSheet) {
+        com.saurav.pixelmusic.presentation.screens.CustomizeHomeBottomSheet(
+            navController = navController,
+            playerViewModel = playerViewModel,
+            onDismiss = { showCustomizeHomeSheet = false },
+        )
     }
 
     if (showOptionsBottomSheet) {
