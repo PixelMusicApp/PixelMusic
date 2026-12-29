@@ -1,7 +1,14 @@
 package com.saurav.pixelmusic.presentation.components
 
+import android.graphics.BlurMaskFilter
+import android.graphics.Paint as AndroidPaint
 import android.os.SystemClock
 import android.view.HapticFeedbackConstants
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.lerp as lerpColor
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
@@ -244,6 +251,16 @@ fun PlayerInternalNavigationBar(
     val maxToolbarWidth = if (compactMode) 272.dp else 310.dp
     val bottomPadding = 12.dp
 
+    val navColorScheme = MaterialTheme.colorScheme
+    val isDarkNav = navColorScheme.surface.luminance() < 0.5f
+    val pillOuterHaloColor = remember(navColorScheme, isDarkNav) {
+        lerpColor(navColorScheme.primary, navColorScheme.scrim, if (isDarkNav) 0.62f else 0.16f)
+            .copy(alpha = if (isDarkNav) 0.62f else 0.36f)
+    }
+    val pillInnerHaloColor = remember(navColorScheme, isDarkNav) {
+        navColorScheme.primary.copy(alpha = if (isDarkNav) 0.42f else 0.24f)
+    }
+
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -251,9 +268,15 @@ fun PlayerInternalNavigationBar(
         horizontalArrangement = if (isOffline) Arrangement.Center else Arrangement.spacedBy(itemSpacing),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Material 3 Standard Floating Toolbar (keep solid pill identity while the rising aura blooms behind it)
+        // Material 3 Standard Floating Toolbar with Gemini-style soft feathered blur halo
         HorizontalFloatingToolbar(
-            modifier = if (isOffline) Modifier.widthIn(max = maxToolbarWidth).fillMaxWidth() else Modifier.weight(1f),
+            modifier = (if (isOffline) Modifier.widthIn(max = maxToolbarWidth).fillMaxWidth() else Modifier.weight(1f))
+                .geminiPillBlurHalo(
+                    outerColor = pillOuterHaloColor,
+                    innerColor = pillInnerHaloColor,
+                    outerBlurRadius = 22.dp,
+                    innerBlurRadius = 10.dp
+                ),
             expanded = true,
             colors = FloatingToolbarDefaults.vibrantFloatingToolbarColors(
                 toolbarContentColor = MaterialTheme.colorScheme.onSurface,
@@ -363,7 +386,14 @@ fun PlayerInternalNavigationBar(
                         onSearchIconDoubleTap()
                     }
                 },
-                modifier = Modifier.size(settingsButtonSize),
+                modifier = Modifier
+                    .size(settingsButtonSize)
+                    .geminiPillBlurHalo(
+                        outerColor = pillOuterHaloColor,
+                        innerColor = pillInnerHaloColor,
+                        outerBlurRadius = 18.dp,
+                        innerBlurRadius = 8.dp
+                    ),
                 shape = CircleShape,
                 color = searchContainerColor,
                 contentColor = if (isSearchSelected) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onPrimaryContainer,
@@ -378,6 +408,53 @@ fun PlayerInternalNavigationBar(
                 }
             }
         }
+    }
+}
+
+/**
+ * Draws a Gemini-style soft feathered blur halo behind the floating navigation pill and
+ * detached Search button so their edges diffuse softly into the background & particle field.
+ */
+private fun Modifier.geminiPillBlurHalo(
+    outerColor: Color,
+    innerColor: Color,
+    outerBlurRadius: Dp = 22.dp,
+    innerBlurRadius: Dp = 10.dp
+): Modifier = drawBehind {
+    val outerBlurPx = outerBlurRadius.toPx().coerceAtLeast(1f)
+    val innerBlurPx = innerBlurRadius.toPx().coerceAtLeast(1f)
+    val expandPx = 4.dp.toPx()
+    val cornerRadius = size.height * 0.5f + expandPx
+
+    drawIntoCanvas { canvas ->
+        val native = canvas.nativeCanvas
+        val outerPaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+            color = outerColor.toArgb()
+            maskFilter = BlurMaskFilter(outerBlurPx, BlurMaskFilter.Blur.NORMAL)
+        }
+        native.drawRoundRect(
+            -expandPx,
+            -expandPx,
+            size.width + expandPx,
+            size.height + expandPx,
+            cornerRadius,
+            cornerRadius,
+            outerPaint
+        )
+
+        val innerPaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+            color = innerColor.toArgb()
+            maskFilter = BlurMaskFilter(innerBlurPx, BlurMaskFilter.Blur.NORMAL)
+        }
+        native.drawRoundRect(
+            0f,
+            0f,
+            size.width,
+            size.height,
+            size.height * 0.5f,
+            size.height * 0.5f,
+            innerPaint
+        )
     }
 }
 

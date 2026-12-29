@@ -136,31 +136,20 @@ private fun buildParticleRevealPreset(
     val veilSoftness = if (isDark) 0.916f else 0.2104f
     val veilSpeed = if (isDark) 0.1716f else 0.78f
 
-    val dotSpacing = if (isNull) 0.348f else 0.35f
-    val dotSize = if (isNull) 63.3f else 64.5f
-    val edgeRadius = if (isNull) 0.9267f else 0.9f
-    val dispForce = if (isNull) 0.196f else 0.22f
-    val lumaWarp = if (isNull) 11.42f else if (isDark) 8.4f else 8.8f
-    val visibleWaveAffect = if (isNull) {
-        if (isDark) 0.017f else 0.931f
-    } else {
-        if (!isDark) 0.68f else if (mode == ParticleRevealMode.EMPTY_REFERENCES) 0.42f else 0.44f
-    }
-    val noise3DContrast = if (isNull) {
-        if (isDark) 0.26f else 2.74f
-    } else {
-        if (!isDark) 2.2f else if (mode == ParticleRevealMode.EMPTY_REFERENCES) 1.45f else 1.5f
-    }
+    // Gemini-scale staggered honeycomb dots (~6dp diameter, ~8dp spacing) with lively 3D wave motion
+    val dotSpacing = 0.88f
+    val dotSize = 188.0f
+    val edgeRadius = 0.42f
+    val dispForce = 0.56f
+    val lumaWarp = if (isNull) 4.2f else if (isDark) 3.4f else 3.8f
+    val visibleWaveAffect = 0.88f
+    val noise3DContrast = if (isDark) 1.55f else 1.85f
     val particleBoost = when (mode) {
         ParticleRevealMode.EMPTY_REFERENCES -> if (isDark) 0.94f else 0.54f
         ParticleRevealMode.SHARE_MODAL -> if (isDark) 0.94f else 0.56f
         ParticleRevealMode.NULL_CARD -> 1.192f
     }
-    val rgbShift = if (isNull) {
-        if (isDark) 17.4944f else 8.9908f
-    } else {
-        if (isDark) 8.8f else 15.5f
-    }
+    val rgbShift = if (isDark) 2.2f else 1.45f
     val rgbOpacity = if (isNull) {
         if (isDark) 0.5528f else 0.4904f
     } else {
@@ -624,29 +613,30 @@ half4 main(float2 fragCoord) {
     return half4(0.0);
   }
 
-  float edgeRadius = isNull > 0.5 ? mix(iEdgeRadius, 0.58, 0.55 * tapEase) : iEdgeRadius;
-  float dispForce = isNull > 0.5 ? (iDispForce + 0.14 * tapEase) : iDispForce;
-  float rgbShift = isNull > 0.5 ? iRgbShift * (1.0 - 0.45 * tapEase) : iRgbShift;
-  float visWaveAffect = isNull > 0.5 ? max(iVisibleWaveAffect, 0.68 * tapEase) : iVisibleWaveAffect;
+  float edgeRadius = isNull > 0.5 ? mix(iEdgeRadius, 0.48, 0.35 * tapEase) : iEdgeRadius;
+  float dispForce = isNull > 0.5 ? (iDispForce + 0.18 * tapEase) : iDispForce;
+  float rgbShift = isNull > 0.5 ? iRgbShift * (1.0 - 0.30 * tapEase) : iRgbShift;
+  float visWaveAffect = isNull > 0.5 ? max(iVisibleWaveAffect, 0.82) : iVisibleWaveAffect;
   float particleBoost = isNull > 0.5 ? (iParticleBoost + 0.28 * tapEase) : iParticleBoost;
-  float lMin = isNull > 0.5 ? 0.24 * (1.0 - 0.85 * tapEase) : 0.02;
-  float lMax = isNull > 0.5 ? mix(0.979, 0.68, tapEase) : 0.34;
+  float lMin = isNull > 0.5 ? 0.16 * (1.0 - 0.75 * tapEase) : 0.02;
+  float lMax = isNull > 0.5 ? mix(0.86, 0.62, tapEase) : 0.34;
   float lumaScale = isNull > 0.5 ? 1.55 : 1.0;
-  float baseLuma = isNull > 0.5 ? max(waveSample.a, overlayMask * 0.82) : waveSample.a;
+  float baseLuma = isNull > 0.5 ? max(waveSample.a, overlayMask * 0.86) : waveSample.a;
   float localLuma = clamp(baseLuma * lumaScale, 0.0, 1.0);
 
   float3 loaderRGB = waveSample.rgb;
   float pAvg = 0.0;
   if (localLuma > lMin) {
-    float2 basePixel = (uv - 0.5) * iCanvasRes * 0.1;
+    // Upward buoyant drift + subtle horizontal sway so particles visibly glide & shimmer like Gemini
+    float2 flowOffset = float2(sin(iTime * 0.75) * 0.55, iTime * 1.55);
+    float2 basePixel = (uv - 0.5) * iCanvasRes * 0.1 + flowOffset;
     float2 warpFullVec = float2(iLumaWarp * 0.1);
     float2 rgbShiftVec = float2(-0.156434, 0.987688) * (rgbShift * 0.1);
     float invSpacing = 1.0 / max(0.02, iDotSpacing);
     float innerFeatherCircle = 1.0 - clamp(edgeRadius, 0.01, 0.99);
     float rawRadiusBase = iDotSize * 0.002;
-    float2 accTurb = isNull > 0.5 ? iTime * float2(0.15, 0.15) : iTime * float2(0.102, 0.102);
-    float3 visWaveDir =
-      isNull > 0.5 ? iTime * float3(0.2765, 0.259, 0.35) : iTime * float3(0.1896, 0.1776, 0.24);
+    float2 accTurb = iTime * float2(0.85, 1.05);
+    float3 visWaveDir = iTime * float3(1.15, -1.75, 1.35);
     float wR = evalHoneycombChannel(basePixel - rgbShiftVec, localLuma, iDotSpacing, invSpacing, dispForce * 0.5, innerFeatherCircle, rawRadiusBase, visWaveAffect, lMin, lMax, warpFullVec, accTurb, visWaveDir);
     float wG = evalHoneycombChannel(basePixel, localLuma, iDotSpacing, invSpacing, dispForce * 0.5, innerFeatherCircle, rawRadiusBase, visWaveAffect, lMin, lMax, warpFullVec, accTurb, visWaveDir);
     float wB = evalHoneycombChannel(basePixel + rgbShiftVec, localLuma, iDotSpacing, invSpacing, dispForce * 0.5, innerFeatherCircle, rawRadiusBase, visWaveAffect, lMin, lMax, warpFullVec, accTurb, visWaveDir);
@@ -748,7 +738,7 @@ fun ParticleRevealOverlay(
     val uniformCache = remember(shader) { ParticleUniformCache() }
 
     var shaderTime by remember { mutableFloatStateOf(1.45f) }
-    val timeSpeed = if (mode == ParticleRevealMode.NULL_CARD) 0.78f else 1.0f
+    val timeSpeed = if (mode == ParticleRevealMode.NULL_CARD) 1.15f else 1.0f
 
     var isCreatingActive by remember(creating) { mutableStateOf(false) }
     val animatedCreating by animateFloatAsState(
