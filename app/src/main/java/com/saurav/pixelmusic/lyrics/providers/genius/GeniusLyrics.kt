@@ -78,7 +78,7 @@ object GeniusLyrics {
 
         val body = client.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) return null
-            resp.body?.string().orEmpty()
+            resp.body.string()
         }
         if (body.isBlank()) return null
 
@@ -135,7 +135,7 @@ object GeniusLyrics {
             .build()
         return client.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) return@use null
-            resp.body?.string()
+            resp.body.string()
         }
     }
 

@@ -101,7 +101,7 @@ object LastwaveLyrics {
         return runCatching {
             client.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return@use null
-                val body = resp.body?.string().orEmpty().trim()
+                val body = resp.body.string().trim()
                 if (body.startsWith("{")) JSONObject(body) else null
             }
         }.getOrNull()
@@ -116,7 +116,7 @@ object LastwaveLyrics {
         return runCatching {
             client.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return@use null
-                val body = resp.body?.string().orEmpty().trim()
+                val body = resp.body.string().trim()
                 val arr: JSONArray? = when {
                     body.startsWith("[") -> JSONArray(body)
                     body.startsWith("{") -> {

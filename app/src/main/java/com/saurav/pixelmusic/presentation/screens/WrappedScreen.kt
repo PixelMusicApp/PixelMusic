@@ -96,7 +96,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -1273,7 +1274,10 @@ private fun WrappedSharePreviewSheet(
     onShare: () -> Unit,
     onSave: () -> Unit
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberBottomSheetState(
+        initialValue = SheetValue.Hidden,
+        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)
+    )
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
@@ -4745,7 +4749,7 @@ private suspend fun saveWrappedPosterToPictures(
         runCatching {
             val ownsBitmap = capturedBitmap == null || capturedBitmap.isRecycled
             val bitmap = if (!ownsBitmap) {
-                capturedBitmap!!
+                capturedBitmap
             } else {
                 renderWrappedFallbackBitmap(context, summary, bgArgb, cardArgb, onCardArgb, textArgb)
             }
@@ -4787,7 +4791,7 @@ private suspend fun shareWrappedPoster(
     val uri = withContext(Dispatchers.IO) {
         val ownsBitmap = capturedBitmap == null || capturedBitmap.isRecycled
         val bitmap = if (!ownsBitmap) {
-            capturedBitmap!!
+            capturedBitmap
         } else {
             renderWrappedFallbackBitmap(context, summary, bgArgb, cardArgb, onCardArgb, textArgb)
         }

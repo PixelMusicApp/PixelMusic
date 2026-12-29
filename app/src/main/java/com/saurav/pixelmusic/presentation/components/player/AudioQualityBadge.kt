@@ -547,7 +547,7 @@ private fun AudioQualityDetailsSheet(
 
     val resamplerFields = remember(srcRate, dstRate, isDirectRateMatch) {
         val status = when {
-            isDirectRateMatch && dstRate != null -> "Passthrough (Direct ${formatKhz(dstRate)})"
+            isDirectRateMatch -> "Passthrough (Direct ${formatKhz(dstRate)})"
             srcRate != null && dstRate != null -> "Resampled (${formatKhz(srcRate)} → ${formatKhz(dstRate)})"
             dstRate != null -> "Android Mixer (${formatKhz(dstRate)})"
             else -> "System Audio Mixer"

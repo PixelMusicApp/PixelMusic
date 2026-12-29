@@ -1679,7 +1679,6 @@ fun FullPlayerContent(
                     com.saurav.pixelmusic.data.preferences.PlayerDesignStyle.PILLARS -> PillarsPlayerLayout(params = styleParams)
                     com.saurav.pixelmusic.data.preferences.PlayerDesignStyle.EXPRESSIVE -> ExpressivePlayerLayout(params = styleParams)
                     com.saurav.pixelmusic.data.preferences.PlayerDesignStyle.LYRIC_STAGE -> LyricStagePlayerLayout(params = styleParams)
-                    else -> ExpressivePlayerLayout(params = styleParams)
                 }
             } else {
                 if (isLandscape) {

@@ -217,6 +217,7 @@ class ZarzSessionManager @Inject constructor(
             .build()
     }
 
+    @Suppress("DEPRECATION")
     private val prefs: SharedPreferences by lazy {
         runCatching {
             val masterKey = MasterKey.Builder(context)

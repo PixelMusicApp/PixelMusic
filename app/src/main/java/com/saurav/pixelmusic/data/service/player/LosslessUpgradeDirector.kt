@@ -25,6 +25,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import timber.log.Timber
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -99,18 +100,31 @@ internal class LosslessUpgradeDirector(
     private class StandbyAudioProbe(
         private val exclusiveAudioPass: Boolean,
     ) : AnalyticsListener {
-        @Volatile var audioTrackInitialized: Boolean = false
+        private val activeAudioTracks = AtomicInteger(0)
         @Volatile var audioPositionAdvancing: Boolean = false
         @Volatile var audioSinkError: Exception? = null
 
+        fun resetPlayoutGate() {
+            audioPositionAdvancing = false
+        }
+
         fun hasLiveAudioOutput(): Boolean =
-            exclusiveAudioPass || audioTrackInitialized || audioPositionAdvancing
+            exclusiveAudioPass ||
+                (activeAudioTracks.get() > 0 && audioPositionAdvancing && audioSinkError == null)
 
         override fun onAudioTrackInitialized(
             eventTime: AnalyticsListener.EventTime,
             audioTrackConfig: AudioSink.AudioTrackConfig,
         ) {
-            audioTrackInitialized = true
+            activeAudioTracks.incrementAndGet()
+        }
+
+        override fun onAudioTrackReleased(
+            eventTime: AnalyticsListener.EventTime,
+            audioTrackConfig: AudioSink.AudioTrackConfig,
+        ) {
+            activeAudioTracks.updateAndGet { (it - 1).coerceAtLeast(0) }
+            audioPositionAdvancing = false
         }
 
         override fun onAudioPositionAdvancing(
@@ -441,6 +455,7 @@ internal class LosslessUpgradeDirector(
                 copy.currentMediaItem?.mediaId != mediaId
             ) return null
 
+            probe.resetPlayoutGate()
             copy.play()
             val startPos = copy.currentPosition
             val started = withTimeoutOrNull(DirectSwitchPlayTimeoutMs) {
@@ -516,6 +531,7 @@ internal class LosslessUpgradeDirector(
         }
         if (!main.isPlaying) return null
 
+        probe.resetPlayoutGate()
         copy.play()
         val started = withTimeoutOrNull(PlayTimeoutMs) {
             while (!copy.isPlaying || !probe.hasLiveAudioOutput()) {
@@ -585,13 +601,13 @@ internal class LosslessUpgradeDirector(
         const val TAG = "LosslessUpgrade"
         const val MissedMemoryMs = 15 * 60_000L
         const val MaxDurationDiffMs = 5_000L
-        const val LoadLeadMs = 3_000L
+        const val LoadLeadMs = 5_000L
         const val ReadyTimeoutMs = 22_000L
         const val SlowStreamThresholdMs = 4_000L
         const val SeekTimeoutMs = 8_000L
-        const val PlayTimeoutMs = 1_500L
+        const val PlayTimeoutMs = 2_500L
         const val StartLeadMs = 800L
-        const val MaxLeadMs = 5_000L
+        const val MaxLeadMs = 8_000L
         const val FirstStartLatencyMs = 80L
         const val MaxStartCorrectionMs = 100L
         const val SettleMs = 1_200L
