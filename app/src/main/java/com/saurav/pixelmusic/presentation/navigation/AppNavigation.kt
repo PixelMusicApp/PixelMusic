@@ -531,6 +531,61 @@ fun AppNavigation(
             }
 
             composable(
+                Screen.CustomizeHome.route,
+                enterTransition = {
+                    androidx.compose.animation.fadeIn(
+                        androidx.compose.animation.core.tween(420, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+                    ) + androidx.compose.animation.slideInVertically(
+                        animationSpec = androidx.compose.animation.core.tween(460, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+                        initialOffsetY = { it / 8 }
+                    )
+                },
+                exitTransition = {
+                    androidx.compose.animation.fadeOut(
+                        androidx.compose.animation.core.tween(320, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+                    )
+                },
+                popEnterTransition = {
+                    androidx.compose.animation.fadeIn(
+                        androidx.compose.animation.core.tween(380, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+                    )
+                },
+                popExitTransition = {
+                    androidx.compose.animation.fadeOut(
+                        androidx.compose.animation.core.tween(360, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+                    ) + androidx.compose.animation.slideOutVertically(
+                        animationSpec = androidx.compose.animation.core.tween(400, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+                        targetOffsetY = { it / 8 }
+                    )
+                },
+            ) {
+                ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
+                    com.saurav.pixelmusic.presentation.screens.CustomizeHomeScreen(
+                        navController = navController,
+                        playerViewModel = playerViewModel,
+                    )
+                }
+            }
+
+            composable(
+                route = Screen.QueueHistoryDetail.route,
+                arguments = listOf(navArgument("entryId") { type = NavType.StringType }),
+                enterTransition = { enterTransition() },
+                exitTransition = { exitTransition() },
+                popEnterTransition = { popEnterTransition() },
+                popExitTransition = { popExitTransition() },
+            ) { backStackEntry ->
+                val entryId = backStackEntry.arguments?.getString("entryId").orEmpty()
+                ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
+                    com.saurav.pixelmusic.presentation.screens.QueueHistoryDetailScreen(
+                        entryId = entryId,
+                        playerViewModel = playerViewModel,
+                        navController = navController,
+                    )
+                }
+            }
+
+            composable(
                 Screen.RecentlyPlayed.route,
                 enterTransition = { enterTransition() },
                 exitTransition = { exitTransition() },

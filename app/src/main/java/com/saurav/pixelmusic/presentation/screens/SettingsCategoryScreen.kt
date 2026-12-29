@@ -956,6 +956,48 @@ fun SettingsCategoryScreen(
                                     )
                                 }
 
+                                SettingsSubsection(title = "Home Screen") {
+                                    val hiddenHomeSections by playerViewModel.hiddenHomeSections.collectAsStateWithLifecycle()
+                                    val showHomeQueueHistory = com.saurav.pixelmusic.data.model.HomeSection.QUEUE_HISTORY !in hiddenHomeSections
+                                    SettingsItem(
+                                        title = "Customize Home",
+                                        subtitle = "Reorder, show, or hide Home screen sections",
+                                        leadingIcon = {
+                                            Icon(
+                                                painterResource(R.drawable.rounded_home_24),
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.secondary
+                                            )
+                                        },
+                                        trailingIcon = {
+                                            Icon(
+                                                Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        },
+                                        onClick = { navController.navigateSafely(Screen.CustomizeHome.route) }
+                                    )
+                                    SwitchSettingItem(
+                                        title = "Queue history",
+                                        subtitle = "Show saved queues on the Home screen",
+                                        checked = showHomeQueueHistory,
+                                        onCheckedChange = { checked ->
+                                            playerViewModel.setHomeSectionVisible(
+                                                com.saurav.pixelmusic.data.model.HomeSection.QUEUE_HISTORY,
+                                                visible = checked
+                                            )
+                                        },
+                                        leadingIcon = {
+                                            Icon(
+                                                painterResource(R.drawable.rounded_queue_music_24),
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.secondary
+                                            )
+                                        }
+                                    )
+                                }
+
                                 SettingsSubsection(title = stringResource(R.string.setcat_home_collage)) {
                                     val collageDailyMix by playerViewModel.dailyMixSongs.collectAsStateWithLifecycle()
                                     val collageCurrentSong = playerViewModel.stablePlayerState.collectAsStateWithLifecycle().value.currentSong
