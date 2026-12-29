@@ -220,9 +220,13 @@ class ExploreViewModel @Inject constructor(
 
     private fun deduplicateSections(sections: List<HomePage.Section>): List<HomePage.Section> {
         val seen = mutableSetOf<String>()
-        return sections.filter { section ->
+        return sections.mapNotNull { section ->
             val key = section.title.trim().lowercase()
-            section.items.isNotEmpty() && key.isNotBlank() && seen.add(key)
+            if (key.isBlank() || !seen.add(key)) return@mapNotNull null
+            val filteredItems = section.items.filterNot { item ->
+                item is PlaylistItem && item.title.contains("new release mix", ignoreCase = true)
+            }
+            if (filteredItems.isEmpty()) null else section.copy(items = filteredItems)
         }
     }
 

@@ -476,6 +476,7 @@ fun ExploreScreen(
             val filtered = section.items.filter { item ->
                 when (item) {
                     is SongItem -> item.id !in notInterestedSongIds
+                    is PlaylistItem -> !item.title.contains("new release mix", ignoreCase = true)
                     else -> true
                 }
             }.sortedByDescending { item ->
