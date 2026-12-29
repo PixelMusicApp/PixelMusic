@@ -103,23 +103,28 @@ private fun buildParticleRevealPreset(
 
     val primary = Color.hsv(
         hue = wrapHue(seedHue),
-        saturation = if (isDark) (0.76f * fB).coerceIn(0.18f, 0.85f) else (0.52f * fB).coerceIn(0.14f, 0.65f),
-        value = if (isDark) 0.48f else 0.98f
+        saturation = if (isDark) (0.72f * fB).coerceIn(0.22f, 0.82f) else (0.52f * fB).coerceIn(0.14f, 0.65f),
+        value = if (isDark) 0.78f else 0.98f
     )
     val secondary = Color.hsv(
         hue = wrapHue(seedHue + 36f),
-        saturation = if (isDark) (0.64f * fB).coerceIn(0.18f, 0.85f) else (0.42f * fB).coerceIn(0.14f, 0.65f),
-        value = if (isDark) 0.44f else 0.99f
+        saturation = if (isDark) (0.62f * fB).coerceIn(0.20f, 0.80f) else (0.42f * fB).coerceIn(0.14f, 0.65f),
+        value = if (isDark) 0.74f else 0.99f
     )
     val tertiary = Color.hsv(
         hue = wrapHue(seedHue + 328f),
-        saturation = if (isDark) (0.55f * fB).coerceIn(0.18f, 0.85f) else (0.36f * fB).coerceIn(0.14f, 0.65f),
-        value = if (isDark) 0.56f else 1.0f
+        saturation = if (isDark) (0.56f * fB).coerceIn(0.20f, 0.80f) else (0.36f * fB).coerceIn(0.14f, 0.65f),
+        value = if (isDark) 0.84f else 1.0f
     )
 
-    // Light: white paper + colored app-themed dots; Dark: dark paper + glowing additive dots
+    // Light: white paper + colored app-themed dots; Dark: dark paper + soft luminous theme-tinted dots
     val particle = if (isDark) {
-        lerp(Color(0xFFE0F0FF), seedColor, 0.16f)
+        val brightAccent = Color.hsv(
+            hue = wrapHue(seedHue),
+            saturation = (0.55f * fB).coerceIn(0.20f, 0.65f),
+            value = 1.0f
+        )
+        lerp(brightAccent, Color(0xFFFFFFFF), 0.30f)
     } else {
         lerp(primary, seedColor, 0.52f)
     }
@@ -137,7 +142,7 @@ private fun buildParticleRevealPreset(
     }
     val veilDepth = if (isDark) 0.476f else 0.2504f
     val veilSoftness = if (isDark) 0.916f else 0.2104f
-    val veilSpeed = if (isDark) 0.1716f else 0.78f
+    val veilSpeed = if (isDark) 0.42f else 0.78f
 
     val dotSpacing = if (isNull) 0.348f else 0.35f
     val dotSize = if (isNull) 63.3f else 64.5f
@@ -145,27 +150,27 @@ private fun buildParticleRevealPreset(
     val dispForce = if (isNull) 0.196f else 0.22f
     val lumaWarp = if (isNull) 11.42f else if (isDark) 8.4f else 8.8f
     val visibleWaveAffect = if (isNull) {
-        if (isDark) 0.017f else 0.931f
+        if (isDark) 0.88f else 0.931f
     } else {
         if (!isDark) 0.68f else if (mode == ParticleRevealMode.EMPTY_REFERENCES) 0.42f else 0.44f
     }
     val noise3DContrast = if (isNull) {
-        if (isDark) 0.26f else 2.74f
+        if (isDark) 2.25f else 2.74f
     } else {
         if (!isDark) 2.2f else if (mode == ParticleRevealMode.EMPTY_REFERENCES) 1.45f else 1.5f
     }
     val particleBoost = when (mode) {
         ParticleRevealMode.EMPTY_REFERENCES -> if (isDark) 0.94f else 0.54f
         ParticleRevealMode.SHARE_MODAL -> if (isDark) 0.94f else 0.56f
-        ParticleRevealMode.NULL_CARD -> 1.192f
+        ParticleRevealMode.NULL_CARD -> if (isDark) 0.78f else 1.192f
     }
     val rgbShift = if (isNull) {
-        if (isDark) 17.4944f else 8.9908f
+        if (isDark) 8.2f else 8.9908f
     } else {
         if (isDark) 8.8f else 15.5f
     }
     val rgbOpacity = if (isNull) {
-        if (isDark) 0.5528f else 0.4904f
+        if (isDark) 0.46f else 0.4904f
     } else {
         if (isDark) 0.48f else 0.56f
     }
@@ -611,7 +616,9 @@ half4 main(float2 fragCoord) {
     float bottomBand = smoothstep(0.58 + veilWarp, 0.96, uv.y);
     float bottomCornerLift = smoothstep(0.30, 0.95, uv.y) * sideEdge;
     bottomPillZone = clamp(bottomBand + bottomCornerLift * 0.65, 0.0, 1.0);
-    float edgeDensity = clamp(max(max(bottomPillZone, sideEdge * 0.50), topEdge * sideEdge * 0.20), 0.0, 1.0);
+    float sideWeight = isDark > 0.5 ? 0.22 : 0.50;
+    float topWeight = isDark > 0.5 ? 0.06 : 0.20;
+    float edgeDensity = clamp(max(max(bottomPillZone, sideEdge * sideWeight), topEdge * sideEdge * topWeight), 0.0, 1.0);
     overlayMask = clamp(irisMask * edgeDensity, 0.0, 1.0);
     if (overlayMask <= 0.002) {
       return half4(0.0);
@@ -662,8 +669,8 @@ half4 main(float2 fragCoord) {
     if (isDark < 0.5) {
       blendedParticleRGB = mix(effectiveBgRGB, clamp(cParticle, 0.0, 1.0), clamp(0.72 * max(0.25, particleBoost * 0.85), 0.0, 0.94));
     } else {
-      blendedParticleRGB = clamp(effectiveBgRGB + cParticle * particleBoost, 0.0, 1.0);
-      loaderPrism = max(loaderPrism, smoothstep(0.08, 0.48, bgLum) * 0.44 * prismBoost);
+      blendedParticleRGB = clamp(effectiveBgRGB * 0.58 + cParticle * (0.48 + 0.42 * particleBoost), 0.0, 1.0);
+      loaderPrism = max(loaderPrism, smoothstep(0.08, 0.48, bgLum) * 0.34 * prismBoost);
     }
     loaderRGB = clamp(mix(effectiveBgRGB, blendedParticleRGB, effectiveWeights) + pChroma * loaderPrism, 0.0, 1.0);
   }
@@ -671,7 +678,9 @@ half4 main(float2 fragCoord) {
   if (isNull > 0.5) {
     float effOp = min(1.0, iEffectOpacity + 0.10 * tapEase);
     float mistAlpha = clamp(overlayMask * (0.11 + 0.14 * waveSample.a) * effOp, 0.0, 0.32);
-    float particleAlpha = clamp(pAvg * overlayMask * (0.72 + 0.18 * bottomPillZone) * effOp, 0.0, 0.88);
+    float pScale = isDark > 0.5 ? (0.58 + 0.20 * bottomPillZone) : (0.72 + 0.18 * bottomPillZone);
+    float pCap = isDark > 0.5 ? 0.76 : 0.88;
+    float particleAlpha = clamp(pAvg * overlayMask * pScale * effOp, 0.0, pCap);
     float outAlpha = clamp(max(mistAlpha, particleAlpha), 0.0, 1.0);
     float particleMix = clamp(particleAlpha / max(outAlpha, 0.001), 0.0, 1.0);
     float3 outRgb = mix(waveSample.rgb, loaderRGB, particleMix);
