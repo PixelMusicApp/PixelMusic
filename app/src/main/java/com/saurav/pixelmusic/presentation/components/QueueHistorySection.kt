@@ -26,8 +26,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.AlertDialog
@@ -60,10 +58,12 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.saurav.pixelmusic.R
 import com.saurav.pixelmusic.data.model.QueueHistoryEntry
 import com.saurav.pixelmusic.ui.theme.GoogleSansRounded
 
@@ -145,7 +145,7 @@ fun QueueHistorySection(
                         },
                         leadingIcon = {
                             Icon(
-                                imageVector = Icons.Rounded.DeleteOutline,
+                                painter = painterResource(R.drawable.rounded_delete_outline_24),
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.error,
                             )
@@ -215,7 +215,7 @@ fun ClearQueueHistoryDialog(
         shape = RoundedCornerShape(28.dp),
         icon = {
             Icon(
-                imageVector = Icons.Rounded.History,
+                painter = painterResource(R.drawable.rounded_history_24),
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
             )
@@ -514,7 +514,7 @@ private fun QueueHistoryCard(
                     ),
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.DeleteOutline,
+                        painter = painterResource(R.drawable.rounded_delete_outline_24),
                         contentDescription = "Delete saved queue",
                         modifier = Modifier.size(20.dp),
                     )

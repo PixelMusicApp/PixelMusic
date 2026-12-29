@@ -40,19 +40,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.BarChart
-import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.DragIndicator
-import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.NewReleases
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Remove
-import androidx.compose.material.icons.rounded.Shuffle
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
@@ -72,9 +62,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -82,6 +72,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.saurav.pixelmusic.BuildConfig
+import com.saurav.pixelmusic.R
 import com.saurav.pixelmusic.data.model.HomeSection
 import com.saurav.pixelmusic.data.wrapped.WrappedHomeCardMode
 import com.saurav.pixelmusic.presentation.components.ClearQueueHistoryDialog
@@ -461,7 +452,7 @@ fun CustomizeHomeScreen(
                                             ) {
                                                 Box(contentAlignment = Alignment.Center) {
                                                     Icon(
-                                                        imageVector = Icons.Rounded.History,
+                                                        painter = painterResource(R.drawable.rounded_history_24),
                                                         contentDescription = null,
                                                         tint = MaterialTheme.colorScheme.onPrimaryContainer,
                                                         modifier = Modifier.size(20.dp),
@@ -517,7 +508,7 @@ fun CustomizeHomeScreen(
                                                 horizontalArrangement = Arrangement.Center,
                                             ) {
                                                 Icon(
-                                                    imageVector = Icons.Rounded.DeleteOutline,
+                                                    painter = painterResource(R.drawable.rounded_delete_outline_24),
                                                     contentDescription = null,
                                                     tint = MaterialTheme.colorScheme.error,
                                                     modifier = Modifier.size(18.dp),
@@ -565,7 +556,7 @@ fun CustomizeHomeScreen(
                                         ) {
                                             Box(contentAlignment = Alignment.Center) {
                                                 Icon(
-                                                    imageVector = Icons.Rounded.Tune,
+                                                    painter = painterResource(R.drawable.rounded_tune_24),
                                                     contentDescription = null,
                                                     tint = MaterialTheme.colorScheme.onSecondaryContainer,
                                                     modifier = Modifier.size(20.dp),
@@ -730,7 +721,7 @@ private fun CustomizeHomeItemCard(
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
-                                imageVector = Icons.Rounded.DragIndicator,
+                                painter = painterResource(R.drawable.rounded_drag_indicator_24),
                                 contentDescription = "Reorder ${section.displayTitle(isOffline)}",
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(20.dp),
@@ -746,7 +737,7 @@ private fun CustomizeHomeItemCard(
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
-                            imageVector = sectionIcon(section),
+                            painter = painterResource(sectionIconRes(section)),
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onPrimaryContainer,
                             modifier = Modifier.size(20.dp),
@@ -774,16 +765,21 @@ private fun CustomizeHomeItemCard(
                     modifier = Modifier.size(38.dp),
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = if (isVisibleOnHome) Icons.Rounded.Remove else Icons.Rounded.Add,
-                            contentDescription = if (isVisibleOnHome) {
-                                "Hide ${section.displayTitle(isOffline)}"
-                            } else {
-                                "Show ${section.displayTitle(isOffline)}"
-                            },
-                            tint = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(20.dp),
-                        )
+                        if (isVisibleOnHome) {
+                            Icon(
+                                painter = painterResource(R.drawable.rounded_remove_circle_outline_24),
+                                contentDescription = "Hide ${section.displayTitle(isOffline)}",
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Rounded.Add,
+                                contentDescription = "Show ${section.displayTitle(isOffline)}",
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
                     }
                 }
             }
@@ -839,13 +835,13 @@ private fun CustomizeHomeItemCard(
     }
 }
 
-private fun sectionIcon(section: HomeSection): ImageVector = when (section) {
-    HomeSection.QUICK_PICKS -> Icons.Rounded.Bolt
-    HomeSection.YOUR_MIX -> Icons.Rounded.Shuffle
-    HomeSection.DAILY_MIX -> Icons.Rounded.AutoAwesome
-    HomeSection.RECENTLY_PLAYED -> Icons.Rounded.History
-    HomeSection.QUEUE_HISTORY -> Icons.Rounded.History
-    HomeSection.FAVORITE_ARTIST_RELEASES -> Icons.Rounded.NewReleases
-    HomeSection.PIXEL_WRAPPED -> Icons.Rounded.AutoAwesome
-    HomeSection.LISTENING_STATS -> Icons.Rounded.BarChart
+private fun sectionIconRes(section: HomeSection): Int = when (section) {
+    HomeSection.QUICK_PICKS -> R.drawable.rounded_trending_up_24
+    HomeSection.YOUR_MIX -> R.drawable.rounded_shuffle_24
+    HomeSection.DAILY_MIX -> R.drawable.rounded_auto_awesome_24
+    HomeSection.RECENTLY_PLAYED -> R.drawable.rounded_history_24
+    HomeSection.QUEUE_HISTORY -> R.drawable.rounded_history_24
+    HomeSection.FAVORITE_ARTIST_RELEASES -> R.drawable.rounded_album_24
+    HomeSection.PIXEL_WRAPPED -> R.drawable.rounded_auto_awesome_24
+    HomeSection.LISTENING_STATS -> R.drawable.rounded_monitoring_24
 }
