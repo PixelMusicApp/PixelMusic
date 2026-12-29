@@ -27,96 +27,109 @@ data class WidgetLibraryEntry(
     val name: String,
     val subtitle: String,
     val slot: WidgetSlotType,
+    val isDynamic: Boolean,
     val config: WidgetStudioConfig
 )
 
-/** Curated cross-launcher widget gallery shown in Widget Studio. */
+/** Ready-made Fixed Size & Dynamic widget catalog. */
 val widgetLibraryCatalog: List<WidgetLibraryEntry> = listOf(
-    // Square 2x2
+    // Fixed Size — Square 2x2
     WidgetLibraryEntry(
         id = "lib_floating_disc",
         name = "Floating Disc",
-        subtitle = "2×2 • Circle art",
+        subtitle = "2×2",
         slot = WidgetSlotType.SQUARE,
+        isDynamic = false,
         config = WidgetStudioConfig(layout = "FLOATING_DISC", shape = "CIRCLE", palette = "ALBUM_SOFT", showLyrics = false)
     ),
     WidgetLibraryEntry(
         id = "lib_cookie_art",
         name = "Cookie Art",
-        subtitle = "2×2 • Scalloped",
+        subtitle = "2×2",
         slot = WidgetSlotType.SQUARE,
+        isDynamic = false,
         config = WidgetStudioConfig(layout = "COOKIE_ART", shape = "COOKIE", palette = "SYSTEM", showLyrics = false)
     ),
     WidgetLibraryEntry(
         id = "lib_grid_2x2",
         name = "Expressive Grid",
-        subtitle = "2×2 • 4-shape",
+        subtitle = "2×2",
         slot = WidgetSlotType.SQUARE,
+        isDynamic = false,
         config = WidgetStudioConfig(layout = "GRID_2X2", shape = "CIRCLE", palette = "SYSTEM", showLyrics = false)
     ),
     WidgetLibraryEntry(
         id = "lib_diagonal_split",
         name = "Diagonal Split",
-        subtitle = "2×2 • Corner skip",
+        subtitle = "2×2",
         slot = WidgetSlotType.SQUARE,
+        isDynamic = false,
         config = WidgetStudioConfig(layout = "DIAGONAL_SPLIT", shape = "SQUIRCLE", palette = "ALBUM_SOFT", showLyrics = false)
     ),
     WidgetLibraryEntry(
         id = "lib_full_art_scrim",
-        name = "Full Art Scrim",
-        subtitle = "2×2 • Tonal cover",
+        name = "Full Art Square",
+        subtitle = "2×2",
         slot = WidgetSlotType.SQUARE,
+        isDynamic = false,
         config = WidgetStudioConfig(layout = "FULL_ART_SCRIM", shape = "SQUIRCLE", palette = "ALBUM", showLyrics = false)
     ),
     WidgetLibraryEntry(
-        id = "lib_wavy_mini",
-        name = "Wavy Mini",
-        subtitle = "2×2 • Live wave",
+        id = "lib_compact_mini",
+        name = "Compact Card",
+        subtitle = "2×2",
         slot = WidgetSlotType.SQUARE,
+        isDynamic = false,
         config = WidgetStudioConfig(layout = "WAVY_MINI", shape = "SQUIRCLE", palette = "SYSTEM", showLyrics = false)
     ),
-    // Bar 4x1
+    // Fixed Size — Bar 4x1
     WidgetLibraryEntry(
         id = "lib_pill_bar",
         name = "Pill Art Bar",
-        subtitle = "4×1 • 3-button pill",
+        subtitle = "4×1",
         slot = WidgetSlotType.BAR,
+        isDynamic = false,
         config = WidgetStudioConfig(layout = "PILL_BAR", shape = "SQUIRCLE", palette = "ALBUM_SOFT", showLyrics = false)
     ),
     WidgetLibraryEntry(
         id = "lib_progress_pill",
         name = "Progress Fill Pill",
-        subtitle = "4×1 • Live fill bar",
+        subtitle = "4×1",
         slot = WidgetSlotType.BAR,
+        isDynamic = false,
         config = WidgetStudioConfig(layout = "PROGRESS_PILL", shape = "SQUIRCLE", palette = "ALBUM_SOFT", showLyrics = false)
     ),
+    // Dynamic — Resizable 4x2+
     WidgetLibraryEntry(
-        id = "lib_expressive_bar",
-        name = "Compact Studio Bar",
-        subtitle = "4×1 • Lyrics ready",
-        slot = WidgetSlotType.BAR,
-        config = WidgetStudioConfig(layout = "HERO", shape = "COOKIE", palette = "SYSTEM", showLyrics = true)
-    ),
-    // Card 4x2 / Responsive
-    WidgetLibraryEntry(
-        id = "lib_media_wavy",
-        name = "Media Player Wavy",
-        subtitle = "4×2 • Full art + wave",
+        id = "lib_media_card",
+        name = "Media Player Card",
+        subtitle = "Resizable • 4×2+",
         slot = WidgetSlotType.CARD,
+        isDynamic = true,
         config = WidgetStudioConfig(layout = "MEDIA_WAVY", shape = "SQUIRCLE", palette = "ALBUM", showLyrics = false)
     ),
     WidgetLibraryEntry(
         id = "lib_split_stadium",
         name = "Split Stadium Card",
-        subtitle = "4×2 • Light/Dark Monet",
+        subtitle = "Resizable • Light/Dark",
         slot = WidgetSlotType.CARD,
+        isDynamic = true,
         config = WidgetStudioConfig(layout = "SPLIT_STADIUM", shape = "SQUIRCLE", palette = "SYSTEM", showLyrics = false)
+    ),
+    WidgetLibraryEntry(
+        id = "lib_expressive_hero",
+        name = "Expressive Hero",
+        subtitle = "Resizable • Adaptive",
+        slot = WidgetSlotType.CARD,
+        isDynamic = true,
+        config = WidgetStudioConfig(layout = "HERO", shape = "COOKIE", palette = "ALBUM", showLyrics = true)
     ),
     WidgetLibraryEntry(
         id = "lib_lyrics_stage",
         name = "Lyrics Stage",
-        subtitle = "4×2 • Synced lyrics",
+        subtitle = "Resizable • Live lyrics",
         slot = WidgetSlotType.CARD,
+        isDynamic = true,
         config = WidgetStudioConfig(layout = "LYRICS", shape = "SQUIRCLE", palette = "ALBUM", showLyrics = true)
     )
 )

@@ -9,8 +9,6 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Shader
-import kotlin.math.PI
-import kotlin.math.sin
 
 /** Layouts that render floating expressive shapes without an outer rectangular card. */
 val floatingWidgetLayouts = setOf(
@@ -20,7 +18,7 @@ val floatingWidgetLayouts = setOf(
     "DIAGONAL_SPLIT"
 )
 
-/** New launcher-adaptive expressive widget layouts that size proportionally to any cell grid. */
+/** Ready-made widget layouts that size proportionally across every launcher grid. */
 val expressiveLibraryLayouts = setOf(
     "FLOATING_DISC",
     "COOKIE_ART",
@@ -45,68 +43,41 @@ private fun blendRgb(color: Int, alpha: Int): Int {
     return (alpha.coerceIn(0, 255) shl 24) or (color and 0x00FFFFFF)
 }
 
-/** Draws a Material 3 Expressive wavy squiggly progress bar with circular thumb and straight remaining track. */
-fun renderWavyProgressBitmap(
+/** Draws a clean Material 3 rounded linear progress bar (no wavy squiggles). */
+fun renderLinearProgressBitmap(
     widthPx: Int,
     heightPx: Int,
     progress: Float,
     activeColor: Int,
-    trackColor: Int,
-    thumbColor: Int = activeColor
+    trackColor: Int
 ): Bitmap {
     val w = widthPx.coerceAtLeast(32)
-    val h = heightPx.coerceAtLeast(12)
+    val h = heightPx.coerceAtLeast(8)
     val p = progress.coerceIn(0f, 1f)
     val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
     val c = Canvas(out)
 
-    val padX = h * 0.45f
-    val startX = padX
-    val endX = (w - padX).coerceAtLeast(startX + 4f)
-    val cy = h / 2f
-    val thumbX = startX + (endX - startX) * p
-    val strokeW = (h * 0.14f).coerceIn(2.5f, 6f)
-    val amp = (h * 0.24f).coerceIn(2.5f, 9f)
-    val waveLen = (h * 1.15f).coerceIn(14f, 36f)
+    val barH = (h * 0.56f).coerceIn(4f, h.toFloat())
+    val top = (h - barH) / 2f
+    val bottom = top + barH
+    val r = barH / 2f
 
-    // Remaining straight track
+    // Background track
     val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = blendRgb(trackColor, 115)
-        style = Paint.Style.STROKE
-        strokeWidth = strokeW
-        strokeCap = Paint.Cap.ROUND
-    }
-    if (thumbX < endX) {
-        c.drawLine(thumbX, cy, endX, cy, trackPaint)
-    }
-
-    // Active wavy progress path
-    if (thumbX > startX + 1f) {
-        val wavePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = activeColor
-            style = Paint.Style.STROKE
-            strokeWidth = strokeW
-            strokeCap = Paint.Cap.ROUND
-            strokeJoin = Paint.Join.ROUND
-        }
-        val path = Path()
-        val steps = ((thumbX - startX) / 2f).toInt().coerceIn(8, 160)
-        for (i in 0..steps) {
-            val frac = i.toFloat() / steps.toFloat()
-            val x = startX + (thumbX - startX) * frac
-            val edgeFade = (if (frac > 0.88f) (1f - frac) / 0.12f else 1f).coerceIn(0f, 1f)
-            val y = cy + sin(((x - startX) / waveLen) * 2f * PI.toFloat()) * amp * edgeFade
-            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-        }
-        c.drawPath(path, wavePaint)
-    }
-
-    // Circular thumb
-    val thumbPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = thumbColor
+        color = blendRgb(trackColor, 85)
         style = Paint.Style.FILL
     }
-    c.drawCircle(thumbX, cy, (h * 0.30f).coerceIn(4f, 12f), thumbPaint)
+    c.drawRoundRect(RectF(0f, top, w.toFloat(), bottom), r, r, trackPaint)
+
+    // Active filled bar
+    val fillW = (w * p).coerceAtLeast(if (p > 0f) barH else 0f).coerceAtMost(w.toFloat())
+    if (fillW > 0f) {
+        val activePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = activeColor
+            style = Paint.Style.FILL
+        }
+        c.drawRoundRect(RectF(0f, top, fillW, bottom), r, r, activePaint)
+    }
     return out
 }
 
@@ -141,7 +112,7 @@ fun renderProgressPillBgBitmap(
     return out
 }
 
-/** Draws full-bleed center-cropped rounded album art with a rich tonal readability scrim. */
+/** Draws full-bleed center-cropped rounded album art with a crisp readability scrim. */
 fun renderFullArtScrimBitmap(
     art: Bitmap?,
     widthPx: Int,
@@ -185,16 +156,17 @@ fun renderFullArtScrimBitmap(
         c.drawRect(rect, fallbackPaint)
     }
 
-    // Smooth tonal scrim so white text & controls stay crisp on any album cover
+    // Darken tonal scrim slightly so white text & controls always have high contrast
+    val baseDark = 0xFF121016.toInt()
     val scrimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         shader = LinearGradient(
             0f, 0f, 0f, h.toFloat(),
             intArrayOf(
-                blendRgb(scrimColor, 115),
-                blendRgb(scrimColor, 155),
-                blendRgb(scrimColor, 220)
+                blendRgb(scrimColor, 110),
+                blendRgb(baseDark, 155),
+                blendRgb(baseDark, 225)
             ),
-            floatArrayOf(0f, 0.45f, 1f),
+            floatArrayOf(0f, 0.48f, 1f),
             Shader.TileMode.CLAMP
         )
     }
@@ -243,7 +215,6 @@ fun renderDiagonalArtBitmap(
     c.rotate(-45f, half, half)
     val clip = Path().apply { addRoundRect(pillRect, pillH / 2f, pillH / 2f, Path.Direction.CW) }
     c.clipPath(clip)
-    // Counter-rotate artwork so the cover itself stays upright inside the diagonal window
     c.rotate(45f, half, half)
     if (art != null && !art.isRecycled) {
         val scale = maxOf(s.toFloat() / art.width.toFloat(), s.toFloat() / art.height.toFloat())

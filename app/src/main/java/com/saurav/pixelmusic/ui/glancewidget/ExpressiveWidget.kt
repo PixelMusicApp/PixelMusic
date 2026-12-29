@@ -216,7 +216,7 @@ open class ExpressiveWidget(
                     colorFilter = ColorFilter.tint(ui.colors.background)
                 )
             }
-            Box(modifier = GlanceModifier.fillMaxSize().padding(4.dp), contentAlignment = Alignment.TopEnd) {
+            Box(modifier = GlanceModifier.size(side).padding(4.dp), contentAlignment = Alignment.TopEnd) {
                 ShapedButton(
                     modifier = GlanceModifier.size(nextSize),
                     shape = R.drawable.widget_bg_pill,
@@ -228,7 +228,7 @@ open class ExpressiveWidget(
                     iconSize = (nextSize * 0.48f).coerceIn(16.dp, 26.dp)
                 )
             }
-            Box(modifier = GlanceModifier.fillMaxSize().padding(4.dp), contentAlignment = Alignment.BottomStart) {
+            Box(modifier = GlanceModifier.size(side).padding(4.dp), contentAlignment = Alignment.BottomStart) {
                 PlayButton(ui, GlanceModifier.size(playSize), (playSize * 0.46f).coerceIn(18.dp, 30.dp))
             }
         }
@@ -256,7 +256,7 @@ open class ExpressiveWidget(
                 )
             }
             // Top-right overlapping Prev/Next pill
-            Box(modifier = GlanceModifier.fillMaxSize().padding(4.dp), contentAlignment = Alignment.TopEnd) {
+            Box(modifier = GlanceModifier.size(side).padding(4.dp), contentAlignment = Alignment.TopEnd) {
                 Box(modifier = GlanceModifier.width(pillW).height(pillH), contentAlignment = Alignment.Center) {
                     Shape(R.drawable.widget_bg_pill, ui.colors.container)
                     Row(modifier = GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
@@ -290,7 +290,7 @@ open class ExpressiveWidget(
                 }
             }
             // Bottom-left overlapping circular Play button
-            Box(modifier = GlanceModifier.fillMaxSize().padding(4.dp), contentAlignment = Alignment.BottomStart) {
+            Box(modifier = GlanceModifier.size(side).padding(4.dp), contentAlignment = Alignment.BottomStart) {
                 ShapedButton(
                     modifier = GlanceModifier.size(playSize),
                     shape = R.drawable.widget_bg_pill,
@@ -382,34 +382,34 @@ open class ExpressiveWidget(
 
         Box(modifier = GlanceModifier.size(side), contentAlignment = Alignment.Center) {
             Box(
-                modifier = GlanceModifier.fillMaxSize().clickable(
+                modifier = GlanceModifier.size(side).clickable(
                     actionRunCallback<PlayerControlActionCallback>(actionParametersOf(PlayerActions.key to PlayerActions.PLAY_PAUSE))
                 ),
                 contentAlignment = Alignment.Center
             ) {
-                Image(ImageProvider(diagArt), ui.context.getString(R.string.widget_album_art), GlanceModifier.fillMaxSize())
+                Image(ImageProvider(diagArt), ui.context.getString(R.string.widget_album_art), GlanceModifier.size(side))
             }
-            Box(modifier = GlanceModifier.fillMaxSize(), contentAlignment = Alignment.TopStart) {
+            Box(modifier = GlanceModifier.size(side), contentAlignment = Alignment.TopStart) {
                 Box(
                     modifier = GlanceModifier.size(cornerSide).clickable(
                         actionRunCallback<PlayerControlActionCallback>(actionParametersOf(PlayerActions.key to PlayerActions.PREVIOUS))
                     ),
                     contentAlignment = Alignment.TopStart
                 ) {
-                    Image(ImageProvider(topLeftWedge), null, GlanceModifier.fillMaxSize())
+                    Image(ImageProvider(topLeftWedge), null, GlanceModifier.size(cornerSide))
                     Box(modifier = GlanceModifier.padding(start = cornerSide * 0.18f, top = cornerSide * 0.18f)) {
                         Image(ImageProvider(R.drawable.rounded_skip_previous_filled_24), ui.context.getString(R.string.previous_track), GlanceModifier.size(iconSz), colorFilter = ColorFilter.tint(ui.colors.onContainer))
                     }
                 }
             }
-            Box(modifier = GlanceModifier.fillMaxSize(), contentAlignment = Alignment.BottomEnd) {
+            Box(modifier = GlanceModifier.size(side), contentAlignment = Alignment.BottomEnd) {
                 Box(
                     modifier = GlanceModifier.size(cornerSide).clickable(
                         actionRunCallback<PlayerControlActionCallback>(actionParametersOf(PlayerActions.key to PlayerActions.NEXT))
                     ),
                     contentAlignment = Alignment.BottomEnd
                 ) {
-                    Image(ImageProvider(bottomRightWedge), null, GlanceModifier.fillMaxSize())
+                    Image(ImageProvider(bottomRightWedge), null, GlanceModifier.size(cornerSide))
                     Box(modifier = GlanceModifier.padding(end = cornerSide * 0.18f, bottom = cornerSide * 0.18f)) {
                         Image(ImageProvider(R.drawable.rounded_skip_next_filled_24), ui.context.getString(R.string.next_track), GlanceModifier.size(iconSz), colorFilter = ColorFilter.tint(ui.colors.onContainer))
                     }
@@ -429,20 +429,20 @@ open class ExpressiveWidget(
         val white = ColorProvider(Color.White)
         val whiteSub = ColorProvider(Color.White.copy(alpha = 0.82f))
         val progress = progressFraction(ui.info)
-        val barBitmap = renderWavyProgressBitmap((bw * 0.85f).toInt().coerceAtLeast(64), (16 * density).toInt().coerceAtLeast(14), progress, android.graphics.Color.WHITE, android.graphics.Color.WHITE, android.graphics.Color.WHITE)
+        val barBitmap = renderLinearProgressBitmap((bw * 0.85f).toInt().coerceAtLeast(64), (8 * density).toInt().coerceAtLeast(8), progress, android.graphics.Color.WHITE, android.graphics.Color.WHITE)
         val playSize = (minOf(w, h) * 0.28f).coerceIn(36.dp, 54.dp)
         val skipSize = (playSize * 0.72f).coerceIn(28.dp, 40.dp)
         val pad = (minOf(w, h) * 0.08f).coerceIn(10.dp, 16.dp)
 
         Box(modifier = GlanceModifier.fillMaxSize()) {
-            Image(ImageProvider(bgBitmap), null, GlanceModifier.fillMaxSize(), ContentScale.FillBounds)
+            Image(ImageProvider(bgBitmap), null, GlanceModifier.fillMaxSize(), ContentScale.Crop)
             Column(modifier = GlanceModifier.fillMaxSize().padding(pad)) {
                 Image(ImageProvider(R.drawable.ic_music_placeholder), null, GlanceModifier.size(18.dp), colorFilter = ColorFilter.tint(white))
                 Spacer(GlanceModifier.defaultWeight())
                 Label(ui.title, if (minOf(w, h) >= 165.dp) 16 else 13, white, FontWeight.Bold, 2)
                 Label(ui.subtitle, if (minOf(w, h) >= 165.dp) 12 else 11, whiteSub, FontWeight.Normal, 1)
                 Spacer(GlanceModifier.height(6.dp))
-                Image(ImageProvider(barBitmap), null, GlanceModifier.fillMaxWidth().height(12.dp), ContentScale.FillBounds)
+                Image(ImageProvider(barBitmap), null, GlanceModifier.fillMaxWidth().height(6.dp), ContentScale.FillBounds)
                 Spacer(GlanceModifier.height(6.dp))
                 Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Box(
@@ -482,13 +482,12 @@ open class ExpressiveWidget(
         val btnH = (h * 0.24f).coerceIn(32.dp, 46.dp)
         val btnPx = (btnH.value * density).toInt().coerceIn(48, 160)
         val playCookie = renderScallopButtonBitmap(btnPx, "COOKIE", accentArgb)
-        val waveBitmap = renderWavyProgressBitmap(
+        val barBitmap = renderLinearProgressBitmap(
             (artPxW * 0.95f).toInt().coerceAtLeast(64),
-            (18 * density).toInt().coerceAtLeast(16),
+            (8 * density).toInt().coerceAtLeast(8),
             progressFraction(ui.info),
             accentArgb,
-            ui.colors.onBackground.getColor(ui.context).toArgb(),
-            accentArgb
+            ui.colors.onBackground.getColor(ui.context).toArgb()
         )
         val timeText = "${formatWidgetTime(ui.info.currentPositionMs)} / ${formatWidgetTime(ui.info.totalDurationMs)}"
 
@@ -497,7 +496,7 @@ open class ExpressiveWidget(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Box(modifier = GlanceModifier.fillMaxWidth().height(artH), contentAlignment = Alignment.Center) {
-                Image(ImageProvider(stadiumArt), ui.context.getString(R.string.widget_album_art), GlanceModifier.fillMaxSize(), ContentScale.FillBounds)
+                Image(ImageProvider(stadiumArt), ui.context.getString(R.string.widget_album_art), GlanceModifier.fillMaxSize(), ContentScale.Crop)
             }
             Spacer(GlanceModifier.defaultWeight())
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -539,7 +538,7 @@ open class ExpressiveWidget(
                 )
             }
             Spacer(GlanceModifier.defaultWeight())
-            Image(ImageProvider(waveBitmap), null, GlanceModifier.fillMaxWidth().height(14.dp), ContentScale.FillBounds)
+            Image(ImageProvider(barBitmap), null, GlanceModifier.fillMaxWidth().height(6.dp), ContentScale.FillBounds)
             if (ui.info.totalDurationMs > 0L) {
                 Label(timeText, 10, ui.colors.onBackground, FontWeight.Medium)
             } else {
@@ -673,18 +672,17 @@ open class ExpressiveWidget(
         val whiteSub = ColorProvider(Color.White.copy(alpha = 0.84f))
         val playSize = (h * 0.34f).coerceIn(42.dp, 58.dp)
         val pad = (minOf(w, h) * 0.09f).coerceIn(12.dp, 18.dp)
-        val waveW = (bw * 0.56f).toInt().coerceAtLeast(80)
-        val waveBitmap = renderWavyProgressBitmap(
-            waveW,
-            (18 * density).toInt().coerceAtLeast(16),
+        val barW = (bw * 0.56f).toInt().coerceAtLeast(80)
+        val barBitmap = renderLinearProgressBitmap(
+            barW,
+            (8 * density).toInt().coerceAtLeast(8),
             progressFraction(ui.info),
-            android.graphics.Color.WHITE,
             android.graphics.Color.WHITE,
             android.graphics.Color.WHITE
         )
 
         Box(modifier = GlanceModifier.fillMaxSize()) {
-            Image(ImageProvider(bgBitmap), null, GlanceModifier.fillMaxSize(), ContentScale.FillBounds)
+            Image(ImageProvider(bgBitmap), null, GlanceModifier.fillMaxSize(), ContentScale.Crop)
             Column(modifier = GlanceModifier.fillMaxSize().padding(pad)) {
                 Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Image(ImageProvider(R.drawable.ic_music_placeholder), null, GlanceModifier.size(20.dp), colorFilter = ColorFilter.tint(white))
@@ -725,7 +723,7 @@ open class ExpressiveWidget(
                         Label(formatWidgetTime(ui.info.currentPositionMs), 10, whiteSub, FontWeight.Medium)
                         Spacer(GlanceModifier.width(6.dp))
                     }
-                    Image(ImageProvider(waveBitmap), null, GlanceModifier.defaultWeight().height(14.dp), ContentScale.FillBounds)
+                    Image(ImageProvider(barBitmap), null, GlanceModifier.defaultWeight().height(6.dp), ContentScale.FillBounds)
                     if (w >= 240.dp && ui.info.totalDurationMs > 0L) {
                         Spacer(GlanceModifier.width(6.dp))
                         Label(formatWidgetTime(ui.info.totalDurationMs), 10, whiteSub, FontWeight.Medium)
