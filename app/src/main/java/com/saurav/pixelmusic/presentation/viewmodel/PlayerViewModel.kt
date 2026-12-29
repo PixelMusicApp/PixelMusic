@@ -98,6 +98,7 @@ import com.saurav.pixelmusic.utils.AppShortcutManager
 import com.saurav.pixelmusic.utils.ValidatedLyricsImport
 import com.saurav.pixelmusic.utils.QueueUtils
 import com.saurav.pixelmusic.utils.MediaItemBuilder
+import com.saurav.pixelmusic.utils.asManualQueueItem
 import com.saurav.pixelmusic.utils.LocalArtworkUri
 import com.saurav.pixelmusic.utils.LyricsUtils
 import com.saurav.pixelmusic.utils.StorageType
