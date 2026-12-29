@@ -1067,6 +1067,7 @@ class MainActivity : ComponentActivity() {
             com.saurav.pixelmusic.presentation.screens.SplashTransitionState.isSplashActive
         }
         var navLaunchAuraConsumed by remember { mutableStateOf(false) }
+        var navParticleRevealProgress by remember { mutableStateOf(0f) }
 
         // 2. Dynamically switch between fading out and springing up
         val targetNavVisibility = if (!isMounted || shouldHideNavigationBar) 0f else 1f
@@ -1449,6 +1450,7 @@ class MainActivity : ComponentActivity() {
                                         navBarStyle = navBarStyle,
                                         compactMode = navBarCompactMode,
                                         bottomBarPadding = if (navBarStyle == NavBarStyle.FULL_WIDTH) systemNavBarInset else bottomBarPadding,
+                                        particleRevealProgress = navParticleRevealProgress,
                                         onSearchIconDoubleTap = onSearchIconDoubleTap,
                                         modifier = Modifier.fillMaxSize()
                                     )
@@ -2021,7 +2023,11 @@ class MainActivity : ComponentActivity() {
                     enabled = !useLiquidGlassNavBar && energyAuraEffectEnabled && !navLaunchAuraConsumed,
                     mode = ParticleRevealMode.NULL_CARD,
                     creating = true,
-                    onFinished = { navLaunchAuraConsumed = true },
+                    onProgressChanged = { navParticleRevealProgress = it },
+                    onFinished = {
+                        navParticleRevealProgress = 0f
+                        navLaunchAuraConsumed = true
+                    },
                     modifier = Modifier.fillMaxSize()
                 )
                 SourceSyncBeaconHost()

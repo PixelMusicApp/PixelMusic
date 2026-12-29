@@ -8,7 +8,6 @@ import android.provider.Settings
 import androidx.annotation.RequiresApi
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
@@ -46,8 +45,9 @@ import kotlin.math.sin
 const val PARTICLE_REVEAL_REF_DUR_SEC = 3.4095f
 private val PARTICLE_REVEAL_REF_DUR_MS = (PARTICLE_REVEAL_REF_DUR_SEC * 1000f).roundToInt()
 
+private val ParticleRevealAppearEasing = CubicBezierEasing(0.16f, 1.0f, 0.30f, 1.0f)
 private val ParticleCreatingEasing = CubicBezierEasing(0.25f, 0.1f, 0.25f, 1.0f)
-private val ParticleDissolveEasing = CubicBezierEasing(0.40f, 0.0f, 0.20f, 1.0f)
+private val ParticleVanishEasing = CubicBezierEasing(0.40f, 0.0f, 0.20f, 1.0f)
 
 /** Exact aosu mode enum from classes12. */
 enum class ParticleRevealMode(val modeValue: Float) {
@@ -81,9 +81,10 @@ private data class ParticleRevealPreset(
 )
 
 /**
- * Exact preset builder matching `aotv.an` and `PRESET-VALUES.md`.
- * Derives primary, secondary, tertiary, particle, and paperBase from the app seed color
- * and active light/dark mode with zero guessed parameters.
+ * Exact preset builder matching `aotv.an` and `PRESET-VALUES.md`:
+ * - NULL_CARD: dotSpacing 0.348, dotSize 63.3, edgeRadius 0.9267, dispForce 0.196, lumaWarp 11.42
+ * - Light: white paper base with colored app-themed dots
+ * - Dark: dark paper base with glowing additive dots
  */
 private fun buildParticleRevealPreset(
     seedColor: Color,
@@ -115,10 +116,11 @@ private fun buildParticleRevealPreset(
         value = if (isDark) 0.56f else 1.0f
     )
 
+    // Light: white paper + colored app-themed dots; Dark: dark paper + glowing additive dots
     val particle = if (isDark) {
         lerp(Color(0xFFE0F0FF), seedColor, 0.16f)
     } else {
-        Color(0xFFFFFFFF)
+        lerp(primary, seedColor, 0.52f)
     }
     val paperBase = if (mode == ParticleRevealMode.NULL_CARD) {
         if (isDark) Color(0xFF151517) else Color(0xFFF9F9FB)
@@ -136,20 +138,31 @@ private fun buildParticleRevealPreset(
     val veilSoftness = if (isDark) 0.916f else 0.2104f
     val veilSpeed = if (isDark) 0.1716f else 0.78f
 
-    // Gemini-scale staggered honeycomb dots (~6dp diameter, ~8dp spacing) with lively 3D wave motion
-    val dotSpacing = 0.88f
-    val dotSize = 188.0f
-    val edgeRadius = 0.42f
-    val dispForce = 0.56f
-    val lumaWarp = if (isNull) 4.2f else if (isDark) 3.4f else 3.8f
-    val visibleWaveAffect = 0.88f
-    val noise3DContrast = if (isDark) 1.55f else 1.85f
+    val dotSpacing = if (isNull) 0.348f else 0.35f
+    val dotSize = if (isNull) 63.3f else 64.5f
+    val edgeRadius = if (isNull) 0.9267f else 0.9f
+    val dispForce = if (isNull) 0.196f else 0.22f
+    val lumaWarp = if (isNull) 11.42f else if (isDark) 8.4f else 8.8f
+    val visibleWaveAffect = if (isNull) {
+        if (isDark) 0.017f else 0.931f
+    } else {
+        if (!isDark) 0.68f else if (mode == ParticleRevealMode.EMPTY_REFERENCES) 0.42f else 0.44f
+    }
+    val noise3DContrast = if (isNull) {
+        if (isDark) 0.26f else 2.74f
+    } else {
+        if (!isDark) 2.2f else if (mode == ParticleRevealMode.EMPTY_REFERENCES) 1.45f else 1.5f
+    }
     val particleBoost = when (mode) {
         ParticleRevealMode.EMPTY_REFERENCES -> if (isDark) 0.94f else 0.54f
         ParticleRevealMode.SHARE_MODAL -> if (isDark) 0.94f else 0.56f
         ParticleRevealMode.NULL_CARD -> 1.192f
     }
-    val rgbShift = if (isDark) 2.2f else 1.45f
+    val rgbShift = if (isNull) {
+        if (isDark) 17.4944f else 8.9908f
+    } else {
+        if (isDark) 8.8f else 15.5f
+    }
     val rgbOpacity = if (isNull) {
         if (isDark) 0.5528f else 0.4904f
     } else {
@@ -262,7 +275,6 @@ float sdRoundedBox(float2 p, float2 b, float r) {
   return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;
 }
 
-// Exact 3-wave relay evaluation from passA.frag (Wave A 143.9 deg, Wave B Rev 225 deg, Wave C 45 deg).
 float evalSingleWave(
     int idx,
     float2 q,
@@ -318,7 +330,6 @@ float evalSingleWave(
   return shade * opacityW * globalEnv;
 }
 
-// Evaluates Pass A wave luma & color at any screen UV.
 float4 evalFieldAtUv(float2 uv) {
   float t = iTime;
   float driftT = t * iVeilSpeed;
@@ -359,9 +370,10 @@ float4 evalFieldAtUv(float2 uv) {
       0.5 + 0.44 * q.x - 0.34 * q.y + 0.28 * (veilFbm(q * 0.95 + float2(driftT * 0.16, -driftT * 0.14)) - 0.5),
       0.0, 1.0
     );
-    float3 activeVeilTint = mix(cPrimary, cSecondary, toneField * twoTone);
-    float sideTertiary = clamp(0.5 - 0.5 * q.x + 0.25 * (wispFbm - 0.5), 0.0, 1.0);
-    float3 vividMist = mix(activeVeilTint, cTertiary, sideTertiary * 0.45);
+    // Listening/react color shift: primary -> secondary/tertiary smoothly with iCreating & veil FBM
+    float3 activeVeilTint = mix(cPrimary, cSecondary, clamp(toneField * twoTone + cIn * 0.18, 0.0, 1.0));
+    float sideTertiary = clamp(0.5 - 0.5 * q.x + 0.30 * (wispFbm - 0.5) + cIn * 0.22, 0.0, 1.0);
+    float3 vividMist = mix(activeVeilTint, cTertiary, sideTertiary * 0.48);
     return float4(vividMist, shadeAmt);
   } else {
     float waveTime = t * 0.42;
@@ -585,24 +597,21 @@ half4 main(float2 fragCoord) {
   float tapEase = clamp(iCreating, 0.0, 1.0);
   float isNull = iMode > 1.5 ? 1.0 : 0.0;
 
-  // Transparent full-screen Assistant perimeter + bottom-bar dome mask for NULL_CARD:
-  // keeps the center screen completely clear while hugging the bottom bar and side edges.
+  // Stage 1/4 Iris expand & contract + edge-dense perimeter & bottom pill veil warp:
+  // smoothstep(iReveal * 1.45, iReveal * 1.45 - 0.38, irisDist)
   float overlayMask = 1.0;
-  float bottomDome = 0.0;
+  float bottomPillZone = 0.0;
   if (isNull > 0.5) {
-    float revealExpand = lvSmoothstep(0.0, 0.42, iReveal);
-    float sideEdge = 1.0 - smoothstep(0.0, 0.16, min(uv.x, 1.0 - uv.x));
-    float topEdge = 1.0 - smoothstep(0.0, 0.07, uv.y);
-    float bottomBand = smoothstep(0.56, 0.97, uv.y);
-    float bottomCornerLift = smoothstep(0.32, 0.95, uv.y) * sideEdge;
-    bottomDome = clamp(bottomBand + bottomCornerLift * 0.65, 0.0, 1.0);
-
-    // Rising particle wave front driven by iReveal + subtle organic edge ripple.
-    float ripple = 0.035 * sin(uv.x * 9.0 + iTime * 1.9) + 0.02 * cos(uv.x * 15.0 - iTime * 2.4);
-    float waveFront = smoothstep(1.08 - revealExpand * 0.58 + ripple, 0.98 - revealExpand * 0.24 + ripple, uv.y);
-    float sideRim = sideEdge * smoothstep(0.10, 0.88, uv.y) * revealExpand * 0.72;
-    float topCornerRim = topEdge * sideEdge * revealExpand * 0.35;
-    overlayMask = clamp(max(max(bottomDome * waveFront, sideRim), topCornerRim), 0.0, 1.0);
+    float irisDist = length((uv - float2(0.5, 0.46)) * float2(1.4, 1.6));
+    float irisMask = lvSmoothstep(iReveal * 1.45, iReveal * 1.45 - 0.38, irisDist);
+    float veilWarp = (veilFbm(uv * 3.4 + float2(iTime * iVeilSpeed * 0.45, -iTime * iVeilSpeed * 0.35)) - 0.5) * 0.14;
+    float sideEdge = 1.0 - smoothstep(0.0, 0.20, min(uv.x, 1.0 - uv.x) + veilWarp * 0.35);
+    float topEdge = 1.0 - smoothstep(0.0, 0.09, uv.y + veilWarp * 0.25);
+    float bottomBand = smoothstep(0.58 + veilWarp, 0.96, uv.y);
+    float bottomCornerLift = smoothstep(0.30, 0.95, uv.y) * sideEdge;
+    bottomPillZone = clamp(bottomBand + bottomCornerLift * 0.65, 0.0, 1.0);
+    float edgeDensity = clamp(max(max(bottomPillZone, sideEdge * 0.78), topEdge * sideEdge * 0.40), 0.0, 1.0);
+    overlayMask = clamp(irisMask * edgeDensity, 0.0, 1.0);
     if (overlayMask <= 0.002) {
       return half4(0.0);
     }
@@ -613,30 +622,30 @@ half4 main(float2 fragCoord) {
     return half4(0.0);
   }
 
-  float edgeRadius = isNull > 0.5 ? mix(iEdgeRadius, 0.48, 0.35 * tapEase) : iEdgeRadius;
-  float dispForce = isNull > 0.5 ? (iDispForce + 0.18 * tapEase) : iDispForce;
-  float rgbShift = isNull > 0.5 ? iRgbShift * (1.0 - 0.30 * tapEase) : iRgbShift;
-  float visWaveAffect = isNull > 0.5 ? max(iVisibleWaveAffect, 0.82) : iVisibleWaveAffect;
+  // Exact Spec Table 3.1 tap-state modulations (+0.28 boost, +0.14 dispForce, +0.10 opacity)
+  float edgeRadius = isNull > 0.5 ? mix(iEdgeRadius, 0.58, 0.55 * tapEase) : iEdgeRadius;
+  float dispForce = isNull > 0.5 ? (iDispForce + 0.14 * tapEase) : iDispForce;
+  float rgbShift = isNull > 0.5 ? iRgbShift * (1.0 - 0.45 * tapEase) : iRgbShift;
+  float visWaveAffect = isNull > 0.5 ? max(iVisibleWaveAffect, 0.68 * tapEase) : iVisibleWaveAffect;
   float particleBoost = isNull > 0.5 ? (iParticleBoost + 0.28 * tapEase) : iParticleBoost;
-  float lMin = isNull > 0.5 ? 0.16 * (1.0 - 0.75 * tapEase) : 0.02;
-  float lMax = isNull > 0.5 ? mix(0.86, 0.62, tapEase) : 0.34;
+  float lMin = isNull > 0.5 ? 0.24 * (1.0 - 0.85 * tapEase) : 0.02;
+  float lMax = isNull > 0.5 ? mix(0.979, 0.68, tapEase) : 0.34;
   float lumaScale = isNull > 0.5 ? 1.55 : 1.0;
-  float baseLuma = isNull > 0.5 ? max(waveSample.a, overlayMask * 0.86) : waveSample.a;
+  float baseLuma = isNull > 0.5 ? max(waveSample.a, overlayMask * 0.84) : waveSample.a;
   float localLuma = clamp(baseLuma * lumaScale, 0.0, 1.0);
 
   float3 loaderRGB = waveSample.rgb;
   float pAvg = 0.0;
   if (localLuma > lMin) {
-    // Upward buoyant drift + subtle horizontal sway so particles visibly glide & shimmer like Gemini
-    float2 flowOffset = float2(sin(iTime * 0.75) * 0.55, iTime * 1.55);
-    float2 basePixel = (uv - 0.5) * iCanvasRes * 0.1 + flowOffset;
+    float2 basePixel = (uv - 0.5) * iCanvasRes * 0.1;
     float2 warpFullVec = float2(iLumaWarp * 0.1);
     float2 rgbShiftVec = float2(-0.156434, 0.987688) * (rgbShift * 0.1);
     float invSpacing = 1.0 / max(0.02, iDotSpacing);
     float innerFeatherCircle = 1.0 - clamp(edgeRadius, 0.01, 0.99);
     float rawRadiusBase = iDotSize * 0.002;
-    float2 accTurb = iTime * float2(0.85, 1.05);
-    float3 visWaveDir = iTime * float3(1.15, -1.75, 1.35);
+    float2 accTurb = isNull > 0.5 ? iTime * float2(0.15, 0.15) : iTime * float2(0.102, 0.102);
+    float3 visWaveDir =
+      isNull > 0.5 ? iTime * float3(0.2765, 0.259, 0.35) : iTime * float3(0.1896, 0.1776, 0.24);
     float wR = evalHoneycombChannel(basePixel - rgbShiftVec, localLuma, iDotSpacing, invSpacing, dispForce * 0.5, innerFeatherCircle, rawRadiusBase, visWaveAffect, lMin, lMax, warpFullVec, accTurb, visWaveDir);
     float wG = evalHoneycombChannel(basePixel, localLuma, iDotSpacing, invSpacing, dispForce * 0.5, innerFeatherCircle, rawRadiusBase, visWaveAffect, lMin, lMax, warpFullVec, accTurb, visWaveDir);
     float wB = evalHoneycombChannel(basePixel + rgbShiftVec, localLuma, iDotSpacing, invSpacing, dispForce * 0.5, innerFeatherCircle, rawRadiusBase, visWaveAffect, lMin, lMax, warpFullVec, accTurb, visWaveDir);
@@ -660,8 +669,8 @@ half4 main(float2 fragCoord) {
 
   if (isNull > 0.5) {
     float effOp = min(1.0, iEffectOpacity + 0.10 * tapEase);
-    float mistAlpha = clamp(overlayMask * (0.48 + 0.34 * waveSample.a) * effOp, 0.0, 0.82);
-    float particleAlpha = clamp(pAvg * overlayMask * (0.85 + 0.25 * bottomDome) * effOp, 0.0, 0.96);
+    float mistAlpha = clamp(overlayMask * (0.44 + 0.34 * waveSample.a) * effOp, 0.0, 0.82);
+    float particleAlpha = clamp(pAvg * overlayMask * (0.86 + 0.24 * bottomPillZone) * effOp, 0.0, 0.96);
     float outAlpha = clamp(max(mistAlpha, particleAlpha), 0.0, 1.0);
     float particleMix = clamp(particleAlpha / max(outAlpha, 0.001), 0.0, 1.0);
     float3 outRgb = mix(waveSample.rgb, loaderRGB, particleMix);
@@ -681,12 +690,11 @@ private fun createParticleRevealShader(): RuntimeShader? = runCatching {
 }.getOrNull()
 
 /**
- * Full-screen transparent Google Assistant Particle Reveal overlay driven by `aotv.j`,
- * `PRESET-VALUES.md` (`NULL_CARD`, `SHARE_MODAL`, `EMPTY_REFERENCES`), and
- * `particle-reveal-shader.txt` (`REF_DUR = 3.4095s`).
- *
- * Hugs the bottom navigation area and wraps softly up the screen edges with crisp
- * staggered honeycomb particles while keeping the center of the app completely clear.
+ * Full-screen Google Assistant Particle Reveal overlay following the 4-stage lifecycle:
+ * 0. Trigger: full-screen transparent overlay over home/app.
+ * 1. Appear (0–0.8s): `iReveal` 0->1 iris expands from center, honeycomb dots fade in denser at edges.
+ * 2. Stay/React (0.8–3.4095s, REF_DUR): turbulence drift, 3D FBM size waves, `iCreating` tapEase pulse.
+ * 3. Vanish: `iReveal` 1->0 iris contracts & opacity reverses smoothly; pill solidifies as particles vanish.
  */
 @Composable
 fun ParticleRevealOverlay(
@@ -694,7 +702,8 @@ fun ParticleRevealOverlay(
     mode: ParticleRevealMode = ParticleRevealMode.NULL_CARD,
     seedColor: Color = MaterialTheme.colorScheme.primary,
     creating: Boolean = true,
-    dissolveDurationMs: Int = 900,
+    vanishDurationMs: Int = 1050,
+    onProgressChanged: (Float) -> Unit = {},
     onFinished: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -738,62 +747,84 @@ fun ParticleRevealOverlay(
     val uniformCache = remember(shader) { ParticleUniformCache() }
 
     var shaderTime by remember { mutableFloatStateOf(1.45f) }
-    val timeSpeed = if (mode == ParticleRevealMode.NULL_CARD) 1.15f else 1.0f
+    val timeSpeed = if (mode == ParticleRevealMode.NULL_CARD) 1.35f else 1.0f
 
-    var isCreatingActive by remember(creating) { mutableStateOf(false) }
-    val animatedCreating by animateFloatAsState(
-        targetValue = if (isCreatingActive) 1.0f else 0.0f,
-        animationSpec = if (reduceMotion) {
-            tween(durationMillis = 0)
-        } else {
-            tween(durationMillis = 2500, easing = ParticleCreatingEasing)
-        },
-        label = "luma_veil_creating"
-    )
-
-    val revealAnim = remember(mode, reduceMotion) {
-        Animatable(if (reduceMotion) 1.0f else 0.0f)
-    }
-    val overlayAlpha = remember { Animatable(1.0f) }
+    val revealAnim = remember { Animatable(0f) }
+    val creatingAnim = remember { Animatable(0f) }
+    val overlayAlpha = remember { Animatable(0f) }
     var isRunning by remember { mutableStateOf(true) }
 
     LaunchedEffect(mode, reduceMotion) {
         isRunning = true
-        overlayAlpha.snapTo(1.0f)
         if (reduceMotion) {
             revealAnim.snapTo(1.0f)
-            isCreatingActive = creating
+            creatingAnim.snapTo(if (creating) 1.0f else 0.0f)
+            overlayAlpha.snapTo(1.0f)
+            onProgressChanged(1.0f)
             delay(350L)
+            revealAnim.snapTo(0.0f)
             overlayAlpha.snapTo(0.0f)
+            onProgressChanged(0.0f)
             isRunning = false
             onFinished()
             return@LaunchedEffect
         }
 
-        isCreatingActive = creating
+        // Stage 1: Appear (0–800ms) — iris expands 0->1, opacity fades in
+        revealAnim.snapTo(0.0f)
+        creatingAnim.snapTo(0.0f)
+        overlayAlpha.snapTo(0.0f)
         coroutineScope {
             launch {
-                revealAnim.snapTo(0.0f)
-                revealAnim.animateTo(
+                overlayAlpha.animateTo(
                     targetValue = 1.0f,
-                    animationSpec = tween(
-                        durationMillis = PARTICLE_REVEAL_REF_DUR_MS,
-                        easing = ParticleCreatingEasing
-                    )
+                    animationSpec = tween(durationMillis = 450, easing = ParticleRevealAppearEasing)
                 )
             }
             launch {
-                delay(PARTICLE_REVEAL_REF_DUR_MS.toLong())
-                isCreatingActive = false
+                revealAnim.animateTo(
+                    targetValue = 1.0f,
+                    animationSpec = tween(durationMillis = 800, easing = ParticleRevealAppearEasing)
+                )
+            }
+            if (creating) {
+                launch {
+                    delay(200L)
+                    creatingAnim.animateTo(
+                        targetValue = 1.0f,
+                        animationSpec = tween(durationMillis = 1400, easing = ParticleCreatingEasing)
+                    )
+                }
+            }
+        }
+
+        // Stage 2: Stay / React (~0.8s–3.4095s REF_DUR)
+        val stayMs = (PARTICLE_REVEAL_REF_DUR_MS - 800).coerceAtLeast(800).toLong()
+        delay(stayMs)
+
+        // Stage 3: Vanish — iReveal reverses 1->0 (iris contracts), dots dissolve into veil, pill solidifies
+        coroutineScope {
+            launch {
+                creatingAnim.animateTo(
+                    targetValue = 0.0f,
+                    animationSpec = tween(durationMillis = vanishDurationMs, easing = ParticleVanishEasing)
+                )
+            }
+            launch {
+                revealAnim.animateTo(
+                    targetValue = 0.0f,
+                    animationSpec = tween(durationMillis = vanishDurationMs, easing = ParticleVanishEasing)
+                )
+            }
+            launch {
                 overlayAlpha.animateTo(
                     targetValue = 0.0f,
-                    animationSpec = tween(
-                        durationMillis = dissolveDurationMs,
-                        easing = ParticleDissolveEasing
-                    )
+                    animationSpec = tween(durationMillis = vanishDurationMs, easing = ParticleVanishEasing)
                 )
             }
         }
+
+        onProgressChanged(0.0f)
         isRunning = false
         onFinished()
     }
@@ -808,6 +839,7 @@ fun ParticleRevealOverlay(
                     shaderTime += dt * timeSpeed
                 }
                 lastNanos = frameNanos
+                onProgressChanged((revealAnim.value * overlayAlpha.value).coerceIn(0f, 1f))
             }
         }
     }
@@ -868,7 +900,7 @@ fun ParticleRevealOverlay(
             shader.setFloatUniform("iCanvasRes", canvasW, canvasH)
             shader.setFloatUniform("iCornerRadius", cornerRadius)
             shader.setFloatUniform("iTime", shaderTime)
-            shader.setFloatUniform("iCreating", animatedCreating)
+            shader.setFloatUniform("iCreating", creatingAnim.value)
             shader.setFloatUniform("iReveal", revealAnim.value)
             paint.shader = shader
 
@@ -876,9 +908,9 @@ fun ParticleRevealOverlay(
                 canvas.nativeCanvas.drawRect(0f, 0f, size.width, size.height, paint)
             }
         } else {
-            // Transparent bottom + edge particle fallback (Android 10–12)
+            // Transparent iris + edge particle fallback (Android 10–12)
             val safeDensity = density.coerceAtLeast(1f)
-            val glowAlpha = preset.effectOpacity * 0.55f
+            val glowAlpha = preset.effectOpacity * 0.55f * revealAnim.value
             drawRect(
                 brush = Brush.verticalGradient(
                     colors = listOf(

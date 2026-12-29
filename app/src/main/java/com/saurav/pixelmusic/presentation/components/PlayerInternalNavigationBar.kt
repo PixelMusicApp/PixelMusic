@@ -189,6 +189,7 @@ fun PlayerInternalNavigationBar(
     navBarStyle: String,
     compactMode: Boolean,
     bottomBarPadding: Dp = 0.dp,
+    particleRevealProgress: Float = 0f,
     onSearchIconDoubleTap: () -> Unit = {}
 ) {
     if (navBarStyle == NavBarStyle.FULL_WIDTH) {
@@ -253,12 +254,20 @@ fun PlayerInternalNavigationBar(
 
     val navColorScheme = MaterialTheme.colorScheme
     val isDarkNav = navColorScheme.surface.luminance() < 0.5f
+    val revealP = particleRevealProgress.coerceIn(0f, 1f)
+    val pillContainerAlpha = lerp(1f, 0.84f, revealP)
     val pillOuterHaloColor = remember(navColorScheme, isDarkNav) {
         lerpColor(navColorScheme.primary, navColorScheme.scrim, if (isDarkNav) 0.62f else 0.16f)
             .copy(alpha = if (isDarkNav) 0.62f else 0.36f)
     }
     val pillInnerHaloColor = remember(navColorScheme, isDarkNav) {
         navColorScheme.primary.copy(alpha = if (isDarkNav) 0.42f else 0.24f)
+    }
+    val pillPrismRedColor = remember(navColorScheme) {
+        navColorScheme.tertiary.copy(alpha = 0.56f)
+    }
+    val pillPrismBlueColor = remember(navColorScheme) {
+        navColorScheme.secondary.copy(alpha = 0.56f)
     }
 
     Row(
@@ -268,19 +277,22 @@ fun PlayerInternalNavigationBar(
         horizontalArrangement = if (isOffline) Arrangement.Center else Arrangement.spacedBy(itemSpacing),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Material 3 Standard Floating Toolbar with Gemini-style soft feathered blur halo
+        // Material 3 Standard Floating Toolbar: dissolves into blurred RGB prism veil during particle reveal, then solidifies
         HorizontalFloatingToolbar(
             modifier = (if (isOffline) Modifier.widthIn(max = maxToolbarWidth).fillMaxWidth() else Modifier.weight(1f))
                 .geminiPillBlurHalo(
                     outerColor = pillOuterHaloColor,
                     innerColor = pillInnerHaloColor,
-                    outerBlurRadius = 22.dp,
-                    innerBlurRadius = 10.dp
+                    prismRedColor = pillPrismRedColor,
+                    prismBlueColor = pillPrismBlueColor,
+                    revealProgress = revealP,
+                    outerBlurRadius = 18.dp,
+                    innerBlurRadius = 8.dp
                 ),
             expanded = true,
             colors = FloatingToolbarDefaults.vibrantFloatingToolbarColors(
                 toolbarContentColor = MaterialTheme.colorScheme.onSurface,
-                toolbarContainerColor = MaterialTheme.colorScheme.primary
+                toolbarContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = pillContainerAlpha)
             ),
             content = {
                 Row(
@@ -391,11 +403,14 @@ fun PlayerInternalNavigationBar(
                     .geminiPillBlurHalo(
                         outerColor = pillOuterHaloColor,
                         innerColor = pillInnerHaloColor,
-                        outerBlurRadius = 18.dp,
-                        innerBlurRadius = 8.dp
+                        prismRedColor = pillPrismRedColor,
+                        prismBlueColor = pillPrismBlueColor,
+                        revealProgress = revealP,
+                        outerBlurRadius = 15.dp,
+                        innerBlurRadius = 7.dp
                     ),
                 shape = CircleShape,
-                color = searchContainerColor,
+                color = searchContainerColor.copy(alpha = pillContainerAlpha),
                 contentColor = if (isSearchSelected) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onPrimaryContainer,
                 shadowElevation = 8.dp
             ) {
@@ -412,24 +427,68 @@ fun PlayerInternalNavigationBar(
 }
 
 /**
- * Draws a Gemini-style soft feathered blur halo behind the floating navigation pill and
- * detached Search button so their edges diffuse softly into the background & particle field.
+ * Draws a Gemini-style soft feathered blur halo and 99°-axis RGB chromatic prism around the
+ * floating navigation pill and detached Search button. During particle reveal (`revealProgress > 0`),
+ * the pill boundary blurs and dissolves into the veil/dots with RGB prism dispersion; as particles
+ * vanish (`revealProgress -> 0`), the prism fades and the pill solidifies cleanly.
  */
 private fun Modifier.geminiPillBlurHalo(
     outerColor: Color,
     innerColor: Color,
-    outerBlurRadius: Dp = 22.dp,
-    innerBlurRadius: Dp = 10.dp
+    prismRedColor: Color,
+    prismBlueColor: Color,
+    revealProgress: Float = 0f,
+    outerBlurRadius: Dp = 18.dp,
+    innerBlurRadius: Dp = 8.dp
 ): Modifier = drawBehind {
-    val outerBlurPx = outerBlurRadius.toPx().coerceAtLeast(1f)
-    val innerBlurPx = innerBlurRadius.toPx().coerceAtLeast(1f)
-    val expandPx = 4.dp.toPx()
+    val p = revealProgress.coerceIn(0f, 1f)
+    val outerBlurPx = lerp(outerBlurRadius.toPx(), outerBlurRadius.toPx() * 1.9f, p).coerceAtLeast(1f)
+    val innerBlurPx = lerp(innerBlurRadius.toPx(), innerBlurRadius.toPx() * 2.0f, p).coerceAtLeast(1f)
+    val expandPx = lerp(3.dp.toPx(), 10.dp.toPx(), p)
     val cornerRadius = size.height * 0.5f + expandPx
 
     drawIntoCanvas { canvas ->
         val native = canvas.nativeCanvas
+
+        // 99°-axis RGB prism dispersion along the pill edge while particle reveal is active
+        if (p > 0.005f) {
+            val prismShiftPx = 5.5.dp.toPx() * p
+            val dx = -0.156434f * prismShiftPx
+            val dy = 0.987688f * prismShiftPx
+            val prismBlurPx = (14.dp.toPx() * (0.65f + 0.65f * p)).coerceAtLeast(1f)
+
+            val redPaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+                color = prismRedColor.copy(alpha = (prismRedColor.alpha * p).coerceIn(0f, 1f)).toArgb()
+                maskFilter = BlurMaskFilter(prismBlurPx, BlurMaskFilter.Blur.NORMAL)
+            }
+            native.drawRoundRect(
+                -expandPx - dx,
+                -expandPx - dy,
+                size.width + expandPx - dx,
+                size.height + expandPx - dy,
+                cornerRadius,
+                cornerRadius,
+                redPaint
+            )
+
+            val bluePaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+                color = prismBlueColor.copy(alpha = (prismBlueColor.alpha * p).coerceIn(0f, 1f)).toArgb()
+                maskFilter = BlurMaskFilter(prismBlurPx, BlurMaskFilter.Blur.NORMAL)
+            }
+            native.drawRoundRect(
+                -expandPx + dx,
+                -expandPx + dy,
+                size.width + expandPx + dx,
+                size.height + expandPx + dy,
+                cornerRadius,
+                cornerRadius,
+                bluePaint
+            )
+        }
+
+        val outerAlpha = (outerColor.alpha * lerp(0.85f, 1.35f, p)).coerceIn(0f, 1f)
         val outerPaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
-            color = outerColor.toArgb()
+            color = outerColor.copy(alpha = outerAlpha).toArgb()
             maskFilter = BlurMaskFilter(outerBlurPx, BlurMaskFilter.Blur.NORMAL)
         }
         native.drawRoundRect(
@@ -442,8 +501,9 @@ private fun Modifier.geminiPillBlurHalo(
             outerPaint
         )
 
+        val innerAlpha = (innerColor.alpha * lerp(0.85f, 1.30f, p)).coerceIn(0f, 1f)
         val innerPaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
-            color = innerColor.toArgb()
+            color = innerColor.copy(alpha = innerAlpha).toArgb()
             maskFilter = BlurMaskFilter(innerBlurPx, BlurMaskFilter.Blur.NORMAL)
         }
         native.drawRoundRect(
