@@ -1,10 +1,17 @@
 package com.saurav.pixelmusic.presentation.components
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -14,7 +21,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -27,17 +33,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -53,6 +55,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
@@ -70,7 +73,11 @@ import com.saurav.pixelmusic.ui.theme.GoogleSansRounded
 @Composable
 fun QueueHistorySection(
     entries: List<QueueHistoryEntry>,
+    activeQueueHistoryEntryId: String? = null,
+    currentSongId: String? = null,
+    isPlaying: Boolean = false,
     onReplayQueue: (QueueHistoryEntry) -> Unit,
+    onTogglePlayPause: () -> Unit = {},
     onOpenQueueDetail: (QueueHistoryEntry) -> Unit,
     onDeleteEntry: (QueueHistoryEntry) -> Unit,
     onClearAll: () -> Unit,
@@ -167,13 +174,33 @@ fun QueueHistorySection(
                 key = { it.id },
                 contentType = { "queue_history_card" },
             ) { entry ->
+                val isThisEntryActive = remember(
+                    entry.id,
+                    entry.startTrackId,
+                    entry.tracks.size,
+                    activeQueueHistoryEntryId,
+                    currentSongId,
+                ) {
+                    when {
+                        activeQueueHistoryEntryId != null -> activeQueueHistoryEntryId == entry.id
+                        currentSongId != null -> entry.startTrackId == currentSongId
+                        else -> false
+                    }
+                }
+                val isThisEntryPlaying = isThisEntryActive && isPlaying
+
                 QueueHistoryCard(
                     entry = entry,
-                    onReplayClick = {
+                    isThisEntryPlaying = isThisEntryPlaying,
+                    onPlayPauseOrReplayClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onReplayQueue(entry)
+                        if (isThisEntryActive) {
+                            onTogglePlayPause()
+                        } else {
+                            onReplayQueue(entry)
+                        }
                     },
-                    onArtworkClick = { onOpenQueueDetail(entry) },
+                    onCardClick = { onOpenQueueDetail(entry) },
                     onDeleteClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         onDeleteEntry(entry)
@@ -269,14 +296,16 @@ fun ClearQueueHistoryDialog(
 @Composable
 private fun QueueHistoryCard(
     entry: QueueHistoryEntry,
-    onReplayClick: () -> Unit,
-    onArtworkClick: () -> Unit,
+    isThisEntryPlaying: Boolean,
+    onPlayPauseOrReplayClick: () -> Unit,
+    onCardClick: () -> Unit,
     onDeleteClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val startTrack = entry.startTrack
-    val previewArtworks = remember(entry.id, entry.startTrackId, entry.tracks.size) {
-        entry.previewArtworks(maxCount = 3)
+    val coverArt = remember(entry.id, entry.startTrackId, entry.tracks.size) {
+        startTrack?.albumArtUri?.takeIf { it.isNotBlank() }
+            ?: entry.tracks.firstOrNull { !it.albumArtUri.isNullOrBlank() }?.albumArtUri
     }
     val relativeTime = remember(entry.savedAtEpochMs) {
         formatQueueRelativeTime(entry.savedAtEpochMs)
@@ -287,28 +316,52 @@ private fun QueueHistoryCard(
         "${entry.tracks.size} tracks"
     }
 
-    val artInteraction = remember { MutableInteractionSource() }
-    val isArtPressed by artInteraction.collectIsPressedAsState()
-    val artScale by animateFloatAsState(
-        targetValue = if (isArtPressed) 0.97f else 1f,
+    val cardInteraction = remember { MutableInteractionSource() }
+    val isCardPressed by cardInteraction.collectIsPressedAsState()
+    val cardScale by animateFloatAsState(
+        targetValue = if (isCardPressed) 0.975f else 1f,
         animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
-        label = "queueHistoryArtScale",
+        label = "queueHistoryCardScale",
     )
 
-    val mainShape = MaterialShapes.Cookie12Sided.toShape()
-    val secondShape = MaterialShapes.Clover4Leaf.toShape()
-    val thirdShape = MaterialShapes.Cookie4Sided.toShape()
-
-    val heroGradient = Brush.linearGradient(
-        colors = listOf(
-            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
-            MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.50f),
-            MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.85f),
+    val playInteraction = remember { MutableInteractionSource() }
+    val isPlayPressed by playInteraction.collectIsPressedAsState()
+    val playScale by animateFloatAsState(
+        targetValue = if (isPlayPressed) 0.88f else 1f,
+        animationSpec = spring(
+            dampingRatio = 0.72f,
+            stiffness = Spring.StiffnessMediumLow,
         ),
+        label = "queueHistoryCookiePlayScale",
+    )
+
+    val cookieShape = MaterialShapes.Cookie12Sided.toShape()
+    val playContainerColor by animateColorAsState(
+        targetValue = if (isThisEntryPlaying) {
+            MaterialTheme.colorScheme.primary
+        } else {
+            MaterialTheme.colorScheme.surface
+        },
+        animationSpec = tween(durationMillis = 340, easing = FastOutSlowInEasing),
+        label = "queueHistoryCookieColor",
+    )
+    val playIconTint by animateColorAsState(
+        targetValue = if (isThisEntryPlaying) {
+            MaterialTheme.colorScheme.onPrimary
+        } else {
+            MaterialTheme.colorScheme.onSurface
+        },
+        animationSpec = tween(durationMillis = 340, easing = FastOutSlowInEasing),
+        label = "queueHistoryCookieIconTint",
     )
 
     Surface(
-        modifier = modifier.width(284.dp),
+        modifier = modifier
+            .width(256.dp)
+            .graphicsLayer {
+                scaleX = cardScale
+                scaleY = cardScale
+            },
         shape = RoundedCornerShape(28.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         tonalElevation = 2.dp,
@@ -316,92 +369,63 @@ private fun QueueHistoryCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .clickable(
+                    interactionSource = cardInteraction,
+                    indication = null,
+                    onClick = onCardClick,
+                ),
         ) {
-            // Expressive artwork preview (tappable to open full track list)
+            // Edge-to-edge 1st track album artwork hero
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(148.dp)
-                    .graphicsLayer {
-                        scaleX = artScale
-                        scaleY = artScale
-                    }
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(heroGradient)
-                    .clickable(
-                        interactionSource = artInteraction,
-                        indication = null,
-                        onClick = onArtworkClick,
-                    )
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                    .height(168.dp)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHighest),
             ) {
-                Row(
+                SmartImage(
+                    model = coverArt,
+                    contentDescription = startTrack?.title ?: entry.title,
+                    contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    // Prominent 1st / starting track artwork in expressive 12-sided cookie shape
-                    Box(
-                        modifier = Modifier
-                            .size(124.dp)
-                            .clip(mainShape)
-                            .background(MaterialTheme.colorScheme.surfaceContainerHighest),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        SmartImage(
-                            model = previewArtworks.firstOrNull(),
-                            contentDescription = startTrack?.title ?: entry.title,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    }
+                )
 
-                    // Companion expressive shapes on the right (matching PixelMusic expressive style)
-                    Column(
-                        modifier = Modifier.padding(end = 2.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        if (previewArtworks.size >= 2) {
-                            Box(
-                                modifier = Modifier
-                                    .size(56.dp)
-                                    .clip(secondShape)
-                                    .background(MaterialTheme.colorScheme.surfaceContainerHighest),
-                            ) {
-                                SmartImage(
-                                    model = previewArtworks[1],
-                                    contentDescription = null,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize(),
-                                )
-                            }
-                        }
-                        if (previewArtworks.size >= 3) {
-                            Box(
-                                modifier = Modifier
-                                    .size(56.dp)
-                                    .clip(thirdShape)
-                                    .background(MaterialTheme.colorScheme.surfaceContainerHighest),
-                            ) {
-                                SmartImage(
-                                    model = previewArtworks[2],
-                                    contentDescription = null,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize(),
-                                )
-                            }
-                        }
-                    }
-                }
+                // Subtle top & bottom scrims for crisp overlay legibility
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(56.dp)
+                        .align(Alignment.TopCenter)
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.Black.copy(alpha = 0.28f),
+                                    Color.Transparent,
+                                ),
+                            ),
+                        ),
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(72.dp)
+                        .align(Alignment.BottomCenter)
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.Transparent,
+                                    Color.Black.copy(alpha = 0.42f),
+                                ),
+                            ),
+                        ),
+                )
 
-                // Track count badge
+                // Track count badge (top-start)
                 Surface(
-                    modifier = Modifier.align(Alignment.TopStart),
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(start = 12.dp, top = 12.dp),
                     shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.86f),
                 ) {
                     Text(
                         text = trackCountLabel,
@@ -413,13 +437,79 @@ private fun QueueHistoryCard(
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                     )
                 }
+
+                // Compact delete button (top-end)
+                Surface(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(end = 10.dp, top = 10.dp)
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .clickable(onClick = onDeleteClick),
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.82f),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            painter = painterResource(R.drawable.rounded_delete_outline_24),
+                            contentDescription = "Delete saved queue",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+
+                // Expressive cookie Play / Pause button in the bottom-right corner
+                Surface(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 12.dp, bottom = 10.dp)
+                        .size(56.dp)
+                        .graphicsLayer {
+                            scaleX = playScale
+                            scaleY = playScale
+                        },
+                    shape = cookieShape,
+                    color = playContainerColor,
+                    shadowElevation = 6.dp,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clickable(
+                                interactionSource = playInteraction,
+                                indication = null,
+                                onClick = onPlayPauseOrReplayClick,
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        AnimatedContent(
+                            targetState = isThisEntryPlaying,
+                            transitionSpec = {
+                                (fadeIn(tween(240)) + scaleIn(initialScale = 0.8f, animationSpec = tween(260))) togetherWith
+                                    (fadeOut(tween(180)) + scaleOut(targetScale = 0.8f, animationSpec = tween(200)))
+                            },
+                            label = "queueHistoryPlayPauseIcon",
+                        ) { playing ->
+                            Icon(
+                                painter = painterResource(
+                                    if (playing) R.drawable.rounded_pause_filled_24
+                                    else R.drawable.rounded_play_arrow_filled_24
+                                ),
+                                contentDescription = if (playing) "Pause queue" else "Replay queue",
+                                tint = playIconTint,
+                                modifier = Modifier.size(26.dp),
+                            )
+                        }
+                    }
+                }
             }
 
-            // Metadata block
+            // Metadata block below edge-to-edge artwork
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 2.dp),
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
                 Row(
@@ -428,7 +518,7 @@ private fun QueueHistoryCard(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text(
-                        text = "Starts with",
+                        text = if (isThisEntryPlaying) "Playing now" else "Starts with",
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontFamily = GoogleSansRounded,
                             fontWeight = FontWeight.SemiBold,
@@ -466,58 +556,6 @@ private fun QueueHistoryCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-            }
-
-            // Bottom actions: Replay queue + Delete
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                FilledTonalButton(
-                    onClick = onReplayClick,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(42.dp),
-                    shape = CircleShape,
-                    contentPadding = PaddingValues(horizontal = 14.dp),
-                    colors = ButtonDefaults.filledTonalButtonColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    ),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.PlayArrow,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = "Replay queue",
-                        style = MaterialTheme.typography.labelLarge.copy(
-                            fontFamily = GoogleSansRounded,
-                            fontWeight = FontWeight.SemiBold,
-                        ),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-
-                FilledTonalIconButton(
-                    onClick = onDeleteClick,
-                    modifier = Modifier.size(42.dp),
-                    shape = CircleShape,
-                    colors = IconButtonDefaults.filledTonalIconButtonColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    ),
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.rounded_delete_outline_24),
-                        contentDescription = "Delete saved queue",
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
             }
         }
     }

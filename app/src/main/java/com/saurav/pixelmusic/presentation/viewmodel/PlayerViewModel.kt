@@ -403,6 +403,9 @@ class PlayerViewModel @Inject constructor(
             initialValue = emptyList()
         )
 
+    private val _activeQueueHistoryEntryId = MutableStateFlow<String?>(null)
+    val activeQueueHistoryEntryId: StateFlow<String?> = _activeQueueHistoryEntryId.asStateFlow()
+
     val homeSectionOrder: StateFlow<List<com.saurav.pixelmusic.data.model.HomeSection>> =
         userPreferencesRepository.homeSectionOrderFlow.stateIn(
             scope = viewModelScope,
@@ -4849,6 +4852,7 @@ class PlayerViewModel @Inject constructor(
             editionHooks.setAutoQueueSongRadioMode(false)
         }
         val effectiveStartSong = songsToPlay.firstOrNull { it.id == startSong.id } ?: songsToPlay.first()
+        _activeQueueHistoryEntryId.value = replayHistoryEntryId
         if (!queueAlreadyTracked) {
             val outgoingHistory = queueHistoryTracker.onNewQueueStarted(
                 songs = songsToPlay,

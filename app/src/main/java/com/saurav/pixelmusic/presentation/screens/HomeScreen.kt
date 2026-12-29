@@ -355,6 +355,12 @@ fun HomeScreen(
         playerViewModel.stablePlayerState.map { it.currentSong }
     }.collectAsStateWithLifecycle(initialValue = null)
 
+    val isPlaying by remember(playerViewModel.stablePlayerState) {
+        playerViewModel.stablePlayerState
+            .map { it.isPlaying }
+            .distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = false)
+
     val isShuffleEnabled by remember(playerViewModel.stablePlayerState) {
         playerViewModel.stablePlayerState
             .map { it.isShuffleEnabled }
@@ -383,6 +389,7 @@ fun HomeScreen(
     val homeWrappedEditionBadge by statsViewModel.wrappedEditionBadge.collectAsStateWithLifecycle()
     val homeQuickPicksStyle by playerViewModel.homeQuickPicksStyle.collectAsStateWithLifecycle()
     val savedQueueHistory by playerViewModel.savedQueueHistory.collectAsStateWithLifecycle()
+    val activeQueueHistoryEntryId by playerViewModel.activeQueueHistoryEntryId.collectAsStateWithLifecycle()
     val homeSectionOrder by playerViewModel.homeSectionOrder.collectAsStateWithLifecycle()
     val hiddenHomeSections by playerViewModel.hiddenHomeSections.collectAsStateWithLifecycle()
     val visibleHomeSections = remember(homeSectionOrder, hiddenHomeSections) {
@@ -974,8 +981,14 @@ fun HomeScreen(
                                     ) {
                                         com.saurav.pixelmusic.presentation.components.QueueHistorySection(
                                             entries = savedQueueHistory,
+                                            activeQueueHistoryEntryId = activeQueueHistoryEntryId,
+                                            currentSongId = currentSong?.id,
+                                            isPlaying = isPlaying,
                                             onReplayQueue = { entry ->
                                                 playerViewModel.replayQueueHistoryEntry(entry)
+                                            },
+                                            onTogglePlayPause = {
+                                                playerViewModel.playPause()
                                             },
                                             onOpenQueueDetail = { entry ->
                                                 navController.navigateSafely(
