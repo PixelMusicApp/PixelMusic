@@ -96,13 +96,27 @@ import com.saurav.pixelmusic.data.service.wallpaper.MusicLiveWallpaperStateHolde
 import com.saurav.pixelmusic.presentation.components.MiniPlayerHeight
 import com.saurav.pixelmusic.presentation.components.PixelToast as Toast
 import com.saurav.pixelmusic.presentation.viewmodel.PlayerViewModel
+import com.saurav.pixelmusic.ui.glancewidget.ExpressiveBarWidgetReceiver
+import com.saurav.pixelmusic.ui.glancewidget.ExpressiveSquareWidgetReceiver
 import com.saurav.pixelmusic.ui.glancewidget.ExpressiveWidgetReceiver
 import com.saurav.pixelmusic.ui.glancewidget.StudioPalette
+import com.saurav.pixelmusic.ui.glancewidget.WidgetLibraryEntry
+import com.saurav.pixelmusic.ui.glancewidget.WidgetSlotType
 import com.saurav.pixelmusic.ui.glancewidget.WidgetStudioStore
+import com.saurav.pixelmusic.ui.glancewidget.floatingWidgetLayouts
+import com.saurav.pixelmusic.ui.glancewidget.formatWidgetTime
+import com.saurav.pixelmusic.ui.glancewidget.renderDiagonalArtBitmap
+import com.saurav.pixelmusic.ui.glancewidget.renderDiagonalCornerButtonBitmap
+import com.saurav.pixelmusic.ui.glancewidget.renderFullArtScrimBitmap
+import com.saurav.pixelmusic.ui.glancewidget.renderProgressPillBgBitmap
+import com.saurav.pixelmusic.ui.glancewidget.renderScallopButtonBitmap
+import com.saurav.pixelmusic.ui.glancewidget.renderStadiumArtBitmap
+import com.saurav.pixelmusic.ui.glancewidget.renderWavyProgressBitmap
 import com.saurav.pixelmusic.ui.glancewidget.studioArtStyles
 import com.saurav.pixelmusic.ui.glancewidget.studioPath
 import com.saurav.pixelmusic.ui.glancewidget.studioShapes
 import com.saurav.pixelmusic.ui.glancewidget.studioStyleArt
+import com.saurav.pixelmusic.ui.glancewidget.widgetLibraryCatalog
 import com.saurav.pixelmusic.ui.theme.GoogleSansRounded
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -133,6 +147,16 @@ private val studioGridPresets = listOf(
 )
 
 private val studioStyleOptions = listOf(
+    "FLOATING_DISC" to "Floating disc",
+    "COOKIE_ART" to "Cookie art",
+    "GRID_2X2" to "2×2 grid",
+    "DIAGONAL_SPLIT" to "Diagonal split",
+    "FULL_ART_SCRIM" to "Full art scrim",
+    "WAVY_MINI" to "Wavy mini",
+    "PILL_BAR" to "Pill art bar",
+    "PROGRESS_PILL" to "Progress pill",
+    "MEDIA_WAVY" to "Media wavy",
+    "SPLIT_STADIUM" to "Split stadium",
     "HERO" to "Expressive",
     "LYRICS" to "Lyrics focus",
     "BIG_TYPE" to "Big type",
@@ -178,6 +202,8 @@ private data class PaletteChoice(
 )
 
 private val studioPaletteOptions = listOf(
+    PaletteChoice("SYSTEM", "Material You", null, null),
+    PaletteChoice("ALBUM_SOFT", "Tonal auto", null, null),
     PaletteChoice("ALBUM", "Album art", null, null),
     PaletteChoice("VIOLET", "Violet", Color(0xFF4F378B), Color(0xFFEADDFF)),
     PaletteChoice("GREEN", "Sage", Color(0xFF205023), Color(0xFFCDE8C4)),
@@ -266,6 +292,8 @@ fun WidgetStudioScreen(
     var target by remember { mutableStateOf<StudioTarget>(StudioTarget.NewDraft) }
     var config by remember { mutableStateOf(WidgetStudioStore.load(context).copy(base = "ROUNDED")) }
     var selectedTab by remember { mutableStateOf(EditorTab.STYLE) }
+    var selectedLibrarySlot by remember { mutableStateOf(WidgetSlotType.SQUARE) }
+    var pendingPinSlot by remember { mutableStateOf(WidgetSlotType.CARD) }
     var applyJob by remember { mutableStateOf<Job?>(null) }
     var refreshNonce by remember { mutableIntStateOf(0) }
 
@@ -279,7 +307,11 @@ fun WidgetStudioScreen(
         refreshNonce++
     }
 
-    fun openEditor(newTarget: StudioTarget, initialConfig: WidgetStudioConfig? = null) {
+    fun openEditor(
+        newTarget: StudioTarget,
+        initialConfig: WidgetStudioConfig? = null,
+        slotHint: WidgetSlotType? = null
+    ) {
         target = newTarget
         val loaded = initialConfig ?: when (newTarget) {
             StudioTarget.All -> ids.firstOrNull()?.let { WidgetStudioStore.load(context, it) }
@@ -288,6 +320,15 @@ fun WidgetStudioScreen(
             is StudioTarget.Single -> WidgetStudioStore.load(context, newTarget.widgetId)
         }
         config = loaded.copy(base = "ROUNDED")
+        val resolvedSlot = slotHint ?: when (newTarget) {
+            is StudioTarget.Single -> WidgetStudioStore.slotType(context, newTarget.widgetId)
+            else -> when (loaded.layout) {
+                "FLOATING_DISC", "COOKIE_ART", "GRID_2X2", "DIAGONAL_SPLIT", "FULL_ART_SCRIM", "WAVY_MINI" -> WidgetSlotType.SQUARE
+                "PILL_BAR", "PROGRESS_PILL" -> WidgetSlotType.BAR
+                else -> WidgetSlotType.CARD
+            }
+        }
+        pendingPinSlot = resolvedSlot
         when (newTarget) {
             is StudioTarget.Single -> {
                 val (w, h) = readWidgetDimensionsDp(appWidgetManager, newTarget.widgetId)
@@ -295,8 +336,8 @@ fun WidgetStudioScreen(
                 high = h
             }
             else -> {
-                wide = 316f
-                high = 236f
+                wide = resolvedSlot.previewWidthDp
+                high = resolvedSlot.previewHeightDp
             }
         }
         selectedTab = EditorTab.STYLE
@@ -323,18 +364,28 @@ fun WidgetStudioScreen(
         config = next.copy(base = "ROUNDED")
     }
 
-    fun pinWidgetToHome(savedConfig: WidgetStudioConfig) {
-        WidgetStudioStore.save(context, savedConfig, null)
+    fun pinWidgetToHome(savedConfig: WidgetStudioConfig, slot: WidgetSlotType = pendingPinSlot) {
+        WidgetStudioStore.markPendingPin(context, savedConfig)
+        val receiverClass = when (slot) {
+            WidgetSlotType.SQUARE -> ExpressiveSquareWidgetReceiver::class.java
+            WidgetSlotType.BAR -> ExpressiveBarWidgetReceiver::class.java
+            WidgetSlotType.CARD -> ExpressiveWidgetReceiver::class.java
+        }
+        val pickerLabel = when (slot) {
+            WidgetSlotType.SQUARE -> "PixelMusic Square (2×2)"
+            WidgetSlotType.BAR -> "PixelMusic Bar (4×1)"
+            WidgetSlotType.CARD -> "PixelMusic Card (4×2)"
+        }
         if (appWidgetManager.isRequestPinAppWidgetSupported) {
             appWidgetManager.requestPinAppWidget(
-                ComponentName(context, ExpressiveWidgetReceiver::class.java),
+                ComponentName(context, receiverClass),
                 null,
                 null
             )
         } else {
             Toast.makeText(
                 context,
-                "Add Expressive Widget from your launcher's widget picker",
+                "Add $pickerLabel from your launcher's widget picker",
                 Toast.LENGTH_LONG
             ).show()
         }
@@ -531,6 +582,117 @@ fun WidgetStudioScreen(
                                     openEditor(StudioTarget.Single(widgetId), wConfig)
                                 }
                             )
+                        }
+                    }
+
+                    item(key = "hub_library_header") {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "Widget Library",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontFamily = GoogleSansRounded,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                shape = CircleShape,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(4.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    WidgetSlotType.entries.forEach { slot ->
+                                        val isSelected = selectedLibrarySlot == slot
+                                        Surface(
+                                            color = if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent,
+                                            shape = CircleShape,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clip(CircleShape)
+                                                .clickable {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    selectedLibrarySlot = slot
+                                                }
+                                        ) {
+                                            Text(
+                                                text = "${slot.label} ${slot.gridLabel}",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                                color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                textAlign = TextAlign.Center,
+                                                maxLines = 1,
+                                                modifier = Modifier.padding(vertical = 9.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    item(key = "hub_library_grid_${selectedLibrarySlot.name}") {
+                        val entries = remember(selectedLibrarySlot) {
+                            widgetLibraryCatalog.filter { it.slot == selectedLibrarySlot }
+                        }
+                        if (selectedLibrarySlot == WidgetSlotType.SQUARE) {
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                entries.chunked(2).forEach { rowItems ->
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        rowItems.forEach { entry ->
+                                            WidgetLibraryCard(
+                                                entry = entry,
+                                                songTitle = previewTitle,
+                                                artistName = previewArtist,
+                                                isPlaying = playerState.isPlaying,
+                                                progress = previewProgress,
+                                                albumArt = cachedAlbumArt,
+                                                onClick = {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    openEditor(StudioTarget.NewDraft, entry.config, entry.slot)
+                                                },
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        }
+                                        if (rowItems.size == 1) {
+                                            Spacer(Modifier.weight(1f))
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                entries.forEach { entry ->
+                                    WidgetLibraryCard(
+                                        entry = entry,
+                                        songTitle = previewTitle,
+                                        artistName = previewArtist,
+                                        isPlaying = playerState.isPlaying,
+                                        progress = previewProgress,
+                                        albumArt = cachedAlbumArt,
+                                        onClick = {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            openEditor(StudioTarget.NewDraft, entry.config, entry.slot)
+                                        },
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            }
                         }
                     }
 
@@ -1373,12 +1535,40 @@ private fun WidgetPreview(
 ) {
     val fixed = StudioPalette.of(config.palette)
     val theme = MaterialTheme.colorScheme
-    val targetBg = if (config.transparent) Color.Transparent else (fixed?.let { Color(it.background) } ?: theme.primary)
-    val targetOnBg = if (config.transparent) Color.White else (fixed?.let { Color(it.onBackground) } ?: theme.onPrimary)
-    val targetAccent = fixed?.let { Color(it.accent) } ?: theme.surface
-    val targetOnAccent = fixed?.let { Color(it.onAccent) } ?: theme.onSurface
-    val targetContainer = fixed?.let { Color(it.container) } ?: theme.primaryContainer
-    val targetOnContainer = fixed?.let { Color(it.onContainer) } ?: theme.onPrimaryContainer
+    val isFloating = config.layout in floatingWidgetLayouts
+    val isSoft = config.palette == "SYSTEM" || config.palette == "ALBUM_SOFT"
+    val targetBg = when {
+        config.transparent || isFloating -> Color.Transparent
+        fixed != null -> Color(fixed.background)
+        config.palette == "SYSTEM" -> theme.surfaceContainerHigh
+        config.palette == "ALBUM_SOFT" -> theme.secondaryContainer
+        else -> theme.primary
+    }
+    val targetOnBg = when {
+        config.transparent -> Color.White
+        fixed != null -> Color(fixed.onBackground)
+        isSoft -> theme.onSurface
+        else -> theme.onPrimary
+    }
+    val targetAccent = when {
+        fixed != null -> Color(fixed.accent)
+        isSoft -> theme.primary
+        else -> theme.surface
+    }
+    val targetOnAccent = when {
+        fixed != null -> Color(fixed.onAccent)
+        isSoft -> theme.onPrimary
+        else -> theme.onSurface
+    }
+    val targetContainer = when {
+        fixed != null -> Color(fixed.container)
+        isSoft -> theme.primaryContainer
+        else -> theme.primaryContainer
+    }
+    val targetOnContainer = when {
+        fixed != null -> Color(fixed.onContainer)
+        else -> theme.onPrimaryContainer
+    }
 
     val background by animateColorAsState(targetBg, tween(260), label = "widgetBg")
     val onBackground by animateColorAsState(targetOnBg, tween(260), label = "widgetOnBg")
@@ -1425,6 +1615,259 @@ private fun WidgetPreview(
             label = "widgetLayoutCrossfade"
         ) { _ ->
             when {
+                // New cross-launcher expressive library layouts
+                config.layout == "FLOATING_DISC" -> {
+                    val side = minOf(w, h).coerceAtLeast(80.dp)
+                    val playSz = (side * 0.34f).coerceIn(32.dp, 56.dp)
+                    val nextSz = (side * 0.27f).coerceIn(26.dp, 46.dp)
+                    Box(Modifier.size(side), contentAlignment = Alignment.Center) {
+                        PreviewArt("CIRCLE", side * 0.92f, albumArt)
+                        Box(Modifier.fillMaxSize().padding(3.dp), contentAlignment = Alignment.TopEnd) {
+                            Box(Modifier.size(nextSz).clip(CircleShape).background(container), contentAlignment = Alignment.Center) {
+                                Icon(painterResource(R.drawable.rounded_skip_next_filled_24), null, tint = onContainer, modifier = Modifier.size(nextSz * 0.5f))
+                            }
+                        }
+                        Box(Modifier.fillMaxSize().padding(3.dp), contentAlignment = Alignment.BottomStart) {
+                            PreviewPlayButton(accent, onAccent, isPlaying, Modifier.size(playSz))
+                        }
+                    }
+                }
+
+                config.layout == "COOKIE_ART" -> {
+                    val side = minOf(w, h).coerceAtLeast(80.dp)
+                    val playSz = (side * 0.34f).coerceIn(32.dp, 54.dp)
+                    val pillH = (side * 0.24f).coerceIn(24.dp, 40.dp)
+                    val pillW = (side * 0.46f).coerceIn(50.dp, 82.dp)
+                    Box(Modifier.size(side), contentAlignment = Alignment.Center) {
+                        PreviewArt("COOKIE", side * 0.92f, albumArt)
+                        Box(Modifier.fillMaxSize().padding(3.dp), contentAlignment = Alignment.TopEnd) {
+                            Row(
+                                modifier = Modifier.size(pillW, pillH).clip(CircleShape).background(container),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceEvenly
+                            ) {
+                                Icon(painterResource(R.drawable.rounded_skip_previous_filled_24), null, tint = onContainer, modifier = Modifier.size(pillH * 0.56f))
+                                Icon(painterResource(R.drawable.rounded_skip_next_filled_24), null, tint = onContainer, modifier = Modifier.size(pillH * 0.56f))
+                            }
+                        }
+                        Box(Modifier.fillMaxSize().padding(3.dp), contentAlignment = Alignment.BottomStart) {
+                            Box(Modifier.size(playSz).clip(CircleShape).background(accent), contentAlignment = Alignment.Center) {
+                                Icon(painterResource(if (isPlaying) R.drawable.rounded_pause_filled_24 else R.drawable.rounded_play_arrow_filled_24), null, tint = onAccent, modifier = Modifier.size(playSz * 0.5f))
+                            }
+                        }
+                    }
+                }
+
+                config.layout == "GRID_2X2" -> {
+                    val side = minOf(w, h).coerceAtLeast(80.dp)
+                    val gap = (side * 0.06f).coerceIn(4.dp, 8.dp)
+                    val cell = ((side - gap * 3) / 2f).coerceAtLeast(32.dp)
+                    val containerArgb = container.toArgb()
+                    val cookieBmp = remember(containerArgb) { renderScallopButtonBitmap(160, "COOKIE", containerArgb).asImageBitmap() }
+                    Column(Modifier.size(side).padding(gap), verticalArrangement = Arrangement.spacedBy(gap)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+                            PreviewArt("CIRCLE", cell, albumArt)
+                            Box(Modifier.size(cell).clip(CircleShape).background(accent), contentAlignment = Alignment.Center) {
+                                Icon(painterResource(if (isPlaying) R.drawable.rounded_pause_filled_24 else R.drawable.rounded_play_arrow_filled_24), null, tint = onAccent, modifier = Modifier.size(cell * 0.44f))
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+                            Box(Modifier.size(cell), contentAlignment = Alignment.Center) {
+                                Image(bitmap = cookieBmp, contentDescription = null, modifier = Modifier.fillMaxSize())
+                                Icon(painterResource(R.drawable.rounded_skip_previous_filled_24), null, tint = onContainer, modifier = Modifier.size(cell * 0.44f))
+                            }
+                            Box(Modifier.size(cell), contentAlignment = Alignment.Center) {
+                                Image(bitmap = cookieBmp, contentDescription = null, modifier = Modifier.fillMaxSize())
+                                Icon(painterResource(R.drawable.rounded_skip_next_filled_24), null, tint = onContainer, modifier = Modifier.size(cell * 0.44f))
+                            }
+                        }
+                    }
+                }
+
+                config.layout == "DIAGONAL_SPLIT" -> {
+                    val side = minOf(w, h).coerceAtLeast(80.dp)
+                    val corner = side * 0.46f
+                    val containerArgb = container.toArgb()
+                    val fallbackArgb = accent.toArgb()
+                    val artHash = albumArt?.hashCode() ?: 0
+                    val diagBmp = remember(artHash, fallbackArgb) { renderDiagonalArtBitmap(albumArt, 260, fallbackArgb).asImageBitmap() }
+                    val tlBmp = remember(containerArgb) { renderDiagonalCornerButtonBitmap(140, true, containerArgb).asImageBitmap() }
+                    val brBmp = remember(containerArgb) { renderDiagonalCornerButtonBitmap(140, false, containerArgb).asImageBitmap() }
+                    Box(Modifier.size(side), contentAlignment = Alignment.Center) {
+                        Image(bitmap = diagBmp, contentDescription = null, modifier = Modifier.fillMaxSize())
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopStart) {
+                            Box(Modifier.size(corner), contentAlignment = Alignment.TopStart) {
+                                Image(bitmap = tlBmp, contentDescription = null, modifier = Modifier.fillMaxSize())
+                                Icon(painterResource(R.drawable.rounded_skip_previous_filled_24), null, tint = onContainer, modifier = Modifier.padding(start = corner * 0.18f, top = corner * 0.18f).size(corner * 0.34f))
+                            }
+                        }
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomEnd) {
+                            Box(Modifier.size(corner), contentAlignment = Alignment.BottomEnd) {
+                                Image(bitmap = brBmp, contentDescription = null, modifier = Modifier.fillMaxSize())
+                                Icon(painterResource(R.drawable.rounded_skip_next_filled_24), null, tint = onContainer, modifier = Modifier.padding(end = corner * 0.18f, bottom = corner * 0.18f).size(corner * 0.34f))
+                            }
+                        }
+                    }
+                }
+
+                config.layout == "FULL_ART_SCRIM" -> {
+                    val scrimArgb = theme.primary.toArgb()
+                    val artHash = albumArt?.hashCode() ?: 0
+                    val bgBmp = remember(artHash, scrimArgb) { renderFullArtScrimBitmap(albumArt, 320, 320, 44f, scrimArgb).asImageBitmap() }
+                    val waveBmp = remember((progress * 40).toInt()) { renderWavyProgressBitmap(260, 26, progress, android.graphics.Color.WHITE, android.graphics.Color.WHITE, android.graphics.Color.WHITE).asImageBitmap() }
+                    val playSz = (minOf(w, h) * 0.28f).coerceIn(32.dp, 48.dp)
+                    Box(Modifier.fillMaxSize()) {
+                        Image(bitmap = bgBmp, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                        Column(Modifier.fillMaxSize().padding(12.dp)) {
+                            Icon(painterResource(R.drawable.ic_music_placeholder), null, tint = Color.White, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.weight(1f))
+                            PreviewText(songTitle, 14, Color.White, FontWeight.Bold, maxLines = 2)
+                            PreviewText(artistName, 11, Color.White.copy(alpha = 0.82f))
+                            Spacer(Modifier.height(5.dp))
+                            Image(bitmap = waveBmp, contentDescription = null, contentScale = ContentScale.FillBounds, modifier = Modifier.fillMaxWidth().height(11.dp))
+                            Spacer(Modifier.height(6.dp))
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceEvenly) {
+                                Icon(painterResource(R.drawable.rounded_skip_previous_filled_24), null, tint = Color.White, modifier = Modifier.size(20.dp))
+                                PreviewPlayButton(accent, onAccent, isPlaying, Modifier.size(playSz))
+                                Icon(painterResource(R.drawable.rounded_skip_next_filled_24), null, tint = Color.White, modifier = Modifier.size(20.dp))
+                            }
+                        }
+                    }
+                }
+
+                config.layout == "WAVY_MINI" -> {
+                    val artHash = albumArt?.hashCode() ?: 0
+                    val containerArgb = container.toArgb()
+                    val accentArgb = accent.toArgb()
+                    val onBgArgb = onBackground.toArgb()
+                    val stadiumBmp = remember(artHash, containerArgb) { renderStadiumArtBitmap(albumArt, 280, 110, containerArgb).asImageBitmap() }
+                    val cookieBmp = remember(accentArgb) { renderScallopButtonBitmap(120, "COOKIE", accentArgb).asImageBitmap() }
+                    val waveBmp = remember((progress * 40).toInt(), accentArgb, onBgArgb) { renderWavyProgressBitmap(260, 26, progress, accentArgb, onBgArgb, accentArgb).asImageBitmap() }
+                    val btnH = (h * 0.24f).coerceIn(28.dp, 42.dp)
+                    Column(Modifier.fillMaxSize().padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Image(bitmap = stadiumBmp, contentDescription = null, contentScale = ContentScale.FillBounds, modifier = Modifier.fillMaxWidth().height(h * 0.34f))
+                        Spacer(Modifier.weight(1f))
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Box(Modifier.size(btnH * 0.82f).clip(CircleShape).background(container), contentAlignment = Alignment.Center) {
+                                Icon(painterResource(R.drawable.rounded_skip_previous_filled_24), null, tint = onContainer, modifier = Modifier.size(16.dp))
+                            }
+                            Box(Modifier.size(btnH), contentAlignment = Alignment.Center) {
+                                Image(bitmap = cookieBmp, contentDescription = null, modifier = Modifier.fillMaxSize())
+                                Icon(painterResource(if (isPlaying) R.drawable.rounded_pause_filled_24 else R.drawable.rounded_play_arrow_filled_24), null, tint = onAccent, modifier = Modifier.size(18.dp))
+                            }
+                            Box(Modifier.size(btnH * 0.82f).clip(CircleShape).background(container), contentAlignment = Alignment.Center) {
+                                Icon(painterResource(R.drawable.rounded_skip_next_filled_24), null, tint = onContainer, modifier = Modifier.size(16.dp))
+                            }
+                        }
+                        Spacer(Modifier.weight(1f))
+                        Image(bitmap = waveBmp, contentDescription = null, contentScale = ContentScale.FillBounds, modifier = Modifier.fillMaxWidth().height(12.dp))
+                        PreviewText("1:38 / 3:29", 10, onBackground.copy(alpha = 0.8f))
+                    }
+                }
+
+                config.layout == "PILL_BAR" -> {
+                    val artHash = albumArt?.hashCode() ?: 0
+                    val containerArgb = container.toArgb()
+                    val stadiumBmp = remember(artHash, containerArgb) { renderStadiumArtBitmap(albumArt, 240, 100, containerArgb).asImageBitmap() }
+                    val btnSz = (h * 0.68f).coerceIn(32.dp, 48.dp)
+                    Row(
+                        modifier = Modifier.fillMaxSize().clip(CircleShape).background(background).padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Image(bitmap = stadiumBmp, contentDescription = null, contentScale = ContentScale.FillBounds, modifier = Modifier.weight(1f).fillMaxHeight())
+                        Box(Modifier.size(btnSz).clip(CircleShape).background(container), contentAlignment = Alignment.Center) {
+                            Icon(painterResource(R.drawable.rounded_skip_previous_filled_24), null, tint = onContainer, modifier = Modifier.size(18.dp))
+                        }
+                        Box(Modifier.size(btnSz).clip(CircleShape).background(accent), contentAlignment = Alignment.Center) {
+                            Icon(painterResource(if (isPlaying) R.drawable.rounded_pause_filled_24 else R.drawable.rounded_play_arrow_filled_24), null, tint = onAccent, modifier = Modifier.size(20.dp))
+                        }
+                        Box(Modifier.size(btnSz).clip(CircleShape).background(container), contentAlignment = Alignment.Center) {
+                            Icon(painterResource(R.drawable.rounded_skip_next_filled_24), null, tint = onContainer, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                }
+
+                config.layout == "PROGRESS_PILL" -> {
+                    val fillArgb = container.toArgb()
+                    val trackArgb = background.toArgb()
+                    val pillBmp = remember((progress * 40).toInt(), fillArgb, trackArgb) {
+                        renderProgressPillBgBitmap(420, 110, progress, fillArgb, trackArgb).asImageBitmap()
+                    }
+                    Box(Modifier.fillMaxSize()) {
+                        Image(bitmap = pillBmp, contentDescription = null, contentScale = ContentScale.FillBounds, modifier = Modifier.fillMaxSize())
+                        Row(Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Box(Modifier.size(38.dp).clip(CircleShape).background(accent), contentAlignment = Alignment.Center) {
+                                Icon(painterResource(if (isPlaying) R.drawable.rounded_pause_filled_24 else R.drawable.rounded_play_arrow_filled_24), null, tint = onAccent, modifier = Modifier.size(20.dp))
+                            }
+                            Column(Modifier.weight(1f)) {
+                                PreviewText(songTitle, 14, onBackground, FontWeight.Bold)
+                                PreviewText(artistName, 11, onBackground.copy(alpha = 0.85f))
+                            }
+                        }
+                    }
+                }
+
+                config.layout == "MEDIA_WAVY" -> {
+                    val scrimArgb = theme.primary.toArgb()
+                    val artHash = albumArt?.hashCode() ?: 0
+                    val bgBmp = remember(artHash, scrimArgb) { renderFullArtScrimBitmap(albumArt, 460, 240, 40f, scrimArgb).asImageBitmap() }
+                    val waveBmp = remember((progress * 40).toInt()) { renderWavyProgressBitmap(300, 26, progress, android.graphics.Color.WHITE, android.graphics.Color.WHITE, android.graphics.Color.WHITE).asImageBitmap() }
+                    Box(Modifier.fillMaxSize()) {
+                        Image(bitmap = bgBmp, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                        Column(Modifier.fillMaxSize().padding(14.dp)) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                                Icon(painterResource(R.drawable.ic_music_placeholder), null, tint = Color.White, modifier = Modifier.size(18.dp))
+                                Icon(painterResource(R.drawable.round_favorite_24), null, tint = Color.White, modifier = Modifier.size(18.dp))
+                            }
+                            Spacer(Modifier.weight(1f))
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    PreviewText(songTitle, 16, Color.White, FontWeight.Bold)
+                                    PreviewText(artistName, 12, Color.White.copy(alpha = 0.84f))
+                                }
+                                Spacer(Modifier.width(10.dp))
+                                PreviewPlayButton(accent, onAccent, isPlaying, Modifier.size(46.dp))
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Icon(painterResource(R.drawable.rounded_skip_previous_filled_24), null, tint = Color.White, modifier = Modifier.size(18.dp))
+                                PreviewText(formatWidgetTime(98000L), 10, Color.White.copy(alpha = 0.84f))
+                                Image(bitmap = waveBmp, contentDescription = null, contentScale = ContentScale.FillBounds, modifier = Modifier.weight(1f).height(12.dp))
+                                PreviewText(formatWidgetTime(209000L), 10, Color.White.copy(alpha = 0.84f))
+                                Icon(painterResource(R.drawable.rounded_skip_next_filled_24), null, tint = Color.White, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    }
+                }
+
+                config.layout == "SPLIT_STADIUM" -> {
+                    val artHash = albumArt?.hashCode() ?: 0
+                    val containerArgb = container.toArgb()
+                    val stadiumBmp = remember(artHash, containerArgb) { renderStadiumArtBitmap(albumArt, 180, 260, containerArgb).asImageBitmap() }
+                    Row(Modifier.fillMaxSize().padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Column(Modifier.weight(1f).fillMaxHeight()) {
+                            Icon(painterResource(R.drawable.ic_music_placeholder), null, tint = accent, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.weight(1f))
+                            PreviewText(songTitle, 15, onBackground, FontWeight.Bold)
+                            PreviewText(artistName, 12, onBackground.copy(alpha = 0.82f))
+                            Spacer(Modifier.weight(1f))
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.size(34.dp).clip(CircleShape).background(container), contentAlignment = Alignment.Center) {
+                                    Icon(painterResource(R.drawable.rounded_skip_previous_filled_24), null, tint = onContainer, modifier = Modifier.size(18.dp))
+                                }
+                                Box(Modifier.size(38.dp).clip(CircleShape).background(accent), contentAlignment = Alignment.Center) {
+                                    Icon(painterResource(if (isPlaying) R.drawable.rounded_pause_filled_24 else R.drawable.rounded_play_arrow_filled_24), null, tint = onAccent, modifier = Modifier.size(20.dp))
+                                }
+                                Box(Modifier.size(34.dp).clip(CircleShape).background(container), contentAlignment = Alignment.Center) {
+                                    Icon(painterResource(R.drawable.rounded_skip_next_filled_24), null, tint = onContainer, modifier = Modifier.size(18.dp))
+                                }
+                            }
+                        }
+                        Image(bitmap = stadiumBmp, contentDescription = null, contentScale = ContentScale.FillBounds, modifier = Modifier.width(w * 0.34f).fillMaxHeight())
+                    }
+                }
+
                 // 4x1 Bar
                 h < 100.dp && w >= 180.dp -> {
                     val artSize = minOf(h - 12.dp, 68.dp).coerceAtLeast(36.dp)
@@ -1785,6 +2228,95 @@ private fun PreviewPlayButton(color: Color, tint: Color, isPlaying: Boolean, mod
 }
 
 /** Settings row that opens Widget Studio. */
+@Composable
+private fun WidgetLibraryCard(
+    entry: WidgetLibraryEntry,
+    songTitle: String,
+    artistName: String,
+    isPlaying: Boolean,
+    progress: Float,
+    albumArt: Bitmap?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        shape = RoundedCornerShape(24.dp),
+        modifier = modifier
+            .clip(RoundedCornerShape(24.dp))
+            .clickable(onClick = onClick)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                    .padding(10.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                val targetW = entry.slot.previewWidthDp.dp
+                val targetH = entry.slot.previewHeightDp.dp
+                val scale = minOf(
+                    (maxWidth.value / targetW.value).coerceAtMost(1f),
+                    if (entry.slot == WidgetSlotType.SQUARE) 136f / targetH.value else 1f
+                ).coerceIn(0.45f, 1f)
+                Box(
+                    modifier = Modifier.size(targetW * scale, targetH * scale),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .requiredSize(targetW, targetH)
+                            .graphicsLayer {
+                                scaleX = scale
+                                scaleY = scale
+                            }
+                    ) {
+                        WidgetPreview(
+                            config = entry.config,
+                            width = targetW,
+                            height = targetH,
+                            songTitle = songTitle,
+                            artistName = artistName,
+                            isPlaying = isPlaying,
+                            progress = progress,
+                            albumArt = albumArt
+                        )
+                    }
+                }
+            }
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = entry.name,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontFamily = GoogleSansRounded,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = entry.subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
 @Composable
 fun WidgetStudioEntryCard(onClick: () -> Unit) {
     SettingsItem(

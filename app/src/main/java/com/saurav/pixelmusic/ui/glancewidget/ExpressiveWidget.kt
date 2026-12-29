@@ -73,8 +73,10 @@ private class Ui(
     }
 }
 
-/** Material 3 Expressive widget that picks a layout for whatever size the launcher gives it. */
-class ExpressiveWidget : GlanceAppWidget() {
+/** Material 3 Expressive widget engine that adapts proportionally across every launcher grid. */
+open class ExpressiveWidget(
+    private val defaultLayout: String = "HERO"
+) : GlanceAppWidget() {
 
     override val sizeMode = SizeMode.Exact
     override val stateDefinition = PlayerInfoStateDefinition
@@ -84,7 +86,7 @@ class ExpressiveWidget : GlanceAppWidget() {
         provideContent {
             val info = currentState<PlayerInfo>()
             GlanceTheme {
-                val config = WidgetStudioStore.load(context, widgetId)
+                val config = WidgetStudioStore.load(context, widgetId, defaultLayout)
                 Content(Ui(info, context, config, scheme(info, config)))
             }
         }
@@ -93,19 +95,33 @@ class ExpressiveWidget : GlanceAppWidget() {
     @Composable
     private fun scheme(info: PlayerInfo, config: WidgetStudioConfig): Scheme {
         val fixed = StudioPalette.of(config.palette)
-        val base = if (fixed != null) {
-            Scheme(
+        val base = when {
+            fixed != null -> Scheme(
                 ColorProvider(Color(fixed.background)), ColorProvider(Color(fixed.onBackground)),
                 ColorProvider(Color(fixed.accent)), ColorProvider(Color(fixed.onAccent)),
                 ColorProvider(Color(fixed.container)), ColorProvider(Color(fixed.onContainer))
             )
-        } else {
-            val c = info.getWidgetColors()
-            Scheme(
-                c.playPauseBackground, c.playPauseIcon,
-                c.surface, c.onSurface,
-                c.prevNextBackground, c.prevNextIcon
+            config.palette == "SYSTEM" -> Scheme(
+                GlanceTheme.colors.surfaceVariant, GlanceTheme.colors.onSurfaceVariant,
+                GlanceTheme.colors.primary, GlanceTheme.colors.onPrimary,
+                GlanceTheme.colors.secondaryContainer, GlanceTheme.colors.onSecondaryContainer
             )
+            config.palette == "ALBUM_SOFT" -> {
+                val c = info.getWidgetColors()
+                Scheme(
+                    c.surface, c.onSurface,
+                    c.playPauseBackground, c.playPauseIcon,
+                    c.prevNextBackground, c.prevNextIcon
+                )
+            }
+            else -> {
+                val c = info.getWidgetColors()
+                Scheme(
+                    c.playPauseBackground, c.playPauseIcon,
+                    c.surface, c.onSurface,
+                    c.prevNextBackground, c.prevNextIcon
+                )
+            }
         }
         return if (config.transparent) base.copy(onBackground = ColorProvider(Color.White)) else base
     }
@@ -113,18 +129,24 @@ class ExpressiveWidget : GlanceAppWidget() {
     @Composable
     private fun Content(ui: Ui) {
         val size = LocalSize.current
-        val rounded = ui.config.base == "ROUNDED" || ui.config.transparent
+        val layout = ui.config.layout
+        val selfRenderedBg = layout in floatingWidgetLayouts ||
+            layout == "FULL_ART_SCRIM" ||
+            layout == "MEDIA_WAVY" ||
+            layout == "PROGRESS_PILL" ||
+            layout == "PILL_BAR"
+        val rounded = ui.config.base == "ROUNDED" || ui.config.transparent || selfRenderedBg
         val insetX = if (rounded) 0.dp else size.width * 0.07f
         val insetY = if (rounded) 0.dp else size.height * 0.07f
-        val w = size.width - insetX * 2
-        val h = size.height - insetY * 2
+        val w = (size.width - insetX * 2).coerceAtLeast(64.dp)
+        val h = (size.height - insetY * 2).coerceAtLeast(44.dp)
         Box(
             modifier = GlanceModifier
                 .fillMaxSize()
                 .clickable(actionStartActivity<MainActivity>()),
             contentAlignment = Alignment.Center
         ) {
-            if (!ui.config.transparent) {
+            if (!ui.config.transparent && !selfRenderedBg) {
                 if (rounded) Shape(R.drawable.widget_expr_bg, ui.colors.background)
                 else {
                     val scale = minOf(ui.context.resources.displayMetrics.density, 400f / maxOf(size.width.value, size.height.value))
@@ -136,22 +158,663 @@ class ExpressiveWidget : GlanceAppWidget() {
                 }
             }
             Box(GlanceModifier.fillMaxSize().padding(horizontal = insetX, vertical = insetY), contentAlignment = Alignment.Center) {
-            when {
-                h < 100.dp && w >= 180.dp -> Bar(ui, w, h)
-                w < 150.dp && h < 190.dp -> Tiny(ui, w, h)
-                w < 220.dp && h < 150.dp -> Tiny(ui, w, h)
-                w < 220.dp -> Tower(ui, w, h)
-                h < 180.dp -> Compact(ui, w, h)
-                ui.config.layout == "LYRICS" -> LyricsFocus(ui, h)
-                ui.config.layout == "BIG_TYPE" -> BigType(ui, h)
-                ui.config.layout == "GIANT_PLAY" -> GiantPlay(ui)
-                ui.config.layout == "SPOTLIGHT" -> Spotlight(ui, w, h)
-                ui.config.layout in studioArtStyles -> ArtStyle(ui, w, h)
-                w >= 340.dp && w > h * 1.35f -> Wide(ui, w, h)
-                h >= 270.dp -> Hero(ui, w, h)
-                else -> Compact(ui, w, h)
+                when (layout) {
+                    "FLOATING_DISC" -> FloatingDisc(ui, w, h)
+                    "COOKIE_ART" -> CookieArt(ui, w, h)
+                    "GRID_2X2" -> Grid2x2(ui, w, h)
+                    "DIAGONAL_SPLIT" -> DiagonalSplit(ui, w, h)
+                    "FULL_ART_SCRIM" -> FullArtScrim(ui, w, h)
+                    "WAVY_MINI" -> WavyMini(ui, w, h)
+                    "PILL_BAR" -> PillBar(ui, w, h)
+                    "PROGRESS_PILL" -> ProgressPill(ui, w, h)
+                    "MEDIA_WAVY" -> MediaWavy(ui, w, h)
+                    "SPLIT_STADIUM" -> SplitStadium(ui, w, h)
+                    else -> when {
+                        h < 100.dp && w >= 180.dp -> Bar(ui, w, h)
+                        w < 150.dp && h < 190.dp -> Tiny(ui, w, h)
+                        w < 220.dp && h < 150.dp -> Tiny(ui, w, h)
+                        w < 220.dp -> Tower(ui, w, h)
+                        h < 180.dp -> Compact(ui, w, h)
+                        layout == "LYRICS" -> LyricsFocus(ui, h)
+                        layout == "BIG_TYPE" -> BigType(ui, h)
+                        layout == "GIANT_PLAY" -> GiantPlay(ui)
+                        layout == "SPOTLIGHT" -> Spotlight(ui, w, h)
+                        layout in studioArtStyles -> ArtStyle(ui, w, h)
+                        w >= 340.dp && w > h * 1.35f -> Wide(ui, w, h)
+                        h >= 270.dp -> Hero(ui, w, h)
+                        else -> Compact(ui, w, h)
+                    }
+                }
             }
+        }
+    }
+
+    private fun progressFraction(info: PlayerInfo): Float =
+        if (info.totalDurationMs > 0L) {
+            (info.currentPositionMs.toFloat() / info.totalDurationMs.toFloat()).coerceIn(0f, 1f)
+        } else {
+            0.38f
+        }
+
+    @Composable
+    private fun FloatingDisc(ui: Ui, w: Dp, h: Dp) {
+        val side = minOf(w, h).coerceAtLeast(88.dp)
+        val artSide = side * 0.92f
+        val playSize = (side * 0.34f).coerceIn(36.dp, 64.dp)
+        val nextSize = (side * 0.27f).coerceIn(30.dp, 52.dp)
+        val density = ui.context.resources.displayMetrics.density
+        val px = (artSide.value * density).toInt().coerceIn(96, 420)
+        val art = shapedArtwork(ui.context, ui.info, "CIRCLE", px)
+        Box(modifier = GlanceModifier.size(side), contentAlignment = Alignment.Center) {
+            if (art != null) {
+                Image(ImageProvider(art), ui.context.getString(R.string.widget_album_art), GlanceModifier.size(artSide))
+            } else {
+                Image(
+                    ImageProvider(shapeMask("CIRCLE", px)),
+                    null,
+                    GlanceModifier.size(artSide),
+                    colorFilter = ColorFilter.tint(ui.colors.background)
+                )
             }
+            Box(modifier = GlanceModifier.fillMaxSize().padding(4.dp), contentAlignment = Alignment.TopEnd) {
+                ShapedButton(
+                    modifier = GlanceModifier.size(nextSize),
+                    shape = R.drawable.widget_bg_pill,
+                    background = ui.colors.container,
+                    tint = ui.colors.onContainer,
+                    icon = R.drawable.rounded_skip_next_filled_24,
+                    description = ui.context.getString(R.string.next_track),
+                    action = PlayerActions.NEXT,
+                    iconSize = (nextSize * 0.48f).coerceIn(16.dp, 26.dp)
+                )
+            }
+            Box(modifier = GlanceModifier.fillMaxSize().padding(4.dp), contentAlignment = Alignment.BottomStart) {
+                PlayButton(ui, GlanceModifier.size(playSize), (playSize * 0.46f).coerceIn(18.dp, 30.dp))
+            }
+        }
+    }
+
+    @Composable
+    private fun CookieArt(ui: Ui, w: Dp, h: Dp) {
+        val side = minOf(w, h).coerceAtLeast(88.dp)
+        val artSide = side * 0.92f
+        val playSize = (side * 0.34f).coerceIn(36.dp, 62.dp)
+        val pillH = (side * 0.24f).coerceIn(28.dp, 44.dp)
+        val pillW = (side * 0.46f).coerceIn(58.dp, 92.dp)
+        val density = ui.context.resources.displayMetrics.density
+        val px = (artSide.value * density).toInt().coerceIn(96, 420)
+        val art = shapedArtwork(ui.context, ui.info, "COOKIE", px)
+        Box(modifier = GlanceModifier.size(side), contentAlignment = Alignment.Center) {
+            if (art != null) {
+                Image(ImageProvider(art), ui.context.getString(R.string.widget_album_art), GlanceModifier.size(artSide))
+            } else {
+                Image(
+                    ImageProvider(shapeMask("COOKIE", px)),
+                    null,
+                    GlanceModifier.size(artSide),
+                    colorFilter = ColorFilter.tint(ui.colors.background)
+                )
+            }
+            // Top-right overlapping Prev/Next pill
+            Box(modifier = GlanceModifier.fillMaxSize().padding(4.dp), contentAlignment = Alignment.TopEnd) {
+                Box(modifier = GlanceModifier.width(pillW).height(pillH), contentAlignment = Alignment.Center) {
+                    Shape(R.drawable.widget_bg_pill, ui.colors.container)
+                    Row(modifier = GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = GlanceModifier.defaultWeight().fillMaxHeight().clickable(
+                                actionRunCallback<PlayerControlActionCallback>(actionParametersOf(PlayerActions.key to PlayerActions.PREVIOUS))
+                            ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Image(
+                                ImageProvider(R.drawable.rounded_skip_previous_filled_24),
+                                ui.context.getString(R.string.previous_track),
+                                GlanceModifier.size((pillH * 0.56f).coerceIn(14.dp, 22.dp)),
+                                colorFilter = ColorFilter.tint(ui.colors.onContainer)
+                            )
+                        }
+                        Box(
+                            modifier = GlanceModifier.defaultWeight().fillMaxHeight().clickable(
+                                actionRunCallback<PlayerControlActionCallback>(actionParametersOf(PlayerActions.key to PlayerActions.NEXT))
+                            ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Image(
+                                ImageProvider(R.drawable.rounded_skip_next_filled_24),
+                                ui.context.getString(R.string.next_track),
+                                GlanceModifier.size((pillH * 0.56f).coerceIn(14.dp, 22.dp)),
+                                colorFilter = ColorFilter.tint(ui.colors.onContainer)
+                            )
+                        }
+                    }
+                }
+            }
+            // Bottom-left overlapping circular Play button
+            Box(modifier = GlanceModifier.fillMaxSize().padding(4.dp), contentAlignment = Alignment.BottomStart) {
+                ShapedButton(
+                    modifier = GlanceModifier.size(playSize),
+                    shape = R.drawable.widget_bg_pill,
+                    background = ui.colors.accent,
+                    tint = ui.colors.onAccent,
+                    icon = if (ui.info.isPlaying) R.drawable.rounded_pause_filled_24 else R.drawable.rounded_play_arrow_filled_24,
+                    description = ui.context.getString(if (ui.info.isPlaying) R.string.cd_pause else R.string.cd_play),
+                    action = PlayerActions.PLAY_PAUSE,
+                    iconSize = (playSize * 0.48f).coerceIn(18.dp, 28.dp)
+                )
+            }
+        }
+    }
+
+    @Composable
+    private fun Grid2x2(ui: Ui, w: Dp, h: Dp) {
+        val side = minOf(w, h).coerceAtLeast(88.dp)
+        val gap = (side * 0.06f).coerceIn(4.dp, 10.dp)
+        val cell = ((side - gap * 3) / 2f).coerceAtLeast(36.dp)
+        val density = ui.context.resources.displayMetrics.density
+        val cellPx = (cell.value * density).toInt().coerceIn(64, 220)
+        val art = shapedArtwork(ui.context, ui.info, "CIRCLE", cellPx)
+        val containerArgb = ui.colors.container.getColor(ui.context).toArgb()
+        val cookieBtn = renderScallopButtonBitmap(cellPx, "COOKIE", containerArgb)
+        val iconSz = (cell * 0.42f).coerceIn(18.dp, 30.dp)
+        Column(
+            modifier = GlanceModifier.size(side).padding(gap),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Row(modifier = GlanceModifier.fillMaxWidth().height(cell)) {
+                Box(modifier = GlanceModifier.size(cell), contentAlignment = Alignment.Center) {
+                    if (art != null) {
+                        Image(ImageProvider(art), ui.context.getString(R.string.widget_album_art), GlanceModifier.fillMaxSize())
+                    } else {
+                        Image(ImageProvider(shapeMask("CIRCLE", cellPx)), null, GlanceModifier.fillMaxSize(), colorFilter = ColorFilter.tint(ui.colors.background))
+                    }
+                }
+                Spacer(GlanceModifier.width(gap))
+                ShapedButton(
+                    modifier = GlanceModifier.size(cell),
+                    shape = R.drawable.widget_bg_pill,
+                    background = ui.colors.accent,
+                    tint = ui.colors.onAccent,
+                    icon = if (ui.info.isPlaying) R.drawable.rounded_pause_filled_24 else R.drawable.rounded_play_arrow_filled_24,
+                    description = ui.context.getString(if (ui.info.isPlaying) R.string.cd_pause else R.string.cd_play),
+                    action = PlayerActions.PLAY_PAUSE,
+                    iconSize = iconSz
+                )
+            }
+            Spacer(GlanceModifier.height(gap))
+            Row(modifier = GlanceModifier.fillMaxWidth().height(cell)) {
+                Box(
+                    modifier = GlanceModifier.size(cell).clickable(
+                        actionRunCallback<PlayerControlActionCallback>(actionParametersOf(PlayerActions.key to PlayerActions.PREVIOUS))
+                    ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Image(ImageProvider(cookieBtn), null, GlanceModifier.fillMaxSize())
+                    Image(ImageProvider(R.drawable.rounded_skip_previous_filled_24), ui.context.getString(R.string.previous_track), GlanceModifier.size(iconSz), colorFilter = ColorFilter.tint(ui.colors.onContainer))
+                }
+                Spacer(GlanceModifier.width(gap))
+                Box(
+                    modifier = GlanceModifier.size(cell).clickable(
+                        actionRunCallback<PlayerControlActionCallback>(actionParametersOf(PlayerActions.key to PlayerActions.NEXT))
+                    ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Image(ImageProvider(cookieBtn), null, GlanceModifier.fillMaxSize())
+                    Image(ImageProvider(R.drawable.rounded_skip_next_filled_24), ui.context.getString(R.string.next_track), GlanceModifier.size(iconSz), colorFilter = ColorFilter.tint(ui.colors.onContainer))
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun DiagonalSplit(ui: Ui, w: Dp, h: Dp) {
+        val side = minOf(w, h).coerceAtLeast(88.dp)
+        val density = ui.context.resources.displayMetrics.density
+        val px = (side.value * density).toInt().coerceIn(96, 420)
+        val cornerSide = (side * 0.46f).coerceAtLeast(42.dp)
+        val cornerPx = (cornerSide.value * density).toInt().coerceIn(48, 200)
+        val rawArt = loadSquareWidgetArtwork(ui.context, ui.info, px)
+        val bgArgb = ui.colors.background.getColor(ui.context).toArgb()
+        val containerArgb = ui.colors.container.getColor(ui.context).toArgb()
+        val diagArt = renderDiagonalArtBitmap(rawArt, px, bgArgb)
+        val topLeftWedge = renderDiagonalCornerButtonBitmap(cornerPx, true, containerArgb)
+        val bottomRightWedge = renderDiagonalCornerButtonBitmap(cornerPx, false, containerArgb)
+        val iconSz = (cornerSide * 0.34f).coerceIn(16.dp, 24.dp)
+
+        Box(modifier = GlanceModifier.size(side), contentAlignment = Alignment.Center) {
+            Box(
+                modifier = GlanceModifier.fillMaxSize().clickable(
+                    actionRunCallback<PlayerControlActionCallback>(actionParametersOf(PlayerActions.key to PlayerActions.PLAY_PAUSE))
+                ),
+                contentAlignment = Alignment.Center
+            ) {
+                Image(ImageProvider(diagArt), ui.context.getString(R.string.widget_album_art), GlanceModifier.fillMaxSize())
+            }
+            Box(modifier = GlanceModifier.fillMaxSize(), contentAlignment = Alignment.TopStart) {
+                Box(
+                    modifier = GlanceModifier.size(cornerSide).clickable(
+                        actionRunCallback<PlayerControlActionCallback>(actionParametersOf(PlayerActions.key to PlayerActions.PREVIOUS))
+                    ),
+                    contentAlignment = Alignment.TopStart
+                ) {
+                    Image(ImageProvider(topLeftWedge), null, GlanceModifier.fillMaxSize())
+                    Box(modifier = GlanceModifier.padding(start = cornerSide * 0.18f, top = cornerSide * 0.18f)) {
+                        Image(ImageProvider(R.drawable.rounded_skip_previous_filled_24), ui.context.getString(R.string.previous_track), GlanceModifier.size(iconSz), colorFilter = ColorFilter.tint(ui.colors.onContainer))
+                    }
+                }
+            }
+            Box(modifier = GlanceModifier.fillMaxSize(), contentAlignment = Alignment.BottomEnd) {
+                Box(
+                    modifier = GlanceModifier.size(cornerSide).clickable(
+                        actionRunCallback<PlayerControlActionCallback>(actionParametersOf(PlayerActions.key to PlayerActions.NEXT))
+                    ),
+                    contentAlignment = Alignment.BottomEnd
+                ) {
+                    Image(ImageProvider(bottomRightWedge), null, GlanceModifier.fillMaxSize())
+                    Box(modifier = GlanceModifier.padding(end = cornerSide * 0.18f, bottom = cornerSide * 0.18f)) {
+                        Image(ImageProvider(R.drawable.rounded_skip_next_filled_24), ui.context.getString(R.string.next_track), GlanceModifier.size(iconSz), colorFilter = ColorFilter.tint(ui.colors.onContainer))
+                    }
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun FullArtScrim(ui: Ui, w: Dp, h: Dp) {
+        val density = ui.context.resources.displayMetrics.density
+        val bw = (w.value * density).toInt().coerceIn(96, 480)
+        val bh = (h.value * density).toInt().coerceIn(96, 480)
+        val rawArt = loadSquareWidgetArtwork(ui.context, ui.info, maxOf(bw, bh))
+        val scrimArgb = ui.colors.background.getColor(ui.context).toArgb()
+        val bgBitmap = renderFullArtScrimBitmap(rawArt, bw, bh, minOf(bw, bh) * 0.14f, scrimArgb)
+        val white = ColorProvider(Color.White)
+        val whiteSub = ColorProvider(Color.White.copy(alpha = 0.82f))
+        val progress = progressFraction(ui.info)
+        val barBitmap = renderWavyProgressBitmap((bw * 0.85f).toInt().coerceAtLeast(64), (16 * density).toInt().coerceAtLeast(14), progress, android.graphics.Color.WHITE, android.graphics.Color.WHITE, android.graphics.Color.WHITE)
+        val playSize = (minOf(w, h) * 0.28f).coerceIn(36.dp, 54.dp)
+        val skipSize = (playSize * 0.72f).coerceIn(28.dp, 40.dp)
+        val pad = (minOf(w, h) * 0.08f).coerceIn(10.dp, 16.dp)
+
+        Box(modifier = GlanceModifier.fillMaxSize()) {
+            Image(ImageProvider(bgBitmap), null, GlanceModifier.fillMaxSize(), ContentScale.FillBounds)
+            Column(modifier = GlanceModifier.fillMaxSize().padding(pad)) {
+                Image(ImageProvider(R.drawable.ic_music_placeholder), null, GlanceModifier.size(18.dp), colorFilter = ColorFilter.tint(white))
+                Spacer(GlanceModifier.defaultWeight())
+                Label(ui.title, if (minOf(w, h) >= 165.dp) 16 else 13, white, FontWeight.Bold, 2)
+                Label(ui.subtitle, if (minOf(w, h) >= 165.dp) 12 else 11, whiteSub, FontWeight.Normal, 1)
+                Spacer(GlanceModifier.height(6.dp))
+                Image(ImageProvider(barBitmap), null, GlanceModifier.fillMaxWidth().height(12.dp), ContentScale.FillBounds)
+                Spacer(GlanceModifier.height(6.dp))
+                Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = GlanceModifier.defaultWeight().height(skipSize).clickable(
+                            actionRunCallback<PlayerControlActionCallback>(actionParametersOf(PlayerActions.key to PlayerActions.PREVIOUS))
+                        ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Image(ImageProvider(R.drawable.rounded_skip_previous_filled_24), ui.context.getString(R.string.previous_track), GlanceModifier.size(22.dp), colorFilter = ColorFilter.tint(white))
+                    }
+                    PlayButton(ui, GlanceModifier.size(playSize), (playSize * 0.48f).coerceIn(18.dp, 26.dp))
+                    Box(
+                        modifier = GlanceModifier.defaultWeight().height(skipSize).clickable(
+                            actionRunCallback<PlayerControlActionCallback>(actionParametersOf(PlayerActions.key to PlayerActions.NEXT))
+                        ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Image(ImageProvider(R.drawable.rounded_skip_next_filled_24), ui.context.getString(R.string.next_track), GlanceModifier.size(22.dp), colorFilter = ColorFilter.tint(white))
+                    }
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun WavyMini(ui: Ui, w: Dp, h: Dp) {
+        val density = ui.context.resources.displayMetrics.density
+        val pad = (minOf(w, h) * 0.08f).coerceIn(8.dp, 14.dp)
+        val artH = (h * 0.34f).coerceIn(40.dp, 76.dp)
+        val artW = (w - pad * 2).coerceAtLeast(64.dp)
+        val artPxW = (artW.value * density).toInt().coerceIn(80, 420)
+        val artPxH = (artH.value * density).toInt().coerceIn(48, 220)
+        val rawArt = loadSquareWidgetArtwork(ui.context, ui.info, maxOf(artPxW, artPxH))
+        val containerArgb = ui.colors.container.getColor(ui.context).toArgb()
+        val accentArgb = ui.colors.accent.getColor(ui.context).toArgb()
+        val stadiumArt = renderStadiumArtBitmap(rawArt, artPxW, artPxH, containerArgb)
+        val btnH = (h * 0.24f).coerceIn(32.dp, 46.dp)
+        val btnPx = (btnH.value * density).toInt().coerceIn(48, 160)
+        val playCookie = renderScallopButtonBitmap(btnPx, "COOKIE", accentArgb)
+        val waveBitmap = renderWavyProgressBitmap(
+            (artPxW * 0.95f).toInt().coerceAtLeast(64),
+            (18 * density).toInt().coerceAtLeast(16),
+            progressFraction(ui.info),
+            accentArgb,
+            ui.colors.onBackground.getColor(ui.context).toArgb(),
+            accentArgb
+        )
+        val timeText = "${formatWidgetTime(ui.info.currentPositionMs)} / ${formatWidgetTime(ui.info.totalDurationMs)}"
+
+        Column(
+            modifier = GlanceModifier.fillMaxSize().padding(pad),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Box(modifier = GlanceModifier.fillMaxWidth().height(artH), contentAlignment = Alignment.Center) {
+                Image(ImageProvider(stadiumArt), ui.context.getString(R.string.widget_album_art), GlanceModifier.fillMaxSize(), ContentScale.FillBounds)
+            }
+            Spacer(GlanceModifier.defaultWeight())
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                ShapedButton(
+                    modifier = GlanceModifier.size((btnH * 0.82f).coerceAtLeast(28.dp)),
+                    shape = R.drawable.widget_bg_pill,
+                    background = ui.colors.container,
+                    tint = ui.colors.onContainer,
+                    icon = R.drawable.rounded_skip_previous_filled_24,
+                    description = ui.context.getString(R.string.previous_track),
+                    action = PlayerActions.PREVIOUS,
+                    iconSize = 18.dp
+                )
+                Spacer(GlanceModifier.width(8.dp))
+                Box(
+                    modifier = GlanceModifier.size(btnH).clickable(
+                        actionRunCallback<PlayerControlActionCallback>(actionParametersOf(PlayerActions.key to PlayerActions.PLAY_PAUSE))
+                    ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Image(ImageProvider(playCookie), null, GlanceModifier.fillMaxSize())
+                    Image(
+                        ImageProvider(if (ui.info.isPlaying) R.drawable.rounded_pause_filled_24 else R.drawable.rounded_play_arrow_filled_24),
+                        ui.context.getString(if (ui.info.isPlaying) R.string.cd_pause else R.string.cd_play),
+                        GlanceModifier.size(20.dp),
+                        colorFilter = ColorFilter.tint(ui.colors.onAccent)
+                    )
+                }
+                Spacer(GlanceModifier.width(8.dp))
+                ShapedButton(
+                    modifier = GlanceModifier.size((btnH * 0.82f).coerceAtLeast(28.dp)),
+                    shape = R.drawable.widget_bg_pill,
+                    background = ui.colors.container,
+                    tint = ui.colors.onContainer,
+                    icon = R.drawable.rounded_skip_next_filled_24,
+                    description = ui.context.getString(R.string.next_track),
+                    action = PlayerActions.NEXT,
+                    iconSize = 18.dp
+                )
+            }
+            Spacer(GlanceModifier.defaultWeight())
+            Image(ImageProvider(waveBitmap), null, GlanceModifier.fillMaxWidth().height(14.dp), ContentScale.FillBounds)
+            if (ui.info.totalDurationMs > 0L) {
+                Label(timeText, 10, ui.colors.onBackground, FontWeight.Medium)
+            } else {
+                Label(ui.title, 11, ui.colors.onBackground, FontWeight.Bold)
+            }
+        }
+    }
+
+    @Composable
+    private fun PillBar(ui: Ui, w: Dp, h: Dp) {
+        val density = ui.context.resources.displayMetrics.density
+        val pad = (h * 0.14f).coerceIn(6.dp, 12.dp)
+        val innerH = (h - pad * 2).coerceAtLeast(32.dp)
+        val btnSize = minOf(innerH, (w * 0.15f).coerceAtLeast(34.dp)).coerceIn(32.dp, 54.dp)
+        val artW = (w - pad * 2 - btnSize * 3 - 26.dp).coerceAtLeast(56.dp)
+        val rawArt = loadSquareWidgetArtwork(ui.context, ui.info, (maxOf(artW.value, innerH.value) * density).toInt().coerceIn(80, 360))
+        val stadiumArt = renderStadiumArtBitmap(
+            rawArt,
+            (artW.value * density).toInt().coerceIn(64, 360),
+            (innerH.value * density).toInt().coerceIn(48, 180),
+            ui.colors.container.getColor(ui.context).toArgb()
+        )
+        Box(modifier = GlanceModifier.fillMaxSize()) {
+            if (!ui.config.transparent) {
+                Shape(R.drawable.widget_bg_pill, ui.colors.background)
+            }
+            Row(
+                modifier = GlanceModifier.fillMaxSize().padding(horizontal = pad + 2.dp, vertical = pad),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Image(
+                    ImageProvider(stadiumArt),
+                    ui.context.getString(R.string.widget_album_art),
+                    GlanceModifier.width(artW).height(innerH),
+                    ContentScale.FillBounds
+                )
+                Spacer(GlanceModifier.defaultWeight())
+                ShapedButton(
+                    modifier = GlanceModifier.size(btnSize),
+                    shape = R.drawable.widget_bg_pill,
+                    background = ui.colors.container,
+                    tint = ui.colors.onContainer,
+                    icon = R.drawable.rounded_skip_previous_filled_24,
+                    description = ui.context.getString(R.string.previous_track),
+                    action = PlayerActions.PREVIOUS,
+                    iconSize = (btnSize * 0.46f).coerceIn(16.dp, 24.dp)
+                )
+                Spacer(GlanceModifier.width(6.dp))
+                ShapedButton(
+                    modifier = GlanceModifier.size(btnSize),
+                    shape = R.drawable.widget_bg_pill,
+                    background = ui.colors.accent,
+                    tint = ui.colors.onAccent,
+                    icon = if (ui.info.isPlaying) R.drawable.rounded_pause_filled_24 else R.drawable.rounded_play_arrow_filled_24,
+                    description = ui.context.getString(if (ui.info.isPlaying) R.string.cd_pause else R.string.cd_play),
+                    action = PlayerActions.PLAY_PAUSE,
+                    iconSize = (btnSize * 0.48f).coerceIn(18.dp, 26.dp)
+                )
+                Spacer(GlanceModifier.width(6.dp))
+                ShapedButton(
+                    modifier = GlanceModifier.size(btnSize),
+                    shape = R.drawable.widget_bg_pill,
+                    background = ui.colors.container,
+                    tint = ui.colors.onContainer,
+                    icon = R.drawable.rounded_skip_next_filled_24,
+                    description = ui.context.getString(R.string.next_track),
+                    action = PlayerActions.NEXT,
+                    iconSize = (btnSize * 0.46f).coerceIn(16.dp, 24.dp)
+                )
+            }
+        }
+    }
+
+    @Composable
+    private fun ProgressPill(ui: Ui, w: Dp, h: Dp) {
+        val density = ui.context.resources.displayMetrics.density
+        val bw = (w.value * density).toInt().coerceIn(120, 560)
+        val bh = (h.value * density).toInt().coerceIn(48, 180)
+        val bgBitmap = renderProgressPillBgBitmap(
+            bw,
+            bh,
+            progressFraction(ui.info),
+            ui.colors.container.getColor(ui.context).toArgb(),
+            ui.colors.background.getColor(ui.context).toArgb()
+        )
+        val iconBadge = (h * 0.54f).coerceIn(32.dp, 46.dp)
+        Box(
+            modifier = GlanceModifier.fillMaxSize().clickable(
+                actionRunCallback<PlayerControlActionCallback>(actionParametersOf(PlayerActions.key to PlayerActions.PLAY_PAUSE))
+            )
+        ) {
+            if (!ui.config.transparent) {
+                Image(ImageProvider(bgBitmap), null, GlanceModifier.fillMaxSize(), ContentScale.FillBounds)
+            }
+            Row(
+                modifier = GlanceModifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(modifier = GlanceModifier.size(iconBadge), contentAlignment = Alignment.Center) {
+                    Shape(R.drawable.widget_bg_pill, ui.colors.accent)
+                    Image(
+                        ImageProvider(if (ui.info.isPlaying) R.drawable.rounded_pause_filled_24 else R.drawable.rounded_play_arrow_filled_24),
+                        null,
+                        GlanceModifier.size((iconBadge * 0.52f).coerceIn(16.dp, 24.dp)),
+                        colorFilter = ColorFilter.tint(ui.colors.onAccent)
+                    )
+                }
+                Spacer(GlanceModifier.width(12.dp))
+                Column(modifier = GlanceModifier.defaultWeight()) {
+                    Label(ui.title, 15, ui.colors.onBackground, FontWeight.Bold)
+                    Label(ui.subtitle, 12, ui.colors.onBackground, FontWeight.Medium)
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun MediaWavy(ui: Ui, w: Dp, h: Dp) {
+        val density = ui.context.resources.displayMetrics.density
+        val bw = (w.value * density).toInt().coerceIn(160, 560)
+        val bh = (h.value * density).toInt().coerceIn(100, 420)
+        val rawArt = loadSquareWidgetArtwork(ui.context, ui.info, maxOf(bw, bh))
+        val bgBitmap = renderFullArtScrimBitmap(
+            rawArt,
+            bw,
+            bh,
+            minOf(bw, bh) * 0.16f,
+            ui.colors.background.getColor(ui.context).toArgb()
+        )
+        val white = ColorProvider(Color.White)
+        val whiteSub = ColorProvider(Color.White.copy(alpha = 0.84f))
+        val playSize = (h * 0.34f).coerceIn(42.dp, 58.dp)
+        val pad = (minOf(w, h) * 0.09f).coerceIn(12.dp, 18.dp)
+        val waveW = (bw * 0.56f).toInt().coerceAtLeast(80)
+        val waveBitmap = renderWavyProgressBitmap(
+            waveW,
+            (18 * density).toInt().coerceAtLeast(16),
+            progressFraction(ui.info),
+            android.graphics.Color.WHITE,
+            android.graphics.Color.WHITE,
+            android.graphics.Color.WHITE
+        )
+
+        Box(modifier = GlanceModifier.fillMaxSize()) {
+            Image(ImageProvider(bgBitmap), null, GlanceModifier.fillMaxSize(), ContentScale.FillBounds)
+            Column(modifier = GlanceModifier.fillMaxSize().padding(pad)) {
+                Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Image(ImageProvider(R.drawable.ic_music_placeholder), null, GlanceModifier.size(20.dp), colorFilter = ColorFilter.tint(white))
+                    Spacer(GlanceModifier.defaultWeight())
+                    Box(
+                        modifier = GlanceModifier.clickable(
+                            actionRunCallback<PlayerControlActionCallback>(actionParametersOf(PlayerActions.key to PlayerActions.FAVORITE))
+                        )
+                    ) {
+                        Image(
+                            ImageProvider(if (ui.info.isFavorite) R.drawable.round_favorite_24 else R.drawable.rounded_favorite_24),
+                            ui.context.getString(R.string.cd_favorite),
+                            GlanceModifier.size(20.dp),
+                            colorFilter = ColorFilter.tint(white)
+                        )
+                    }
+                }
+                Spacer(GlanceModifier.defaultWeight())
+                Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = GlanceModifier.defaultWeight()) {
+                        Label(ui.title, if (h >= 150.dp) 18 else 15, white, FontWeight.Bold)
+                        Label(ui.subtitle, 13, whiteSub, FontWeight.Normal)
+                    }
+                    Spacer(GlanceModifier.width(10.dp))
+                    PlayButton(ui, GlanceModifier.size(playSize), (playSize * 0.48f).coerceIn(20.dp, 28.dp))
+                }
+                Spacer(GlanceModifier.height(8.dp))
+                Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = GlanceModifier.size(30.dp).clickable(
+                            actionRunCallback<PlayerControlActionCallback>(actionParametersOf(PlayerActions.key to PlayerActions.PREVIOUS))
+                        ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Image(ImageProvider(R.drawable.rounded_skip_previous_filled_24), ui.context.getString(R.string.previous_track), GlanceModifier.size(20.dp), colorFilter = ColorFilter.tint(white))
+                    }
+                    if (w >= 240.dp && ui.info.totalDurationMs > 0L) {
+                        Label(formatWidgetTime(ui.info.currentPositionMs), 10, whiteSub, FontWeight.Medium)
+                        Spacer(GlanceModifier.width(6.dp))
+                    }
+                    Image(ImageProvider(waveBitmap), null, GlanceModifier.defaultWeight().height(14.dp), ContentScale.FillBounds)
+                    if (w >= 240.dp && ui.info.totalDurationMs > 0L) {
+                        Spacer(GlanceModifier.width(6.dp))
+                        Label(formatWidgetTime(ui.info.totalDurationMs), 10, whiteSub, FontWeight.Medium)
+                    }
+                    Box(
+                        modifier = GlanceModifier.size(30.dp).clickable(
+                            actionRunCallback<PlayerControlActionCallback>(actionParametersOf(PlayerActions.key to PlayerActions.NEXT))
+                        ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Image(ImageProvider(R.drawable.rounded_skip_next_filled_24), ui.context.getString(R.string.next_track), GlanceModifier.size(20.dp), colorFilter = ColorFilter.tint(white))
+                    }
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun SplitStadium(ui: Ui, w: Dp, h: Dp) {
+        val density = ui.context.resources.displayMetrics.density
+        val pad = (minOf(w, h) * 0.09f).coerceIn(10.dp, 16.dp)
+        val artW = (w * 0.34f).coerceIn(68.dp, 128.dp)
+        val artH = (h - pad * 2).coerceAtLeast(64.dp)
+        val rawArt = loadSquareWidgetArtwork(ui.context, ui.info, (maxOf(artW.value, artH.value) * density).toInt().coerceIn(96, 420))
+        val stadiumArt = renderStadiumArtBitmap(
+            rawArt,
+            (artW.value * density).toInt().coerceIn(64, 320),
+            (artH.value * density).toInt().coerceIn(80, 380),
+            ui.colors.container.getColor(ui.context).toArgb()
+        )
+        val btnSize = (h * 0.25f).coerceIn(32.dp, 46.dp)
+
+        Row(
+            modifier = GlanceModifier.fillMaxSize().padding(pad),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = GlanceModifier.defaultWeight().fillMaxHeight()) {
+                Image(
+                    ImageProvider(R.drawable.ic_music_placeholder),
+                    null,
+                    GlanceModifier.size(18.dp),
+                    colorFilter = ColorFilter.tint(ui.colors.accent)
+                )
+                Spacer(GlanceModifier.defaultWeight())
+                Label(ui.title, if (h >= 150.dp) 16 else 14, ui.colors.onBackground, FontWeight.Bold)
+                Label(ui.subtitle, 12, ui.colors.onBackground, FontWeight.Normal)
+                Spacer(GlanceModifier.defaultWeight())
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    ShapedButton(
+                        modifier = GlanceModifier.size((btnSize * 0.88f).coerceAtLeast(30.dp)),
+                        shape = R.drawable.widget_bg_pill,
+                        background = ui.colors.container,
+                        tint = ui.colors.onContainer,
+                        icon = R.drawable.rounded_skip_previous_filled_24,
+                        description = ui.context.getString(R.string.previous_track),
+                        action = PlayerActions.PREVIOUS,
+                        iconSize = 18.dp
+                    )
+                    Spacer(GlanceModifier.width(6.dp))
+                    ShapedButton(
+                        modifier = GlanceModifier.size(btnSize),
+                        shape = R.drawable.widget_bg_pill,
+                        background = ui.colors.accent,
+                        tint = ui.colors.onAccent,
+                        icon = if (ui.info.isPlaying) R.drawable.rounded_pause_filled_24 else R.drawable.rounded_play_arrow_filled_24,
+                        description = ui.context.getString(if (ui.info.isPlaying) R.string.cd_pause else R.string.cd_play),
+                        action = PlayerActions.PLAY_PAUSE,
+                        iconSize = 20.dp
+                    )
+                    Spacer(GlanceModifier.width(6.dp))
+                    ShapedButton(
+                        modifier = GlanceModifier.size((btnSize * 0.88f).coerceAtLeast(30.dp)),
+                        shape = R.drawable.widget_bg_pill,
+                        background = ui.colors.container,
+                        tint = ui.colors.onContainer,
+                        icon = R.drawable.rounded_skip_next_filled_24,
+                        description = ui.context.getString(R.string.next_track),
+                        action = PlayerActions.NEXT,
+                        iconSize = 18.dp
+                    )
+                }
+            }
+            Spacer(GlanceModifier.width(10.dp))
+            Image(
+                ImageProvider(stadiumArt),
+                ui.context.getString(R.string.widget_album_art),
+                GlanceModifier.width(artW).height(artH),
+                ContentScale.FillBounds
+            )
         }
     }
 

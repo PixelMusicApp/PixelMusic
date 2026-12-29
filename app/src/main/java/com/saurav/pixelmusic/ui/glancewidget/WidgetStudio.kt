@@ -11,6 +11,116 @@ import kotlinx.serialization.json.Json
 import kotlin.math.cos
 import kotlin.math.sin
 
+enum class WidgetSlotType(
+    val label: String,
+    val gridLabel: String,
+    val previewWidthDp: Float,
+    val previewHeightDp: Float
+) {
+    SQUARE("Square", "2×2", 168f, 168f),
+    BAR("Bar", "4×1", 316f, 82f),
+    CARD("Card", "4×2", 316f, 156f)
+}
+
+data class WidgetLibraryEntry(
+    val id: String,
+    val name: String,
+    val subtitle: String,
+    val slot: WidgetSlotType,
+    val config: WidgetStudioConfig
+)
+
+/** Curated cross-launcher widget gallery shown in Widget Studio. */
+val widgetLibraryCatalog: List<WidgetLibraryEntry> = listOf(
+    // Square 2x2
+    WidgetLibraryEntry(
+        id = "lib_floating_disc",
+        name = "Floating Disc",
+        subtitle = "2×2 • Circle art",
+        slot = WidgetSlotType.SQUARE,
+        config = WidgetStudioConfig(layout = "FLOATING_DISC", shape = "CIRCLE", palette = "ALBUM_SOFT", showLyrics = false)
+    ),
+    WidgetLibraryEntry(
+        id = "lib_cookie_art",
+        name = "Cookie Art",
+        subtitle = "2×2 • Scalloped",
+        slot = WidgetSlotType.SQUARE,
+        config = WidgetStudioConfig(layout = "COOKIE_ART", shape = "COOKIE", palette = "SYSTEM", showLyrics = false)
+    ),
+    WidgetLibraryEntry(
+        id = "lib_grid_2x2",
+        name = "Expressive Grid",
+        subtitle = "2×2 • 4-shape",
+        slot = WidgetSlotType.SQUARE,
+        config = WidgetStudioConfig(layout = "GRID_2X2", shape = "CIRCLE", palette = "SYSTEM", showLyrics = false)
+    ),
+    WidgetLibraryEntry(
+        id = "lib_diagonal_split",
+        name = "Diagonal Split",
+        subtitle = "2×2 • Corner skip",
+        slot = WidgetSlotType.SQUARE,
+        config = WidgetStudioConfig(layout = "DIAGONAL_SPLIT", shape = "SQUIRCLE", palette = "ALBUM_SOFT", showLyrics = false)
+    ),
+    WidgetLibraryEntry(
+        id = "lib_full_art_scrim",
+        name = "Full Art Scrim",
+        subtitle = "2×2 • Tonal cover",
+        slot = WidgetSlotType.SQUARE,
+        config = WidgetStudioConfig(layout = "FULL_ART_SCRIM", shape = "SQUIRCLE", palette = "ALBUM", showLyrics = false)
+    ),
+    WidgetLibraryEntry(
+        id = "lib_wavy_mini",
+        name = "Wavy Mini",
+        subtitle = "2×2 • Live wave",
+        slot = WidgetSlotType.SQUARE,
+        config = WidgetStudioConfig(layout = "WAVY_MINI", shape = "SQUIRCLE", palette = "SYSTEM", showLyrics = false)
+    ),
+    // Bar 4x1
+    WidgetLibraryEntry(
+        id = "lib_pill_bar",
+        name = "Pill Art Bar",
+        subtitle = "4×1 • 3-button pill",
+        slot = WidgetSlotType.BAR,
+        config = WidgetStudioConfig(layout = "PILL_BAR", shape = "SQUIRCLE", palette = "ALBUM_SOFT", showLyrics = false)
+    ),
+    WidgetLibraryEntry(
+        id = "lib_progress_pill",
+        name = "Progress Fill Pill",
+        subtitle = "4×1 • Live fill bar",
+        slot = WidgetSlotType.BAR,
+        config = WidgetStudioConfig(layout = "PROGRESS_PILL", shape = "SQUIRCLE", palette = "ALBUM_SOFT", showLyrics = false)
+    ),
+    WidgetLibraryEntry(
+        id = "lib_expressive_bar",
+        name = "Compact Studio Bar",
+        subtitle = "4×1 • Lyrics ready",
+        slot = WidgetSlotType.BAR,
+        config = WidgetStudioConfig(layout = "HERO", shape = "COOKIE", palette = "SYSTEM", showLyrics = true)
+    ),
+    // Card 4x2 / Responsive
+    WidgetLibraryEntry(
+        id = "lib_media_wavy",
+        name = "Media Player Wavy",
+        subtitle = "4×2 • Full art + wave",
+        slot = WidgetSlotType.CARD,
+        config = WidgetStudioConfig(layout = "MEDIA_WAVY", shape = "SQUIRCLE", palette = "ALBUM", showLyrics = false)
+    ),
+    WidgetLibraryEntry(
+        id = "lib_split_stadium",
+        name = "Split Stadium Card",
+        subtitle = "4×2 • Light/Dark Monet",
+        slot = WidgetSlotType.CARD,
+        config = WidgetStudioConfig(layout = "SPLIT_STADIUM", shape = "SQUIRCLE", palette = "SYSTEM", showLyrics = false)
+    ),
+    WidgetLibraryEntry(
+        id = "lib_lyrics_stage",
+        name = "Lyrics Stage",
+        subtitle = "4×2 • Synced lyrics",
+        slot = WidgetSlotType.CARD,
+        config = WidgetStudioConfig(layout = "LYRICS", shape = "SQUIRCLE", palette = "ALBUM", showLyrics = true)
+    )
+)
+
 @Serializable
 data class WidgetPreset(
     val id: String,
@@ -22,11 +132,34 @@ object WidgetStudioStore {
     private const val PREFS = "widget_studio"
     private const val KEY_PRESETS = "saved_presets_v1"
     private const val KEY_PRESETS_SEEDED = "saved_presets_seeded_v1"
+    private const val KEY_HAS_PENDING_PIN = "has_pending_pin_v1"
 
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
-    fun widgetIds(context: Context): List<Int> = android.appwidget.AppWidgetManager.getInstance(context)
-        .getAppWidgetIds(android.content.ComponentName(context, ExpressiveWidgetReceiver::class.java)).toList()
+    fun widgetIds(context: Context): List<Int> {
+        val mgr = android.appwidget.AppWidgetManager.getInstance(context)
+        val cardIds = mgr.getAppWidgetIds(android.content.ComponentName(context, ExpressiveWidgetReceiver::class.java)).toList()
+        val squareIds = mgr.getAppWidgetIds(android.content.ComponentName(context, ExpressiveSquareWidgetReceiver::class.java)).toList()
+        val barIds = mgr.getAppWidgetIds(android.content.ComponentName(context, ExpressiveBarWidgetReceiver::class.java)).toList()
+        return cardIds + squareIds + barIds
+    }
+
+    fun slotType(context: Context, id: Int): WidgetSlotType {
+        val mgr = android.appwidget.AppWidgetManager.getInstance(context)
+        val squareIds = mgr.getAppWidgetIds(android.content.ComponentName(context, ExpressiveSquareWidgetReceiver::class.java))
+        if (id in squareIds) return WidgetSlotType.SQUARE
+        val barIds = mgr.getAppWidgetIds(android.content.ComponentName(context, ExpressiveBarWidgetReceiver::class.java))
+        if (id in barIds) return WidgetSlotType.BAR
+        return WidgetSlotType.CARD
+    }
+
+    /** Marks the current draft as pending for the next newly pinned widget instance. */
+    fun markPendingPin(context: Context, config: WidgetStudioConfig) {
+        save(context, config, null)
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_HAS_PENDING_PIN, true)
+            .apply()
+    }
 
     fun anyLyrics(context: Context): Boolean {
         val ids = widgetIds(context)
@@ -49,13 +182,27 @@ object WidgetStudioStore {
     }
 
     /** id == null is the draft for new widgets. Each placed widget keeps its own copy. */
-    fun load(context: Context, id: Int? = null): WidgetStudioConfig {
+    fun load(context: Context, id: Int? = null, fallbackLayout: String? = null): WidgetStudioConfig {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        if (id != null && !prefs.contains("layout_$id")) save(context, load(context), id)
+        if (id != null && !prefs.contains("layout_$id")) {
+            val hasPending = prefs.getBoolean(KEY_HAS_PENDING_PIN, false)
+            val initial = if (hasPending) {
+                prefs.edit().putBoolean(KEY_HAS_PENDING_PIN, false).apply()
+                load(context, null, null)
+            } else if (!fallbackLayout.isNullOrEmpty()) {
+                WidgetStudioConfig(
+                    layout = fallbackLayout,
+                    palette = if (fallbackLayout in expressiveLibraryLayouts) "ALBUM_SOFT" else "ALBUM"
+                )
+            } else {
+                load(context, null, null)
+            }
+            save(context, initial, id)
+        }
         val s = if (id == null) "" else "_$id"
         val default = WidgetStudioConfig()
         return WidgetStudioConfig(
-            layout = prefs.getString("layout$s", null) ?: default.layout,
+            layout = prefs.getString("layout$s", null) ?: fallbackLayout ?: default.layout,
             shape = prefs.getString("shape$s", null) ?: default.shape,
             palette = prefs.getString("palette$s", null) ?: default.palette,
             showLyrics = prefs.getBoolean("lyrics$s", default.showLyrics),
@@ -167,15 +314,22 @@ object WidgetStudioStore {
         savePresetsList(context, updated)
     }
 
-    /** Pushes the saved choices to every placed widget. */
+    /** Pushes the saved choices to every placed Expressive widget (Card, Square, and Bar). */
     suspend fun apply(context: Context) {
         val manager = GlanceAppWidgetManager(context)
-        manager.getGlanceIds(ExpressiveWidget::class.java).forEach { id ->
-            runCatching {
-                val appWidgetId = manager.getAppWidgetId(id)
-                val config = load(context, appWidgetId)
-                updateAppWidgetState(context, PlayerInfoStateDefinition, id) { it.copy(studio = config) }
-                ExpressiveWidget().update(context, id)
+        val targets: List<Pair<Class<out ExpressiveWidget>, () -> ExpressiveWidget>> = listOf(
+            ExpressiveWidget::class.java to { ExpressiveWidget() },
+            ExpressiveSquareWidget::class.java to { ExpressiveSquareWidget() },
+            ExpressiveBarWidget::class.java to { ExpressiveBarWidget() }
+        )
+        targets.forEach { (clazz, factory) ->
+            manager.getGlanceIds(clazz).forEach { id ->
+                runCatching {
+                    val appWidgetId = manager.getAppWidgetId(id)
+                    val config = load(context, appWidgetId)
+                    updateAppWidgetState(context, PlayerInfoStateDefinition, id) { it.copy(studio = config) }
+                    factory().update(context, id)
+                }
             }
         }
     }

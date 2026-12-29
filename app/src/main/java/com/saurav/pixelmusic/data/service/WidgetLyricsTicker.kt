@@ -5,6 +5,8 @@ import androidx.glance.appwidget.GlanceAppWidgetManager
 import com.saurav.pixelmusic.data.model.Lyrics
 import com.saurav.pixelmusic.data.model.Song
 import com.saurav.pixelmusic.data.repository.MusicRepository
+import com.saurav.pixelmusic.ui.glancewidget.ExpressiveBarWidget
+import com.saurav.pixelmusic.ui.glancewidget.ExpressiveSquareWidget
 import com.saurav.pixelmusic.ui.glancewidget.ExpressiveWidget
 import com.saurav.pixelmusic.ui.glancewidget.WidgetStudioStore
 import kotlinx.coroutines.CoroutineScope
@@ -41,8 +43,11 @@ class WidgetLyricsTicker(
         durationMs: Long,
         isPlaying: Boolean
     ) {
-        val enabled = WidgetStudioStore.anyLyrics(context) &&
-            GlanceAppWidgetManager(context).getGlanceIds(ExpressiveWidget::class.java).isNotEmpty()
+        val glanceManager = GlanceAppWidgetManager(context)
+        val hasWidget = glanceManager.getGlanceIds(ExpressiveWidget::class.java).isNotEmpty() ||
+            glanceManager.getGlanceIds(ExpressiveSquareWidget::class.java).isNotEmpty() ||
+            glanceManager.getGlanceIds(ExpressiveBarWidget::class.java).isNotEmpty()
+        val enabled = WidgetStudioStore.anyLyrics(context) && hasWidget
         if (!enabled || mediaId.isNullOrBlank()) {
             reset()
             return

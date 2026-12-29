@@ -94,6 +94,12 @@ class PlayerControlActionCallback : ActionCallback {
                     glanceManager.getGlanceIds(ExpressiveWidget::class.java).forEach {
                         ExpressiveWidget().update(context, it)
                     }
+                    glanceManager.getGlanceIds(ExpressiveSquareWidget::class.java).forEach {
+                        ExpressiveSquareWidget().update(context, it)
+                    }
+                    glanceManager.getGlanceIds(ExpressiveBarWidget::class.java).forEach {
+                        ExpressiveBarWidget().update(context, it)
+                    }
                     glanceManager.getGlanceIds(PixelMusicGlanceWidget::class.java).forEach {
                         PixelMusicGlanceWidget().update(context, it)
                     }
@@ -110,6 +116,12 @@ class PlayerControlActionCallback : ActionCallback {
                 PlayerActions.FAVORITE -> {
                     glanceManager.getGlanceIds(ExpressiveWidget::class.java).forEach {
                         ExpressiveWidget().update(context, it)
+                    }
+                    glanceManager.getGlanceIds(ExpressiveSquareWidget::class.java).forEach {
+                        ExpressiveSquareWidget().update(context, it)
+                    }
+                    glanceManager.getGlanceIds(ExpressiveBarWidget::class.java).forEach {
+                        ExpressiveBarWidget().update(context, it)
                     }
                     glanceManager.getGlanceIds(PixelMusicGlanceWidget::class.java).forEach {
                         PixelMusicGlanceWidget().update(context, it)

@@ -84,6 +84,8 @@ import com.saurav.pixelmusic.presentation.viewmodel.ColorSchemeProcessor
 import androidx.compose.ui.graphics.toArgb
 import com.saurav.pixelmusic.ui.glancewidget.BarWidget4x1
 import com.saurav.pixelmusic.ui.glancewidget.BlurSquareWidget2x2
+import com.saurav.pixelmusic.ui.glancewidget.ExpressiveBarWidget
+import com.saurav.pixelmusic.ui.glancewidget.ExpressiveSquareWidget
 import com.saurav.pixelmusic.ui.glancewidget.ExpressiveWidget
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
@@ -2888,8 +2890,12 @@ class MusicService : MediaLibraryService() {
                 val controlGlanceIds = glanceManager.getGlanceIds(ControlWidget4x2::class.java)
                 val blurSquareGlanceIds = glanceManager.getGlanceIds(BlurSquareWidget2x2::class.java)
                 val expressiveGlanceIds = glanceManager.getGlanceIds(ExpressiveWidget::class.java)
+                val expressiveSquareGlanceIds = glanceManager.getGlanceIds(ExpressiveSquareWidget::class.java)
+                val expressiveBarGlanceIds = glanceManager.getGlanceIds(ExpressiveBarWidget::class.java)
                 val firstGlanceId = glanceIds.firstOrNull()
                     ?: expressiveGlanceIds.firstOrNull()
+                    ?: expressiveSquareGlanceIds.firstOrNull()
+                    ?: expressiveBarGlanceIds.firstOrNull()
                     ?: barGlanceIds.firstOrNull()
                     ?: controlGlanceIds.firstOrNull()
                     ?: blurSquareGlanceIds.firstOrNull()
@@ -2908,6 +2914,8 @@ class MusicService : MediaLibraryService() {
                 controlGlanceIds.forEach { id -> ControlWidget4x2().update(applicationContext, id) }
                 blurSquareGlanceIds.forEach { id -> BlurSquareWidget2x2().update(applicationContext, id) }
                 expressiveGlanceIds.forEach { id -> ExpressiveWidget().update(applicationContext, id) }
+                expressiveSquareGlanceIds.forEach { id -> ExpressiveSquareWidget().update(applicationContext, id) }
+                expressiveBarGlanceIds.forEach { id -> ExpressiveBarWidget().update(applicationContext, id) }
             }.onFailure { e ->
                 Timber.tag(TAG).w(e, "Failed to push cold-start optimistic widget state")
             }
@@ -3529,8 +3537,12 @@ class MusicService : MediaLibraryService() {
             val blurSquareGlanceIds = glanceManager.getGlanceIds(BlurSquareWidget2x2::class.java)
 
             val expressiveGlanceIds = glanceManager.getGlanceIds(ExpressiveWidget::class.java)
+            val expressiveSquareGlanceIds = glanceManager.getGlanceIds(ExpressiveSquareWidget::class.java)
+            val expressiveBarGlanceIds = glanceManager.getGlanceIds(ExpressiveBarWidget::class.java)
             val firstGlanceId = glanceIds.firstOrNull()
                 ?: expressiveGlanceIds.firstOrNull()
+                ?: expressiveSquareGlanceIds.firstOrNull()
+                ?: expressiveBarGlanceIds.firstOrNull()
                 ?: barGlanceIds.firstOrNull()
                 ?: controlGlanceIds.firstOrNull()
                 ?: blurSquareGlanceIds.firstOrNull()
@@ -3580,7 +3592,10 @@ class MusicService : MediaLibraryService() {
                 widgetPlayerInfo.totalDurationMs,
                 widgetPlayerInfo.currentPositionMs / 3000L,
             )
-            val expressiveChanged = expressiveGlanceIds.isNotEmpty() && expressiveDigest != lastPushedExpressiveDigest
+            val hasAnyExpressive = expressiveGlanceIds.isNotEmpty() ||
+                expressiveSquareGlanceIds.isNotEmpty() ||
+                expressiveBarGlanceIds.isNotEmpty()
+            val expressiveChanged = hasAnyExpressive && expressiveDigest != lastPushedExpressiveDigest
 
             if (!mainChanged && !barChanged && !blurSquareChanged && !controlChanged && !expressiveChanged) {
                 return@withContext
@@ -3593,6 +3608,8 @@ class MusicService : MediaLibraryService() {
             if (expressiveChanged) {
                 lastPushedExpressiveDigest = expressiveDigest
                 expressiveGlanceIds.forEach { id -> ExpressiveWidget().update(applicationContext, id) }
+                expressiveSquareGlanceIds.forEach { id -> ExpressiveSquareWidget().update(applicationContext, id) }
+                expressiveBarGlanceIds.forEach { id -> ExpressiveBarWidget().update(applicationContext, id) }
             }
             if (mainChanged) {
                 lastPushedMainDigest = mainDigest

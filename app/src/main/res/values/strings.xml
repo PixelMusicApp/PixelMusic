@@ -115,7 +115,9 @@
     <string name="glance_widget_description">Responsive widget that adapts to its size</string>
     <string name="widget_bar_4x1_desc">Compact player bar</string>
     <string name="widget_control_4x2_desc">Full controls with shuffle and repeat</string>
-    <string name="widget_expressive_desc">Expressive player with large artwork</string>
+    <string name="widget_expressive_desc">Expressive Card (4×2) — customizable in Widget Studio</string>
+    <string name="widget_expressive_square_desc">Expressive Square (2×2) — Floating Disc, Cookie &amp; Diagonal styles</string>
+    <string name="widget_expressive_bar_desc">Expressive Bar (4×1) — Pill Art &amp; Progress Fill styles</string>
     <string name="widget_grid_2x2_desc">Minimalist square player</string>
     <string name="widget_blur_2x2_desc">Blurred album art square player</string>
 

@@ -581,6 +581,7 @@
 
         <receiver
             android:name=".ui.glancewidget.ExpressiveWidgetReceiver"
+            android:label="PixelMusic Card (4×2)"
             android:exported="false">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
@@ -588,6 +589,30 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/expressive_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".ui.glancewidget.ExpressiveSquareWidgetReceiver"
+            android:label="PixelMusic Square (2×2)"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/expressive_square_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".ui.glancewidget.ExpressiveBarWidgetReceiver"
+            android:label="PixelMusic Bar (4×1)"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/expressive_bar_widget_info" />
         </receiver>
 
         <receiver
