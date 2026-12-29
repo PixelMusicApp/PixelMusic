@@ -43,6 +43,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -483,6 +485,7 @@ private fun AudioQualityDetailsSheet(
         ?: label.substringBefore("·").trim().takeIf { it.isNotBlank() }
         ?: if (isLossless) "FLAC" else "AUDIO"
 
+    val isPoorMatch = !isLossless && details?.losslessSearchStatus == LosslessUpgradeStatus.POOR_MATCH
     val searchStatusText = if (!isLossless) {
         when (details?.losslessSearchStatus) {
             LosslessUpgradeStatus.SEARCHING -> "Searching for lossless…"
@@ -490,6 +493,14 @@ private fun AudioQualityDetailsSheet(
                 val fmt = details.losslessSearchFormat?.takeIf { it.isNotBlank() } ?: "FLAC"
                 val src = details.losslessSearchSource?.takeIf { it.isNotBlank() }
                 if (src != null) "Buffering $fmt ($src)…" else "Buffering $fmt…"
+            }
+            LosslessUpgradeStatus.POOR_MATCH -> {
+                val src = details.losslessSearchSource?.takeIf { it.isNotBlank() }
+                if (src != null) {
+                    "Lossless skipped ($src) — poor matches aren't accepted"
+                } else {
+                    "Lossless skipped — poor matches aren't accepted"
+                }
             }
             else -> null
         }
@@ -656,7 +667,11 @@ private fun AudioQualityDetailsSheet(
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                    color = if (isPoorMatch) {
+                        MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f)
+                    } else {
+                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                    },
                 ) {
                     Row(
                         modifier = Modifier
@@ -665,19 +680,32 @@ private fun AudioQualityDetailsSheet(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(14.dp),
-                            strokeWidth = 2.dp,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
+                        if (isPoorMatch) {
+                            Icon(
+                                imageVector = Icons.Rounded.Info,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                            )
+                        } else {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(14.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
                         Text(
                             text = searchStatusText,
                             style = MaterialTheme.typography.labelMedium.copy(
                                 fontFamily = GoogleSansRounded,
                                 fontWeight = FontWeight.SemiBold,
                             ),
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            maxLines = 1,
+                            color = if (isPoorMatch) {
+                                MaterialTheme.colorScheme.onSecondaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            },
+                            maxLines = if (isPoorMatch) 2 else 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }

@@ -42,6 +42,7 @@ enum class LosslessUpgradeStatus {
     SEARCHING,
     BUFFERING,
     UPGRADED,
+    POOR_MATCH,
     UNAVAILABLE,
 }
 
@@ -142,9 +143,15 @@ internal class LosslessUpgradeDirector(
         }
     }
 
+    private data class MissRecord(
+        val timestampMs: Long,
+        val status: LosslessUpgradeStatus,
+        val sourceName: String?,
+    )
+
     private var job: Job? = null
     private var targetMediaId: String? = null
-    private val missedAt = ConcurrentHashMap<String, Long>()
+    private val missedAt = ConcurrentHashMap<String, MissRecord>()
 
     fun start(
         mediaId: String,
@@ -156,7 +163,16 @@ internal class LosslessUpgradeDirector(
     ) {
         if (targetMediaId == mediaId && job?.isActive == true) return
         val missed = missedAt[youtubeId]
-        if (missed != null && System.currentTimeMillis() - missed < MissedMemoryMs) return
+        if (missed != null && System.currentTimeMillis() - missed.timestampMs < MissedMemoryMs) {
+            cancel()
+            targetMediaId = mediaId
+            _upgradeState.value = LosslessUpgradeUiState(
+                mediaId = mediaId,
+                status = missed.status,
+                sourceName = missed.sourceName,
+            )
+            return
+        }
 
         cancel()
         targetMediaId = mediaId
@@ -193,6 +209,8 @@ internal class LosslessUpgradeDirector(
     ) {
         val failedSourceKeys = LinkedHashSet<String>()
         var promoted = false
+        var sawDurationMismatch = false
+        var lastMismatchSource: String? = null
         var attempt = 0
 
         try {
@@ -258,6 +276,8 @@ internal class LosslessUpgradeDirector(
                     }
                     if (!durationMatches(outgoing.duration, loading.duration)) {
                         Log.i(TAG, "Lossless duration mismatch for $youtubeId via ${candidate.sourceName} (main=${outgoing.duration}, lossless=${loading.duration}); falling back")
+                        sawDurationMismatch = true
+                        lastMismatchSource = candidate.sourceName
                         tryNextProvider = true
                         continue
                     }
@@ -330,10 +350,21 @@ internal class LosslessUpgradeDirector(
         } finally {
             isSwapping = false
             if (!promoted && currentCoroutineContext().isActive) {
-                missedAt[youtubeId] = System.currentTimeMillis()
+                val finalStatus = if (sawDurationMismatch) {
+                    LosslessUpgradeStatus.POOR_MATCH
+                } else {
+                    LosslessUpgradeStatus.UNAVAILABLE
+                }
+                val finalSource = if (sawDurationMismatch) lastMismatchSource else null
+                missedAt[youtubeId] = MissRecord(
+                    timestampMs = System.currentTimeMillis(),
+                    status = finalStatus,
+                    sourceName = finalSource,
+                )
                 _upgradeState.value = LosslessUpgradeUiState(
                     mediaId = mediaId,
-                    status = LosslessUpgradeStatus.UNAVAILABLE,
+                    status = finalStatus,
+                    sourceName = finalSource,
                 )
             }
         }

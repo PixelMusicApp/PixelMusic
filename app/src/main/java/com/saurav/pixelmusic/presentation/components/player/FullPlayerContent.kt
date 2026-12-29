@@ -441,7 +441,7 @@ fun FullPlayerContent(
             if (raw >= 1000) raw / 1000 else raw
         }
 
-        val upgradeForCurrent = losslessUpgradeState.mediaId == null || losslessUpgradeState.mediaId == song.id
+        val upgradeForCurrent = upgradeForCurrentMeta
         val routeLabel = when {
             fullPlayerSlice.isBluetoothEnabled && !fullPlayerSlice.bluetoothName.isNullOrBlank() ->
                 "Bluetooth · ${fullPlayerSlice.bluetoothName}"
