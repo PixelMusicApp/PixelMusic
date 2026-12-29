@@ -134,7 +134,10 @@ open class ExpressiveWidget(
             layout == "FULL_ART_SCRIM" ||
             layout == "MEDIA_WAVY" ||
             layout == "PROGRESS_PILL" ||
-            layout == "PILL_BAR"
+            layout == "PILL_BAR" ||
+            layout == "COOKIE_BAR" ||
+            layout == "EXPRESSIVE_OVAL" ||
+            layout == "LYRICS_BLOBS"
         val rounded = ui.config.base == "ROUNDED" || ui.config.transparent || selfRenderedBg
         val insetX = if (rounded) 0.dp else size.width * 0.07f
         val insetY = if (rounded) 0.dp else size.height * 0.07f
@@ -165,10 +168,17 @@ open class ExpressiveWidget(
                     "DIAGONAL_SPLIT" -> DiagonalSplit(ui, w, h)
                     "FULL_ART_SCRIM" -> FullArtScrim(ui, w, h)
                     "WAVY_MINI" -> WavyMini(ui, w, h)
+                    "PILL_COOKIES" -> PillCookies(ui, w, h)
+                    "COMPACT_DISC" -> CompactDisc(ui, w, h)
+                    "VINYL_WHEEL" -> VinylWheel(ui, w, h)
                     "PILL_BAR" -> PillBar(ui, w, h)
                     "PROGRESS_PILL" -> ProgressPill(ui, w, h)
+                    "COOKIE_BAR" -> CookieBar(ui, w, h)
+                    "EXPRESSIVE_OVAL" -> ExpressiveOval(ui, w, h)
                     "MEDIA_WAVY" -> MediaWavy(ui, w, h)
                     "SPLIT_STADIUM" -> SplitStadium(ui, w, h)
+                    "M3_PLAYER_CARD" -> M3PlayerCard(ui, w, h)
+                    "LYRICS_BLOBS" -> LyricsBlobs(ui, w, h)
                     else -> when {
                         h < 100.dp && w >= 180.dp -> Bar(ui, w, h)
                         w < 150.dp && h < 190.dp -> Tiny(ui, w, h)
@@ -419,6 +429,55 @@ open class ExpressiveWidget(
     }
 
     @Composable
+    private fun AppIconBadge(
+        ui: Ui,
+        size: Dp = 26.dp,
+        bgColor: ColorProvider = ui.colors.container,
+        tintColor: ColorProvider = ui.colors.onContainer
+    ) {
+        Box(modifier = GlanceModifier.size(size), contentAlignment = Alignment.Center) {
+            Shape(R.drawable.widget_bg_pill, bgColor)
+            Image(
+                provider = ImageProvider(R.drawable.ic_launcher_monochrome),
+                contentDescription = "PixelMusic",
+                modifier = GlanceModifier.size(size * 0.96f),
+                colorFilter = ColorFilter.tint(tintColor)
+            )
+        }
+    }
+
+    @Composable
+    private fun MaterialShapeButton(
+        ui: Ui,
+        size: Dp,
+        shapeName: String,
+        background: ColorProvider,
+        tint: ColorProvider,
+        @DrawableRes icon: Int,
+        description: String,
+        action: String,
+        iconSize: Dp
+    ) {
+        val density = ui.context.resources.displayMetrics.density
+        val px = (size.value * density).toInt().coerceIn(48, 220)
+        val bmp = renderScallopButtonBitmap(px, shapeName, background.getColor(ui.context).toArgb())
+        Box(
+            modifier = GlanceModifier.size(size).clickable(
+                actionRunCallback<PlayerControlActionCallback>(actionParametersOf(PlayerActions.key to action))
+            ),
+            contentAlignment = Alignment.Center
+        ) {
+            Image(ImageProvider(bmp), null, GlanceModifier.fillMaxSize())
+            Image(
+                provider = ImageProvider(icon),
+                contentDescription = description,
+                modifier = GlanceModifier.size(iconSize),
+                colorFilter = ColorFilter.tint(tint)
+            )
+        }
+    }
+
+    @Composable
     private fun FullArtScrim(ui: Ui, w: Dp, h: Dp) {
         val density = ui.context.resources.displayMetrics.density
         val bw = (w.value * density).toInt().coerceIn(96, 480)
@@ -427,41 +486,67 @@ open class ExpressiveWidget(
         val scrimArgb = ui.colors.background.getColor(ui.context).toArgb()
         val bgBitmap = renderFullArtScrimBitmap(rawArt, bw, bh, minOf(bw, bh) * 0.14f, scrimArgb)
         val white = ColorProvider(Color.White)
-        val whiteSub = ColorProvider(Color.White.copy(alpha = 0.82f))
+        val whiteSub = ColorProvider(Color.White.copy(alpha = 0.84f))
         val progress = progressFraction(ui.info)
-        val barBitmap = renderLinearProgressBitmap((bw * 0.85f).toInt().coerceAtLeast(64), (8 * density).toInt().coerceAtLeast(8), progress, android.graphics.Color.WHITE, android.graphics.Color.WHITE)
-        val playSize = (minOf(w, h) * 0.28f).coerceIn(36.dp, 54.dp)
-        val skipSize = (playSize * 0.72f).coerceIn(28.dp, 40.dp)
+        val barBitmap = renderLinearProgressBitmap(
+            (bw * 0.86f).toInt().coerceAtLeast(64),
+            (12 * density).toInt().coerceAtLeast(14),
+            progress,
+            android.graphics.Color.WHITE,
+            android.graphics.Color.WHITE
+        )
+        val playSize = (minOf(w, h) * 0.28f).coerceIn(36.dp, 52.dp)
+        val skipSize = (playSize * 0.78f).coerceIn(30.dp, 42.dp)
         val pad = (minOf(w, h) * 0.08f).coerceIn(10.dp, 16.dp)
 
         Box(modifier = GlanceModifier.fillMaxSize()) {
             Image(ImageProvider(bgBitmap), null, GlanceModifier.fillMaxSize(), ContentScale.Crop)
             Column(modifier = GlanceModifier.fillMaxSize().padding(pad)) {
-                Image(ImageProvider(R.drawable.ic_music_placeholder), null, GlanceModifier.size(18.dp), colorFilter = ColorFilter.tint(white))
+                AppIconBadge(ui, size = 24.dp, bgColor = ui.colors.container, tintColor = ui.colors.onContainer)
                 Spacer(GlanceModifier.defaultWeight())
-                Label(ui.title, if (minOf(w, h) >= 165.dp) 16 else 13, white, FontWeight.Bold, 2)
+                Label(ui.title, if (minOf(w, h) >= 165.dp) 15 else 13, white, FontWeight.Bold, 2)
                 Label(ui.subtitle, if (minOf(w, h) >= 165.dp) 12 else 11, whiteSub, FontWeight.Normal, 1)
                 Spacer(GlanceModifier.height(6.dp))
-                Image(ImageProvider(barBitmap), null, GlanceModifier.fillMaxWidth().height(6.dp), ContentScale.FillBounds)
-                Spacer(GlanceModifier.height(6.dp))
+                Image(ImageProvider(barBitmap), null, GlanceModifier.fillMaxWidth().height(10.dp), ContentScale.FillBounds)
+                Spacer(GlanceModifier.height(8.dp))
                 Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = GlanceModifier.defaultWeight().height(skipSize).clickable(
-                            actionRunCallback<PlayerControlActionCallback>(actionParametersOf(PlayerActions.key to PlayerActions.PREVIOUS))
-                        ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Image(ImageProvider(R.drawable.rounded_skip_previous_filled_24), ui.context.getString(R.string.previous_track), GlanceModifier.size(22.dp), colorFilter = ColorFilter.tint(white))
-                    }
-                    PlayButton(ui, GlanceModifier.size(playSize), (playSize * 0.48f).coerceIn(18.dp, 26.dp))
-                    Box(
-                        modifier = GlanceModifier.defaultWeight().height(skipSize).clickable(
-                            actionRunCallback<PlayerControlActionCallback>(actionParametersOf(PlayerActions.key to PlayerActions.NEXT))
-                        ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Image(ImageProvider(R.drawable.rounded_skip_next_filled_24), ui.context.getString(R.string.next_track), GlanceModifier.size(22.dp), colorFilter = ColorFilter.tint(white))
-                    }
+                    Spacer(GlanceModifier.defaultWeight())
+                    MaterialShapeButton(
+                        ui = ui,
+                        size = skipSize,
+                        shapeName = "SQUIRCLE",
+                        background = ui.colors.container,
+                        tint = ui.colors.onContainer,
+                        icon = R.drawable.rounded_skip_previous_filled_24,
+                        description = ui.context.getString(R.string.previous_track),
+                        action = PlayerActions.PREVIOUS,
+                        iconSize = (skipSize * 0.52f).coerceIn(16.dp, 22.dp)
+                    )
+                    Spacer(GlanceModifier.width(8.dp))
+                    MaterialShapeButton(
+                        ui = ui,
+                        size = playSize,
+                        shapeName = if (ui.info.isPlaying) "SQUIRCLE" else "COOKIE_9",
+                        background = ui.colors.accent,
+                        tint = ui.colors.onAccent,
+                        icon = if (ui.info.isPlaying) R.drawable.rounded_pause_filled_24 else R.drawable.rounded_play_arrow_filled_24,
+                        description = ui.context.getString(if (ui.info.isPlaying) R.string.cd_pause else R.string.cd_play),
+                        action = PlayerActions.PLAY_PAUSE,
+                        iconSize = (playSize * 0.48f).coerceIn(18.dp, 26.dp)
+                    )
+                    Spacer(GlanceModifier.width(8.dp))
+                    MaterialShapeButton(
+                        ui = ui,
+                        size = skipSize,
+                        shapeName = "SQUIRCLE",
+                        background = ui.colors.container,
+                        tint = ui.colors.onContainer,
+                        icon = R.drawable.rounded_skip_next_filled_24,
+                        description = ui.context.getString(R.string.next_track),
+                        action = PlayerActions.NEXT,
+                        iconSize = (skipSize * 0.52f).coerceIn(16.dp, 22.dp)
+                    )
+                    Spacer(GlanceModifier.defaultWeight())
                 }
             }
         }
@@ -479,12 +564,11 @@ open class ExpressiveWidget(
         val containerArgb = ui.colors.container.getColor(ui.context).toArgb()
         val accentArgb = ui.colors.accent.getColor(ui.context).toArgb()
         val stadiumArt = renderStadiumArtBitmap(rawArt, artPxW, artPxH, containerArgb)
-        val btnH = (h * 0.24f).coerceIn(32.dp, 46.dp)
-        val btnPx = (btnH.value * density).toInt().coerceIn(48, 160)
-        val playCookie = renderScallopButtonBitmap(btnPx, "COOKIE", accentArgb)
+        val btnH = (h * 0.25f).coerceIn(34.dp, 48.dp)
+        val skipH = (btnH * 0.84f).coerceAtLeast(30.dp)
         val barBitmap = renderLinearProgressBitmap(
             (artPxW * 0.95f).toInt().coerceAtLeast(64),
-            (8 * density).toInt().coerceAtLeast(8),
+            (12 * density).toInt().coerceAtLeast(14),
             progressFraction(ui.info),
             accentArgb,
             ui.colors.onBackground.getColor(ui.context).toArgb()
@@ -500,9 +584,10 @@ open class ExpressiveWidget(
             }
             Spacer(GlanceModifier.defaultWeight())
             Row(verticalAlignment = Alignment.CenterVertically) {
-                ShapedButton(
-                    modifier = GlanceModifier.size((btnH * 0.82f).coerceAtLeast(28.dp)),
-                    shape = R.drawable.widget_bg_pill,
+                MaterialShapeButton(
+                    ui = ui,
+                    size = skipH,
+                    shapeName = "SQUIRCLE",
                     background = ui.colors.container,
                     tint = ui.colors.onContainer,
                     icon = R.drawable.rounded_skip_previous_filled_24,
@@ -511,24 +596,22 @@ open class ExpressiveWidget(
                     iconSize = 18.dp
                 )
                 Spacer(GlanceModifier.width(8.dp))
-                Box(
-                    modifier = GlanceModifier.size(btnH).clickable(
-                        actionRunCallback<PlayerControlActionCallback>(actionParametersOf(PlayerActions.key to PlayerActions.PLAY_PAUSE))
-                    ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Image(ImageProvider(playCookie), null, GlanceModifier.fillMaxSize())
-                    Image(
-                        ImageProvider(if (ui.info.isPlaying) R.drawable.rounded_pause_filled_24 else R.drawable.rounded_play_arrow_filled_24),
-                        ui.context.getString(if (ui.info.isPlaying) R.string.cd_pause else R.string.cd_play),
-                        GlanceModifier.size(20.dp),
-                        colorFilter = ColorFilter.tint(ui.colors.onAccent)
-                    )
-                }
+                MaterialShapeButton(
+                    ui = ui,
+                    size = btnH,
+                    shapeName = if (ui.info.isPlaying) "SQUIRCLE" else "COOKIE_9",
+                    background = ui.colors.accent,
+                    tint = ui.colors.onAccent,
+                    icon = if (ui.info.isPlaying) R.drawable.rounded_pause_filled_24 else R.drawable.rounded_play_arrow_filled_24,
+                    description = ui.context.getString(if (ui.info.isPlaying) R.string.cd_pause else R.string.cd_play),
+                    action = PlayerActions.PLAY_PAUSE,
+                    iconSize = 20.dp
+                )
                 Spacer(GlanceModifier.width(8.dp))
-                ShapedButton(
-                    modifier = GlanceModifier.size((btnH * 0.82f).coerceAtLeast(28.dp)),
-                    shape = R.drawable.widget_bg_pill,
+                MaterialShapeButton(
+                    ui = ui,
+                    size = skipH,
+                    shapeName = "SQUIRCLE",
                     background = ui.colors.container,
                     tint = ui.colors.onContainer,
                     icon = R.drawable.rounded_skip_next_filled_24,
@@ -538,11 +621,238 @@ open class ExpressiveWidget(
                 )
             }
             Spacer(GlanceModifier.defaultWeight())
-            Image(ImageProvider(barBitmap), null, GlanceModifier.fillMaxWidth().height(6.dp), ContentScale.FillBounds)
+            Image(ImageProvider(barBitmap), null, GlanceModifier.fillMaxWidth().height(10.dp), ContentScale.FillBounds)
+            Spacer(GlanceModifier.height(2.dp))
             if (ui.info.totalDurationMs > 0L) {
                 Label(timeText, 10, ui.colors.onBackground, FontWeight.Medium)
             } else {
                 Label(ui.title, 11, ui.colors.onBackground, FontWeight.Bold)
+            }
+        }
+    }
+
+    /** New 2x2: Wide stadium art pill with Play overlay + two oversized Material You Cookie skip buttons. */
+    @Composable
+    private fun PillCookies(ui: Ui, w: Dp, h: Dp) {
+        val side = minOf(w, h).coerceAtLeast(96.dp)
+        val gap = (side * 0.06f).coerceIn(5.dp, 10.dp)
+        val innerW = (side - gap * 2).coerceAtLeast(80.dp)
+        val pillH = ((side - gap * 3) * 0.44f).coerceAtLeast(42.dp)
+        val btnSide = ((innerW - gap) / 2f).coerceAtMost((side - gap * 3) * 0.54f).coerceAtLeast(42.dp)
+        val density = ui.context.resources.displayMetrics.density
+        val rawArt = loadSquareWidgetArtwork(ui.context, ui.info, (innerW.value * density).toInt().coerceIn(96, 360))
+        val stadiumArt = renderStadiumArtBitmap(
+            rawArt,
+            (innerW.value * density).toInt().coerceIn(96, 360),
+            (pillH.value * density).toInt().coerceIn(48, 200),
+            ui.colors.container.getColor(ui.context).toArgb()
+        )
+        val playSz = (pillH * 0.72f).coerceIn(32.dp, 46.dp)
+        Column(
+            modifier = GlanceModifier.size(side).padding(gap),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Box(
+                modifier = GlanceModifier.fillMaxWidth().height(pillH).clickable(
+                    actionRunCallback<PlayerControlActionCallback>(actionParametersOf(PlayerActions.key to PlayerActions.PLAY_PAUSE))
+                ),
+                contentAlignment = Alignment.Center
+            ) {
+                Image(ImageProvider(stadiumArt), ui.context.getString(R.string.widget_album_art), GlanceModifier.fillMaxSize(), ContentScale.FillBounds)
+                MaterialShapeButton(
+                    ui = ui,
+                    size = playSz,
+                    shapeName = if (ui.info.isPlaying) "SQUIRCLE" else "CIRCLE",
+                    background = ui.colors.accent,
+                    tint = ui.colors.onAccent,
+                    icon = if (ui.info.isPlaying) R.drawable.rounded_pause_filled_24 else R.drawable.rounded_play_arrow_filled_24,
+                    description = ui.context.getString(if (ui.info.isPlaying) R.string.cd_pause else R.string.cd_play),
+                    action = PlayerActions.PLAY_PAUSE,
+                    iconSize = (playSz * 0.52f).coerceIn(16.dp, 24.dp)
+                )
+            }
+            Spacer(GlanceModifier.defaultWeight())
+            Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Spacer(GlanceModifier.defaultWeight())
+                MaterialShapeButton(
+                    ui = ui,
+                    size = btnSide,
+                    shapeName = "COOKIE_9",
+                    background = ui.colors.container,
+                    tint = ui.colors.onContainer,
+                    icon = R.drawable.rounded_skip_previous_filled_24,
+                    description = ui.context.getString(R.string.previous_track),
+                    action = PlayerActions.PREVIOUS,
+                    iconSize = (btnSide * 0.42f).coerceIn(18.dp, 28.dp)
+                )
+                Spacer(GlanceModifier.width(gap))
+                MaterialShapeButton(
+                    ui = ui,
+                    size = btnSide,
+                    shapeName = "COOKIE_9",
+                    background = ui.colors.container,
+                    tint = ui.colors.onContainer,
+                    icon = R.drawable.rounded_skip_next_filled_24,
+                    description = ui.context.getString(R.string.next_track),
+                    action = PlayerActions.NEXT,
+                    iconSize = (btnSide * 0.42f).coerceIn(18.dp, 28.dp)
+                )
+                Spacer(GlanceModifier.defaultWeight())
+            }
+        }
+    }
+
+    /** New 2x2: Clean M3 card with circular art medallion, centered title/artist, and 3 Material You shaped buttons. */
+    @Composable
+    private fun CompactDisc(ui: Ui, w: Dp, h: Dp) {
+        val side = minOf(w, h).coerceAtLeast(96.dp)
+        val pad = (side * 0.08f).coerceIn(10.dp, 14.dp)
+        val artSz = (side * 0.34f).coerceIn(44.dp, 64.dp)
+        val density = ui.context.resources.displayMetrics.density
+        val artPx = (artSz.value * density).toInt().coerceIn(72, 220)
+        val art = shapedArtwork(ui.context, ui.info, "CIRCLE", artPx)
+        val playSz = (side * 0.26f).coerceIn(36.dp, 48.dp)
+        val skipSz = (playSz * 0.82f).coerceIn(30.dp, 40.dp)
+
+        Column(
+            modifier = GlanceModifier.fillMaxSize().padding(pad),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Box(modifier = GlanceModifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                if (art != null) {
+                    Image(ImageProvider(art), ui.context.getString(R.string.widget_album_art), GlanceModifier.size(artSz))
+                } else {
+                    Box(modifier = GlanceModifier.size(artSz), contentAlignment = Alignment.Center) {
+                        Shape(R.drawable.widget_bg_pill, ui.colors.container)
+                        Image(ImageProvider(R.drawable.ic_launcher_monochrome), null, GlanceModifier.size(artSz * 0.82f), colorFilter = ColorFilter.tint(ui.colors.onContainer))
+                    }
+                }
+                Box(modifier = GlanceModifier.fillMaxWidth(), contentAlignment = Alignment.TopStart) {
+                    AppIconBadge(ui, size = 22.dp)
+                }
+            }
+            Spacer(GlanceModifier.defaultWeight())
+            Label(ui.title, 13, ui.colors.onBackground, FontWeight.Bold)
+            Label(ui.subtitle, 11, ui.colors.onBackground, FontWeight.Normal)
+            Spacer(GlanceModifier.defaultWeight())
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                MaterialShapeButton(
+                    ui = ui,
+                    size = skipSz,
+                    shapeName = "SQUIRCLE",
+                    background = ui.colors.container,
+                    tint = ui.colors.onContainer,
+                    icon = R.drawable.rounded_skip_previous_filled_24,
+                    description = ui.context.getString(R.string.previous_track),
+                    action = PlayerActions.PREVIOUS,
+                    iconSize = 18.dp
+                )
+                Spacer(GlanceModifier.width(8.dp))
+                MaterialShapeButton(
+                    ui = ui,
+                    size = playSz,
+                    shapeName = if (ui.info.isPlaying) "SQUIRCLE" else "COOKIE_9",
+                    background = ui.colors.accent,
+                    tint = ui.colors.onAccent,
+                    icon = if (ui.info.isPlaying) R.drawable.rounded_pause_filled_24 else R.drawable.rounded_play_arrow_filled_24,
+                    description = ui.context.getString(if (ui.info.isPlaying) R.string.cd_pause else R.string.cd_play),
+                    action = PlayerActions.PLAY_PAUSE,
+                    iconSize = 20.dp
+                )
+                Spacer(GlanceModifier.width(8.dp))
+                MaterialShapeButton(
+                    ui = ui,
+                    size = skipSz,
+                    shapeName = "SQUIRCLE",
+                    background = ui.colors.container,
+                    tint = ui.colors.onContainer,
+                    icon = R.drawable.rounded_skip_next_filled_24,
+                    description = ui.context.getString(R.string.next_track),
+                    action = PlayerActions.NEXT,
+                    iconSize = 18.dp
+                )
+            }
+        }
+    }
+
+    /** New 2x2: Circular click-wheel disc with thick M3 progress ring around circular art + 4 shaped buttons. */
+    @Composable
+    private fun VinylWheel(ui: Ui, w: Dp, h: Dp) {
+        val side = minOf(w, h).coerceAtLeast(96.dp)
+        val density = ui.context.resources.displayMetrics.density
+        val px = (side.value * density).toInt().coerceIn(120, 420)
+        val rawArt = loadSquareWidgetArtwork(ui.context, ui.info, (px * 0.55f).toInt().coerceAtLeast(72))
+        val wheelBmp = renderCircularProgressArtBitmap(
+            art = rawArt,
+            sizePx = px,
+            progress = progressFraction(ui.info),
+            ringBgColor = ui.colors.background.getColor(ui.context).toArgb(),
+            accentColor = ui.colors.accent.getColor(ui.context).toArgb(),
+            trackColor = ui.colors.container.getColor(ui.context).toArgb()
+        )
+        val btnSz = (side * 0.22f).coerceIn(28.dp, 40.dp)
+        val edgePad = (side * 0.045f).coerceIn(4.dp, 8.dp)
+
+        Box(modifier = GlanceModifier.size(side), contentAlignment = Alignment.Center) {
+            Box(
+                modifier = GlanceModifier.size(side).clickable(
+                    actionRunCallback<PlayerControlActionCallback>(actionParametersOf(PlayerActions.key to PlayerActions.PLAY_PAUSE))
+                ),
+                contentAlignment = Alignment.Center
+            ) {
+                Image(ImageProvider(wheelBmp), ui.context.getString(R.string.widget_album_art), GlanceModifier.size(side))
+            }
+            Box(modifier = GlanceModifier.size(side).padding(top = edgePad), contentAlignment = Alignment.TopCenter) {
+                MaterialShapeButton(
+                    ui = ui,
+                    size = btnSz,
+                    shapeName = "HEART",
+                    background = ui.colors.container,
+                    tint = ui.colors.onContainer,
+                    icon = if (ui.info.isFavorite) R.drawable.round_favorite_24 else R.drawable.rounded_favorite_24,
+                    description = ui.context.getString(R.string.cd_favorite),
+                    action = PlayerActions.FAVORITE,
+                    iconSize = (btnSz * 0.52f).coerceIn(14.dp, 20.dp)
+                )
+            }
+            Box(modifier = GlanceModifier.size(side).padding(bottom = edgePad), contentAlignment = Alignment.BottomCenter) {
+                MaterialShapeButton(
+                    ui = ui,
+                    size = btnSz,
+                    shapeName = if (ui.info.isPlaying) "SQUIRCLE" else "COOKIE_9",
+                    background = ui.colors.accent,
+                    tint = ui.colors.onAccent,
+                    icon = if (ui.info.isPlaying) R.drawable.rounded_pause_filled_24 else R.drawable.rounded_play_arrow_filled_24,
+                    description = ui.context.getString(if (ui.info.isPlaying) R.string.cd_pause else R.string.cd_play),
+                    action = PlayerActions.PLAY_PAUSE,
+                    iconSize = (btnSz * 0.54f).coerceIn(15.dp, 22.dp)
+                )
+            }
+            Box(modifier = GlanceModifier.size(side).padding(start = edgePad), contentAlignment = Alignment.CenterStart) {
+                MaterialShapeButton(
+                    ui = ui,
+                    size = btnSz,
+                    shapeName = "SQUIRCLE",
+                    background = ui.colors.container,
+                    tint = ui.colors.onContainer,
+                    icon = R.drawable.rounded_skip_previous_filled_24,
+                    description = ui.context.getString(R.string.previous_track),
+                    action = PlayerActions.PREVIOUS,
+                    iconSize = (btnSz * 0.52f).coerceIn(14.dp, 20.dp)
+                )
+            }
+            Box(modifier = GlanceModifier.size(side).padding(end = edgePad), contentAlignment = Alignment.CenterEnd) {
+                MaterialShapeButton(
+                    ui = ui,
+                    size = btnSz,
+                    shapeName = "SQUIRCLE",
+                    background = ui.colors.container,
+                    tint = ui.colors.onContainer,
+                    icon = R.drawable.rounded_skip_next_filled_24,
+                    description = ui.context.getString(R.string.next_track),
+                    action = PlayerActions.NEXT,
+                    iconSize = (btnSz * 0.52f).coerceIn(14.dp, 20.dp)
+                )
             }
         }
     }
@@ -576,9 +886,10 @@ open class ExpressiveWidget(
                     ContentScale.FillBounds
                 )
                 Spacer(GlanceModifier.defaultWeight())
-                ShapedButton(
-                    modifier = GlanceModifier.size(btnSize),
-                    shape = R.drawable.widget_bg_pill,
+                MaterialShapeButton(
+                    ui = ui,
+                    size = btnSize,
+                    shapeName = "SQUIRCLE",
                     background = ui.colors.container,
                     tint = ui.colors.onContainer,
                     icon = R.drawable.rounded_skip_previous_filled_24,
@@ -587,9 +898,10 @@ open class ExpressiveWidget(
                     iconSize = (btnSize * 0.46f).coerceIn(16.dp, 24.dp)
                 )
                 Spacer(GlanceModifier.width(6.dp))
-                ShapedButton(
-                    modifier = GlanceModifier.size(btnSize),
-                    shape = R.drawable.widget_bg_pill,
+                MaterialShapeButton(
+                    ui = ui,
+                    size = btnSize,
+                    shapeName = if (ui.info.isPlaying) "SQUIRCLE" else "COOKIE_9",
                     background = ui.colors.accent,
                     tint = ui.colors.onAccent,
                     icon = if (ui.info.isPlaying) R.drawable.rounded_pause_filled_24 else R.drawable.rounded_play_arrow_filled_24,
@@ -598,9 +910,10 @@ open class ExpressiveWidget(
                     iconSize = (btnSize * 0.48f).coerceIn(18.dp, 26.dp)
                 )
                 Spacer(GlanceModifier.width(6.dp))
-                ShapedButton(
-                    modifier = GlanceModifier.size(btnSize),
-                    shape = R.drawable.widget_bg_pill,
+                MaterialShapeButton(
+                    ui = ui,
+                    size = btnSize,
+                    shapeName = "SQUIRCLE",
                     background = ui.colors.container,
                     tint = ui.colors.onContainer,
                     icon = R.drawable.rounded_skip_next_filled_24,
@@ -624,7 +937,7 @@ open class ExpressiveWidget(
             ui.colors.container.getColor(ui.context).toArgb(),
             ui.colors.background.getColor(ui.context).toArgb()
         )
-        val iconBadge = (h * 0.54f).coerceIn(32.dp, 46.dp)
+        val iconBadge = (h * 0.62f).coerceIn(36.dp, 50.dp)
         Box(
             modifier = GlanceModifier.fillMaxSize().clickable(
                 actionRunCallback<PlayerControlActionCallback>(actionParametersOf(PlayerActions.key to PlayerActions.PLAY_PAUSE))
@@ -637,20 +950,159 @@ open class ExpressiveWidget(
                 modifier = GlanceModifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(modifier = GlanceModifier.size(iconBadge), contentAlignment = Alignment.Center) {
-                    Shape(R.drawable.widget_bg_pill, ui.colors.accent)
-                    Image(
-                        ImageProvider(if (ui.info.isPlaying) R.drawable.rounded_pause_filled_24 else R.drawable.rounded_play_arrow_filled_24),
-                        null,
-                        GlanceModifier.size((iconBadge * 0.52f).coerceIn(16.dp, 24.dp)),
-                        colorFilter = ColorFilter.tint(ui.colors.onAccent)
-                    )
-                }
+                MaterialShapeButton(
+                    ui = ui,
+                    size = iconBadge,
+                    shapeName = if (ui.info.isPlaying) "SQUIRCLE" else "COOKIE_9",
+                    background = ui.colors.accent,
+                    tint = ui.colors.onAccent,
+                    icon = if (ui.info.isPlaying) R.drawable.rounded_pause_filled_24 else R.drawable.rounded_play_arrow_filled_24,
+                    description = ui.context.getString(if (ui.info.isPlaying) R.string.cd_pause else R.string.cd_play),
+                    action = PlayerActions.PLAY_PAUSE,
+                    iconSize = (iconBadge * 0.5f).coerceIn(18.dp, 24.dp)
+                )
                 Spacer(GlanceModifier.width(12.dp))
                 Column(modifier = GlanceModifier.defaultWeight()) {
                     Label(ui.title, 15, ui.colors.onBackground, FontWeight.Bold)
                     Label(ui.subtitle, 12, ui.colors.onBackground, FontWeight.Medium)
                 }
+                Spacer(GlanceModifier.width(8.dp))
+                AppIconBadge(ui, size = 26.dp, bgColor = ui.colors.background, tintColor = ui.colors.accent)
+            }
+        }
+    }
+
+    /** New 4x1: Sleek pill bar with circular art, title/artist, and Material You Cookie Play + Squircle skips. */
+    @Composable
+    private fun CookieBar(ui: Ui, w: Dp, h: Dp) {
+        val density = ui.context.resources.displayMetrics.density
+        val pad = (h * 0.14f).coerceIn(6.dp, 12.dp)
+        val artSz = (h - pad * 2).coerceIn(36.dp, 56.dp)
+        val artPx = (artSz.value * density).toInt().coerceIn(64, 180)
+        val art = shapedArtwork(ui.context, ui.info, "CIRCLE", artPx)
+        val playSz = (h * 0.68f).coerceIn(38.dp, 52.dp)
+        val skipSz = (playSz * 0.78f).coerceIn(30.dp, 42.dp)
+
+        Box(modifier = GlanceModifier.fillMaxSize()) {
+            if (!ui.config.transparent) {
+                Shape(R.drawable.widget_bg_pill, ui.colors.background)
+            }
+            Row(
+                modifier = GlanceModifier.fillMaxSize().padding(horizontal = pad + 2.dp, vertical = pad),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (art != null) {
+                    Image(ImageProvider(art), ui.context.getString(R.string.widget_album_art), GlanceModifier.size(artSz))
+                } else {
+                    AppIconBadge(ui, size = artSz)
+                }
+                Spacer(GlanceModifier.width(10.dp))
+                Column(modifier = GlanceModifier.defaultWeight()) {
+                    Label(ui.title, 14, ui.colors.onBackground, FontWeight.Bold)
+                    Label(ui.subtitle, 11, ui.colors.onBackground, FontWeight.Normal)
+                }
+                Spacer(GlanceModifier.width(6.dp))
+                MaterialShapeButton(
+                    ui = ui,
+                    size = skipSz,
+                    shapeName = "SQUIRCLE",
+                    background = ui.colors.container,
+                    tint = ui.colors.onContainer,
+                    icon = R.drawable.rounded_skip_previous_filled_24,
+                    description = ui.context.getString(R.string.previous_track),
+                    action = PlayerActions.PREVIOUS,
+                    iconSize = 16.dp
+                )
+                Spacer(GlanceModifier.width(4.dp))
+                MaterialShapeButton(
+                    ui = ui,
+                    size = playSz,
+                    shapeName = if (ui.info.isPlaying) "SQUIRCLE" else "COOKIE_9",
+                    background = ui.colors.accent,
+                    tint = ui.colors.onAccent,
+                    icon = if (ui.info.isPlaying) R.drawable.rounded_pause_filled_24 else R.drawable.rounded_play_arrow_filled_24,
+                    description = ui.context.getString(if (ui.info.isPlaying) R.string.cd_pause else R.string.cd_play),
+                    action = PlayerActions.PLAY_PAUSE,
+                    iconSize = 20.dp
+                )
+                Spacer(GlanceModifier.width(4.dp))
+                MaterialShapeButton(
+                    ui = ui,
+                    size = skipSz,
+                    shapeName = "SQUIRCLE",
+                    background = ui.colors.container,
+                    tint = ui.colors.onContainer,
+                    icon = R.drawable.rounded_skip_next_filled_24,
+                    description = ui.context.getString(R.string.next_track),
+                    action = PlayerActions.NEXT,
+                    iconSize = 16.dp
+                )
+            }
+        }
+    }
+
+    /** New 4x1: Bold Material You capsule with giant centered Cookie Play flanked by Clover/Squircle skip containers. */
+    @Composable
+    private fun ExpressiveOval(ui: Ui, w: Dp, h: Dp) {
+        val playSz = (h * 0.80f).coerceIn(44.dp, 64.dp)
+        val skipSz = (h * 0.62f).coerceIn(36.dp, 50.dp)
+        Box(modifier = GlanceModifier.fillMaxSize()) {
+            if (!ui.config.transparent) {
+                Shape(R.drawable.widget_bg_pill, ui.colors.background)
+            }
+            Row(
+                modifier = GlanceModifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                AppIconBadge(ui, size = 28.dp)
+                Spacer(GlanceModifier.defaultWeight())
+                MaterialShapeButton(
+                    ui = ui,
+                    size = skipSz,
+                    shapeName = "SQUIRCLE",
+                    background = ui.colors.container,
+                    tint = ui.colors.onContainer,
+                    icon = R.drawable.rounded_skip_previous_filled_24,
+                    description = ui.context.getString(R.string.previous_track),
+                    action = PlayerActions.PREVIOUS,
+                    iconSize = 22.dp
+                )
+                Spacer(GlanceModifier.width(14.dp))
+                MaterialShapeButton(
+                    ui = ui,
+                    size = playSz,
+                    shapeName = if (ui.info.isPlaying) "SQUIRCLE" else "COOKIE_9",
+                    background = ui.colors.accent,
+                    tint = ui.colors.onAccent,
+                    icon = if (ui.info.isPlaying) R.drawable.rounded_pause_filled_24 else R.drawable.rounded_play_arrow_filled_24,
+                    description = ui.context.getString(if (ui.info.isPlaying) R.string.cd_pause else R.string.cd_play),
+                    action = PlayerActions.PLAY_PAUSE,
+                    iconSize = 26.dp
+                )
+                Spacer(GlanceModifier.width(14.dp))
+                MaterialShapeButton(
+                    ui = ui,
+                    size = skipSz,
+                    shapeName = "SQUIRCLE",
+                    background = ui.colors.container,
+                    tint = ui.colors.onContainer,
+                    icon = R.drawable.rounded_skip_next_filled_24,
+                    description = ui.context.getString(R.string.next_track),
+                    action = PlayerActions.NEXT,
+                    iconSize = 22.dp
+                )
+                Spacer(GlanceModifier.defaultWeight())
+                MaterialShapeButton(
+                    ui = ui,
+                    size = 32.dp,
+                    shapeName = "HEART",
+                    background = ui.colors.container,
+                    tint = ui.colors.onContainer,
+                    icon = if (ui.info.isFavorite) R.drawable.round_favorite_24 else R.drawable.rounded_favorite_24,
+                    description = ui.context.getString(R.string.cd_favorite),
+                    action = PlayerActions.FAVORITE,
+                    iconSize = 16.dp
+                )
             }
         }
     }
@@ -669,13 +1121,14 @@ open class ExpressiveWidget(
             ui.colors.background.getColor(ui.context).toArgb()
         )
         val white = ColorProvider(Color.White)
-        val whiteSub = ColorProvider(Color.White.copy(alpha = 0.84f))
-        val playSize = (h * 0.34f).coerceIn(42.dp, 58.dp)
+        val whiteSub = ColorProvider(Color.White.copy(alpha = 0.86f))
+        val playSize = (h * 0.34f).coerceIn(44.dp, 58.dp)
+        val skipSize = 34.dp
         val pad = (minOf(w, h) * 0.09f).coerceIn(12.dp, 18.dp)
-        val barW = (bw * 0.56f).toInt().coerceAtLeast(80)
+        val barW = (bw * 0.54f).toInt().coerceAtLeast(80)
         val barBitmap = renderLinearProgressBitmap(
             barW,
-            (8 * density).toInt().coerceAtLeast(8),
+            (12 * density).toInt().coerceAtLeast(14),
             progressFraction(ui.info),
             android.graphics.Color.WHITE,
             android.graphics.Color.WHITE
@@ -685,20 +1138,19 @@ open class ExpressiveWidget(
             Image(ImageProvider(bgBitmap), null, GlanceModifier.fillMaxSize(), ContentScale.Crop)
             Column(modifier = GlanceModifier.fillMaxSize().padding(pad)) {
                 Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Image(ImageProvider(R.drawable.ic_music_placeholder), null, GlanceModifier.size(20.dp), colorFilter = ColorFilter.tint(white))
+                    AppIconBadge(ui, size = 26.dp, bgColor = ui.colors.container, tintColor = ui.colors.onContainer)
                     Spacer(GlanceModifier.defaultWeight())
-                    Box(
-                        modifier = GlanceModifier.clickable(
-                            actionRunCallback<PlayerControlActionCallback>(actionParametersOf(PlayerActions.key to PlayerActions.FAVORITE))
-                        )
-                    ) {
-                        Image(
-                            ImageProvider(if (ui.info.isFavorite) R.drawable.round_favorite_24 else R.drawable.rounded_favorite_24),
-                            ui.context.getString(R.string.cd_favorite),
-                            GlanceModifier.size(20.dp),
-                            colorFilter = ColorFilter.tint(white)
-                        )
-                    }
+                    MaterialShapeButton(
+                        ui = ui,
+                        size = 30.dp,
+                        shapeName = "HEART",
+                        background = ui.colors.container,
+                        tint = ui.colors.onContainer,
+                        icon = if (ui.info.isFavorite) R.drawable.round_favorite_24 else R.drawable.rounded_favorite_24,
+                        description = ui.context.getString(R.string.cd_favorite),
+                        action = PlayerActions.FAVORITE,
+                        iconSize = 16.dp
+                    )
                 }
                 Spacer(GlanceModifier.defaultWeight())
                 Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -707,35 +1159,53 @@ open class ExpressiveWidget(
                         Label(ui.subtitle, 13, whiteSub, FontWeight.Normal)
                     }
                     Spacer(GlanceModifier.width(10.dp))
-                    PlayButton(ui, GlanceModifier.size(playSize), (playSize * 0.48f).coerceIn(20.dp, 28.dp))
+                    MaterialShapeButton(
+                        ui = ui,
+                        size = playSize,
+                        shapeName = if (ui.info.isPlaying) "SQUIRCLE" else "COOKIE_9",
+                        background = ui.colors.accent,
+                        tint = ui.colors.onAccent,
+                        icon = if (ui.info.isPlaying) R.drawable.rounded_pause_filled_24 else R.drawable.rounded_play_arrow_filled_24,
+                        description = ui.context.getString(if (ui.info.isPlaying) R.string.cd_pause else R.string.cd_play),
+                        action = PlayerActions.PLAY_PAUSE,
+                        iconSize = (playSize * 0.48f).coerceIn(20.dp, 28.dp)
+                    )
                 }
                 Spacer(GlanceModifier.height(8.dp))
                 Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = GlanceModifier.size(30.dp).clickable(
-                            actionRunCallback<PlayerControlActionCallback>(actionParametersOf(PlayerActions.key to PlayerActions.PREVIOUS))
-                        ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Image(ImageProvider(R.drawable.rounded_skip_previous_filled_24), ui.context.getString(R.string.previous_track), GlanceModifier.size(20.dp), colorFilter = ColorFilter.tint(white))
-                    }
+                    MaterialShapeButton(
+                        ui = ui,
+                        size = skipSize,
+                        shapeName = "SQUIRCLE",
+                        background = ui.colors.container,
+                        tint = ui.colors.onContainer,
+                        icon = R.drawable.rounded_skip_previous_filled_24,
+                        description = ui.context.getString(R.string.previous_track),
+                        action = PlayerActions.PREVIOUS,
+                        iconSize = 18.dp
+                    )
+                    Spacer(GlanceModifier.width(6.dp))
                     if (w >= 240.dp && ui.info.totalDurationMs > 0L) {
                         Label(formatWidgetTime(ui.info.currentPositionMs), 10, whiteSub, FontWeight.Medium)
                         Spacer(GlanceModifier.width(6.dp))
                     }
-                    Image(ImageProvider(barBitmap), null, GlanceModifier.defaultWeight().height(6.dp), ContentScale.FillBounds)
+                    Image(ImageProvider(barBitmap), null, GlanceModifier.defaultWeight().height(10.dp), ContentScale.FillBounds)
                     if (w >= 240.dp && ui.info.totalDurationMs > 0L) {
                         Spacer(GlanceModifier.width(6.dp))
                         Label(formatWidgetTime(ui.info.totalDurationMs), 10, whiteSub, FontWeight.Medium)
                     }
-                    Box(
-                        modifier = GlanceModifier.size(30.dp).clickable(
-                            actionRunCallback<PlayerControlActionCallback>(actionParametersOf(PlayerActions.key to PlayerActions.NEXT))
-                        ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Image(ImageProvider(R.drawable.rounded_skip_next_filled_24), ui.context.getString(R.string.next_track), GlanceModifier.size(20.dp), colorFilter = ColorFilter.tint(white))
-                    }
+                    Spacer(GlanceModifier.width(6.dp))
+                    MaterialShapeButton(
+                        ui = ui,
+                        size = skipSize,
+                        shapeName = "SQUIRCLE",
+                        background = ui.colors.container,
+                        tint = ui.colors.onContainer,
+                        icon = R.drawable.rounded_skip_next_filled_24,
+                        description = ui.context.getString(R.string.next_track),
+                        action = PlayerActions.NEXT,
+                        iconSize = 18.dp
+                    )
                 }
             }
         }
@@ -754,27 +1224,24 @@ open class ExpressiveWidget(
             (artH.value * density).toInt().coerceIn(80, 380),
             ui.colors.container.getColor(ui.context).toArgb()
         )
-        val btnSize = (h * 0.25f).coerceIn(32.dp, 46.dp)
+        val btnSize = (h * 0.27f).coerceIn(34.dp, 48.dp)
+        val skipSize = (btnSize * 0.86f).coerceAtLeast(30.dp)
 
         Row(
             modifier = GlanceModifier.fillMaxSize().padding(pad),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = GlanceModifier.defaultWeight().fillMaxHeight()) {
-                Image(
-                    ImageProvider(R.drawable.ic_music_placeholder),
-                    null,
-                    GlanceModifier.size(18.dp),
-                    colorFilter = ColorFilter.tint(ui.colors.accent)
-                )
+                AppIconBadge(ui, size = 26.dp)
                 Spacer(GlanceModifier.defaultWeight())
                 Label(ui.title, if (h >= 150.dp) 16 else 14, ui.colors.onBackground, FontWeight.Bold)
                 Label(ui.subtitle, 12, ui.colors.onBackground, FontWeight.Normal)
                 Spacer(GlanceModifier.defaultWeight())
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    ShapedButton(
-                        modifier = GlanceModifier.size((btnSize * 0.88f).coerceAtLeast(30.dp)),
-                        shape = R.drawable.widget_bg_pill,
+                    MaterialShapeButton(
+                        ui = ui,
+                        size = skipSize,
+                        shapeName = "SQUIRCLE",
                         background = ui.colors.container,
                         tint = ui.colors.onContainer,
                         icon = R.drawable.rounded_skip_previous_filled_24,
@@ -783,9 +1250,10 @@ open class ExpressiveWidget(
                         iconSize = 18.dp
                     )
                     Spacer(GlanceModifier.width(6.dp))
-                    ShapedButton(
-                        modifier = GlanceModifier.size(btnSize),
-                        shape = R.drawable.widget_bg_pill,
+                    MaterialShapeButton(
+                        ui = ui,
+                        size = btnSize,
+                        shapeName = if (ui.info.isPlaying) "SQUIRCLE" else "COOKIE_9",
                         background = ui.colors.accent,
                         tint = ui.colors.onAccent,
                         icon = if (ui.info.isPlaying) R.drawable.rounded_pause_filled_24 else R.drawable.rounded_play_arrow_filled_24,
@@ -794,9 +1262,10 @@ open class ExpressiveWidget(
                         iconSize = 20.dp
                     )
                     Spacer(GlanceModifier.width(6.dp))
-                    ShapedButton(
-                        modifier = GlanceModifier.size((btnSize * 0.88f).coerceAtLeast(30.dp)),
-                        shape = R.drawable.widget_bg_pill,
+                    MaterialShapeButton(
+                        ui = ui,
+                        size = skipSize,
+                        shapeName = "SQUIRCLE",
                         background = ui.colors.container,
                         tint = ui.colors.onContainer,
                         icon = R.drawable.rounded_skip_next_filled_24,
@@ -813,6 +1282,169 @@ open class ExpressiveWidget(
                 GlanceModifier.width(artW).height(artH),
                 ContentScale.FillBounds
             )
+        }
+    }
+
+    /** New Dynamic 4x2+: Material You Expressive Player with Cookie skips, wide Pill Play, and thick M3 progress bar. */
+    @Composable
+    private fun M3PlayerCard(ui: Ui, w: Dp, h: Dp) {
+        val density = ui.context.resources.displayMetrics.density
+        val pad = (minOf(w, h) * 0.09f).coerceIn(12.dp, 18.dp)
+        val cookieSz = (h * 0.30f).coerceIn(40.dp, 54.dp)
+        val playW = (w * 0.34f).coerceIn(76.dp, 124.dp)
+        val barBitmap = renderLinearProgressBitmap(
+            ((w - pad * 2).value * density).toInt().coerceIn(96, 480),
+            (12 * density).toInt().coerceAtLeast(14),
+            progressFraction(ui.info),
+            ui.colors.accent.getColor(ui.context).toArgb(),
+            ui.colors.onBackground.getColor(ui.context).toArgb()
+        )
+        Column(
+            modifier = GlanceModifier.fillMaxSize().padding(pad),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                AppIconBadge(ui, size = 26.dp)
+                Spacer(GlanceModifier.width(8.dp))
+                Column(modifier = GlanceModifier.defaultWeight()) {
+                    Label(ui.title, 15, ui.colors.onBackground, FontWeight.Bold)
+                    Label(ui.subtitle, 11, ui.colors.onBackground, FontWeight.Normal)
+                }
+                MaterialShapeButton(
+                    ui = ui,
+                    size = 30.dp,
+                    shapeName = "HEART",
+                    background = ui.colors.container,
+                    tint = ui.colors.onContainer,
+                    icon = if (ui.info.isFavorite) R.drawable.round_favorite_24 else R.drawable.rounded_favorite_24,
+                    description = ui.context.getString(R.string.cd_favorite),
+                    action = PlayerActions.FAVORITE,
+                    iconSize = 16.dp
+                )
+            }
+            Spacer(GlanceModifier.defaultWeight())
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                MaterialShapeButton(
+                    ui = ui,
+                    size = cookieSz,
+                    shapeName = "COOKIE_9",
+                    background = ui.colors.container,
+                    tint = ui.colors.onContainer,
+                    icon = R.drawable.rounded_skip_previous_filled_24,
+                    description = ui.context.getString(R.string.previous_track),
+                    action = PlayerActions.PREVIOUS,
+                    iconSize = 20.dp
+                )
+                Spacer(GlanceModifier.width(10.dp))
+                ShapedButton(
+                    modifier = GlanceModifier.width(playW).height(cookieSz),
+                    shape = R.drawable.widget_bg_pill,
+                    background = ui.colors.accent,
+                    tint = ui.colors.onAccent,
+                    icon = if (ui.info.isPlaying) R.drawable.rounded_pause_filled_24 else R.drawable.rounded_play_arrow_filled_24,
+                    description = ui.context.getString(if (ui.info.isPlaying) R.string.cd_pause else R.string.cd_play),
+                    action = PlayerActions.PLAY_PAUSE,
+                    iconSize = 24.dp
+                )
+                Spacer(GlanceModifier.width(10.dp))
+                MaterialShapeButton(
+                    ui = ui,
+                    size = cookieSz,
+                    shapeName = "COOKIE_9",
+                    background = ui.colors.container,
+                    tint = ui.colors.onContainer,
+                    icon = R.drawable.rounded_skip_next_filled_24,
+                    description = ui.context.getString(R.string.next_track),
+                    action = PlayerActions.NEXT,
+                    iconSize = 20.dp
+                )
+            }
+            Spacer(GlanceModifier.defaultWeight())
+            Image(ImageProvider(barBitmap), null, GlanceModifier.fillMaxWidth().height(11.dp), ContentScale.FillBounds)
+        }
+    }
+
+    /** New Dynamic 4x2+: Expressive Lyrics card with soft corner Cookie blobs, live lyrics, and shaped controls. */
+    @Composable
+    private fun LyricsBlobs(ui: Ui, w: Dp, h: Dp) {
+        val density = ui.context.resources.displayMetrics.density
+        val bw = (w.value * density).toInt().coerceIn(140, 560)
+        val bh = (h.value * density).toInt().coerceIn(110, 420)
+        val bgBmp = renderLyricsBlobsBgBitmap(
+            widthPx = bw,
+            heightPx = bh,
+            bgColor = ui.colors.background.getColor(ui.context).toArgb(),
+            blobColorA = ui.colors.accent.getColor(ui.context).toArgb(),
+            blobColorB = ui.colors.container.getColor(ui.context).toArgb()
+        )
+        val pad = (minOf(w, h) * 0.09f).coerceIn(12.dp, 18.dp)
+        val ctrlSz = (h * 0.22f).coerceIn(30.dp, 40.dp)
+
+        Box(modifier = GlanceModifier.fillMaxSize()) {
+            if (!ui.config.transparent) {
+                Image(ImageProvider(bgBmp), null, GlanceModifier.fillMaxSize(), ContentScale.FillBounds)
+            }
+            Column(
+                modifier = GlanceModifier.fillMaxSize().padding(pad),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    AppIconBadge(ui, size = 24.dp)
+                    Spacer(GlanceModifier.width(8.dp))
+                    Label(ui.title, 12, ui.colors.onBackground, FontWeight.Medium)
+                    Spacer(GlanceModifier.defaultWeight())
+                    MaterialShapeButton(
+                        ui = ui,
+                        size = ctrlSz,
+                        shapeName = "SQUIRCLE",
+                        background = ui.colors.container,
+                        tint = ui.colors.onContainer,
+                        icon = R.drawable.rounded_skip_previous_filled_24,
+                        description = ui.context.getString(R.string.previous_track),
+                        action = PlayerActions.PREVIOUS,
+                        iconSize = 16.dp
+                    )
+                    Spacer(GlanceModifier.width(4.dp))
+                    MaterialShapeButton(
+                        ui = ui,
+                        size = ctrlSz,
+                        shapeName = if (ui.info.isPlaying) "SQUIRCLE" else "COOKIE_9",
+                        background = ui.colors.accent,
+                        tint = ui.colors.onAccent,
+                        icon = if (ui.info.isPlaying) R.drawable.rounded_pause_filled_24 else R.drawable.rounded_play_arrow_filled_24,
+                        description = ui.context.getString(if (ui.info.isPlaying) R.string.cd_pause else R.string.cd_play),
+                        action = PlayerActions.PLAY_PAUSE,
+                        iconSize = 18.dp
+                    )
+                    Spacer(GlanceModifier.width(4.dp))
+                    MaterialShapeButton(
+                        ui = ui,
+                        size = ctrlSz,
+                        shapeName = "SQUIRCLE",
+                        background = ui.colors.container,
+                        tint = ui.colors.onContainer,
+                        icon = R.drawable.rounded_skip_next_filled_24,
+                        description = ui.context.getString(R.string.next_track),
+                        action = PlayerActions.NEXT,
+                        iconSize = 16.dp
+                    )
+                }
+                Spacer(GlanceModifier.defaultWeight())
+                Label(
+                    ui.lyric.ifEmpty { ui.title },
+                    if (h >= 170.dp) 19 else 16,
+                    ui.colors.onBackground,
+                    FontWeight.Bold,
+                    2
+                )
+                if (ui.info.nextLyricLine.isNotEmpty()) {
+                    Spacer(GlanceModifier.height(2.dp))
+                    Label(ui.info.nextLyricLine, 12, ui.colors.onBackground, FontWeight.Normal, 1)
+                } else {
+                    Label(ui.info.artistName, 12, ui.colors.onBackground, FontWeight.Normal, 1)
+                }
+                Spacer(GlanceModifier.defaultWeight())
+            }
         }
     }
 
@@ -1281,9 +1913,9 @@ open class ExpressiveWidget(
                     colorFilter = ColorFilter.tint(ui.colors.container)
                 )
                 Image(
-                    provider = ImageProvider(R.drawable.ic_music_placeholder),
+                    provider = ImageProvider(R.drawable.ic_launcher_monochrome),
                     contentDescription = null,
-                    modifier = GlanceModifier.size(size * 0.5f),
+                    modifier = GlanceModifier.size(size * 0.72f),
                     colorFilter = ColorFilter.tint(ui.colors.onContainer)
                 )
             }

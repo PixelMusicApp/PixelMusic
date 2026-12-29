@@ -82,6 +82,30 @@ val widgetLibraryCatalog: List<WidgetLibraryEntry> = listOf(
         isDynamic = false,
         config = WidgetStudioConfig(layout = "WAVY_MINI", shape = "SQUIRCLE", palette = "SYSTEM", showLyrics = false)
     ),
+    WidgetLibraryEntry(
+        id = "lib_pill_cookies",
+        name = "Pill & Cookies",
+        subtitle = "2×2",
+        slot = WidgetSlotType.SQUARE,
+        isDynamic = false,
+        config = WidgetStudioConfig(layout = "PILL_COOKIES", shape = "COOKIE", palette = "SYSTEM", showLyrics = false)
+    ),
+    WidgetLibraryEntry(
+        id = "lib_compact_disc",
+        name = "Medallion Card",
+        subtitle = "2×2",
+        slot = WidgetSlotType.SQUARE,
+        isDynamic = false,
+        config = WidgetStudioConfig(layout = "COMPACT_DISC", shape = "CIRCLE", palette = "ALBUM_SOFT", showLyrics = false)
+    ),
+    WidgetLibraryEntry(
+        id = "lib_vinyl_wheel",
+        name = "Vinyl Ring",
+        subtitle = "2×2",
+        slot = WidgetSlotType.SQUARE,
+        isDynamic = false,
+        config = WidgetStudioConfig(layout = "VINYL_WHEEL", shape = "CIRCLE", palette = "SYSTEM", showLyrics = false)
+    ),
     // Fixed Size — Bar 4x1
     WidgetLibraryEntry(
         id = "lib_pill_bar",
@@ -99,7 +123,31 @@ val widgetLibraryCatalog: List<WidgetLibraryEntry> = listOf(
         isDynamic = false,
         config = WidgetStudioConfig(layout = "PROGRESS_PILL", shape = "SQUIRCLE", palette = "ALBUM_SOFT", showLyrics = false)
     ),
+    WidgetLibraryEntry(
+        id = "lib_cookie_bar",
+        name = "Cookie Pill Bar",
+        subtitle = "4×1",
+        slot = WidgetSlotType.BAR,
+        isDynamic = false,
+        config = WidgetStudioConfig(layout = "COOKIE_BAR", shape = "COOKIE", palette = "SYSTEM", showLyrics = false)
+    ),
+    WidgetLibraryEntry(
+        id = "lib_expressive_oval",
+        name = "Expressive Oval",
+        subtitle = "4×1",
+        slot = WidgetSlotType.BAR,
+        isDynamic = false,
+        config = WidgetStudioConfig(layout = "EXPRESSIVE_OVAL", shape = "COOKIE", palette = "ALBUM_SOFT", showLyrics = false)
+    ),
     // Dynamic — Resizable 4x2+
+    WidgetLibraryEntry(
+        id = "lib_m3_player_card",
+        name = "Expressive Player",
+        subtitle = "Resizable • Material You",
+        slot = WidgetSlotType.CARD,
+        isDynamic = true,
+        config = WidgetStudioConfig(layout = "M3_PLAYER_CARD", shape = "COOKIE", palette = "SYSTEM", showLyrics = false)
+    ),
     WidgetLibraryEntry(
         id = "lib_media_card",
         name = "Media Player Card",
@@ -115,6 +163,14 @@ val widgetLibraryCatalog: List<WidgetLibraryEntry> = listOf(
         slot = WidgetSlotType.CARD,
         isDynamic = true,
         config = WidgetStudioConfig(layout = "SPLIT_STADIUM", shape = "SQUIRCLE", palette = "SYSTEM", showLyrics = false)
+    ),
+    WidgetLibraryEntry(
+        id = "lib_lyrics_blobs",
+        name = "Expressive Lyrics",
+        subtitle = "Resizable • Live lyrics",
+        slot = WidgetSlotType.CARD,
+        isDynamic = true,
+        config = WidgetStudioConfig(layout = "LYRICS_BLOBS", shape = "COOKIE", palette = "SYSTEM", showLyrics = true)
     ),
     WidgetLibraryEntry(
         id = "lib_expressive_hero",
