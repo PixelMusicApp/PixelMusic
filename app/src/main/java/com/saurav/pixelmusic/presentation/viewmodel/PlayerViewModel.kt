@@ -4378,6 +4378,9 @@ class PlayerViewModel @Inject constructor(
 
                     mediaItem?.let { transitionedItem ->
                         val song = resolveSongFromMediaItem(transitionedItem)
+                        if (song != null) {
+                            queueHistoryTracker.onResolvedTrackPlaying(song)
+                        }
                         if (song != null && (song.id.startsWith("youtube_") || song.youtubeId != null)) {
                             viewModelScope.launch(Dispatchers.IO) {
                                 saveYoutubeSongsToDb(listOf(song))

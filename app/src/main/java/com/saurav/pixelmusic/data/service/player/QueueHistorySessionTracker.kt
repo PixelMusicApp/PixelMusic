@@ -8,9 +8,13 @@ import com.saurav.pixelmusic.data.model.toQueueHistoryTrack
 import java.util.UUID
 
 /**
- * Tracks the user's active playback queue (excluding autoplay/radio refill tracks)
- * and produces a [QueueHistoryEntry] when a meaningful queue finishes or gets replaced
- * after the user actually listened to it.
+ * Tracks the user's active playback queue and produces a [QueueHistoryEntry] when it
+ * finishes or gets replaced after the user actually listened to it for a while.
+ *
+ * - For multi-track queues (albums, playlists, Daily Mix, Your Mix, library, custom queues):
+ *   only user-owned tracks are saved — autoplay/refill tracks appended at the tail are excluded.
+ * - For standalone / radio sessions (Search, Explore, Quick Picks, Home Shuffle/Radio):
+ *   tracks actually played during the session are recorded, using the same listening threshold.
  */
 internal class QueueHistorySessionTracker {
 
@@ -19,7 +23,7 @@ internal class QueueHistorySessionTracker {
         var queueName: String,
         val userSongs: MutableList<Song>,
         val userSongIds: MutableSet<String>,
-        val isMeaningfulSource: Boolean,
+        val isRadioOrStandalone: Boolean,
         var isUserBuilt: Boolean,
         var activeTrackId: String?,
         var lastUserTrackId: String?,
@@ -54,12 +58,7 @@ internal class QueueHistorySessionTracker {
             return@synchronized outgoing
         }
 
-        val meaningful = isMeaningfulSource(
-            queueName = queueName,
-            initialSize = deduped.size,
-            skipAutoQueueRefill = skipAutoQueueRefill,
-            isReplayFromHistory = replayEntryId != null,
-        )
+        val isRadioOrStandalone = replayEntryId == null && (deduped.size <= 1 || skipAutoQueueRefill)
         val resolvedStartId = if (startSong.id in idSet) startSong.id else deduped.first().id
 
         session = ActiveSession(
@@ -67,7 +66,7 @@ internal class QueueHistorySessionTracker {
             queueName = queueName,
             userSongs = deduped,
             userSongIds = idSet,
-            isMeaningfulSource = meaningful,
+            isRadioOrStandalone = isRadioOrStandalone,
             isUserBuilt = false,
             activeTrackId = resolvedStartId,
             lastUserTrackId = resolvedStartId,
@@ -98,10 +97,21 @@ internal class QueueHistorySessionTracker {
         accumulateElapsedLocked(active, now)
         active.currentTrackPlayedMs = 0L
         active.activeTrackId = newTrackId
-        if (newTrackId != null && newTrackId in active.userSongIds) {
+        if (newTrackId != null && (newTrackId in active.userSongIds || active.isRadioOrStandalone)) {
             active.lastUserTrackId = newTrackId
         }
         active.playingSinceElapsedMs = if (isPlaying) now else null
+    }
+
+    fun onResolvedTrackPlaying(song: Song) = synchronized(lock) {
+        val active = session ?: return@synchronized
+        if (!active.isRadioOrStandalone) return@synchronized
+        if (active.userSongs.size < MAX_TRACKS_PER_SAVED_QUEUE && active.userSongIds.add(song.id)) {
+            active.userSongs.add(song)
+        }
+        if (active.activeTrackId == song.id) {
+            active.lastUserTrackId = song.id
+        }
     }
 
     fun onUserAddedSongs(
@@ -117,7 +127,7 @@ internal class QueueHistorySessionTracker {
                 queueName = "Custom Queue",
                 userSongs = mutableListOf(seed),
                 userSongIds = mutableSetOf(seed.id),
-                isMeaningfulSource = false,
+                isRadioOrStandalone = false,
                 isUserBuilt = true,
                 activeTrackId = seed.id,
                 lastUserTrackId = seed.id,
@@ -145,7 +155,11 @@ internal class QueueHistorySessionTracker {
             }
         }
         active.isUserBuilt = true
-        if (!isMeaningfulSourceName(active.queueName)) {
+        val trimmed = active.queueName.trim()
+        if (trimmed.isEmpty() ||
+            trimmed.equals("None", ignoreCase = true) ||
+            trimmed.equals("Current Context", ignoreCase = true)
+        ) {
             active.queueName = "Custom Queue"
         }
     }
@@ -183,7 +197,7 @@ internal class QueueHistorySessionTracker {
         val delta = (nowMs - started).coerceIn(0L, MAX_SINGLE_TICK_MS)
         if (delta <= 0L) return
         val trackId = active.activeTrackId
-        if (trackId != null && trackId in active.userSongIds) {
+        if (trackId != null && (trackId in active.userSongIds || active.isRadioOrStandalone)) {
             active.currentTrackPlayedMs += delta
             active.totalListenedMs += delta
             if (active.currentTrackPlayedMs >= MIN_TRACK_LISTEN_MS) {
@@ -201,8 +215,8 @@ internal class QueueHistorySessionTracker {
             active.playingSinceElapsedMs = null
         }
 
-        if (!(active.isMeaningfulSource || active.isUserBuilt)) return null
-        if (active.userSongs.size < MIN_QUEUE_SIZE) return null
+        if (active.userSongs.isEmpty()) return null
+        if (!active.isRadioOrStandalone && active.userSongs.size < MIN_QUEUE_SIZE) return null
 
         val qualifiedByTime = active.totalListenedMs >= MIN_TOTAL_LISTEN_MS
         val qualifiedByTracks = active.listenedTrackIds.size >= MIN_DISTINCT_TRACKS ||
@@ -236,26 +250,10 @@ internal class QueueHistorySessionTracker {
             return trimmed
         }
         if (active.isUserBuilt) return "Custom Queue"
-        val firstAlbum = active.userSongs.firstOrNull()?.album?.trim().orEmpty()
-        return firstAlbum.ifBlank { "Saved Queue" }
-    }
-
-    private fun isMeaningfulSource(
-        queueName: String,
-        initialSize: Int,
-        skipAutoQueueRefill: Boolean,
-        isReplayFromHistory: Boolean,
-    ): Boolean {
-        if (isReplayFromHistory) return true
-        if (initialSize < MIN_QUEUE_SIZE) return false
-        if (skipAutoQueueRefill) return false
-        return isMeaningfulSourceName(queueName)
-    }
-
-    private fun isMeaningfulSourceName(queueName: String): Boolean {
-        val lower = queueName.trim().lowercase()
-        if (lower.isEmpty() || lower == "none" || lower == "current context") return true
-        return NON_MEANINGFUL_KEYWORDS.none { keyword -> lower.contains(keyword) }
+        val firstSong = active.userSongs.firstOrNull()
+        val firstAlbum = firstSong?.album?.trim().orEmpty()
+        if (firstAlbum.isNotEmpty()) return firstAlbum
+        return firstSong?.title?.takeIf { it.isNotBlank() } ?: "Saved Queue"
     }
 
     private companion object {
@@ -265,16 +263,5 @@ internal class QueueHistorySessionTracker {
         const val MIN_TOTAL_LISTEN_MS = 120_000L
         const val MIN_DISTINCT_TRACKS = 3
         const val MAX_SINGLE_TICK_MS = 30 * 60_000L
-
-        val NON_MEANINGFUL_KEYWORDS = listOf(
-            "radio",
-            "search",
-            "explore",
-            "quick picks",
-            "picked for you",
-            "your mix",
-            "all songs (shuffled)",
-            "random",
-        )
     }
 }
