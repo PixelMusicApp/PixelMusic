@@ -373,6 +373,9 @@ class DualPlayerEngine @Inject constructor(
                         0L
                     }
 
+                override fun isExclusiveAudioPassActive(): Boolean =
+                    audioPassController.audioPass.engaged
+
                 override suspend fun find(
                     youtubeId: String,
                     title: String,
@@ -1494,6 +1497,11 @@ class DualPlayerEngine @Inject constructor(
         fastStartLoadControl: Boolean = false
     ): ExoPlayer {
         val mediaCodecSelector = MediaCodecSelector { mimeType, requiresSecureDecoder, requiresTunnelingDecoder ->
+            if (mimeType.equals(MimeTypes.AUDIO_FLAC, ignoreCase = true) &&
+                runCatching { androidx.media3.decoder.ffmpeg.FfmpegLibrary.supportsFormat(MimeTypes.AUDIO_FLAC) }.getOrDefault(false)
+            ) {
+                return@MediaCodecSelector emptyList()
+            }
             val decoderInfos = MediaCodecSelector.DEFAULT.getDecoderInfos(
                 mimeType,
                 requiresSecureDecoder,

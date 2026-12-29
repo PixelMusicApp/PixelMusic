@@ -7,6 +7,8 @@ import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.analytics.AnalyticsListener
+import androidx.media3.exoplayer.audio.AudioSink
 import com.saurav.pixelmusic.edition.LosslessUpgradeCandidate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -58,6 +60,7 @@ internal class LosslessUpgradeDirector(
         val currentPlayer: ExoPlayer
         fun canSwap(): Boolean
         fun tailReservedMs(): Long
+        fun isExclusiveAudioPassActive(): Boolean = false
         suspend fun find(
             youtubeId: String,
             title: String,
@@ -92,6 +95,38 @@ internal class LosslessUpgradeDirector(
 
     private val _upgradeState = MutableStateFlow(LosslessUpgradeUiState())
     val upgradeState: StateFlow<LosslessUpgradeUiState> = _upgradeState.asStateFlow()
+
+    private class StandbyAudioProbe(
+        private val exclusiveAudioPass: Boolean,
+    ) : AnalyticsListener {
+        @Volatile var audioTrackInitialized: Boolean = false
+        @Volatile var audioPositionAdvancing: Boolean = false
+        @Volatile var audioSinkError: Exception? = null
+
+        fun hasLiveAudioOutput(): Boolean =
+            exclusiveAudioPass || audioTrackInitialized || audioPositionAdvancing
+
+        override fun onAudioTrackInitialized(
+            eventTime: AnalyticsListener.EventTime,
+            audioTrackConfig: AudioSink.AudioTrackConfig,
+        ) {
+            audioTrackInitialized = true
+        }
+
+        override fun onAudioPositionAdvancing(
+            eventTime: AnalyticsListener.EventTime,
+            playoutStartSystemTimeMs: Long,
+        ) {
+            audioPositionAdvancing = true
+        }
+
+        override fun onAudioSinkError(
+            eventTime: AnalyticsListener.EventTime,
+            audioSinkError: Exception,
+        ) {
+            this.audioSinkError = audioSinkError
+        }
+    }
 
     private var job: Job? = null
     private var targetMediaId: String? = null
@@ -168,6 +203,7 @@ internal class LosslessUpgradeDirector(
 
                 val candidateKey = candidate.sourceKey.ifBlank { candidate.sourceName }
                 var standby: ExoPlayer? = null
+                var audioProbe: StandbyAudioProbe? = null
                 var tryNextProvider = false
 
                 try {
@@ -191,6 +227,9 @@ internal class LosslessUpgradeDirector(
                         continue
                     }
                     standby = loading
+                    val probe = StandbyAudioProbe(exclusiveAudioPass = host.isExclusiveAudioPassActive())
+                    audioProbe = probe
+                    loading.addAnalyticsListener(probe)
 
                     if (!awaitReady(loading, ReadyTimeoutMs)) {
                         Log.i(TAG, "Standby lossless player timed out / errored for $youtubeId via ${candidate.sourceName} (state=${loading.playbackState}, err=${loading.playerError?.errorCodeName}); falling back")
@@ -211,13 +250,13 @@ internal class LosslessUpgradeDirector(
 
                     val crossfade = if (bufferElapsedMs > SlowStreamThresholdMs) {
                         Log.i(TAG, "Slow lossless stream (${bufferElapsedMs}ms); using fast direct switch for $youtubeId")
-                        seekForDirectSwitch(loading, outgoing, mediaId, bufferElapsedMs)
+                        seekForDirectSwitch(loading, outgoing, mediaId, bufferElapsedMs, probe)
                     } else {
-                        lineUp(loading, outgoing, mediaId, bufferElapsedMs)
+                        lineUp(loading, outgoing, mediaId, bufferElapsedMs, probe)
                     }
                     if (crossfade == null) {
-                        Log.i(TAG, "Could not align lossless standby for $youtubeId via ${candidate.sourceName}")
-                        if (loading.playerError != null) {
+                        Log.i(TAG, "Could not align lossless standby for $youtubeId via ${candidate.sourceName} (audioReady=${probe.hasLiveAudioOutput()}, err=${loading.playerError?.errorCodeName})")
+                        if (loading.playerError != null || probe.audioSinkError != null || !probe.hasLiveAudioOutput()) {
                             tryNextProvider = true
                             continue
                         }
@@ -228,14 +267,21 @@ internal class LosslessUpgradeDirector(
                     val maxAllowedDrift = if (crossfade) MaxPromoteDriftMs else MaxDirectSwitchDriftMs
                     if (host.currentPlayer !== outgoing || !host.canSwap() ||
                         !outgoing.isPlaying || !loading.isPlaying ||
+                        !probe.hasLiveAudioOutput() ||
                         outgoing.currentMediaItem?.mediaId != mediaId ||
                         loading.currentMediaItem?.mediaId != mediaId ||
                         drift > maxAllowedDrift
                     ) {
-                        Log.i(TAG, "Promote gate skipped for $youtubeId (drift=${drift}ms, max=${maxAllowedDrift}ms, mainPlaying=${outgoing.isPlaying}, copyPlaying=${loading.isPlaying})")
+                        Log.i(TAG, "Promote gate skipped for $youtubeId (drift=${drift}ms, max=${maxAllowedDrift}ms, mainPlaying=${outgoing.isPlaying}, copyPlaying=${loading.isPlaying}, audioReady=${probe.hasLiveAudioOutput()})")
+                        if (!probe.hasLiveAudioOutput()) {
+                            tryNextProvider = true
+                            continue
+                        }
                         break
                     }
 
+                    loading.removeAnalyticsListener(probe)
+                    audioProbe = null
                     isSwapping = true
                     val targetVol = outgoing.volume.coerceIn(0.05f, 1f)
                     host.promote(loading, outgoing, youtubeId, candidate)
@@ -257,6 +303,7 @@ internal class LosslessUpgradeDirector(
                     return
                 } finally {
                     isSwapping = false
+                    audioProbe?.let { probe -> standby?.removeAnalyticsListener(probe) }
                     if (!promoted) {
                         standby?.let(host::discard)
                         if (tryNextProvider) {
@@ -283,6 +330,7 @@ internal class LosslessUpgradeDirector(
         main: ExoPlayer,
         mediaId: String,
         initialBufferMs: Long,
+        probe: StandbyAudioProbe,
     ): Boolean? {
         var startLatencyMs = FirstStartLatencyMs
         var leadMs = StartLeadMs
@@ -291,8 +339,8 @@ internal class LosslessUpgradeDirector(
             if (!awaitPlayable(copy, main, mediaId)) return null
             lastError = Long.MAX_VALUE
             var missedByMs = 0L
-            val drift = startTogether(copy, main, startLatencyMs, leadMs) { missedByMs = it }
-            if (copy.playerError != null) return null
+            val drift = startTogether(copy, main, startLatencyMs, leadMs, probe) { missedByMs = it }
+            if (copy.playerError != null || probe.audioSinkError != null) return null
             if (drift == null) {
                 leadMs = maxOf(leadMs * 2, leadMs + missedByMs + StartLeadMs).coerceAtMost(MaxLeadMs)
                 return@repeat
@@ -305,10 +353,10 @@ internal class LosslessUpgradeDirector(
             }
             return true
         }
-        if (abs(lastError) <= LooseToleranceMs) {
+        if (abs(lastError) <= LooseToleranceMs && probe.hasLiveAudioOutput()) {
             return true
         }
-        return seekForDirectSwitch(copy, main, mediaId, initialBufferMs)
+        return seekForDirectSwitch(copy, main, mediaId, initialBufferMs, probe)
     }
 
     private suspend fun seekForDirectSwitch(
@@ -316,6 +364,7 @@ internal class LosslessUpgradeDirector(
         main: ExoPlayer,
         mediaId: String,
         initialBufferMs: Long,
+        probe: StandbyAudioProbe,
     ): Boolean? {
         var leadMs = (initialBufferMs + DirectSwitchLeadMarginMs)
             .coerceIn(DirectSwitchMinLeadMs, DirectSwitchMaxLeadMs)
@@ -395,13 +444,15 @@ internal class LosslessUpgradeDirector(
             copy.play()
             val startPos = copy.currentPosition
             val started = withTimeoutOrNull(DirectSwitchPlayTimeoutMs) {
-                while (!copy.isPlaying || copy.currentPosition <= startPos) {
-                    if (copy.playerError != null || !main.isPlaying) return@withTimeoutOrNull null
+                while (!copy.isPlaying || copy.currentPosition <= startPos || !probe.hasLiveAudioOutput()) {
+                    if (copy.playerError != null || probe.audioSinkError != null || !main.isPlaying) {
+                        return@withTimeoutOrNull null
+                    }
                     delay(FrameMs)
                 }
                 true
             } ?: run {
-                Log.i(TAG, "Direct switch play timed out (attempt=${attempt + 1})")
+                Log.i(TAG, "Direct switch play timed out (attempt=${attempt + 1}, audioReady=${probe.hasLiveAudioOutput()})")
                 return null
             }
             if (!started) return null
@@ -435,6 +486,7 @@ internal class LosslessUpgradeDirector(
         main: ExoPlayer,
         startLatencyMs: Long,
         leadMs: Long,
+        probe: StandbyAudioProbe,
         onMissedStart: (latenessMs: Long) -> Unit,
     ): Long? {
         copy.pause()
@@ -466,8 +518,10 @@ internal class LosslessUpgradeDirector(
 
         copy.play()
         val started = withTimeoutOrNull(PlayTimeoutMs) {
-            while (!copy.isPlaying) {
-                if (copy.playerError != null || !main.isPlaying) return@withTimeoutOrNull null
+            while (!copy.isPlaying || !probe.hasLiveAudioOutput()) {
+                if (copy.playerError != null || probe.audioSinkError != null || !main.isPlaying) {
+                    return@withTimeoutOrNull null
+                }
                 delay(FrameMs)
             }
             true
