@@ -970,54 +970,109 @@ internal fun mainRootEnterTransition(
     fromRoute: String?,
     toRoute: String?,
     fallback: EnterTransition
-): EnterTransition = when (mainRootDirection(fromRoute, toRoute)) {
-    MainRootDirection.FORWARD -> {
-        slideInHorizontally(
-            animationSpec = MAIN_ROOT_ENTER_SLIDE_SPEC,
-            initialOffsetX = { (it * 0.06f).toInt() }
-        ) + scaleIn(
-            animationSpec = MAIN_ROOT_ENTER_SCALE_SPEC,
-            initialScale = 0.965f,
-            transformOrigin = TransformOrigin.Center
-        ) + fadeIn(animationSpec = MAIN_ROOT_ENTER_FADE_SPEC)
+): EnterTransition {
+    if (!com.saurav.pixelmusic.ui.motion.AppMotion.enabled) return EnterTransition.None
+    val slideSpec = com.saurav.pixelmusic.ui.motion.MotionGroup.TABS.run {
+        com.saurav.pixelmusic.ui.motion.MotionCurves[this].let {
+            tween<IntOffset>(
+                durationMillis = (BOTTOM_NAV_ENTER_DURATION * (it.settleSeconds / default.settleSeconds)).toInt().coerceAtLeast(1),
+                easing = if (it == default) BottomNavEnterEasing else it.steadyEasing
+            )
+        }
     }
-    MainRootDirection.BACKWARD -> {
-        slideInHorizontally(
-            animationSpec = MAIN_ROOT_ENTER_SLIDE_SPEC,
-            initialOffsetX = { -(it * 0.06f).toInt() }
-        ) + scaleIn(
-            animationSpec = MAIN_ROOT_ENTER_SCALE_SPEC,
-            initialScale = 0.965f,
-            transformOrigin = TransformOrigin.Center
-        ) + fadeIn(animationSpec = MAIN_ROOT_ENTER_FADE_SPEC)
+    val scaleSpec = com.saurav.pixelmusic.ui.motion.MotionGroup.TABS.run {
+        com.saurav.pixelmusic.ui.motion.MotionCurves[this].let {
+            tween<Float>(
+                durationMillis = (BOTTOM_NAV_ENTER_DURATION * (it.settleSeconds / default.settleSeconds)).toInt().coerceAtLeast(1),
+                easing = if (it == default) BottomNavEnterEasing else it.steadyEasing
+            )
+        }
     }
-    null -> fallback
+    val fadeSpec = com.saurav.pixelmusic.ui.motion.MotionGroup.FADES.run {
+        com.saurav.pixelmusic.ui.motion.MotionCurves[this].let {
+            tween<Float>(
+                durationMillis = (220 * (it.settleSeconds / default.settleSeconds)).toInt().coerceAtLeast(1),
+                delayMillis = 35,
+                easing = if (it == default) BottomNavEnterEasing else it.steadyEasing
+            )
+        }
+    }
+    return when (mainRootDirection(fromRoute, toRoute)) {
+        MainRootDirection.FORWARD -> {
+            slideInHorizontally(
+                animationSpec = slideSpec,
+                initialOffsetX = { (it * 0.06f).toInt() }
+            ) + scaleIn(
+                animationSpec = scaleSpec,
+                initialScale = 0.965f,
+                transformOrigin = TransformOrigin.Center
+            ) + fadeIn(animationSpec = fadeSpec)
+        }
+        MainRootDirection.BACKWARD -> {
+            slideInHorizontally(
+                animationSpec = slideSpec,
+                initialOffsetX = { -(it * 0.06f).toInt() }
+            ) + scaleIn(
+                animationSpec = scaleSpec,
+                initialScale = 0.965f,
+                transformOrigin = TransformOrigin.Center
+            ) + fadeIn(animationSpec = fadeSpec)
+        }
+        null -> fallback
+    }
 }
 
 internal fun mainRootExitTransition(
     fromRoute: String?,
     toRoute: String?,
     fallback: ExitTransition
-): ExitTransition = when (mainRootDirection(fromRoute, toRoute)) {
-    MainRootDirection.FORWARD -> {
-        slideOutHorizontally(
-            animationSpec = MAIN_ROOT_EXIT_SLIDE_SPEC,
-            targetOffsetX = { -(it * 0.06f).toInt() }
-        ) + scaleOut(
-            animationSpec = MAIN_ROOT_EXIT_SCALE_SPEC,
-            targetScale = 0.965f,
-            transformOrigin = TransformOrigin.Center
-        ) + fadeOut(animationSpec = MAIN_ROOT_EXIT_FADE_SPEC)
+): ExitTransition {
+    if (!com.saurav.pixelmusic.ui.motion.AppMotion.enabled) return ExitTransition.None
+    val slideSpec = com.saurav.pixelmusic.ui.motion.MotionGroup.TABS.run {
+        com.saurav.pixelmusic.ui.motion.MotionCurves[this].let {
+            tween<IntOffset>(
+                durationMillis = (BOTTOM_NAV_EXIT_DURATION * (it.settleSeconds / default.settleSeconds)).toInt().coerceAtLeast(1),
+                easing = if (it == default) BottomNavExitEasing else it.steadyEasing
+            )
+        }
     }
-    MainRootDirection.BACKWARD -> {
-        slideOutHorizontally(
-            animationSpec = MAIN_ROOT_EXIT_SLIDE_SPEC,
-            targetOffsetX = { (it * 0.06f).toInt() }
-        ) + scaleOut(
-            animationSpec = MAIN_ROOT_EXIT_SCALE_SPEC,
-            targetScale = 0.965f,
-            transformOrigin = TransformOrigin.Center
-        ) + fadeOut(animationSpec = MAIN_ROOT_EXIT_FADE_SPEC)
+    val scaleSpec = com.saurav.pixelmusic.ui.motion.MotionGroup.TABS.run {
+        com.saurav.pixelmusic.ui.motion.MotionCurves[this].let {
+            tween<Float>(
+                durationMillis = (BOTTOM_NAV_EXIT_DURATION * (it.settleSeconds / default.settleSeconds)).toInt().coerceAtLeast(1),
+                easing = if (it == default) BottomNavExitEasing else it.steadyEasing
+            )
+        }
     }
-    null -> fallback
+    val fadeSpec = com.saurav.pixelmusic.ui.motion.MotionGroup.FADES.run {
+        com.saurav.pixelmusic.ui.motion.MotionCurves[this].let {
+            tween<Float>(
+                durationMillis = (150 * (it.settleSeconds / default.settleSeconds)).toInt().coerceAtLeast(1),
+                easing = if (it == default) BottomNavExitEasing else it.steadyEasing
+            )
+        }
+    }
+    return when (mainRootDirection(fromRoute, toRoute)) {
+        MainRootDirection.FORWARD -> {
+            slideOutHorizontally(
+                animationSpec = slideSpec,
+                targetOffsetX = { -(it * 0.06f).toInt() }
+            ) + scaleOut(
+                animationSpec = scaleSpec,
+                targetScale = 0.965f,
+                transformOrigin = TransformOrigin.Center
+            ) + fadeOut(animationSpec = fadeSpec)
+        }
+        MainRootDirection.BACKWARD -> {
+            slideOutHorizontally(
+                animationSpec = slideSpec,
+                targetOffsetX = { (it * 0.06f).toInt() }
+            ) + scaleOut(
+                animationSpec = scaleSpec,
+                targetScale = 0.965f,
+                transformOrigin = TransformOrigin.Center
+            ) + fadeOut(animationSpec = fadeSpec)
+        }
+        null -> fallback
+    }
 }

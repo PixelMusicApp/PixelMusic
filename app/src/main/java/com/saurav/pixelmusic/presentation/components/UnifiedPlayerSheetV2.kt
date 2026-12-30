@@ -64,6 +64,10 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.currentBackStackEntryAsState
 import com.saurav.pixelmusic.data.model.Song
 import com.saurav.pixelmusic.data.preferences.sanitizeNavBarCornerRadius
+import com.saurav.pixelmusic.ui.motion.AppLookConfig
+import com.saurav.pixelmusic.ui.motion.MotionCurves
+import com.saurav.pixelmusic.ui.motion.MotionGroup
+import com.saurav.pixelmusic.ui.motion.spring as motionSpring
 import com.saurav.pixelmusic.ui.liquidglass.GlassComponent
 import com.saurav.pixelmusic.ui.liquidglass.LocalAppBackdrop
 import com.saurav.pixelmusic.ui.liquidglass.LocalAppBackdropFrozen
@@ -226,7 +230,7 @@ fun UnifiedPlayerSheetV2(
     val prewarmFullPlayer = rememberPrewarmFullPlayer(infrequentPlayerState.currentSong?.id)
 
     val playerConfig by playerViewModel.playerConfigSlice.collectAsStateWithLifecycle()
-    val navBarCornerRadius = 32
+    val navBarCornerRadius = (32f * AppLookConfig.roundness).toInt()
     val navBarStyle = playerConfig.navBarStyle
     val carouselStyle = playerConfig.carouselStyle
     val fullPlayerLoadingTweaks = playerConfig.fullPlayerLoadingTweaks
@@ -264,15 +268,16 @@ fun UnifiedPlayerSheetV2(
     val playerContentExpansionFraction = playerViewModel.playerContentExpansionFraction
     val playerSheetDockBounceFraction = playerViewModel.playerSheetDockBounceFraction
     val initialFullPlayerOffsetY = remember(density) { with(density) { 24.dp.toPx() } }
-    val sheetAnimationSpec = remember {
-        spring<Float>(
+    val playerCurve = MotionCurves[MotionGroup.PLAYER]
+    val sheetAnimationSpec = remember(playerCurve) {
+        MotionGroup.PLAYER.motionSpring(
             dampingRatio = Spring.DampingRatioNoBouncy,
             stiffness = 340f,
             visibilityThreshold = 0.5f
         )
     }
-    val sheetFractionAnimationSpec = remember {
-        spring<Float>(
+    val sheetFractionAnimationSpec = remember(playerCurve) {
+        MotionGroup.PLAYER.motionSpring(
             dampingRatio = Spring.DampingRatioNoBouncy,
             stiffness = 340f,
             visibilityThreshold = 0.001f

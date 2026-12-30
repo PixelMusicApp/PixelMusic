@@ -6,8 +6,10 @@ import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.MutatorMutex
+import com.saurav.pixelmusic.ui.motion.AppMotion
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Centralizes sheet motion updates so animation/snap logic lives in one place.
@@ -82,7 +84,15 @@ internal class SheetMotionController(
 
         mutex.mutate {
             activeTargetExpanded = targetExpanded
+            if (!AppMotion.enabled) {
+                translationY.snapTo(targetY)
+                expansionFraction.snapTo(targetFraction)
+                dockBounceFraction.snapTo(0f)
+                activeTargetExpanded = null
+                return@mutate
+            }
             try {
+                withContext(AppMotion.durationScale) {
                 coroutineScope {
                     var dockBounceTriggered = false
                     if (targetExpanded && (dockBounceFraction.value != 0f || dockBounceFraction.isRunning)) {
@@ -125,6 +135,7 @@ internal class SheetMotionController(
                             }
                         }
                     }
+                }
                 }
             } finally {
                 if (activeTargetExpanded == targetExpanded) {

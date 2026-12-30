@@ -10,6 +10,13 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import com.saurav.pixelmusic.ui.motion.AppLookConfig
+import com.saurav.pixelmusic.ui.motion.AppMotion
+import com.saurav.pixelmusic.ui.motion.MotionCurves
+import com.saurav.pixelmusic.ui.motion.MotionGroup
+import com.saurav.pixelmusic.ui.motion.spring as motionSpring
+import kotlin.math.abs
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -307,8 +314,22 @@ fun SmoothModalBottomSheet(
     val glassConfig = LocalGlassEffectConfig.current
     val useFrostedGlass = glassConfig.globalEnabled && isGlassAllowed()
 
-    val openSpring = if (slowAndSmooth) PixelSheetSlowOpenSpring else PixelSheetOpenSpring
-    val closeSpring = if (slowAndSmooth) PixelSheetSlowCloseSpring else PixelSheetCloseSpring
+    val sheetCurve = MotionCurves[MotionGroup.SHEETS]
+    val openSpring = remember(slowAndSmooth, sheetCurve) {
+        MotionGroup.SHEETS.motionSpring(
+            dampingRatio = if (slowAndSmooth) 0.94f else 0.88f,
+            stiffness = if (slowAndSmooth) 240f else 380f,
+            visibilityThreshold = 0.0005f,
+        )
+    }
+    val closeSpring = remember(slowAndSmooth, sheetCurve) {
+        MotionGroup.SHEETS.motionSpring(
+            dampingRatio = 1.0f,
+            stiffness = if (slowAndSmooth) 320f else 480f,
+            visibilityThreshold = 0.0005f,
+        )
+    }
+    val roundness = AppLookConfig.roundness
 
     // In landscape mode, present bottom sheets as a GPU-driven right-side modal panel.
     if (isLandscape) {
@@ -321,7 +342,13 @@ fun SmoothModalBottomSheet(
         LaunchedEffect(Unit) {
             withFrameNanos { }
             if (!isDismissing) {
-                offset.animateTo(targetValue = 0f, animationSpec = openSpring)
+                if (!AppMotion.enabled) {
+                    offset.snapTo(0f)
+                } else {
+                    withContext(AppMotion.durationScale) {
+                        offset.animateTo(targetValue = 0f, animationSpec = openSpring)
+                    }
+                }
             }
         }
 
@@ -333,11 +360,17 @@ fun SmoothModalBottomSheet(
             isDismissing = true
             scope.launch {
                 try {
-                    offset.animateTo(
-                        targetValue = 1f,
-                        animationSpec = closeSpring,
-                        initialVelocity = initialVelocity
-                    )
+                    if (!AppMotion.enabled) {
+                        offset.snapTo(1f)
+                    } else {
+                        withContext(AppMotion.durationScale) {
+                            offset.animateTo(
+                                targetValue = 1f,
+                                animationSpec = closeSpring,
+                                initialVelocity = initialVelocity
+                            )
+                        }
+                    }
                 } finally {
                     latestOnDismissRequest()
                     afterDismiss?.invoke()
@@ -416,7 +449,8 @@ fun SmoothModalBottomSheet(
                     )
                 }
 
-                val landscapeSheetShape = RoundedCornerShape(topStart = 28.dp, bottomStart = 28.dp)
+                val landscapeCornerDp = (28f * roundness).dp
+                val landscapeSheetShape = RoundedCornerShape(topStart = landscapeCornerDp, bottomStart = landscapeCornerDp)
                 Surface(
                     modifier = Modifier
                         .align(Alignment.CenterEnd)
@@ -445,18 +479,32 @@ fun SmoothModalBottomSheet(
                                             dismissRightSheetSmoothly(initialVelocity = normalizedVel.coerceAtLeast(0f))
                                         } else {
                                             scope.launch {
-                                                offset.animateTo(
-                                                    targetValue = 0f,
-                                                    animationSpec = openSpring,
-                                                    initialVelocity = normalizedVel
-                                                )
+                                                if (!AppMotion.enabled) {
+                                                    offset.snapTo(0f)
+                                                } else {
+                                                    withContext(AppMotion.durationScale) {
+                                                        offset.animateTo(
+                                                            targetValue = 0f,
+                                                            animationSpec = openSpring,
+                                                            initialVelocity = normalizedVel
+                                                        )
+                                                    }
+                                                }
                                             }
                                         }
                                     }
                                 },
                                 onDragCancel = {
                                     if (!isDismissing) {
-                                        scope.launch { offset.animateTo(0f, animationSpec = openSpring) }
+                                        scope.launch {
+                                            if (!AppMotion.enabled) {
+                                                offset.snapTo(0f)
+                                            } else {
+                                                withContext(AppMotion.durationScale) {
+                                                    offset.animateTo(0f, animationSpec = openSpring)
+                                                }
+                                            }
+                                        }
                                     }
                                 },
                                 onHorizontalDrag = { change, dragAmount ->
@@ -560,10 +608,16 @@ fun SmoothModalBottomSheet(
         snapshotFlow { sheetHeightPx }.first { it > 0f }
         withFrameNanos { }
         if (!isDismissing) {
-            offset.animateTo(
-                targetValue = 0f,
-                animationSpec = openSpring
-            )
+            if (!AppMotion.enabled) {
+                offset.snapTo(0f)
+            } else {
+                withContext(AppMotion.durationScale) {
+                    offset.animateTo(
+                        targetValue = 0f,
+                        animationSpec = openSpring
+                    )
+                }
+            }
         }
     }
 
@@ -575,11 +629,17 @@ fun SmoothModalBottomSheet(
         isDismissing = true
         scope.launch {
             try {
-                offset.animateTo(
-                    targetValue = 1f,
-                    animationSpec = closeSpring,
-                    initialVelocity = initialVelocity
-                )
+                if (!AppMotion.enabled) {
+                    offset.snapTo(1f)
+                } else {
+                    withContext(AppMotion.durationScale) {
+                        offset.animateTo(
+                            targetValue = 1f,
+                            animationSpec = closeSpring,
+                            initialVelocity = initialVelocity
+                        )
+                    }
+                }
             } catch (_: Throwable) {
             } finally {
                 BottomSheetSceneController.removeSheet(sheetId)
@@ -605,11 +665,17 @@ fun SmoothModalBottomSheet(
             dismissSmoothly(initialVelocity = normalizedVelocity.coerceAtLeast(0f))
         } else {
             scope.launch {
-                offset.animateTo(
-                    targetValue = 0f,
-                    animationSpec = openSpring,
-                    initialVelocity = normalizedVelocity
-                )
+                if (!AppMotion.enabled) {
+                    offset.snapTo(0f)
+                } else {
+                    withContext(AppMotion.durationScale) {
+                        offset.animateTo(
+                            targetValue = 0f,
+                            animationSpec = openSpring,
+                            initialVelocity = normalizedVelocity
+                        )
+                    }
+                }
             }
         }
     }
@@ -830,7 +896,14 @@ fun SmoothModalBottomSheet(
                         )
                     }
             ) {
-                val wavyPortraitShape = remember { WavyTopSheetShape() }
+                val portraitCornerDp = (28f * roundness).dp
+                val wavyPortraitShape: Shape = remember(roundness) {
+                    if (abs(roundness - 1f) < 0.02f) {
+                        WavyTopSheetShape()
+                    } else {
+                        RoundedCornerShape(topStart = portraitCornerDp, topEnd = portraitCornerDp)
+                    }
+                }
                 CompositionLocalProvider(
                     LocalSmoothDismiss provides { afterDismiss ->
                         dismissSmoothly(afterDismiss = afterDismiss)
