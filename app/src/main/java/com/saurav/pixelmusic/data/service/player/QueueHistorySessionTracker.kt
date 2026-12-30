@@ -8,22 +8,18 @@ import com.saurav.pixelmusic.data.model.toQueueHistoryTrack
 import java.util.UUID
 
 /**
- * Tracks the user's active playback queue and produces a [QueueHistoryEntry] when it
- * finishes or gets replaced after the user actually listened to it for a while.
- *
- * - For multi-track queues (albums, playlists, Daily Mix, Your Mix, library, custom queues):
- *   only user-owned tracks are saved — autoplay/refill tracks appended at the tail are excluded.
- * - For standalone / radio sessions (Search, Explore, Quick Picks, Home Shuffle/Radio):
- *   tracks actually played during the session are recorded, using the same listening threshold.
+ * Tracks the user's active playback queue and produces a [QueueHistoryEntry] as soon as
+ * the user qualifies by listening to it, updating that same entry in place as playback
+ * progresses or the queue is populated (e.g. Quick Picks / Radio) and finalizing on end.
  */
 internal class QueueHistorySessionTracker {
 
     private data class ActiveSession(
-        val existingEntryId: String?,
+        val entryId: String,
         var queueName: String,
         val userSongs: MutableList<Song>,
         val userSongIds: MutableSet<String>,
-        val isRadioOrStandalone: Boolean,
+        var isRadioOrStandalone: Boolean,
         var isUserBuilt: Boolean,
         var activeTrackId: String?,
         var lastUserTrackId: String?,
@@ -31,6 +27,7 @@ internal class QueueHistorySessionTracker {
         var currentTrackPlayedMs: Long,
         var totalListenedMs: Long,
         val listenedTrackIds: MutableSet<String>,
+        var hasPersistedLiveSnapshot: Boolean = false,
     )
 
     private val lock = Any()
@@ -62,7 +59,7 @@ internal class QueueHistorySessionTracker {
         val resolvedStartId = if (startSong.id in idSet) startSong.id else deduped.first().id
 
         session = ActiveSession(
-            existingEntryId = replayEntryId,
+            entryId = replayEntryId ?: UUID.randomUUID().toString(),
             queueName = queueName,
             userSongs = deduped,
             userSongIds = idSet,
@@ -74,25 +71,56 @@ internal class QueueHistorySessionTracker {
             currentTrackPlayedMs = 0L,
             totalListenedMs = 0L,
             listenedTrackIds = LinkedHashSet(),
+            hasPersistedLiveSnapshot = replayEntryId != null,
         )
         outgoing
     }
 
-    fun onIsPlayingChanged(isPlaying: Boolean) = synchronized(lock) {
-        val active = session ?: return@synchronized
+    /**
+     * Populates the full queue into the active session when a radio/Quick Picks queue finishes
+     * loading asynchronously after playback started with a single seed track.
+     */
+    fun onQueuePopulated(
+        fullQueue: List<Song>,
+        queueName: String? = null,
+    ): QueueHistoryEntry? = synchronized(lock) {
+        val active = session ?: return@synchronized null
+        if (fullQueue.isEmpty()) return@synchronized null
+
+        for (song in fullQueue) {
+            if (active.userSongs.size >= MAX_TRACKED_SONGS_IN_SESSION) break
+            if (active.userSongIds.add(song.id)) {
+                active.userSongs.add(song)
+            }
+        }
+        if (!queueName.isNullOrBlank()) {
+            val trimmed = queueName.trim()
+            if (!trimmed.equals("None", ignoreCase = true) &&
+                !trimmed.equals("Current Context", ignoreCase = true)
+            ) {
+                active.queueName = trimmed
+            }
+        }
+        snapshotIfQualifiedLocked(active)
+    }
+
+    fun onIsPlayingChanged(isPlaying: Boolean): QueueHistoryEntry? = synchronized(lock) {
+        val active = session ?: return@synchronized null
         val now = SystemClock.elapsedRealtime()
         if (isPlaying) {
             if (active.playingSinceElapsedMs == null) {
                 active.playingSinceElapsedMs = now
             }
+            null
         } else {
             accumulateElapsedLocked(active, now)
             active.playingSinceElapsedMs = null
+            snapshotIfQualifiedLocked(active)
         }
     }
 
-    fun onTrackTransition(newTrackId: String?, isPlaying: Boolean) = synchronized(lock) {
-        val active = session ?: return@synchronized
+    fun onTrackTransition(newTrackId: String?, isPlaying: Boolean): QueueHistoryEntry? = synchronized(lock) {
+        val active = session ?: return@synchronized null
         val now = SystemClock.elapsedRealtime()
         accumulateElapsedLocked(active, now)
         active.currentTrackPlayedMs = 0L
@@ -101,29 +129,32 @@ internal class QueueHistorySessionTracker {
             active.lastUserTrackId = newTrackId
         }
         active.playingSinceElapsedMs = if (isPlaying) now else null
+        snapshotIfQualifiedLocked(active)
     }
 
-    fun onResolvedTrackPlaying(song: Song) = synchronized(lock) {
-        val active = session ?: return@synchronized
-        if (!active.isRadioOrStandalone) return@synchronized
-        if (active.userSongs.size < MAX_TRACKED_SONGS_IN_SESSION && active.userSongIds.add(song.id)) {
-            active.userSongs.add(song)
+    fun onResolvedTrackPlaying(song: Song): QueueHistoryEntry? = synchronized(lock) {
+        val active = session ?: return@synchronized null
+        if (active.isRadioOrStandalone) {
+            if (active.userSongs.size < MAX_TRACKED_SONGS_IN_SESSION && active.userSongIds.add(song.id)) {
+                active.userSongs.add(song)
+            }
+            if (active.activeTrackId == song.id) {
+                active.lastUserTrackId = song.id
+            }
         }
-        if (active.activeTrackId == song.id) {
-            active.lastUserTrackId = song.id
-        }
+        if (active.hasPersistedLiveSnapshot) snapshotIfQualifiedLocked(active) else null
     }
 
     fun onUserAddedSongs(
         songs: List<Song>,
         insertNext: Boolean,
         currentSong: Song?,
-    ) = synchronized(lock) {
-        if (songs.isEmpty()) return@synchronized
+    ): QueueHistoryEntry? = synchronized(lock) {
+        if (songs.isEmpty()) return@synchronized null
         val active = session ?: run {
             val seed = currentSong ?: songs.first()
             ActiveSession(
-                existingEntryId = null,
+                entryId = UUID.randomUUID().toString(),
                 queueName = "Custom Queue",
                 userSongs = mutableListOf(seed),
                 userSongIds = mutableSetOf(seed.id),
@@ -162,16 +193,44 @@ internal class QueueHistorySessionTracker {
         ) {
             active.queueName = "Custom Queue"
         }
+        if (active.hasPersistedLiveSnapshot) snapshotIfQualifiedLocked(active) else null
     }
 
-    fun onUserRemovedSong(songId: String) = synchronized(lock) {
-        val active = session ?: return@synchronized
+    fun onUserRemovedSong(songId: String): QueueHistoryEntry? = synchronized(lock) {
+        val active = session ?: return@synchronized null
         if (active.userSongIds.remove(songId)) {
             active.userSongs.removeAll { it.id == songId }
             if (active.lastUserTrackId == songId) {
                 active.lastUserTrackId = active.userSongs.firstOrNull()?.id
             }
         }
+        if (active.hasPersistedLiveSnapshot) snapshotIfQualifiedLocked(active) else null
+    }
+
+    /**
+     * Returns how many milliseconds of active playback remain before this session qualifies
+     * for its first live snapshot, or null if there is no active session or it already persisted.
+     */
+    fun remainingMsToFirstSnapshot(): Long? = synchronized(lock) {
+        val active = session ?: return@synchronized null
+        if (active.hasPersistedLiveSnapshot) return@synchronized null
+        val now = SystemClock.elapsedRealtime()
+        if (active.playingSinceElapsedMs != null) {
+            accumulateElapsedLocked(active, now)
+        }
+        (MIN_TOTAL_LISTEN_MS - active.totalListenedMs).coerceAtLeast(0L)
+    }
+
+    /**
+     * Produces a live [QueueHistoryEntry] without ending the current session if it qualifies.
+     */
+    fun snapshotIfQualified(): QueueHistoryEntry? = synchronized(lock) {
+        val active = session ?: return@synchronized null
+        val now = SystemClock.elapsedRealtime()
+        if (active.playingSinceElapsedMs != null) {
+            accumulateElapsedLocked(active, now)
+        }
+        snapshotIfQualifiedLocked(active)
     }
 
     fun onQueueFinished(): QueueHistoryEntry? = synchronized(lock) {
@@ -214,15 +273,19 @@ internal class QueueHistorySessionTracker {
             accumulateElapsedLocked(active, now)
             active.playingSinceElapsedMs = null
         }
+        return snapshotIfQualifiedLocked(active)
+    }
 
+    private fun snapshotIfQualifiedLocked(active: ActiveSession): QueueHistoryEntry? {
         if (active.userSongs.isEmpty()) return null
         if (!active.isRadioOrStandalone && active.userSongs.size < MIN_QUEUE_SIZE) return null
 
         val qualifiedByTime = active.totalListenedMs >= MIN_TOTAL_LISTEN_MS
         val qualifiedByTracks = active.listenedTrackIds.size >= MIN_DISTINCT_TRACKS ||
             (active.userSongs.size == 2 && active.listenedTrackIds.size >= 2)
-        if (!qualifiedByTime && !qualifiedByTracks) return null
+        if (!active.hasPersistedLiveSnapshot && !qualifiedByTime && !qualifiedByTracks) return null
 
+        active.hasPersistedLiveSnapshot = true
         val resolvedTitle = resolveDisplayTitle(active)
         val rawStartId = active.lastUserTrackId?.takeIf { it in active.userSongIds }
             ?: active.userSongs.first().id
@@ -235,7 +298,7 @@ internal class QueueHistorySessionTracker {
         )
 
         return QueueHistoryEntry(
-            id = active.existingEntryId ?: UUID.randomUUID().toString(),
+            id = active.entryId,
             title = resolvedTitle,
             signature = signature,
             tracks = savedSongs.map { it.toQueueHistoryTrack() },
@@ -245,13 +308,12 @@ internal class QueueHistorySessionTracker {
     }
 
     /**
-     * Keeps a focused window of at most [MAX_TRACKS_PER_SAVED_QUEUE] tracks centered around
-     * the songs the user actually listened to and the active track, instead of saving an entire
-     * 100+ track artist discography or library list.
+     * Preserves the full queue up to [MAX_TRACKS_PER_SAVED_QUEUE] tracks; only slices a
+     * focused window for very large queues (e.g. 100+ track library dumps).
      */
     private fun sliceFocusedQueue(active: ActiveSession, anchorTrackId: String): List<Song> {
         val all = active.userSongs
-        if (all.size <= MAX_TRACKS_PER_SAVED_QUEUE) return all
+        if (all.size <= MAX_TRACKS_PER_SAVED_QUEUE) return all.toList()
 
         val anchorIdx = all.indexOfFirst { it.id == anchorTrackId }.coerceAtLeast(0)
         val firstListenedIdx = all.indexOfFirst { it.id in active.listenedTrackIds }
@@ -263,7 +325,7 @@ internal class QueueHistorySessionTracker {
         val maxStart = (all.size - MAX_TRACKS_PER_SAVED_QUEUE).coerceAtLeast(0)
         val startIdx = preferredStart.coerceIn(0, maxStart)
         val endIdx = (startIdx + MAX_TRACKS_PER_SAVED_QUEUE).coerceAtMost(all.size)
-        return all.subList(startIdx, endIdx)
+        return all.subList(startIdx, endIdx).toList()
     }
 
     private fun resolveDisplayTitle(active: ActiveSession): String {
@@ -283,11 +345,11 @@ internal class QueueHistorySessionTracker {
 
     private companion object {
         const val MAX_TRACKED_SONGS_IN_SESSION = 1000
-        const val MAX_TRACKS_PER_SAVED_QUEUE = 30
+        const val MAX_TRACKS_PER_SAVED_QUEUE = 100
         const val MIN_QUEUE_SIZE = 2
         const val MIN_TRACK_LISTEN_MS = 10_000L
-        const val MIN_TOTAL_LISTEN_MS = 120_000L
-        const val MIN_DISTINCT_TRACKS = 3
+        const val MIN_TOTAL_LISTEN_MS = 30_000L
+        const val MIN_DISTINCT_TRACKS = 2
         const val MAX_SINGLE_TICK_MS = 30 * 60_000L
     }
 }

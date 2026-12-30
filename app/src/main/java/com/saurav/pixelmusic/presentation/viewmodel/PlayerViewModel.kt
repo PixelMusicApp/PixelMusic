@@ -395,6 +395,7 @@ class PlayerViewModel @Inject constructor(
         dualPlayerEngine.losslessUpgradeState
 
     private val queueHistoryTracker = com.saurav.pixelmusic.data.service.player.QueueHistorySessionTracker()
+    private var queueHistoryAutoSnapshotJob: Job? = null
 
     val savedQueueHistory: StateFlow<List<com.saurav.pixelmusic.data.model.QueueHistoryEntry>> =
         userPreferencesRepository.savedQueueHistoryFlow.stateIn(
@@ -422,10 +423,30 @@ class PlayerViewModel @Inject constructor(
             initialValue = emptySet()
         )
 
-    private fun persistQualifiedQueueHistory(entry: com.saurav.pixelmusic.data.model.QueueHistoryEntry?) {
+    private fun persistQualifiedQueueHistory(
+        entry: com.saurav.pixelmusic.data.model.QueueHistoryEntry?,
+        markActive: Boolean = false,
+    ) {
         if (entry == null) return
+        if (markActive) {
+            _activeQueueHistoryEntryId.value = entry.id
+        }
         viewModelScope.launch(Dispatchers.IO) {
             userPreferencesRepository.upsertQueueHistoryEntry(entry)
+        }
+    }
+
+    private fun scheduleQueueHistoryAutoSnapshot() {
+        val remainingMs = queueHistoryTracker.remainingMsToFirstSnapshot() ?: return
+        queueHistoryAutoSnapshotJob?.cancel()
+        queueHistoryAutoSnapshotJob = viewModelScope.launch {
+            if (remainingMs > 0L) {
+                delay(remainingMs + 250L)
+            }
+            persistQualifiedQueueHistory(
+                entry = queueHistoryTracker.snapshotIfQualified(),
+                markActive = true,
+            )
         }
     }
 
@@ -3353,6 +3374,10 @@ class PlayerViewModel @Inject constructor(
                                         currentQueueSourceName = "Quick Picks Radio"
                                     )
                                 }
+                                persistQualifiedQueueHistory(
+                                    entry = queueHistoryTracker.onQueuePopulated(fullQueue, "Quick Picks Radio"),
+                                    markActive = true,
+                                )
                             } catch (e: Exception) {
                                 Timber.e(e, "Error dynamically updating ExoPlayer queue for quick picks radio")
                             }
@@ -3430,6 +3455,10 @@ class PlayerViewModel @Inject constructor(
                                         currentQueueSourceName = queueName
                                     )
                                 }
+                                persistQualifiedQueueHistory(
+                                    entry = queueHistoryTracker.onQueuePopulated(fullQueue, queueName),
+                                    markActive = true,
+                                )
                             } catch (e: Exception) {
                                 Timber.e(e, "PixelMusic Radio Builder: Error dynamically updating ExoPlayer queue")
                             }
@@ -3566,7 +3595,10 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun removeSongFromQueue(songId: String) {
-        queueHistoryTracker.onUserRemovedSong(songId)
+        persistQualifiedQueueHistory(
+            entry = queueHistoryTracker.onUserRemovedSong(songId),
+            markActive = true,
+        )
         queueUndoStateHolder.removeSongFromQueue(
             scope = viewModelScope,
             mediaController = mediaController,
@@ -4312,7 +4344,13 @@ class PlayerViewModel @Inject constructor(
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (isRemoteSessionControllingPlayback()) return
-                queueHistoryTracker.onIsPlayingChanged(isPlaying)
+                val historySnapshot = queueHistoryTracker.onIsPlayingChanged(isPlaying)
+                if (isPlaying) {
+                    scheduleQueueHistoryAutoSnapshot()
+                } else {
+                    queueHistoryAutoSnapshotJob?.cancel()
+                    persistQualifiedQueueHistory(historySnapshot, markActive = true)
+                }
                 val intent = playbackStateHolder.activeTransportPlayIntent()
                 playbackStateHolder.updateStablePlayerState {
                     it.copy(
@@ -4352,7 +4390,11 @@ class PlayerViewModel @Inject constructor(
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 if (isRemoteSessionControllingPlayback()) return
-                queueHistoryTracker.onTrackTransition(mediaItem?.mediaId, playerCtrl.isPlaying)
+                val transitionSnapshot = queueHistoryTracker.onTrackTransition(mediaItem?.mediaId, playerCtrl.isPlaying)
+                persistQualifiedQueueHistory(transitionSnapshot, markActive = true)
+                if (playerCtrl.isPlaying) {
+                    scheduleQueueHistoryAutoSnapshot()
+                }
                 playbackStateHolder.onPlaybackOccurrenceTransition(mediaItem?.mediaId)
                 preparePlaybackAudioMetadataForMedia(mediaItem?.mediaId)
                 transitionSchedulerJob?.cancel()
@@ -4382,7 +4424,10 @@ class PlayerViewModel @Inject constructor(
                     mediaItem?.let { transitionedItem ->
                         val song = resolveSongFromMediaItem(transitionedItem)
                         if (song != null) {
-                            queueHistoryTracker.onResolvedTrackPlaying(song)
+                            persistQualifiedQueueHistory(
+                                entry = queueHistoryTracker.onResolvedTrackPlaying(song),
+                                markActive = true,
+                            )
                         }
                         if (song != null && (song.id.startsWith("youtube_") || song.youtubeId != null)) {
                             viewModelScope.launch(Dispatchers.IO) {
@@ -4862,6 +4907,7 @@ class PlayerViewModel @Inject constructor(
                 replayEntryId = replayHistoryEntryId,
             )
             persistQualifiedQueueHistory(outgoingHistory)
+            scheduleQueueHistoryAutoSnapshot()
         }
 
         // Update dynamic shortcut for last played playlist
@@ -6468,6 +6514,9 @@ class PlayerViewModel @Inject constructor(
                 }
             },
             clearPlayback = {
+                queueHistoryAutoSnapshotJob?.cancel()
+                persistQualifiedQueueHistory(queueHistoryTracker.flushIfQualified())
+                _activeQueueHistoryEntryId.value = null
                 mediaController?.stop()
                 mediaController?.clearMediaItems()
             },
