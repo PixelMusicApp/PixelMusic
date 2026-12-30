@@ -228,6 +228,7 @@ class MainActivity : ComponentActivity() {
     private val mainViewModel: MainViewModel by viewModels()
     private var isUIVisiblyReady = false
     private var mediaControllerFuture: ListenableFuture<MediaController>? = null
+    private var systemScaleObserver: android.database.ContentObserver? = null
     @Inject
     lateinit var userPreferencesRepository: UserPreferencesRepository // Inject here
     @Inject
@@ -334,7 +335,55 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        setContent {
+        systemScaleObserver = com.saurav.pixelmusic.ui.motion.AppMotion.followSystemScale(this)
+        lifecycleScope.launch {
+            themePreferencesRepository.uiAnimationEnabledFlow.collect {
+                com.saurav.pixelmusic.ui.motion.AppMotion.enabled = it
+            }
+        }
+        lifecycleScope.launch {
+            themePreferencesRepository.uiAnimationSpeedFlow.collect {
+                com.saurav.pixelmusic.ui.motion.AppMotion.speed = it
+            }
+        }
+        lifecycleScope.launch {
+            themePreferencesRepository.uiMotionCurvesFlow.collect {
+                com.saurav.pixelmusic.ui.motion.MotionCurves.load(it)
+            }
+        }
+        lifecycleScope.launch {
+            themePreferencesRepository.uiCornerRadiusPxFlow.collect {
+                com.saurav.pixelmusic.ui.motion.AppLookConfig.cornerRadiusPx = it
+            }
+        }
+        lifecycleScope.launch {
+            themePreferencesRepository.uiBlurEnabledFlow.collect {
+                com.saurav.pixelmusic.ui.motion.AppLookConfig.blurEnabled = it
+            }
+        }
+        lifecycleScope.launch {
+            themePreferencesRepository.uiProgressiveBlurEnabledFlow.collect {
+                com.saurav.pixelmusic.ui.motion.AppLookConfig.progressiveBlurEnabled = it
+            }
+        }
+        lifecycleScope.launch {
+            themePreferencesRepository.uiBlurQualityFlow.collect {
+                com.saurav.pixelmusic.ui.motion.AppLookConfig.blurQuality = it
+            }
+        }
+        lifecycleScope.launch {
+            themePreferencesRepository.uiBlurStrengthPxFlow.collect {
+                com.saurav.pixelmusic.ui.motion.AppLookConfig.blurStrengthPx = it
+            }
+        }
+
+        val motionRecomposer = androidx.compose.ui.platform.createLifecycleAwareWindowRecomposer(
+            window.decorView,
+            com.saurav.pixelmusic.ui.motion.AppMotion.durationScale,
+            lifecycle,
+        )
+
+        setContent(parent = motionRecomposer) {
             androidx.compose.runtime.SideEffect {
                 firstComposeFrameReady = true
             }
@@ -444,7 +493,11 @@ class MainActivity : ComponentActivity() {
                 isAmoledBlack = isAmoledBlackEnabled
             ) {
                 CompositionLocalProvider(
-                    LocalThemeTransitionController provides themeTransitionController
+                    LocalThemeTransitionController provides themeTransitionController,
+                    com.saurav.pixelmusic.ui.blur.LocalBlurQuality provides com.saurav.pixelmusic.ui.motion.AppLookConfig.blurQuality,
+                    com.saurav.pixelmusic.ui.blur.LocalBlurEnabled provides com.saurav.pixelmusic.ui.motion.AppLookConfig.blurEnabled,
+                    com.saurav.pixelmusic.ui.blur.LocalProgressiveBlurEnabled provides com.saurav.pixelmusic.ui.motion.AppLookConfig.progressiveBlurEnabled,
+                    com.saurav.pixelmusic.ui.blur.LocalBlurStrengthPx provides com.saurav.pixelmusic.ui.motion.AppLookConfig.blurStrengthPx,
                 ) {
                     CircularThemeRevealHost(
                         controller = themeTransitionController,
@@ -2171,6 +2224,12 @@ class MainActivity : ComponentActivity() {
     override fun onPause() {
         com.saurav.pixelmusic.utils.AppAnimationManager.stopLagMonitor()
         super.onPause()
+    }
+
+    override fun onDestroy() {
+        systemScaleObserver?.let { contentResolver.unregisterContentObserver(it) }
+        systemScaleObserver = null
+        super.onDestroy()
     }
 }
 

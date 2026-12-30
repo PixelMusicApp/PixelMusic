@@ -77,7 +77,7 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
-enum class BlurQuality { LOW, HIGH }
+enum class BlurQuality { LOW, MEDIUM, HIGH }
 
 enum class BlurDirection { TopToBottom, BottomToTop }
 
@@ -94,6 +94,9 @@ val DefaultBlurQuality: BlurQuality by lazy {
 }
 
 val LocalBlurQuality = staticCompositionLocalOf { DefaultBlurQuality }
+val LocalBlurEnabled = staticCompositionLocalOf { true }
+val LocalProgressiveBlurEnabled = staticCompositionLocalOf { true }
+val LocalBlurStrengthPx = staticCompositionLocalOf { 25f }
 val LocalScreenGlassState = compositionLocalOf<GlassState?> { null }
 
 object BlurEffectCache {
@@ -660,9 +663,13 @@ fun GlassPillBackground(
     progressiveRamp: Float = 1f,
     modifier: Modifier = Modifier,
 ) {
+    val blurEnabled = LocalBlurEnabled.current
+    val strengthScale = (LocalBlurStrengthPx.current / 25f).coerceIn(0.4f, 2f)
     var position by remember { mutableStateOf(Offset.Zero) }
     val currentBlurRadius by rememberUpdatedState(blurRadius)
-    val radius = { BlurEffectCache.effectiveRadius(currentBlurRadius()) }
+    val radius = {
+        if (!blurEnabled) 0f else BlurEffectCache.effectiveRadius(currentBlurRadius() * strengthScale)
+    }
 
     DownscaledBlur(
         radius = radius,
@@ -701,8 +708,37 @@ fun ProgressiveGlassBackground(
     modifier: Modifier = Modifier,
     steps: Int = 4,
 ) {
+    val blurEnabled = LocalBlurEnabled.current
+    val progressiveEnabled = LocalProgressiveBlurEnabled.current
+    if (!blurEnabled) {
+        if (foundationColor != null || tint != Color.Transparent) {
+            Box(
+                modifier = modifier.drawBehind {
+                    if (foundationColor != null) drawRect(foundationColor)
+                    if (tint != Color.Transparent) drawRect(tint)
+                }
+            )
+        }
+        return
+    }
+    if (!progressiveEnabled) {
+        GlassPillBackground(
+            state = state,
+            blurRadius = maxBlurRadius,
+            tint = tint,
+            foundationColor = foundationColor,
+            modifier = modifier,
+        )
+        return
+    }
+    val quality = LocalBlurQuality.current
+    val effectiveSteps = when (quality) {
+        BlurQuality.LOW -> steps.coerceAtMost(2)
+        BlurQuality.MEDIUM -> steps.coerceAtMost(3)
+        BlurQuality.HIGH -> steps
+    }
     val smooth = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-        LocalBlurQuality.current == BlurQuality.HIGH
+        quality == BlurQuality.HIGH
     if (smooth) {
         val fade = 1f / steps.coerceAtLeast(1)
         val mask = remember(direction, fade) {
@@ -726,13 +762,13 @@ fun ProgressiveGlassBackground(
         return
     }
     Box(modifier = modifier) {
-        for (i in 1..steps) {
-            val fraction = i.toFloat() / steps
+        for (i in 1..effectiveSteps) {
+            val fraction = i.toFloat() / effectiveSteps
             val radiusProvider = { maxBlurRadius() * (fraction * fraction) }
-            val fadeStart = (i - 1).toFloat() / steps
+            val fadeStart = (i - 1).toFloat() / effectiveSteps
             val heightFraction = 1f - fadeStart
             if (heightFraction > 0f) {
-                val internalFadeDistance = (1f / steps) / heightFraction
+                val internalFadeDistance = (1f / effectiveSteps) / heightFraction
                 val mask = remember(direction, internalFadeDistance) {
                     if (direction == BlurDirection.TopToBottom) {
                         Brush.verticalGradient(0f to Color.Transparent, internalFadeDistance to Color.Black, 1f to Color.Black)
@@ -783,16 +819,28 @@ fun ProgressiveHeaderBackdrop(
     if (clamped <= 0.01f) return
     val scrimFactor = scrimColor.alpha
     if (scrimFactor <= 0.01f) return
+    val blurEnabled = LocalBlurEnabled.current
+    val progressiveEnabled = LocalProgressiveBlurEnabled.current
+    val strengthFactor = (LocalBlurStrengthPx.current / 25f).coerceIn(0.4f, 1.35f)
     Box(
         modifier = modifier
             .graphicsLayer { this.alpha = clamped }
             .drawWithCache {
-                val gradient = Brush.verticalGradient(
-                    0f to scrimColor.copy(alpha = 0.92f * scrimFactor),
-                    0.38f to scrimColor.copy(alpha = 0.68f * scrimFactor),
-                    0.72f to scrimColor.copy(alpha = 0.24f * scrimFactor),
-                    1f to Color.Transparent,
-                )
+                val topAlpha = if (!blurEnabled) 0.96f else (0.92f * strengthFactor).coerceIn(0.75f, 0.98f)
+                val gradient = if (!progressiveEnabled) {
+                    Brush.verticalGradient(
+                        0f to scrimColor.copy(alpha = topAlpha * scrimFactor),
+                        0.85f to scrimColor.copy(alpha = topAlpha * 0.85f * scrimFactor),
+                        1f to Color.Transparent,
+                    )
+                } else {
+                    Brush.verticalGradient(
+                        0f to scrimColor.copy(alpha = topAlpha * scrimFactor),
+                        0.38f to scrimColor.copy(alpha = (0.68f * strengthFactor).coerceAtMost(0.88f) * scrimFactor),
+                        0.72f to scrimColor.copy(alpha = (0.24f * strengthFactor).coerceAtMost(0.45f) * scrimFactor),
+                        1f to Color.Transparent,
+                    )
+                }
                 onDrawBehind { drawRect(brush = gradient) }
             }
     )
