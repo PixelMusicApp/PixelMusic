@@ -345,7 +345,7 @@ internal class QueueHistorySessionTracker {
 
     private companion object {
         const val MAX_TRACKED_SONGS_IN_SESSION = 1000
-        const val MAX_TRACKS_PER_SAVED_QUEUE = 100
+        const val MAX_TRACKS_PER_SAVED_QUEUE = 50
         const val MIN_QUEUE_SIZE = 2
         const val MIN_TRACK_LISTEN_MS = 10_000L
         const val MIN_TOTAL_LISTEN_MS = 30_000L
