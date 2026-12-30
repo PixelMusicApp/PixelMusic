@@ -710,7 +710,12 @@ private fun ExpressiveDailyMixHeader(
                 onClick = onShowMenu,
                 shape = starShape,
                 containerColor = MaterialTheme.colorScheme.primaryContainer,
-                elevation = FloatingActionButtonDefaults.elevation()
+                elevation = FloatingActionButtonDefaults.elevation(
+                    defaultElevation = 0.dp,
+                    pressedElevation = 0.dp,
+                    focusedElevation = 0.dp,
+                    hoveredElevation = 0.dp
+                )
             ) {
                 Icon(
                     modifier = Modifier.size(20.dp),

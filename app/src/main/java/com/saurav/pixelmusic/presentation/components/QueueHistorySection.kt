@@ -470,7 +470,10 @@ private fun QueueHistoryCard(
                         },
                     shape = cookieShape,
                     color = playContainerColor,
-                    shadowElevation = 6.dp,
+                    // Hardware shadowElevation on concave MaterialShapes.Cookie12Sided triggers a Skia
+                    // RenderThread hang in SkBaseShadowTessellator::stitchConcaveRings on Android 16.
+                    tonalElevation = 3.dp,
+                    shadowElevation = 0.dp,
                 ) {
                     Box(
                         modifier = Modifier

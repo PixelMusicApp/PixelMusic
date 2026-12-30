@@ -1898,7 +1898,12 @@ fun AiMixCookieButton(
         onClick = onClick,
         shape = starShape,
         containerColor = MaterialTheme.colorScheme.primaryContainer,
-        elevation = FloatingActionButtonDefaults.elevation()
+        elevation = FloatingActionButtonDefaults.elevation(
+            defaultElevation = 0.dp,
+            pressedElevation = 0.dp,
+            focusedElevation = 0.dp,
+            hoveredElevation = 0.dp
+        )
     ) {
         Icon(
             painter = painterResource(R.drawable.rounded_auto_awesome_24),
