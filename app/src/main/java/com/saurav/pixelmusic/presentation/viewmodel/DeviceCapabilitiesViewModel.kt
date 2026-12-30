@@ -709,8 +709,8 @@ class DeviceCapabilitiesViewModel @Inject constructor(
 
                     val memCache = context.imageLoader.memoryCache
                     val diskCache = context.imageLoader.diskCache
-                    val memCacheUsed = memCache?.size?.toLong() ?: 0L
-                    val memCacheMax = memCache?.maxSize?.toLong()?.coerceAtLeast(1L) ?: 1L
+                    val memCacheUsed = memCache?.size ?: 0L
+                    val memCacheMax = memCache?.maxSize?.coerceAtLeast(1L) ?: 1L
                     val diskCacheUsed = diskCache?.size ?: 0L
                     val diskCacheMax = diskCache?.maxSize?.coerceAtLeast(1L) ?: 1L
                     val cacheDirBytes = computeDirBytes(context.cacheDir)
