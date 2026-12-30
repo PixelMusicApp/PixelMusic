@@ -524,7 +524,11 @@ fun SmoothModalBottomSheet(
 
     // Portrait mode: custom full-screen Dialog sheet engine with live background recede.
     val sheetId = remember { BottomSheetSceneController.allocateSheetId() }
-    val offset = remember { Animatable(1f) }
+    val offset = remember {
+        Animatable(1f).apply {
+            updateBounds(lowerBound = 0f, upperBound = 1f)
+        }
+    }
     var dialogHeightPx by remember { mutableFloatStateOf(0f) }
     var sheetHeightPx by remember { mutableFloatStateOf(0f) }
     var floatingPreviewHeightPx by remember { mutableFloatStateOf(0f) }
@@ -587,6 +591,12 @@ fun SmoothModalBottomSheet(
 
     fun settleFromDrag(velocityYPxPerSec: Float) {
         if (isDismissing) return
+        if (offset.value <= 0.001f && velocityYPxPerSec <= 0f) {
+            if (offset.value != 0f) {
+                scope.launch { offset.snapTo(0f) }
+            }
+            return
+        }
         val travel = sheetHeightPx.coerceAtLeast(1f)
         val normalizedVelocity = (velocityYPxPerSec / travel).coerceIn(-12f, 12f)
         val shouldClose = velocityYPxPerSec > FlingCloseThresholdPxPerSec ||

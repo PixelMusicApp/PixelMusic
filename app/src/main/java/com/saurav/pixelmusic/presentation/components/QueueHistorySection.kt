@@ -336,198 +336,206 @@ private fun QueueHistoryCard(
 
     val cookieShape = MaterialShapes.Cookie9Sided.toShape()
     val fadeBaseColor = MaterialTheme.colorScheme.surfaceContainerHigh
+    val haloColor = MaterialTheme.colorScheme.surface
     val playContainerColor by animateColorAsState(
         targetValue = if (isThisEntryPlaying) {
-            MaterialTheme.colorScheme.primary
+            MaterialTheme.colorScheme.tertiary
         } else {
-            MaterialTheme.colorScheme.primaryContainer
+            MaterialTheme.colorScheme.primary
         },
         animationSpec = tween(durationMillis = 300, easing = FastOutSlowInEasing),
         label = "queueHistoryCookieColor",
     )
     val playIconTint by animateColorAsState(
         targetValue = if (isThisEntryPlaying) {
-            MaterialTheme.colorScheme.onPrimary
+            MaterialTheme.colorScheme.onTertiary
         } else {
-            MaterialTheme.colorScheme.onPrimaryContainer
+            MaterialTheme.colorScheme.onPrimary
         },
         animationSpec = tween(durationMillis = 300, easing = FastOutSlowInEasing),
         label = "queueHistoryCookieIconTint",
     )
 
-    Surface(
+    // Outer frame gives the scalloped cookie play button room to sit on the card corner
+    Box(
         modifier = modifier
-            .width(248.dp)
-            .height(280.dp)
+            .width(256.dp)
+            .height(288.dp)
             .graphicsLayer {
                 scaleX = cardScale
                 scaleY = cardScale
             },
-        shape = RoundedCornerShape(28.dp),
-        color = fadeBaseColor,
-        tonalElevation = 1.dp,
     ) {
-        Box(
+        Surface(
             modifier = Modifier
-                .fillMaxSize()
-                .clickable(
-                    interactionSource = cardInteraction,
-                    indication = null,
-                    onClick = onCardClick,
-                ),
+                .width(248.dp)
+                .height(280.dp)
+                .align(Alignment.TopStart),
+            shape = RoundedCornerShape(28.dp),
+            color = fadeBaseColor,
+            tonalElevation = 1.dp,
         ) {
-            // Full edge-to-edge album art across the entire card
-            SmartImage(
-                model = coverArt,
-                contentDescription = startTrack?.title ?: entry.title,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-
-            // Explore hero-style soft vertical fade blending artwork smoothly into floating text
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            0.0f to Color.Black.copy(alpha = 0.16f),
-                            0.28f to Color.Transparent,
-                            0.48f to fadeBaseColor.copy(alpha = 0.18f),
-                            0.68f to fadeBaseColor.copy(alpha = 0.78f),
-                            0.84f to fadeBaseColor.copy(alpha = 0.96f),
-                            1.0f to fadeBaseColor,
-                        ),
+                    .clickable(
+                        interactionSource = cardInteraction,
+                        indication = null,
+                        onClick = onCardClick,
                     ),
-            )
-
-            // Track count badge (top-start)
-            Surface(
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(start = 12.dp, top = 12.dp),
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.86f),
             ) {
-                Text(
-                    text = trackCountLabel,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontFamily = GoogleSansRounded,
-                        fontWeight = FontWeight.SemiBold,
-                    ),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                // Full edge-to-edge album art across the entire card
+                SmartImage(
+                    model = coverArt,
+                    contentDescription = startTrack?.title ?: entry.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
                 )
-            }
 
-            // Compact delete button (top-end)
-            Surface(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(end = 10.dp, top = 10.dp)
-                    .size(34.dp)
-                    .clip(CircleShape)
-                    .clickable(onClick = onDeleteClick),
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.82f),
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        painter = painterResource(R.drawable.rounded_delete_outline_24),
-                        contentDescription = "Delete saved queue",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp),
+                // Explore hero-style soft vertical fade blending artwork smoothly into floating text
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                0.0f to Color.Black.copy(alpha = 0.16f),
+                                0.28f to Color.Transparent,
+                                0.48f to fadeBaseColor.copy(alpha = 0.18f),
+                                0.68f to fadeBaseColor.copy(alpha = 0.78f),
+                                0.84f to fadeBaseColor.copy(alpha = 0.96f),
+                                1.0f to fadeBaseColor,
+                            ),
+                        ),
+                )
+
+                // Track count badge (top-start)
+                Surface(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(start = 12.dp, top = 12.dp),
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.86f),
+                ) {
+                    Text(
+                        text = trackCountLabel,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = GoogleSansRounded,
+                            fontWeight = FontWeight.SemiBold,
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    )
+                }
+
+                // Compact delete button (top-end)
+                Surface(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(end = 10.dp, top = 10.dp)
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .clickable(onClick = onDeleteClick),
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.82f),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            painter = painterResource(R.drawable.rounded_delete_outline_24),
+                            contentDescription = "Delete saved queue",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+
+                // Floating text block (Explore hero style, no separate bottom bar)
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 64.dp, bottom = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = if (isThisEntryPlaying) "Playing now · $relativeTime" else "Starts with · $relativeTime",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = GoogleSansRounded,
+                            fontWeight = FontWeight.SemiBold,
+                        ),
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+
+                    Text(
+                        text = startTrack?.title ?: entry.title,
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontFamily = GoogleSansRounded,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 19.sp,
+                            lineHeight = 23.sp,
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+
+                    Text(
+                        text = startTrack?.artist?.ifBlank { entry.title } ?: entry.title,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontFamily = GoogleSansRounded,
+                            fontWeight = FontWeight.Medium,
+                        ),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
+        }
 
-            // Floating text block (Explore hero style, no separate bottom bar)
-            Column(
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .fillMaxWidth()
-                    .padding(start = 16.dp, end = 76.dp, bottom = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                Text(
-                    text = if (isThisEntryPlaying) "Playing now · $relativeTime" else "Starts with · $relativeTime",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontFamily = GoogleSansRounded,
-                        fontWeight = FontWeight.SemiBold,
-                    ),
-                    color = MaterialTheme.colorScheme.primary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-
-                Text(
-                    text = startTrack?.title ?: entry.title,
-                    style = MaterialTheme.typography.titleLarge.copy(
-                        fontFamily = GoogleSansRounded,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 19.sp,
-                        lineHeight = 23.sp,
-                    ),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-
-                Text(
-                    text = startTrack?.artist?.ifBlank { entry.title } ?: entry.title,
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        fontFamily = GoogleSansRounded,
-                        fontWeight = FontWeight.Medium,
-                    ),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-
-            // Scalloped corner cookie Play/Pause seal matching New Releases hero card badge
+        // Scalloped cookie Play/Pause seal perched directly on the bottom-right corner
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .size(62.dp)
+                .graphicsLayer {
+                    scaleX = playScale
+                    scaleY = playScale
+                }
+                .clip(cookieShape)
+                .background(haloColor),
+            contentAlignment = Alignment.Center,
+        ) {
             Box(
                 modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = 10.dp, bottom = 10.dp)
-                    .size(56.dp)
-                    .graphicsLayer {
-                        scaleX = playScale
-                        scaleY = playScale
-                    }
+                    .size(54.dp)
                     .clip(cookieShape)
-                    .background(fadeBaseColor),
+                    .background(playContainerColor)
+                    .clickable(
+                        interactionSource = playInteraction,
+                        indication = null,
+                        onClick = onPlayPauseOrReplayClick,
+                    ),
                 contentAlignment = Alignment.Center,
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(cookieShape)
-                        .background(playContainerColor)
-                        .clickable(
-                            interactionSource = playInteraction,
-                            indication = null,
-                            onClick = onPlayPauseOrReplayClick,
+                AnimatedContent(
+                    targetState = isThisEntryPlaying,
+                    transitionSpec = {
+                        (fadeIn(tween(220)) + scaleIn(initialScale = 0.8f, animationSpec = tween(240))) togetherWith
+                            (fadeOut(tween(160)) + scaleOut(targetScale = 0.8f, animationSpec = tween(180)))
+                    },
+                    label = "queueHistoryPlayPauseIcon",
+                ) { playing ->
+                    Icon(
+                        painter = painterResource(
+                            if (playing) R.drawable.rounded_pause_filled_24
+                            else R.drawable.rounded_play_arrow_filled_24
                         ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    AnimatedContent(
-                        targetState = isThisEntryPlaying,
-                        transitionSpec = {
-                            (fadeIn(tween(220)) + scaleIn(initialScale = 0.8f, animationSpec = tween(240))) togetherWith
-                                (fadeOut(tween(160)) + scaleOut(targetScale = 0.8f, animationSpec = tween(180)))
-                        },
-                        label = "queueHistoryPlayPauseIcon",
-                    ) { playing ->
-                        Icon(
-                            painter = painterResource(
-                                if (playing) R.drawable.rounded_pause_filled_24
-                                else R.drawable.rounded_play_arrow_filled_24
-                            ),
-                            contentDescription = if (playing) "Pause queue" else "Replay queue",
-                            tint = playIconTint,
-                            modifier = Modifier.size(26.dp),
-                        )
-                    }
+                        contentDescription = if (playing) "Pause queue" else "Replay queue",
+                        tint = playIconTint,
+                        modifier = Modifier.size(28.dp),
+                    )
                 }
             }
         }
