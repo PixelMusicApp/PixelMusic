@@ -18,6 +18,7 @@ import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
+import androidx.compose.ui.platform.createLifecycleAwareWindowRecomposer
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
@@ -377,10 +378,9 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        val motionRecomposer = androidx.compose.ui.platform.createLifecycleAwareWindowRecomposer(
-            window.decorView,
-            com.saurav.pixelmusic.ui.motion.AppMotion.durationScale,
-            lifecycle,
+        val motionRecomposer = window.decorView.createLifecycleAwareWindowRecomposer(
+            coroutineContext = com.saurav.pixelmusic.ui.motion.AppMotion.durationScale,
+            lifecycle = lifecycle,
         )
 
         setContent(parent = motionRecomposer) {

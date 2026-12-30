@@ -459,6 +459,19 @@ fun AppNavigation(
                 }
             }
             composable(
+                Screen.MotionCurves.route,
+                enterTransition = { enterTransition() },
+                exitTransition = { exitTransition() },
+                popEnterTransition = { popEnterTransition() },
+                popExitTransition = { popExitTransition() },
+            ) {
+                ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
+                    com.saurav.pixelmusic.presentation.screens.customisation.MotionCurvesScreen(
+                        onBackClick = { navController.popBackStack() }
+                    )
+                }
+            }
+            composable(
                 Screen.Experimental.route,
                 enterTransition = { enterTransition() },
                 exitTransition = { exitTransition() },

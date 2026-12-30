@@ -81,6 +81,14 @@ data class SettingsUiState(
     val appThemeMode: String = AppThemeMode.DARK,
     val appFontMode: String = AppFontMode.APP_DEFAULT,
     val amoledBlackModeEnabled: Boolean = true,
+    val uiCornerRadiusPx: Float = com.saurav.pixelmusic.ui.motion.DefaultUiCornerRadiusPx,
+    val uiBlurEnabled: Boolean = true,
+    val uiProgressiveBlurEnabled: Boolean = true,
+    val uiBlurQuality: com.saurav.pixelmusic.ui.blur.BlurQuality = com.saurav.pixelmusic.ui.blur.DefaultBlurQuality,
+    val uiBlurStrengthPx: Float = com.saurav.pixelmusic.ui.motion.DefaultUiBlurStrengthPx,
+    val uiAnimationEnabled: Boolean = true,
+    val uiAnimationSpeed: Float = 1f,
+    val uiMotionCurves: String = "",
     val playerThemePreference: String = ThemePreference.ALBUM_ART,
     val colorPalette: String = "DYNAMIC",
     val albumArtPaletteStyle: AlbumArtPaletteStyle = AlbumArtPaletteStyle.default,
@@ -936,6 +944,54 @@ class SettingsViewModel @Inject constructor(
         }
 
         viewModelScope.launch {
+            themePreferencesRepository.uiCornerRadiusPxFlow.collect { radius ->
+                _uiState.update { it.copy(uiCornerRadiusPx = radius) }
+            }
+        }
+
+        viewModelScope.launch {
+            themePreferencesRepository.uiBlurEnabledFlow.collect { enabled ->
+                _uiState.update { it.copy(uiBlurEnabled = enabled) }
+            }
+        }
+
+        viewModelScope.launch {
+            themePreferencesRepository.uiProgressiveBlurEnabledFlow.collect { enabled ->
+                _uiState.update { it.copy(uiProgressiveBlurEnabled = enabled) }
+            }
+        }
+
+        viewModelScope.launch {
+            themePreferencesRepository.uiBlurQualityFlow.collect { quality ->
+                _uiState.update { it.copy(uiBlurQuality = quality) }
+            }
+        }
+
+        viewModelScope.launch {
+            themePreferencesRepository.uiBlurStrengthPxFlow.collect { strength ->
+                _uiState.update { it.copy(uiBlurStrengthPx = strength) }
+            }
+        }
+
+        viewModelScope.launch {
+            themePreferencesRepository.uiAnimationEnabledFlow.collect { enabled ->
+                _uiState.update { it.copy(uiAnimationEnabled = enabled) }
+            }
+        }
+
+        viewModelScope.launch {
+            themePreferencesRepository.uiAnimationSpeedFlow.collect { speed ->
+                _uiState.update { it.copy(uiAnimationSpeed = speed) }
+            }
+        }
+
+        viewModelScope.launch {
+            themePreferencesRepository.uiMotionCurvesFlow.collect { encoded ->
+                _uiState.update { it.copy(uiMotionCurves = encoded) }
+            }
+        }
+
+        viewModelScope.launch {
             userPreferencesRepository.uiMotionBlurEnabledFlow.collect { enabled ->
                 _uiState.update { it.copy(isUiMotionBlurEnabled = enabled) }
             }
@@ -1541,6 +1597,42 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             themePreferencesRepository.setAppFontMode(mode)
         }
+    }
+
+    fun setUiCornerRadiusPx(radiusPx: Float) {
+        viewModelScope.launch { themePreferencesRepository.setUiCornerRadiusPx(radiusPx) }
+    }
+
+    fun setUiBlurEnabled(enabled: Boolean) {
+        viewModelScope.launch { themePreferencesRepository.setUiBlurEnabled(enabled) }
+    }
+
+    fun setUiProgressiveBlurEnabled(enabled: Boolean) {
+        viewModelScope.launch { themePreferencesRepository.setUiProgressiveBlurEnabled(enabled) }
+    }
+
+    fun setUiBlurQuality(quality: com.saurav.pixelmusic.ui.blur.BlurQuality) {
+        viewModelScope.launch { themePreferencesRepository.setUiBlurQuality(quality) }
+    }
+
+    fun setUiBlurStrengthPx(strengthPx: Float) {
+        viewModelScope.launch { themePreferencesRepository.setUiBlurStrengthPx(strengthPx) }
+    }
+
+    fun resetUiBlurSettings() {
+        viewModelScope.launch { themePreferencesRepository.resetUiBlurSettings() }
+    }
+
+    fun setUiAnimationEnabled(enabled: Boolean) {
+        viewModelScope.launch { themePreferencesRepository.setUiAnimationEnabled(enabled) }
+    }
+
+    fun setUiAnimationSpeed(speed: Float) {
+        viewModelScope.launch { themePreferencesRepository.setUiAnimationSpeed(speed) }
+    }
+
+    fun setUiMotionCurves(encoded: String) {
+        viewModelScope.launch { themePreferencesRepository.setUiMotionCurves(encoded) }
     }
 
     fun setAppLanguage(languageTag: String) {

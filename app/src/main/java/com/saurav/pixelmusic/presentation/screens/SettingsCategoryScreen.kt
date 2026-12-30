@@ -844,6 +844,33 @@ fun SettingsCategoryScreen(
                                     )
                                 }
 
+                                SettingsSubsection(title = "Look & Motion") {
+                                    com.saurav.pixelmusic.presentation.screens.customisation.RoundedCornersSection(
+                                        radiusPx = uiState.uiCornerRadiusPx,
+                                        onRadiusChange = { settingsViewModel.setUiCornerRadiusPx(it) },
+                                    )
+                                    Spacer(Modifier.height(14.dp))
+                                    com.saurav.pixelmusic.presentation.screens.customisation.BlurSection(
+                                        blurEnabled = uiState.uiBlurEnabled,
+                                        progressiveBlur = uiState.uiProgressiveBlurEnabled,
+                                        blurQuality = uiState.uiBlurQuality,
+                                        blurStrengthPx = uiState.uiBlurStrengthPx,
+                                        onBlurEnabledChange = { settingsViewModel.setUiBlurEnabled(it) },
+                                        onProgressiveBlurChange = { settingsViewModel.setUiProgressiveBlurEnabled(it) },
+                                        onBlurQualityChange = { settingsViewModel.setUiBlurQuality(it) },
+                                        onBlurStrengthChange = { settingsViewModel.setUiBlurStrengthPx(it) },
+                                        onReset = { settingsViewModel.resetUiBlurSettings() },
+                                    )
+                                    Spacer(Modifier.height(14.dp))
+                                    com.saurav.pixelmusic.presentation.screens.customisation.AnimationSection(
+                                        animationEnabled = uiState.uiAnimationEnabled,
+                                        animationSpeed = uiState.uiAnimationSpeed,
+                                        onAnimationEnabledChange = { settingsViewModel.setUiAnimationEnabled(it) },
+                                        onAnimationSpeedChange = { settingsViewModel.setUiAnimationSpeed(it) },
+                                        onOpenCurves = { navController.navigateSafely(Screen.MotionCurves.route) },
+                                    )
+                                }
+
                                 SettingsSubsection(title = stringResource(R.string.setcat_now_playing)) {
                                     val playerThemeOptions = buildMap {
                                         put(ThemePreference.ALBUM_ART, stringResource(R.string.setcat_player_theme_album_art))
