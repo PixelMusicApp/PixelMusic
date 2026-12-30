@@ -108,7 +108,7 @@ internal data class CustomiseColors(
 @Composable
 internal fun rememberCustomiseColors(): CustomiseColors {
     val bg = MaterialTheme.colorScheme.background
-    val isDark = bg.luminance() < 0.5f || isSystemInDarkTheme()
+    val isDark = bg.luminance() < 0.5f
     val surfaceHigh = MaterialTheme.colorScheme.surfaceContainerHigh
     val surfaceHighest = MaterialTheme.colorScheme.surfaceContainerHighest
     val onSurface = MaterialTheme.colorScheme.onSurface
@@ -130,15 +130,20 @@ internal fun rememberCustomiseColors(): CustomiseColors {
                 screen = bg,
                 ink = onSurface,
                 inkInverse = surface,
-                frameFill = surfaceHighest,
+                // Keep the mini-phone stage mockup dark in Light Mode so preview bones, pills,
+                // and animated sheet/player/page layers always stay crisp and high-contrast.
+                frameFill = Color(0xFF1C1C1F),
             )
         }
     }
 }
 
-internal val CardShape = RoundedCornerShape(22.dp)
-internal val SliderCardShape = RoundedCornerShape(20.dp)
-internal val PillShape = RoundedCornerShape(14.dp)
+internal val CardShape: RoundedCornerShape
+    get() = RoundedCornerShape((22f * com.saurav.pixelmusic.ui.motion.AppLookConfig.roundness).dp)
+internal val SliderCardShape: RoundedCornerShape
+    get() = RoundedCornerShape((20f * com.saurav.pixelmusic.ui.motion.AppLookConfig.roundness).dp)
+internal val PillShape: RoundedCornerShape
+    get() = RoundedCornerShape((14f * com.saurav.pixelmusic.ui.motion.AppLookConfig.roundness).dp)
 internal val StyleCardHeight = 188.dp
 internal val CardTextInset = 22.dp
 internal val PreviewWidth = 122.dp

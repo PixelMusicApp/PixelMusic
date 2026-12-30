@@ -424,16 +424,23 @@ fun Modifier.frostedSheetGlass(
     backdrop: Backdrop = LocalAppBackdrop.current,
 ): Modifier {
     val isDark = containerColor.luminance() <= 0.5f
-    if (!isGlassAllowed() || !isRenderEffectSupported()) {
+    val blurEnabled = com.saurav.pixelmusic.ui.blur.LocalBlurEnabled.current
+    if (!blurEnabled || !isGlassAllowed() || !isRenderEffectSupported()) {
         return this
             .clip(shape)
             .background(containerColor)
     }
     val density = LocalDensity.current
+    val strengthScale = (com.saurav.pixelmusic.ui.blur.LocalBlurStrengthPx.current / 25f).coerceIn(0.4f, 2f)
+    val blurQuality = com.saurav.pixelmusic.ui.blur.LocalBlurQuality.current
     // Dedicated frosted-glass optical recipe: smooth, creamy blur + rich translucent tint,
-    // no white top fade and no white rim border. Shared by bottom sheets and Frosted Blur mode.
-    val frostedBlurDp = 28f
-    val resolutionScale = 0.30f
+    // scaled by the user's Look & Motion blur quality and blur strength controls.
+    val frostedBlurDp = 28f * strengthScale
+    val resolutionScale = when (blurQuality) {
+        com.saurav.pixelmusic.ui.blur.BlurQuality.LOW -> 0.20f
+        com.saurav.pixelmusic.ui.blur.BlurQuality.MEDIUM -> 0.30f
+        com.saurav.pixelmusic.ui.blur.BlurQuality.HIGH -> 0.42f
+    }
     val blurPx = with(density) { frostedBlurDp.dp.toPx() } * resolutionScale
     val saturation = 1.25f
     val shapeBlock: () -> Shape = remember(shape) { { shape } }

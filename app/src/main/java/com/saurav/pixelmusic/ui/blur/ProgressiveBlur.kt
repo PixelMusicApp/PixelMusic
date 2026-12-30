@@ -206,6 +206,48 @@ internal fun android.graphics.Canvas.drawGlassNode(node: Any) {
 }
 
 fun Modifier.glassRoot(state: GlassState, isActive: () -> Boolean = { true }): Modifier = this
+    .onGloballyPositioned { coords ->
+        val pos = coords.positionInWindow()
+        if (kotlin.math.abs(pos.x - state.rootPosition.x) > 0.5f ||
+            kotlin.math.abs(pos.y - state.rootPosition.y) > 0.5f
+        ) {
+            state.rootPosition = pos
+        }
+    }
+    .drawWithCache {
+        val width = size.width.toInt()
+        val height = size.height.toInt()
+        val node: Any? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && width > 0 && height > 0) {
+            glassNodeFor(state.renderNode, width, height)
+        } else {
+            null
+        }
+        state.renderNode = node
+        onDrawWithContent {
+            val target = drawContext.canvas
+            val blurOn = com.saurav.pixelmusic.ui.motion.AppLookConfig.blurEnabled
+            if (node != null &&
+                blurOn &&
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                isActive() &&
+                target.nativeCanvas.isHardwareAccelerated
+            ) {
+                val nativeCanvas = glassNodeBeginRecording(node)
+                drawContext.canvas = Canvas(nativeCanvas)
+                try {
+                    drawContent()
+                } finally {
+                    drawContext.canvas = target
+                    glassNodeEndRecording(node)
+                }
+                if (glassNodeHasContent(node)) {
+                    drawIntoCanvas { it.nativeCanvas.drawGlassNode(node) }
+                }
+            } else {
+                drawContent()
+            }
+        }
+    }
 
 internal fun glassDownscale(effectiveRadius: Float, low: Boolean = false): Int = when {
     effectiveRadius >= 20f -> 4
@@ -684,12 +726,14 @@ fun GlassPillBackground(
         if (foundationColor != null) {
             drawRect(color = foundationColor, size = fullSize)
         }
-        val node = state.renderNode
-        if (node != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && glassNodeHasContent(node)) {
-            val relX = position.x - state.rootPosition.x
-            val relY = position.y - state.rootPosition.y
-            translate(left = -relX, top = -relY) {
-                drawIntoCanvas { it.nativeCanvas.drawGlassNode(node) }
+        if (blurEnabled && radius() > 0.5f) {
+            val node = state.renderNode
+            if (node != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && glassNodeHasContent(node)) {
+                val relX = position.x - state.rootPosition.x
+                val relY = position.y - state.rootPosition.y
+                translate(left = -relX, top = -relY) {
+                    drawIntoCanvas { it.nativeCanvas.drawGlassNode(node) }
+                }
             }
         }
         if (tint != Color.Transparent) {
@@ -821,29 +865,56 @@ fun ProgressiveHeaderBackdrop(
     if (scrimFactor <= 0.01f) return
     val blurEnabled = LocalBlurEnabled.current
     val progressiveEnabled = LocalProgressiveBlurEnabled.current
-    val strengthFactor = (LocalBlurStrengthPx.current / 25f).coerceIn(0.4f, 1.35f)
+    val hasLiveGlass = blurEnabled && glassState != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     Box(
-        modifier = modifier
-            .graphicsLayer { this.alpha = clamped }
-            .drawWithCache {
-                val topAlpha = if (!blurEnabled) 0.96f else (0.92f * strengthFactor).coerceIn(0.75f, 0.98f)
-                val gradient = if (!progressiveEnabled) {
-                    Brush.verticalGradient(
-                        0f to scrimColor.copy(alpha = topAlpha * scrimFactor),
-                        0.85f to scrimColor.copy(alpha = topAlpha * 0.85f * scrimFactor),
-                        1f to Color.Transparent,
-                    )
-                } else {
-                    Brush.verticalGradient(
-                        0f to scrimColor.copy(alpha = topAlpha * scrimFactor),
-                        0.38f to scrimColor.copy(alpha = (0.68f * strengthFactor).coerceAtMost(0.88f) * scrimFactor),
-                        0.72f to scrimColor.copy(alpha = (0.24f * strengthFactor).coerceAtMost(0.45f) * scrimFactor),
-                        1f to Color.Transparent,
-                    )
+        modifier = modifier.graphicsLayer { this.alpha = clamped }
+    ) {
+        if (hasLiveGlass && glassState != null) {
+            ProgressiveGlassBackground(
+                state = glassState,
+                maxBlurRadius = { maxBlurRadius },
+                direction = BlurDirection.BottomToTop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .drawWithCache {
+                    val gradient = if (hasLiveGlass) {
+                        if (!progressiveEnabled) {
+                            Brush.verticalGradient(
+                                0f to scrimColor.copy(alpha = 0.48f * scrimFactor),
+                                1f to scrimColor.copy(alpha = 0.42f * scrimFactor),
+                            )
+                        } else {
+                            Brush.verticalGradient(
+                                0f to scrimColor.copy(alpha = 0.62f * scrimFactor),
+                                0.50f to scrimColor.copy(alpha = 0.28f * scrimFactor),
+                                1f to Color.Transparent,
+                            )
+                        }
+                    } else {
+                        Brush.verticalGradient(
+                            0f to scrimColor.copy(alpha = 0.96f * scrimFactor),
+                            0.55f to scrimColor.copy(alpha = 0.72f * scrimFactor),
+                            1f to Color.Transparent,
+                        )
+                    }
+                    onDrawBehind {
+                        drawRect(brush = gradient)
+                        if (hasLiveGlass && !progressiveEnabled) {
+                            val line = 1.dp.toPx()
+                            drawRect(
+                                color = Color.White.copy(alpha = 0.14f),
+                                topLeft = Offset(0f, size.height - line),
+                                size = Size(size.width, line),
+                            )
+                        }
+                    }
                 }
-                onDrawBehind { drawRect(brush = gradient) }
-            }
-    )
+        )
+    }
 }
 
 @Composable
