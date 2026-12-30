@@ -23,13 +23,8 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -41,6 +36,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -62,6 +58,8 @@ fun FavoriteArtistReleasesSection(
     modifier: Modifier = Modifier,
     isLoading: Boolean = false,
     isPersonalized: Boolean = false,
+    onSeeAllClick: (() -> Unit)? = null,
+    @Suppress("UNUSED_PARAMETER")
     onRefresh: (() -> Unit)? = null,
 ) {
     if (releases.isEmpty() && !isLoading) return
@@ -74,7 +72,7 @@ fun FavoriteArtistReleasesSection(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 20.dp, end = 16.dp),
+                .padding(start = 20.dp, end = 20.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
@@ -92,9 +90,9 @@ fun FavoriteArtistReleasesSection(
                 )
                 Text(
                     text = if (isPersonalized) {
-                        "From your artists & fresh drops"
+                        "From your artists"
                     } else {
-                        "Fresh albums & singles"
+                        "Fresh drops"
                     },
                     style = MaterialTheme.typography.bodySmall.copy(
                         fontFamily = GoogleSansRounded,
@@ -115,26 +113,27 @@ fun FavoriteArtistReleasesSection(
                         color = MaterialTheme.colorScheme.primary,
                     )
                 }
-            } else if (onRefresh != null) {
-                IconButton(
-                    onClick = onRefresh,
-                    modifier = Modifier.size(36.dp),
-                    colors = IconButtonDefaults.iconButtonColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    ),
+            } else if (onSeeAllClick != null) {
+                Surface(
+                    onClick = onSeeAllClick,
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Refresh,
-                        contentDescription = "Refresh new releases",
-                        modifier = Modifier.size(18.dp),
+                    Text(
+                        text = "See all",
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontFamily = GoogleSansRounded,
+                            fontWeight = FontWeight.SemiBold,
+                        ),
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
                     )
                 }
             }
         }
 
         if (releases.isEmpty()) {
-            // Expressive skeleton matching hero + 3-row stack
+            // Expressive skeleton matching hero + M3E grouped 3-row stack
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -148,14 +147,16 @@ fun FavoriteArtistReleasesSection(
                     shape = RoundedCornerShape(28.dp),
                     color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
                 ) {}
-                repeat(3) {
-                    Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(66.dp),
-                        shape = RoundedCornerShape(18.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    ) {}
+                Column(verticalArrangement = Arrangement.spacedBy(ExpressiveGroupedCardSpacing)) {
+                    repeat(3) { index ->
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(66.dp),
+                            shape = expressiveGroupedCardShape(index, 3),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        ) {}
+                    }
                 }
             }
         } else {
@@ -178,7 +179,7 @@ fun FavoriteArtistReleasesSection(
                 modifier = Modifier.padding(horizontal = 20.dp),
             )
 
-            // 2. Horizontally Scrollable 3-Row Stack of Compact Release Pills
+            // 2. Horizontally Scrollable M3E Grouped 3-Row Stack
             if (remainingColumns.isNotEmpty()) {
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 20.dp),
@@ -190,12 +191,13 @@ fun FavoriteArtistReleasesSection(
                         key = { col -> col.joinToString("_") { "${it::class.simpleName}_${it.id}" } },
                     ) { columnItems ->
                         Column(
-                            modifier = Modifier.width(304.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.width(292.dp),
+                            verticalArrangement = Arrangement.spacedBy(ExpressiveGroupedCardSpacing),
                         ) {
-                            columnItems.forEach { item ->
+                            columnItems.forEachIndexed { index, item ->
                                 CompactReleaseRowCard(
                                     item = item,
+                                    shape = expressiveGroupedCardShape(index, columnItems.size),
                                     onClick = {
                                         when (item) {
                                             is SongItem -> onSongClick(item)
@@ -231,7 +233,7 @@ private fun FeaturedNewReleaseHeroCard(
 
     val cookieShape = MaterialShapes.Cookie9Sided.toShape()
     val artistSubtitle = remember(item) { item.releaseArtistLabel() }
-    val chipLabel = remember(item) { item.releaseChipLabel() }
+    val chipLabel = remember(item) { item.releaseTypeLabel() }
 
     Surface(
         modifier = modifier
@@ -366,6 +368,7 @@ private fun FeaturedNewReleaseHeroCard(
 @Composable
 private fun CompactReleaseRowCard(
     item: YTItem,
+    shape: Shape,
     onClick: () -> Unit,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
@@ -377,7 +380,6 @@ private fun CompactReleaseRowCard(
     )
 
     val artistSubtitle = remember(item) { item.releaseArtistLabel() }
-    val trailingBadge = remember(item) { item.releaseTrailingLabel() }
 
     Surface(
         modifier = Modifier
@@ -386,19 +388,19 @@ private fun CompactReleaseRowCard(
                 scaleX = scale
                 scaleY = scale
             }
-            .clip(RoundedCornerShape(18.dp))
+            .clip(shape)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
                 onClick = onClick,
             ),
-        shape = RoundedCornerShape(18.dp),
+        shape = shape,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 9.dp),
+                .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -437,17 +439,6 @@ private fun CompactReleaseRowCard(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-
-            Text(
-                text = trailingBadge,
-                style = MaterialTheme.typography.labelMedium.copy(
-                    fontFamily = GoogleSansRounded,
-                    fontWeight = FontWeight.Bold,
-                ),
-                color = MaterialTheme.colorScheme.primary,
-                maxLines = 1,
-                modifier = Modifier.padding(end = 4.dp),
-            )
         }
     }
 }
@@ -470,22 +461,4 @@ private fun YTItem.releaseTypeLabel(): String = when (this) {
         AlbumReleaseType.ALBUM -> "Album"
     }
     else -> "Release"
-}
-
-private fun YTItem.releaseChipLabel(): String = when (this) {
-    is SongItem -> "New Song"
-    is AlbumItem -> {
-        val type = releaseTypeLabel()
-        year?.let { "$type · $it" } ?: "New $type"
-    }
-    else -> "New Release"
-}
-
-private fun YTItem.releaseTrailingLabel(): String = when (this) {
-    is SongItem -> "Song"
-    is AlbumItem -> {
-        val type = releaseTypeLabel()
-        year?.let { "$type · $it" } ?: type
-    }
-    else -> "New"
 }

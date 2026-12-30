@@ -487,6 +487,7 @@ class YtmEditionUiBridge @Inject constructor(
             releases = releases,
             isLoading = isLoading,
             isPersonalized = isPersonalized,
+            onSeeAllClick = { navController.navigateSafely(Screen.NewReleases.route) },
             onRefresh = { viewModel.refresh() },
             onSongClick = { songItem ->
                 val song = songItem.toNativeSong()

@@ -91,7 +91,7 @@ fun CustomizeHomeBottomSheet(
 ) {
     SmoothModalBottomSheet(
         onDismissRequest = onDismiss,
-        slowAndSmooth = true,
+        slowAndSmooth = false,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         containerColor = MaterialTheme.colorScheme.surface,
     ) {
@@ -190,9 +190,7 @@ private fun CustomizeHomeBody(
         modifier = Modifier
             .then(
                 if (isBottomSheet) {
-                    Modifier
-                        .fillMaxWidth()
-                        .fillMaxHeight(0.88f)
+                    Modifier.fillMaxWidth()
                 } else {
                     Modifier
                         .fillMaxSize()
@@ -200,75 +198,93 @@ private fun CustomizeHomeBody(
                 }
             ),
     ) {
-        // Edge-to-edge scrolling list with header inline (no sharp clipping seam)
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(
-                start = 16.dp,
-                end = 16.dp,
-                top = if (isBottomSheet) 4.dp else statusTop + 10.dp,
-                bottom = navBottom + 104.dp,
-            ),
-            verticalArrangement = Arrangement.spacedBy(ExpressiveGroupedCardSpacing),
+        Column(
+            modifier = if (isBottomSheet) {
+                Modifier.fillMaxWidth()
+            } else {
+                Modifier.fillMaxSize()
+            },
         ) {
-            item(key = "top_bar") {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 4.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
+            // Pinned header so scrolling the list never makes the top bar fly away
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(
+                        start = 20.dp,
+                        end = 20.dp,
+                        top = if (isBottomSheet) 6.dp else statusTop + 10.dp,
+                        bottom = 10.dp,
+                    ),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Surface(
+                    onClick = onClose,
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                    tonalElevation = 1.dp,
+                    modifier = Modifier.size(44.dp),
                 ) {
-                    Surface(
-                        onClick = onClose,
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surfaceContainerLowest,
-                        tonalElevation = 1.dp,
-                        modifier = Modifier.size(44.dp),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = "Close",
-                                tint = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.size(22.dp),
-                            )
-                        }
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Close",
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(22.dp),
+                        )
                     }
+                }
 
-                    Text(
-                        text = "Customize Home",
-                        style = MaterialTheme.typography.titleLarge.copy(
-                            fontFamily = GoogleSansRounded,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 22.sp,
-                        ),
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
+                Text(
+                    text = "Customize Home",
+                    style = MaterialTheme.typography.titleLarge.copy(
+                        fontFamily = GoogleSansRounded,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 22.sp,
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
 
-                    Surface(
-                        onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            playerViewModel.resetHomeCustomization()
-                        },
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
-                        modifier = Modifier.size(44.dp),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Rounded.Refresh,
-                                contentDescription = "Reset Home layout",
-                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.size(22.dp),
-                            )
-                        }
+                Surface(
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        playerViewModel.resetHomeCustomization()
+                    },
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+                    modifier = Modifier.size(44.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = "Reset Home layout",
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(22.dp),
+                        )
                     }
                 }
             }
 
-            item(key = "subtitle") {
+            LazyColumn(
+                state = listState,
+                modifier = if (isBottomSheet) {
+                    Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                } else {
+                    Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                },
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = 2.dp,
+                    bottom = navBottom + 104.dp,
+                ),
+                verticalArrangement = Arrangement.spacedBy(ExpressiveGroupedCardSpacing),
+            ) {
+                item(key = "subtitle") {
                 Text(
                     text = "Build a Home screen around how you listen. Changes are saved automatically.",
                     style = MaterialTheme.typography.bodyMedium.copy(
@@ -395,6 +411,7 @@ private fun CustomizeHomeBody(
                         ),
                         tonalElevation = 0.dp,
                     )
+                }
                 }
             }
         }
