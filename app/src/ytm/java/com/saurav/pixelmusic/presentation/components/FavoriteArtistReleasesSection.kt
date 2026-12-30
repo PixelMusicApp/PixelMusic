@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -25,11 +26,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -44,9 +49,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.saurav.pixelmusic.ui.theme.GoogleSansRounded
 import saurav.shru.pixelmusic.innertube.models.AlbumItem
+import saurav.shru.pixelmusic.innertube.models.AlbumReleaseType
 import saurav.shru.pixelmusic.innertube.models.SongItem
 import saurav.shru.pixelmusic.innertube.models.YTItem
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun FavoriteArtistReleasesSection(
     releases: List<YTItem>,
@@ -63,10 +70,11 @@ fun FavoriteArtistReleasesSection(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        // Section Header
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 20.dp, end = 12.dp),
+                .padding(start = 20.dp, end = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
@@ -84,7 +92,7 @@ fun FavoriteArtistReleasesSection(
                 )
                 Text(
                     text = if (isPersonalized) {
-                        "From artists you listen to & fresh drops"
+                        "From your artists & fresh drops"
                     } else {
                         "Fresh albums & singles"
                     },
@@ -97,77 +105,107 @@ fun FavoriteArtistReleasesSection(
             }
 
             if (isLoading) {
-                CircularProgressIndicator(
-                    modifier = Modifier
-                        .padding(end = 10.dp)
-                        .size(18.dp),
-                    strokeWidth = 2.dp,
-                    color = MaterialTheme.colorScheme.primary,
-                )
+                Box(
+                    modifier = Modifier.size(36.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
             } else if (onRefresh != null) {
-                IconButton(onClick = onRefresh) {
+                IconButton(
+                    onClick = onRefresh,
+                    modifier = Modifier.size(36.dp),
+                    colors = IconButtonDefaults.iconButtonColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    ),
+                ) {
                     Icon(
                         imageVector = Icons.Rounded.Refresh,
                         contentDescription = "Refresh new releases",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp),
+                        modifier = Modifier.size(18.dp),
                     )
                 }
             }
         }
 
         if (releases.isEmpty()) {
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 20.dp),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                modifier = Modifier.fillMaxWidth(),
+            // Expressive skeleton matching hero + 3-row stack
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                items(4) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(140.dp),
+                    shape = RoundedCornerShape(28.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                ) {}
+                repeat(3) {
                     Surface(
                         modifier = Modifier
-                            .width(152.dp)
-                            .height(210.dp),
-                        shape = RoundedCornerShape(24.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.7f),
+                            .fillMaxWidth()
+                            .height(66.dp),
+                        shape = RoundedCornerShape(18.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
                     ) {}
                 }
             }
         } else {
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 20.dp),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                items(
-                    items = releases,
-                    key = { "${it::class.simpleName}_${it.id}" },
-                ) { item ->
-                    when (item) {
-                        is SongItem -> {
-                            ArtistReleaseCard(
-                                title = item.title,
-                                subtitle = item.artists.joinToString(", ") { it.name }.ifBlank { "Single" },
-                                badgeText = "Song",
-                                imageUrl = item.thumbnail,
-                                onClick = { onSongClick(item) },
-                            )
-                        }
-                        is AlbumItem -> {
-                            val artistLabel = item.artists
-                                ?.joinToString(", ") { it.name }
-                                ?.takeIf { it.isNotBlank() }
-                                ?: item.year?.toString()
-                                ?: "New Release"
-                            val badge = item.year?.let { "Album · $it" } ?: "Album"
-                            ArtistReleaseCard(
-                                title = item.title,
-                                subtitle = artistLabel,
-                                badgeText = badge,
-                                imageUrl = item.thumbnail,
-                                onClick = { onAlbumClick(item) },
-                            )
-                        }
+            val heroItem = releases.first()
+            val remainingColumns = remember(releases) {
+                releases.drop(1).chunked(3)
+            }
+
+            // 1. Featured Latest Release Hero Card
+            FeaturedNewReleaseHeroCard(
+                item = heroItem,
+                isPersonalized = isPersonalized,
+                onClick = {
+                    when (heroItem) {
+                        is SongItem -> onSongClick(heroItem)
+                        is AlbumItem -> onAlbumClick(heroItem)
                         else -> Unit
+                    }
+                },
+                modifier = Modifier.padding(horizontal = 20.dp),
+            )
+
+            // 2. Horizontally Scrollable 3-Row Stack of Compact Release Pills
+            if (remainingColumns.isNotEmpty()) {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    items(
+                        items = remainingColumns,
+                        key = { col -> col.joinToString("_") { "${it::class.simpleName}_${it.id}" } },
+                    ) { columnItems ->
+                        Column(
+                            modifier = Modifier.width(304.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            columnItems.forEach { item ->
+                                CompactReleaseRowCard(
+                                    item = item,
+                                    onClick = {
+                                        when (item) {
+                                            is SongItem -> onSongClick(item)
+                                            is AlbumItem -> onAlbumClick(item)
+                                            else -> Unit
+                                        }
+                                    },
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -175,96 +213,221 @@ fun FavoriteArtistReleasesSection(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun ArtistReleaseCard(
-    title: String,
-    subtitle: String,
-    badgeText: String,
-    imageUrl: String?,
+private fun FeaturedNewReleaseHeroCard(
+    item: YTItem,
+    isPersonalized: Boolean,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.96f else 1f,
-        animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
-        label = "newReleaseCardScale",
+        targetValue = if (isPressed) 0.98f else 1f,
+        animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
+        label = "featuredReleaseScale",
     )
 
+    val cookieShape = MaterialShapes.Cookie9Sided.toShape()
+    val artistSubtitle = remember(item) { item.releaseArtistLabel() }
+    val chipLabel = remember(item) { item.releaseChipLabel() }
+
     Surface(
-        modifier = Modifier
-            .width(156.dp)
+        modifier = modifier
+            .fillMaxWidth()
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
             }
-            .clip(RoundedCornerShape(24.dp))
+            .clip(RoundedCornerShape(28.dp))
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
                 onClick = onClick,
             ),
-        shape = RoundedCornerShape(24.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        tonalElevation = 1.dp,
+        shape = RoundedCornerShape(28.dp),
+        color = MaterialTheme.colorScheme.primaryContainer,
     ) {
-        Column(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+                .padding(14.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
+            // Artwork with scalloped Cookie9Sided "NEW" badge anchored on top-left corner
             Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(136.dp)
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                modifier = Modifier.size(116.dp),
             ) {
                 SmartImage(
-                    model = imageUrl,
-                    contentDescription = title,
+                    model = item.thumbnail,
+                    contentDescription = item.title,
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-                Surface(
                     modifier = Modifier
+                        .size(110.dp)
+                        .align(Alignment.BottomEnd)
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                )
+
+                // Outer halo in container color so the cookie seal pops crisply off the cover
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
                         .align(Alignment.TopStart)
-                        .padding(8.dp),
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+                        .clip(cookieShape)
+                        .background(MaterialTheme.colorScheme.primaryContainer),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Text(
-                        text = badgeText,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontFamily = GoogleSansRounded,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 10.sp,
-                        ),
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(cookieShape)
+                            .background(MaterialTheme.colorScheme.primary),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "NEW",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = GoogleSansRounded,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 9.sp,
+                                letterSpacing = 0.2.sp,
+                            ),
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
 
             Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Text(
+                    text = if (isPersonalized) "Latest from your artists" else "Latest release",
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontFamily = GoogleSansRounded,
+                        fontWeight = FontWeight.SemiBold,
+                    ),
+                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+
+                Text(
+                    text = item.title,
+                    style = MaterialTheme.typography.titleLarge.copy(
+                        fontFamily = GoogleSansRounded,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 20.sp,
+                        lineHeight = 24.sp,
+                    ),
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+
+                Text(
+                    text = artistSubtitle,
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontFamily = GoogleSansRounded,
+                        fontWeight = FontWeight.Medium,
+                    ),
+                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.82f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+
+                Spacer(modifier = Modifier.height(4.dp))
+
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.12f),
+                ) {
+                    Text(
+                        text = chipLabel,
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontFamily = GoogleSansRounded,
+                            fontWeight = FontWeight.Bold,
+                        ),
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompactReleaseRowCard(
+    item: YTItem,
+    onClick: () -> Unit,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed) 0.97f else 1f,
+        animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
+        label = "compactReleaseScale",
+    )
+
+    val artistSubtitle = remember(item) { item.releaseArtistLabel() }
+    val trailingBadge = remember(item) { item.releaseTrailingLabel() }
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick,
+            ),
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            SmartImage(
+                model = item.thumbnail,
+                contentDescription = item.title,
+                contentScale = ContentScale.Crop,
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 2.dp),
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+            )
+
+            Column(
+                modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Text(
-                    text = title,
+                    text = item.title,
                     style = MaterialTheme.typography.titleSmall.copy(
                         fontFamily = GoogleSansRounded,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.Bold,
                     ),
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = subtitle,
+                    text = artistSubtitle,
                     style = MaterialTheme.typography.bodySmall.copy(
                         fontFamily = GoogleSansRounded,
                         fontSize = 12.sp,
@@ -274,6 +437,55 @@ private fun ArtistReleaseCard(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+
+            Text(
+                text = trailingBadge,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontFamily = GoogleSansRounded,
+                    fontWeight = FontWeight.Bold,
+                ),
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                modifier = Modifier.padding(end = 4.dp),
+            )
         }
     }
+}
+
+private fun YTItem.releaseArtistLabel(): String = when (this) {
+    is SongItem -> artists.joinToString(", ") { it.name }.ifBlank { "Single" }
+    is AlbumItem -> artists
+        ?.joinToString(", ") { it.name }
+        ?.takeIf { it.isNotBlank() }
+        ?: year?.toString()
+        ?: "New Release"
+    else -> ""
+}
+
+private fun YTItem.releaseTypeLabel(): String = when (this) {
+    is SongItem -> "Song"
+    is AlbumItem -> when (releaseType) {
+        AlbumReleaseType.SINGLE -> "Single"
+        AlbumReleaseType.EP -> "EP"
+        AlbumReleaseType.ALBUM -> "Album"
+    }
+    else -> "Release"
+}
+
+private fun YTItem.releaseChipLabel(): String = when (this) {
+    is SongItem -> "New Song"
+    is AlbumItem -> {
+        val type = releaseTypeLabel()
+        year?.let { "$type · $it" } ?: "New $type"
+    }
+    else -> "New Release"
+}
+
+private fun YTItem.releaseTrailingLabel(): String = when (this) {
+    is SongItem -> "Song"
+    is AlbumItem -> {
+        val type = releaseTypeLabel()
+        year?.let { "$type · $it" } ?: type
+    }
+    else -> "New"
 }

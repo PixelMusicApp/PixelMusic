@@ -4,6 +4,8 @@ import android.content.Context
 import com.google.gson.Gson
 import com.google.gson.GsonBuilder
 import com.google.gson.JsonElement
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
 import com.google.gson.TypeAdapter
 import com.google.gson.TypeAdapterFactory
 import com.google.gson.reflect.TypeToken
@@ -47,7 +49,13 @@ object BrowseScreenCache {
     private var podcastsMemory: YouTube.PodcastsPage? = null
     private val chartsMemory = ConcurrentHashMap<String, ChartsPage>()
     private val newReleasesMemory = ConcurrentHashMap<String, List<AlbumItem>>()
+    private val homeNewReleasesMemory = ConcurrentHashMap<String, HomeNewReleasesSnapshot>()
     private val moodsAndGenresMemory = ConcurrentHashMap<String, List<YouTube.MoodsAndGenresSection>>()
+
+    data class HomeNewReleasesSnapshot(
+        val releases: List<YTItem>,
+        val isPersonalized: Boolean,
+    )
     private val moodDetailMemory = ConcurrentHashMap<String, List<MoodSectionData>>()
 
     private fun regionAuthKey(): String {
@@ -58,6 +66,7 @@ object BrowseScreenCache {
 
     fun clearRegionMemory() {
         newReleasesMemory.clear()
+        homeNewReleasesMemory.clear()
         moodsAndGenresMemory.clear()
         moodDetailMemory.clear()
     }
@@ -170,6 +179,57 @@ object BrowseScreenCache {
         }
     }
 
+    // ---- Home New Releases (Manual-refresh persistent cache) ----
+
+    private fun homeNewReleasesKey(): String = "home_new_releases_${regionAuthKey()}"
+
+    fun peekHomeNewReleases(): HomeNewReleasesSnapshot? = homeNewReleasesMemory[homeNewReleasesKey()]
+
+    suspend fun getHomeNewReleases(context: Context): HomeNewReleasesSnapshot? {
+        val key = homeNewReleasesKey()
+        homeNewReleasesMemory[key]?.let { return it }
+        return withContext(Dispatchers.IO) {
+            try {
+                val file = cacheFile(context, key)
+                if (!file.exists()) return@withContext null
+                val root = JsonParser.parseString(file.readText()).asJsonObject
+                val listType = object : TypeToken<List<YTItem>>() {}.type
+                val items: List<YTItem> = gson.fromJson(root.get("releases"), listType) ?: emptyList()
+                val personalized = root.get("isPersonalized")?.asBoolean ?: false
+                if (items.isEmpty()) return@withContext null
+                HomeNewReleasesSnapshot(
+                    releases = items,
+                    isPersonalized = personalized,
+                ).also { homeNewReleasesMemory[key] = it }
+            } catch (e: Exception) {
+                Timber.w(e, "Failed to read home new releases cache")
+                null
+            }
+        }
+    }
+
+    suspend fun putHomeNewReleases(
+        context: Context,
+        releases: List<YTItem>,
+        isPersonalized: Boolean,
+    ) {
+        val key = homeNewReleasesKey()
+        val snapshot = HomeNewReleasesSnapshot(releases = releases, isPersonalized = isPersonalized)
+        homeNewReleasesMemory[key] = snapshot
+        withContext(Dispatchers.IO) {
+            try {
+                val listType = object : TypeToken<List<YTItem>>() {}.type
+                val root = JsonObject().apply {
+                    add("releases", gson.toJsonTree(releases, listType))
+                    addProperty("isPersonalized", isPersonalized)
+                }
+                cacheFile(context, key).writeText(gson.toJson(root))
+            } catch (e: Exception) {
+                Timber.w(e, "Failed to write home new releases cache")
+            }
+        }
+    }
+
     // ---- Moods & Genres ----
 
     private fun moodsAndGenresKey(): String = "moods_and_genres_${regionAuthKey()}"
@@ -251,6 +311,9 @@ object BrowseScreenCache {
 
         runCatching {
             getNewReleases(appCtx)?.take(12)?.forEach { urls.add(it.thumbnail) }
+        }
+        runCatching {
+            getHomeNewReleases(appCtx)?.releases?.take(10)?.forEach { urls.add(it.thumbnail) }
         }
         runCatching {
             val charts = getCharts(appCtx, "IN")
