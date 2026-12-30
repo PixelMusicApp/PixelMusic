@@ -218,10 +218,11 @@ class ArtworkSingleFlightInterceptor(
             return result
         }
 
+        val targetMemoryCacheKey = originalRequest.memoryCacheKey ?: coil.memory.MemoryCache.Key(canonicalKey)
         val normalizedRequest = originalRequest.newBuilder()
             .data(optimizedUrl)
             .diskCacheKey(canonicalKey)
-            .memoryCacheKey(originalRequest.memoryCacheKey ?: canonicalKey)
+            .memoryCacheKey(targetMemoryCacheKey)
             .build()
 
         val mutex = lockFor(canonicalKey)
@@ -237,7 +238,7 @@ class ArtworkSingleFlightInterceptor(
                     val fallbackRequest = normalizedRequest.newBuilder()
                         .data(fallbackUrl)
                         .diskCacheKey(canonicalKey)
-                        .memoryCacheKey(originalRequest.memoryCacheKey ?: canonicalKey)
+                        .memoryCacheKey(targetMemoryCacheKey)
                         .build()
                     result = decodeGate.withPermit {
                         chain.proceed(fallbackRequest)
