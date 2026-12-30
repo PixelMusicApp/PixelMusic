@@ -186,8 +186,13 @@ class CastStateHolder @Inject constructor(
         pendingRemoteSongId = null
     }
     
-    // MediaRouter State
-    private val mediaRouter: MediaRouter = MediaRouter.getInstance(context)
+    // MediaRouter State — initialized lazily so MediaRouter/CastDynamiteModule never blocks cold start
+    @Volatile
+    private var mediaRouterInitialized = false
+    private val mediaRouter: MediaRouter by lazy(LazyThreadSafetyMode.NONE) {
+        mediaRouterInitialized = true
+        MediaRouter.getInstance(context)
+    }
     private val mediaRouterCallback = object : MediaRouter.Callback() {
         override fun onRouteAdded(router: MediaRouter, route: MediaRouter.RouteInfo) {
             updateRoutes()
@@ -297,7 +302,9 @@ class CastStateHolder @Inject constructor(
     
     fun onCleared() {
         refreshRoutesJob?.cancel()
-        mediaRouter.removeCallback(mediaRouterCallback)
+        if (mediaRouterInitialized) {
+            mediaRouter.removeCallback(mediaRouterCallback)
+        }
     }
 
     init {

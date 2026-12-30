@@ -43,8 +43,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -195,7 +197,7 @@ private var isColdLaunchSweepPlayed = false
 // YTM history is cached in shared disk-backed com.saurav.pixelmusic.data.cache.YtmHistoryCache
 
 @androidx.annotation.OptIn(UnstableApi::class)
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun HomeScreen(
     navController: NavController,
@@ -352,7 +354,9 @@ fun HomeScreen(
     val yourMixSong: String = "Today's Mix for you"
 
     val currentSong by remember(playerViewModel.stablePlayerState) {
-        playerViewModel.stablePlayerState.map { it.currentSong }
+        playerViewModel.stablePlayerState
+            .map { it.currentSong }
+            .distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = null)
 
     val isPlaying by remember(playerViewModel.stablePlayerState) {
@@ -414,7 +418,8 @@ fun HomeScreen(
     var showCreateAiPlaylistDialog by remember { mutableStateOf(false) }
     var aiGenerationRequestedFromDialog by remember { mutableStateOf(false) }
 
-    val listState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
+    val homeCacheWindow = remember { LazyLayoutCacheWindow(ahead = 400.dp, behind = 300.dp) }
+    val listState = rememberLazyListState(cacheWindow = homeCacheWindow)
     val isScrolledPastThreshold by remember {
         derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 24 }
     }

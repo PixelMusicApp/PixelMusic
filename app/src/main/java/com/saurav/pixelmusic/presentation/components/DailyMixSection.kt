@@ -193,19 +193,7 @@ private fun DailyMixCard(
 ) {
     val headerSongs = songs.take(3).toImmutableList()
     val visibleSongs = songs.take(4).toImmutableList()
-    val cornerRadius = 30.dp
-    val cardShape = remember(cornerRadius) {
-        AbsoluteSmoothCornerShape(
-            cornerRadiusBR = cornerRadius,
-            smoothnessAsPercentTL = 60,
-            cornerRadiusTR = cornerRadius,
-            smoothnessAsPercentTR = 60,
-            cornerRadiusBL = cornerRadius,
-            smoothnessAsPercentBL = 60,
-            cornerRadiusTL = cornerRadius,
-            smoothnessAsPercentBR = 60
-        )
-    }
+    val cardShape = remember { RoundedCornerShape(30.dp) }
     Card(
         shape = cardShape,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),

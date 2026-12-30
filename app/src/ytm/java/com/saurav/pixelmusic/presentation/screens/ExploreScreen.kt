@@ -60,6 +60,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -425,7 +426,8 @@ fun ExploreScreen(
     val statusBarHeight = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
 
     val scope = rememberCoroutineScope()
-    val listState = rememberLazyListState()
+    val exploreCacheWindow = remember { LazyLayoutCacheWindow(ahead = 400.dp, behind = 300.dp) }
+    val listState = rememberLazyListState(cacheWindow = exploreCacheWindow)
     val isScrolled by remember {
         derivedStateOf {
             listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0
@@ -1649,7 +1651,8 @@ private fun ChartsPodiumAndRankedDeck(
         ) {
             itemsIndexed(
                 items = podiumSongs,
-                key = { idx, s -> "podium_${idx}_${s.id}" }
+                key = { idx, s -> "podium_${idx}_${s.id}" },
+                contentType = { _, _ -> "chart_podium" }
             ) { index, song ->
                 val rank = index + 1
                 val isCurrent = currentSongId == song.id
@@ -1658,11 +1661,14 @@ private fun ChartsPodiumAndRankedDeck(
                 }
                 val cardBg = if (isCurrent) colorScheme.primaryContainer else tintedBg
                 val cardFg = if (isCurrent) colorScheme.onPrimaryContainer else tintedFg
-                val rankBadgeShape = when (rank) {
-                    1 -> MaterialShapes.VerySunny.toShape()
-                    2 -> MaterialShapes.SoftBurst.toShape()
-                    else -> MaterialShapes.Cookie9Sided.toShape()
+                val rankPolygon = remember(rank) {
+                    when (rank) {
+                        1 -> MaterialShapes.VerySunny
+                        2 -> MaterialShapes.SoftBurst
+                        else -> MaterialShapes.Cookie9Sided
+                    }
                 }
+                val rankBadgeShape = rankPolygon.toShape()
 
                 Card(
                     modifier = Modifier
@@ -1766,7 +1772,8 @@ private fun ChartsPodiumAndRankedDeck(
             ) {
                 itemsIndexed(
                     items = deckColumns,
-                    key = { colIdx, _ -> "chart_col_$colIdx" }
+                    key = { colIdx, _ -> "chart_col_$colIdx" },
+                    contentType = { _, _ -> "chart_deck_col" }
                 ) { colIdx, columnSongs ->
                     Column(
                         modifier = Modifier.width(316.dp),
@@ -1879,9 +1886,10 @@ private fun VinylAlbumShowcaseCarousel(
     ) {
         itemsIndexed(
             items = albums,
-            key = { idx, album -> "vinyl_album_${idx}_${album.browseId}" }
+            key = { idx, album -> "vinyl_album_${idx}_${album.browseId}" },
+            contentType = { _, _ -> "vinyl_album" }
         ) { _, album ->
-            val hqThumb = remember(album.thumbnail) { upgradeThumbnailUrlToHighQuality(album.thumbnail) }
+            val hqThumb = album.thumbnail
             val (cardBg, cardFg) = remember(album.browseId, colorScheme) {
                 exploreExpressiveTintPair(album.browseId, colorScheme)
             }

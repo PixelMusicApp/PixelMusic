@@ -145,7 +145,7 @@ fun QuickPicksSection(
                     contentPadding = PaddingValues(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    items(items = topRowSongs, key = { it.id }) { song ->
+                    items(items = topRowSongs, key = { it.id }, contentType = { "quick_pick_leaf" }) { song ->
                         QuickPickCard(
                             song = song,
                             isPlaying = song.id == currentSongId,
@@ -162,7 +162,7 @@ fun QuickPicksSection(
                         contentPadding = PaddingValues(horizontal = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        items(items = bottomRowSongs, key = { it.id }) { song ->
+                        items(items = bottomRowSongs, key = { it.id }, contentType = { "quick_pick_leaf" }) { song ->
                             QuickPickCard(
                                 song = song,
                                 isPlaying = song.id == currentSongId,
@@ -194,7 +194,7 @@ fun QuickPicksSection(
                     contentPadding = PaddingValues(horizontal = 14.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    items(items = topRowSongs, key = { it.id }) { song ->
+                    items(items = topRowSongs, key = { it.id }, contentType = { "quick_pick_card" }) { song ->
                         QuickPickCard(
                             song = song,
                             isPlaying = song.id == currentSongId,
@@ -210,7 +210,7 @@ fun QuickPicksSection(
                         contentPadding = PaddingValues(horizontal = 14.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        items(items = bottomRowSongs, key = { it.id }) { song ->
+                        items(items = bottomRowSongs, key = { it.id }, contentType = { "quick_pick_card" }) { song ->
                             QuickPickCard(
                                 song = song,
                                 isPlaying = song.id == currentSongId,
