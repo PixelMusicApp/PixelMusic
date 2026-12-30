@@ -1595,11 +1595,12 @@ private fun ShareableCard(
                     SmartImage(
                         model = song.albumArtUriString?.let { url ->
                             if (url.contains("googleusercontent.com") || url.contains("yt3.ggpht.com")) {
-                                url.replace(Regex("=w\\d+-h\\d+[^&]*"), "=w1080-h1080-l90-rj").replace(Regex("=s\\d+[^&]*"), "=s1080")
+                                url.replace(Regex("=w\\d+-h\\d+[^&]*"), "=w1080-h1080-l90-rw").replace(Regex("=s\\d+[^&]*"), "=s1080-rw")
                             } else url
                         } ?: song.albumArtUriString,
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
+                        allowHardware = false,
                         targetSize = Size.ORIGINAL,
                         modifier = Modifier
                             .fillMaxSize()
@@ -1624,11 +1625,12 @@ private fun ShareableCard(
                     SmartImage(
                         model = song.albumArtUriString?.let { url ->
                             if (url.contains("googleusercontent.com") || url.contains("yt3.ggpht.com")) {
-                                url.replace(Regex("=w\\d+-h\\d+[^&]*"), "=w1080-h1080-l90-rj").replace(Regex("=s\\d+[^&]*"), "=s1080")
+                                url.replace(Regex("=w\\d+-h\\d+[^&]*"), "=w1080-h1080-l90-rw").replace(Regex("=s\\d+[^&]*"), "=s1080-rw")
                             } else url
                         } ?: song.albumArtUriString,
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
+                        allowHardware = false,
                         targetSize = Size.ORIGINAL,
                         modifier = Modifier.fillMaxSize()
                     )
@@ -1871,11 +1873,12 @@ private fun SongMiniCard(
             SmartImage(
                 model = song.albumArtUriString?.let { url ->
                     if (url.contains("googleusercontent.com") || url.contains("yt3.ggpht.com")) {
-                        url.replace(Regex("=w\\d+-h\\d+[^&]*"), "=w1080-h1080-l90-rj").replace(Regex("=s\\d+[^&]*"), "=s1080")
+                        url.replace(Regex("=w\\d+-h\\d+[^&]*"), "=w1080-h1080-l90-rw").replace(Regex("=s\\d+[^&]*"), "=s1080-rw")
                     } else url
                 } ?: song.albumArtUriString,
                 contentDescription = "Tap to change shape",
                 contentScale = ContentScale.Crop,
+                allowHardware = false,
                 targetSize = Size.ORIGINAL,
                 modifier = Modifier.fillMaxSize()
             )

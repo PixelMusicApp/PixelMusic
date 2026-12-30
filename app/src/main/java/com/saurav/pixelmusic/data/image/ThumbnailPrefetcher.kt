@@ -2,6 +2,7 @@ package com.saurav.pixelmusic.data.image
 
 import android.content.Context
 import android.os.SystemClock
+import android.util.Log
 import coil.ImageLoader
 import coil.imageLoader
 import coil.memory.MemoryCache
@@ -25,9 +26,9 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Lightweight, throttled Coil thumbnail prefetcher that warms both DiskCache and MemoryCache
- * as soon as cached/fresh Home, QuickPicks, Explore, or Podcasts items become available,
- * so thumbnails appear instantaneously without blank placeholders or scroll-time network stalls.
+ * Lightweight, throttled Coil thumbnail prefetcher that warms DiskCache and MemoryCache
+ * using WebP + canonical aspect-ratio buckets on the isolated software prefetch lane,
+ * so thumbnails appear instantaneously without stalling active UI hardware decodes.
  */
 @Singleton
 class ThumbnailPrefetcher @Inject constructor(
@@ -38,9 +39,10 @@ class ThumbnailPrefetcher @Inject constructor(
         urls: Iterable<String?>,
         maxCount: Int = DEFAULT_MAX_PREFETCH_COUNT,
         sizePx: Int = DEFAULT_THUMBNAIL_PREFETCH_PX,
-        quality: AlbumArtQuality = AlbumArtQuality.LOW
+        quality: AlbumArtQuality = AlbumArtQuality.LOW,
+        bucket: ThumbnailUrlUtils.ArtworkBucket? = null
     ) {
-        enqueuePrefetch(context, imageLoader, urls, maxCount, sizePx, quality)
+        enqueuePrefetch(context, imageLoader, urls, maxCount, sizePx, quality, bucket)
     }
 
     companion object {
@@ -61,10 +63,11 @@ class ThumbnailPrefetcher @Inject constructor(
             urls: Iterable<String?>,
             maxCount: Int = DEFAULT_MAX_PREFETCH_COUNT,
             sizePx: Int = DEFAULT_THUMBNAIL_PREFETCH_PX,
-            quality: AlbumArtQuality = AlbumArtQuality.LOW
+            quality: AlbumArtQuality = AlbumArtQuality.LOW,
+            bucket: ThumbnailUrlUtils.ArtworkBucket? = null
         ) {
             val appContext = context.applicationContext
-            enqueuePrefetch(appContext, appContext.imageLoader, urls, maxCount, sizePx, quality)
+            enqueuePrefetch(appContext, appContext.imageLoader, urls, maxCount, sizePx, quality, bucket)
         }
 
         private fun enqueuePrefetch(
@@ -73,7 +76,8 @@ class ThumbnailPrefetcher @Inject constructor(
             urls: Iterable<String?>,
             maxCount: Int,
             sizePx: Int,
-            quality: AlbumArtQuality
+            quality: AlbumArtQuality,
+            explicitBucket: ThumbnailUrlUtils.ArtworkBucket?
         ) {
             val candidates = urls.asSequence()
                 .mapNotNull { it?.trim()?.takeIf(String::isNotBlank) }
@@ -96,18 +100,22 @@ class ThumbnailPrefetcher @Inject constructor(
                     }
 
                     val effectiveQuality = quality
-                    val clampedPx = sizePx.coerceAtMost(effectiveQuality.maxSize.coerceAtLeast(DEFAULT_THUMBNAIL_PREFETCH_PX))
-                    val targetSize = Size(clampedPx, clampedPx)
+                    val resolvedBucket = explicitBucket ?: ThumbnailUrlUtils.resolveBucket(
+                        measuredSize = Size(sizePx, sizePx),
+                        quality = effectiveQuality
+                    )
+                    val targetSize = Size(resolvedBucket.widthPx, resolvedBucket.heightPx)
                     val memoryCache = loader.memoryCache
+                    var enqueuedCount = 0
 
                     for (rawUrl in candidates) {
                         val isLocal = LocalArtworkUri.isLocalArtworkUri(rawUrl)
                         val optimizedUrl = if (isLocal) {
                             rawUrl
                         } else {
-                            ThumbnailUrlUtils.optimizeArtworkUrl(rawUrl, effectiveQuality) ?: rawUrl
+                            ThumbnailUrlUtils.optimizeArtworkUrl(rawUrl, resolvedBucket, preferWebp = true) ?: rawUrl
                         }
-                        val canonicalDiskKey = ThumbnailUrlUtils.getCanonicalArtworkDiskCacheKey(optimizedUrl, effectiveQuality)
+                        val canonicalDiskKey = ThumbnailUrlUtils.getCanonicalArtworkDiskCacheKey(optimizedUrl, resolvedBucket)
                             ?: optimizedUrl
 
                         // Already warm in RAM — no work needed.
@@ -130,10 +138,34 @@ class ThumbnailPrefetcher @Inject constructor(
                             .size(targetSize)
                             .precision(Precision.INEXACT)
                             .allowHardware(false)
+                            .setParameter(
+                                ArtworkSingleFlightInterceptor.PARAM_QUALITY,
+                                effectiveQuality.name,
+                                memoryCacheKey = null
+                            )
+                            .setParameter(
+                                ArtworkSingleFlightInterceptor.PARAM_EXPLICIT_BUCKET,
+                                resolvedBucket.name,
+                                memoryCacheKey = null
+                            )
+                            .setParameter(
+                                ArtworkSingleFlightInterceptor.PARAM_DECODER_REASON,
+                                "prefetch_sw",
+                                memoryCacheKey = null
+                            )
                             .build()
 
                         loader.enqueue(request)
+                        enqueuedCount++
                         delay(ENQUEUE_PACE_DELAY_MS)
+                    }
+
+                    if (enqueuedCount > 0) {
+                        Log.i(
+                            ArtworkSingleFlightInterceptor.LOG_TAG,
+                            "PREFETCH | count=$enqueuedCount bucket=${resolvedBucket.name}(${resolvedBucket.tag}) " +
+                                "lane=SW(prefetch_sw) fmt=WEBP"
+                        )
                     }
                 }
             }

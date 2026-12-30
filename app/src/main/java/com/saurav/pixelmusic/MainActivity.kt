@@ -1524,6 +1524,9 @@ class MainActivity : ComponentActivity() {
                         // BASE CONTENT LAYER
                         // ==========================================
                         val captureLiquidBackdrop = liquidGlassConfig.globalEnabled && liquidGlassAllowed
+                        androidx.compose.runtime.SideEffect {
+                            com.saurav.pixelmusic.presentation.components.SmartImageCache.setLiquidBackdropActive(captureLiquidBackdrop)
+                        }
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()

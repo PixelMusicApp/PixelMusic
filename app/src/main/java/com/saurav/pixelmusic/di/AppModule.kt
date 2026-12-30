@@ -261,13 +261,20 @@ object AppModule {
         @ApplicationContext context: Context,
         localArtworkCoilFetcherFactory: com.saurav.pixelmusic.data.image.LocalArtworkCoilFetcher.Factory
     ): ImageLoader {
-        val boundedDecoderDispatcher = Dispatchers.Default.limitedParallelism(2)
+        val boundedDecoderDispatcher = Dispatchers.Default.limitedParallelism(4)
+        android.util.Log.i(
+            com.saurav.pixelmusic.data.image.ArtworkSingleFlightInterceptor.LOG_TAG,
+            "ImageLoader init | defaultAllowHardware=true maxParallel=4 " +
+                "hwGate=${com.saurav.pixelmusic.data.image.ArtworkSingleFlightInterceptor.HW_LANE_PERMITS} " +
+                "swGate=${com.saurav.pixelmusic.data.image.ArtworkSingleFlightInterceptor.SW_LANE_PERMITS} " +
+                "webp=enabled api=${android.os.Build.VERSION.SDK_INT}"
+        )
         return ImageLoader.Builder(context)
             .fetcherDispatcher(Dispatchers.IO) // Keep network/disk I/O off the CPU pool
-            .decoderDispatcher(boundedDecoderDispatcher) // Cap concurrent image decodes to prevent HWUI/gralloc stalls
+            .decoderDispatcher(boundedDecoderDispatcher) // Shared pool partitioned by HW (3) / SW (2) lane gates
             .transformationDispatcher(boundedDecoderDispatcher)
-            .bitmapFactoryMaxParallelism(2)
-            .allowHardware(false) // Software ARGB_8888 avoids ~15s HWUI/Vulkan RenderEffect stalls inside layerBackdrop on Android 16
+            .bitmapFactoryMaxParallelism(4)
+            .allowHardware(true) // Default to GPU hardware bitmaps for display lists/cards; SW surfaces opt out explicitly
             .components {
                 add(com.saurav.pixelmusic.data.image.ArtworkSingleFlightInterceptor(context))
                 add(localArtworkCoilFetcherFactory)

@@ -136,6 +136,17 @@ fun OptimizedAlbumArt(
         when (optimizedUri) {
             is ImageRequest -> optimizedUri.newBuilder(context).apply {
                 size(requestTargetSize)
+                allowHardware(false)
+                setParameter(
+                    com.saurav.pixelmusic.data.image.ArtworkSingleFlightInterceptor.PARAM_HIGH_RES,
+                    true,
+                    memoryCacheKey = null
+                )
+                setParameter(
+                    com.saurav.pixelmusic.data.image.ArtworkSingleFlightInterceptor.PARAM_DECODER_REASON,
+                    "optimized_album_art_sw",
+                    memoryCacheKey = null
+                )
                 if (optimizedUri.diskCacheKey == null) {
                     diskCacheKey(canonicalDiskKey)
                 }
@@ -152,6 +163,17 @@ fun OptimizedAlbumArt(
                 .crossfade(350) // Use Coil's native crossfade
                 .error(R.drawable.ic_music_placeholder)
                 .size(requestTargetSize)
+                .allowHardware(false)
+                .setParameter(
+                    com.saurav.pixelmusic.data.image.ArtworkSingleFlightInterceptor.PARAM_HIGH_RES,
+                    true,
+                    memoryCacheKey = null
+                )
+                .setParameter(
+                    com.saurav.pixelmusic.data.image.ArtworkSingleFlightInterceptor.PARAM_DECODER_REASON,
+                    "optimized_album_art_sw",
+                    memoryCacheKey = null
+                )
                 .memoryCachePolicy(CachePolicy.ENABLED)
                 .diskCachePolicy(if (isStableLocalArtwork) CachePolicy.DISABLED else CachePolicy.ENABLED)
                 .build()

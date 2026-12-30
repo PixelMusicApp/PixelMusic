@@ -57,6 +57,8 @@ interface SmartImageEntryPoint {
     fun userPreferencesRepository(): UserPreferencesRepository
 }
 
+val LocalForceSoftwareImages = androidx.compose.runtime.compositionLocalOf { false }
+
 val SmartImageCompactListTargetSize = Size(96, 96)
 val SmartImageListTargetSize = Size(128, 128)
 private val DefaultSmartImageSize = SafeOriginalAlbumArtSize
@@ -74,7 +76,7 @@ fun SmartImage(
     crossfadeDurationMillis: Int = 0,
     useDiskCache: Boolean = true,
     useMemoryCache: Boolean = true,
-    allowHardware: Boolean = false,
+    allowHardware: Boolean = true,
     targetSize: Size = DefaultSmartImageSize,
     colorFilter: ColorFilter? = null,
     alpha: Float = 1f,
@@ -159,73 +161,93 @@ fun SmartImage(
         }
     }
 
-    val optimizedModel = remember(rawModelString, effectiveQuality) {
-        if (rawModelString != null) {
-            val transformed = ThumbnailUrlUtils.optimizeArtworkUrl(rawModelString, effectiveQuality) ?: rawModelString
-            if (model is ImageRequest) {
-                val canonicalKey = ThumbnailUrlUtils.getCanonicalArtworkDiskCacheKey(transformed, effectiveQuality) ?: transformed
-                model.newBuilder().data(transformed).diskCacheKey(model.diskCacheKey ?: canonicalKey).build()
-            } else {
-                transformed
-            }
-        } else {
-            model
-        }
+    val forceSoftwareLocal = LocalForceSoftwareImages.current
+    val forceSoftwareBackdrop = SmartImageCache.shouldForceSoftwareDecode()
+    val effectiveAllowHardware = allowHardware && !forceSoftwareLocal && !forceSoftwareBackdrop
+    val decoderReason = when {
+        !allowHardware -> "caller_sw"
+        forceSoftwareLocal -> "local_sw"
+        forceSoftwareBackdrop -> "android16_liquid_backdrop"
+        else -> "display"
     }
 
+    // Defer remote URL bucketing to ArtworkSingleFlightInterceptor so it can inspect Coil's
+    // measured Compose layout bounds & aspect ratio (`chain.size`) before choosing the WebP bucket.
     val request = remember(
         context,
-        optimizedModel,
+        model,
+        rawModelString,
         effectiveQuality,
+        usePreferredQuality,
         crossfadeDurationMillis,
         useDiskCache,
         useMemoryCache,
-        allowHardware,
+        effectiveAllowHardware,
+        decoderReason,
         requestTargetSize
     ) {
-        if (optimizedModel is ImageRequest) {
-            val diskKey = optimizedModel.diskCacheKey
-                ?: ThumbnailUrlUtils.getCanonicalArtworkDiskCacheKey(optimizedModel.data.toString(), effectiveQuality)
-                ?: optimizedModel.data.toString()
-            val placeholderKey = if (effectiveQuality != AlbumArtQuality.LOW && rawModelString != null) {
-                ThumbnailUrlUtils.getCanonicalArtworkDiskCacheKey(rawModelString, AlbumArtQuality.LOW) ?: diskKey
-            } else {
-                diskKey
-            }
-            optimizedModel.newBuilder(context)
-                .diskCacheKey(diskKey)
-                .placeholderMemoryCacheKey(placeholderKey)
+        val placeholderKey = if (effectiveQuality != AlbumArtQuality.LOW && rawModelString != null) {
+            ThumbnailUrlUtils.getCanonicalArtworkDiskCacheKey(rawModelString, AlbumArtQuality.LOW)
+        } else {
+            null
+        }
+
+        if (model is ImageRequest) {
+            model.newBuilder(context)
                 .precision(coil.size.Precision.INEXACT)
-                .allowHardware(allowHardware)
+                .allowHardware(effectiveAllowHardware)
+                .setParameter(
+                    com.saurav.pixelmusic.data.image.ArtworkSingleFlightInterceptor.PARAM_QUALITY,
+                    effectiveQuality.name,
+                    memoryCacheKey = null
+                )
+                .setParameter(
+                    com.saurav.pixelmusic.data.image.ArtworkSingleFlightInterceptor.PARAM_HIGH_RES,
+                    usePreferredQuality,
+                    memoryCacheKey = null
+                )
+                .setParameter(
+                    com.saurav.pixelmusic.data.image.ArtworkSingleFlightInterceptor.PARAM_DECODER_REASON,
+                    decoderReason,
+                    memoryCacheKey = null
+                )
                 .apply {
+                    if (placeholderKey != null) {
+                        placeholderMemoryCacheKey(placeholderKey)
+                    }
                     if (requestTargetSize != null) {
-                        val memKey = ThumbnailUrlUtils.getCanonicalMemoryCacheKey(diskKey, requestTargetSize, effectiveQuality)
-                        memoryCacheKey(memKey)
                         size(requestTargetSize)
                     }
                 }
                 .build()
         } else {
-            val modelStr = optimizedModel.toString()
-            val canonicalDiskKey = ThumbnailUrlUtils.getCanonicalArtworkDiskCacheKey(modelStr, effectiveQuality) ?: modelStr
-            val placeholderKey = if (effectiveQuality != AlbumArtQuality.LOW && rawModelString != null) {
-                ThumbnailUrlUtils.getCanonicalArtworkDiskCacheKey(rawModelString, AlbumArtQuality.LOW) ?: canonicalDiskKey
-            } else {
-                canonicalDiskKey
-            }
             ImageRequest.Builder(context)
-                .data(optimizedModel)
-                .diskCacheKey(canonicalDiskKey)
-                .placeholderMemoryCacheKey(placeholderKey)
+                .data(model)
                 .precision(coil.size.Precision.INEXACT)
                 .crossfade(crossfadeDurationMillis > 0)
                 .diskCachePolicy(if (useDiskCache) CachePolicy.ENABLED else CachePolicy.DISABLED)
                 .memoryCachePolicy(if (useMemoryCache) CachePolicy.ENABLED else CachePolicy.DISABLED)
-                .allowHardware(allowHardware)
+                .allowHardware(effectiveAllowHardware)
+                .setParameter(
+                    com.saurav.pixelmusic.data.image.ArtworkSingleFlightInterceptor.PARAM_QUALITY,
+                    effectiveQuality.name,
+                    memoryCacheKey = null
+                )
+                .setParameter(
+                    com.saurav.pixelmusic.data.image.ArtworkSingleFlightInterceptor.PARAM_HIGH_RES,
+                    usePreferredQuality,
+                    memoryCacheKey = null
+                )
+                .setParameter(
+                    com.saurav.pixelmusic.data.image.ArtworkSingleFlightInterceptor.PARAM_DECODER_REASON,
+                    decoderReason,
+                    memoryCacheKey = null
+                )
                 .apply {
+                    if (placeholderKey != null) {
+                        placeholderMemoryCacheKey(placeholderKey)
+                    }
                     if (requestTargetSize != null) {
-                        val canonicalMemKey = ThumbnailUrlUtils.getCanonicalMemoryCacheKey(canonicalDiskKey, requestTargetSize, effectiveQuality)
-                        memoryCacheKey(canonicalMemKey)
                         size(requestTargetSize)
                     }
                 }
@@ -386,10 +408,31 @@ object SmartImageCache {
     @Volatile
     var performanceModeEnabled: Boolean = false
         private set
+    @Volatile
+    var liquidBackdropActive: Boolean = false
+        private set
 
     @Volatile
     var isInitialized: Boolean = false
         private set
+
+    fun setLiquidBackdropActive(active: Boolean) {
+        if (liquidBackdropActive != active) {
+            liquidBackdropActive = active
+            android.util.Log.i(
+                com.saurav.pixelmusic.data.image.ArtworkSingleFlightInterceptor.LOG_TAG,
+                "LiquidBackdrop state changed | active=$active forceSoftware=${shouldForceSoftwareDecode()} api=${android.os.Build.VERSION.SDK_INT}"
+            )
+        }
+    }
+
+    /**
+     * On Android 16 (API 36+) when Liquid Glass `layerBackdrop` is actively capturing the main tree,
+     * force software ARGB_8888 to avoid the HWUI/Vulkan RenderEffect stall.
+     */
+    fun shouldForceSoftwareDecode(): Boolean {
+        return liquidBackdropActive && android.os.Build.VERSION.SDK_INT >= 36
+    }
     private val cacheScope = kotlinx.coroutines.CoroutineScope(
         kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO
     )
