@@ -286,7 +286,9 @@ object AppModule {
             }
             .memoryCache {
                 MemoryCache.Builder(context)
-                    .maxSizePercent(0.12)
+                    .maxSizePercent(0.22)
+                    .strongReferencesEnabled(true)
+                    .weakReferencesEnabled(true)
                     .build()
             }
             .diskCache {

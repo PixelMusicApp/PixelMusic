@@ -38,16 +38,27 @@ fun PrefetchAlbumNeighborsImg(
                 val diskPolicy = if (LocalArtworkUri.isLocalArtworkUri(optimizedUri)) CachePolicy.DISABLED else CachePolicy.ENABLED
                 val maxSize = effectiveQuality.maxSize
                 val targetSize = if (maxSize > 0) Size(maxSize, maxSize) else safeAlbumArtTargetSize(Size.ORIGINAL)
-                val memoryCacheKey = albumArtMemoryCacheKey(canonicalDiskKey, targetSize)
+                val memoryCacheKey = com.saurav.pixelmusic.utils.ThumbnailUrlUtils.getCanonicalMemoryCacheKey(
+                    canonicalDiskKey = canonicalDiskKey,
+                    targetSize = targetSize,
+                    quality = effectiveQuality
+                )
                 val req = coil.request.ImageRequest.Builder(context)
                     .data(optimizedUri)
                     .diskCacheKey(if (diskPolicy == CachePolicy.DISABLED) null else canonicalDiskKey)
-                    .apply {
-                        if (memoryCacheKey != null) {
-                            memoryCacheKey(memoryCacheKey)
-                        }
-                    }
+                    .memoryCacheKey(memoryCacheKey)
                     .diskCachePolicy(diskPolicy)
+                    .allowHardware(false)
+                    .setParameter(
+                        com.saurav.pixelmusic.data.image.ArtworkSingleFlightInterceptor.PARAM_HIGH_RES,
+                        true,
+                        memoryCacheKey = null
+                    )
+                    .setParameter(
+                        com.saurav.pixelmusic.data.image.ArtworkSingleFlightInterceptor.PARAM_DECODER_REASON,
+                        "neighbor_prefetch_sw",
+                        memoryCacheKey = null
+                    )
                     .size(targetSize)
                     .build()
                 loader.enqueue(req)
@@ -101,20 +112,30 @@ fun PrefetchAlbumNeighbors(
                             requestTargetSize
                         }
                         val canonicalDiskKey = com.saurav.pixelmusic.utils.ThumbnailUrlUtils.getCanonicalArtworkDiskCacheKey(optimizedUri) ?: optimizedUri
-                        val memoryCacheKey = albumArtMemoryCacheKey(canonicalDiskKey, clampedSize)
+                        val memoryCacheKey = com.saurav.pixelmusic.utils.ThumbnailUrlUtils.getCanonicalMemoryCacheKey(
+                            canonicalDiskKey = canonicalDiskKey,
+                            targetSize = clampedSize,
+                            quality = effectiveQuality
+                        )
                         val req = coil.request.ImageRequest.Builder(context)
                             .data(optimizedUri)
                             .diskCacheKey(if (diskPolicy == coil.request.CachePolicy.DISABLED) null else canonicalDiskKey)
                             .size(clampedSize)
                             .memoryCachePolicy(coil.request.CachePolicy.ENABLED)
-                            .apply {
-                                if (memoryCacheKey != null) {
-                                    memoryCacheKey(memoryCacheKey)
-                                }
-                            }
+                            .memoryCacheKey(memoryCacheKey)
                             .diskCachePolicy(diskPolicy)
                             .networkCachePolicy(coil.request.CachePolicy.ENABLED)
                             .allowHardware(false)
+                            .setParameter(
+                                com.saurav.pixelmusic.data.image.ArtworkSingleFlightInterceptor.PARAM_HIGH_RES,
+                                true,
+                                memoryCacheKey = null
+                            )
+                            .setParameter(
+                                com.saurav.pixelmusic.data.image.ArtworkSingleFlightInterceptor.PARAM_DECODER_REASON,
+                                "neighbor_prefetch_sw",
+                                memoryCacheKey = null
+                            )
                             .build()
                         imageLoader.enqueue(req) // fire-and-forget
                     }

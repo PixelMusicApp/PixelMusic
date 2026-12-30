@@ -198,24 +198,59 @@ class ArtworkSingleFlightInterceptor(
             ?: optimizedUrl
         val formatTag = detectUrlFormat(optimizedUrl)
 
-        // Fast path on canonical memory key before touching DiskCache or acquiring a per-key Mutex.
-        if (memoryCache != null &&
-            originalRequest.memoryCachePolicy.readEnabled &&
-            memoryCache[coil.memory.MemoryCache.Key(canonicalKey)] != null
-        ) {
-            val fastRequest = originalRequest.newBuilder()
-                .data(optimizedUrl)
-                .diskCacheKey(canonicalKey)
-                .memoryCacheKey(canonicalKey)
-                .build()
-            val result = chain.proceed(fastRequest)
-            val elapsed = SystemClock.elapsedRealtime() - startMs
-            Log.i(
-                LOG_TAG,
-                "HIT | lane=$lane($decoderReason) measured=${formatMeasuredSize(measuredSize)} " +
-                    "bucket=${bucket.name}(${bucket.tag}) fmt=$formatTag ${describeResult(result)} ms=$elapsed"
-            )
-            return result
+        // Fast path on canonical memory key (or higher-res square bucket already warm in RAM)
+        // before touching DiskCache or acquiring a per-key Mutex.
+        if (memoryCache != null && originalRequest.memoryCachePolicy.readEnabled) {
+            val directHit = memoryCache[coil.memory.MemoryCache.Key(canonicalKey)] != null
+            val reusableHigherKey = if (!directHit) {
+                val higherBuckets = when (bucket) {
+                    ThumbnailUrlUtils.ArtworkBucket.LIST_COMPACT -> listOf(
+                        ThumbnailUrlUtils.ArtworkBucket.LIST_STANDARD,
+                        ThumbnailUrlUtils.ArtworkBucket.CARD_SQUARE,
+                        ThumbnailUrlUtils.ArtworkBucket.FULL_SQUARE
+                    )
+                    ThumbnailUrlUtils.ArtworkBucket.LIST_STANDARD -> listOf(
+                        ThumbnailUrlUtils.ArtworkBucket.CARD_SQUARE,
+                        ThumbnailUrlUtils.ArtworkBucket.FULL_SQUARE
+                    )
+                    ThumbnailUrlUtils.ArtworkBucket.CARD_SQUARE -> listOf(
+                        ThumbnailUrlUtils.ArtworkBucket.CARD_LARGE,
+                        ThumbnailUrlUtils.ArtworkBucket.FULL_SQUARE
+                    )
+                    ThumbnailUrlUtils.ArtworkBucket.CARD_LARGE -> listOf(
+                        ThumbnailUrlUtils.ArtworkBucket.FULL_SQUARE
+                    )
+                    else -> emptyList()
+                }
+                higherBuckets.firstNotNullOfOrNull { candidateBucket ->
+                    val candidateKey = ThumbnailUrlUtils.getCanonicalArtworkDiskCacheKey(optimizedUrl, candidateBucket)
+                    if (candidateKey != null && memoryCache[coil.memory.MemoryCache.Key(candidateKey)] != null) {
+                        candidateKey
+                    } else {
+                        null
+                    }
+                }
+            } else {
+                null
+            }
+
+            val hitKey = if (directHit) canonicalKey else reusableHigherKey
+            if (hitKey != null) {
+                val fastRequest = originalRequest.newBuilder()
+                    .data(optimizedUrl)
+                    .diskCacheKey(canonicalKey)
+                    .memoryCacheKey(hitKey)
+                    .build()
+                val result = chain.proceed(fastRequest)
+                val elapsed = SystemClock.elapsedRealtime() - startMs
+                val tag = if (directHit) "HIT" else "REUSE_HIGHER"
+                Log.i(
+                    LOG_TAG,
+                    "$tag | lane=$lane($decoderReason) measured=${formatMeasuredSize(measuredSize)} " +
+                        "bucket=${bucket.name}(${bucket.tag}) fmt=$formatTag ${describeResult(result)} ms=$elapsed"
+                )
+                return result
+            }
         }
 
         val targetMemoryCacheKey = originalRequest.memoryCacheKey ?: coil.memory.MemoryCache.Key(canonicalKey)

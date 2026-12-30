@@ -257,25 +257,37 @@ class YtmEditionHooks @Inject constructor(
         userPreferencesRepository: UserPreferencesRepository
     ) {
         InnerTubeXPlayer.initialize(app)
-        // Immediately prewarm cached feeds (Quick Picks, Explore, YTM History, Browse screens)
-        // and prefetch their album arts into Coil so screens open already loaded with zero flicker.
+        // Prewarm cached feeds in priority order with exact bucket sizes and capped startup counts
+        // so Home paints immediately without creating an SW decode backlog on cold start.
         startupScope.launch(Dispatchers.IO) {
             runCatching {
                 val qpSongs = com.saurav.pixelmusic.data.cache.QuickPicksCache.hydrate(app)
                 if (qpSongs.isNotEmpty()) {
-                    thumbnailPrefetcher.prefetchUrls(qpSongs.map { it.albumArtUriString }, maxCount = 24)
-                }
-            }
-            runCatching {
-                val exploreArtUrls = com.saurav.pixelmusic.data.cache.ExploreScreenCache.hydrate(app)
-                if (exploreArtUrls.isNotEmpty()) {
-                    thumbnailPrefetcher.prefetchUrls(exploreArtUrls, maxCount = 32)
+                    thumbnailPrefetcher.prefetchUrls(
+                        qpSongs.map { it.albumArtUriString },
+                        maxCount = 12,
+                        bucket = com.saurav.pixelmusic.utils.ThumbnailUrlUtils.ArtworkBucket.LIST_COMPACT
+                    )
                 }
             }
             runCatching {
                 val historySongs = com.saurav.pixelmusic.data.cache.YtmHistoryCache.hydrate(app)
                 if (historySongs.isNotEmpty()) {
-                    thumbnailPrefetcher.prefetchUrls(historySongs.map { it.albumArtUriString }, maxCount = 20)
+                    thumbnailPrefetcher.prefetchUrls(
+                        historySongs.map { it.albumArtUriString },
+                        maxCount = 12,
+                        bucket = com.saurav.pixelmusic.utils.ThumbnailUrlUtils.ArtworkBucket.CARD_SQUARE
+                    )
+                }
+            }
+            runCatching {
+                val exploreArtUrls = com.saurav.pixelmusic.data.cache.ExploreScreenCache.hydrate(app)
+                if (exploreArtUrls.isNotEmpty()) {
+                    thumbnailPrefetcher.prefetchUrls(
+                        exploreArtUrls,
+                        maxCount = 10,
+                        bucket = com.saurav.pixelmusic.utils.ThumbnailUrlUtils.ArtworkBucket.CARD_SQUARE
+                    )
                 }
             }
             runCatching {

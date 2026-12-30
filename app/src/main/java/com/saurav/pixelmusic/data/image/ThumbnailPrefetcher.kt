@@ -50,8 +50,8 @@ class ThumbnailPrefetcher @Inject constructor(
         const val DEFAULT_MAX_PREFETCH_COUNT = 24
         private const val PREFETCH_DEDUP_WINDOW_MS = 10 * 60 * 1000L
         private const val MAX_TRACKED_KEYS = 512
-        private const val COLD_START_GRACE_MS = 1_500L
-        private const val ENQUEUE_PACE_DELAY_MS = 16L
+        private const val COLD_START_GRACE_MS = 1_200L
+        private const val ENQUEUE_PACE_DELAY_MS = 24L
 
         private val processInitElapsedMs = SystemClock.elapsedRealtime()
         private val prefetchSemaphore = Semaphore(permits = 1)

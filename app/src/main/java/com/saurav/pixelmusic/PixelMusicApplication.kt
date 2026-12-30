@@ -210,24 +210,28 @@ startupScope.launch {
 
         ProcessLifecycleOwner.get().lifecycle.addObserver(appLifecycleObserver)
 
-        // Prewarm local library album arts into Coil as soon as songs become available
+        // Prewarm top local library rows at LIST_COMPACT bucket so Library opens with instant RAM hits
         startupScope.launch {
             runCatching {
                 val songs = libraryStateHolder.get().allSongs.first { it.isNotEmpty() }
                 thumbnailPrefetcher.get().prefetchUrls(
-                    songs.take(32).map { it.albumArtUriString },
-                    maxCount = 28
+                    songs.take(16).map { it.albumArtUriString },
+                    maxCount = 14,
+                    bucket = com.saurav.pixelmusic.utils.ThumbnailUrlUtils.ArtworkBucket.LIST_COMPACT
                 )
             }
         }
 
-        // DNS pre-warming
+        // DNS pre-warming (API + streaming + artwork CDNs)
         startupScope.launch {
-            try {
-                java.net.InetAddress.getAllByName("music.youtube.com")
-                java.net.InetAddress.getAllByName("googlevideo.com")
-            } catch (e: Exception) {
-                Timber.w(e, "DNS pre-warming failed")
+            listOf(
+                "music.youtube.com",
+                "googlevideo.com",
+                "lh3.googleusercontent.com",
+                "yt3.googleusercontent.com",
+                "i.ytimg.com"
+            ).forEach { host ->
+                runCatching { java.net.InetAddress.getAllByName(host) }
             }
         }
 
@@ -279,27 +283,49 @@ startupScope.launch {
     @Suppress("DEPRECATION")
     private fun trimUiMemory(level: Int) {
         val isUiHidden = level == ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN
-        // Always trim Coil's RAM cache when the UI goes to the background so LMKD doesn't kill playback.
-        imageLoader.get().memoryCache?.trimMemory(level)
-        val isModerateOrHigher = level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE ||
+        val isCritical = level >= ComponentCallbacks2.TRIM_MEMORY_COMPLETE ||
+            (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL && level < ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN)
+        val isMemoryPressure = isCritical ||
             level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND ||
-            isUiHidden
-        val isLowOrHidden = level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
-            level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND ||
-            isUiHidden
+            (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW && level < ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN)
 
-        if (isModerateOrHigher) {
+        val memCache = imageLoader.get().memoryCache
+        val beforeKb = (memCache?.size ?: 0) / 1024
+        val cacheAction = when {
+            isCritical -> {
+                // Real LMKD pressure: clear image RAM cache to protect audio playback.
+                memCache?.clear()
+                "CLEAR"
+            }
+            isMemoryPressure -> {
+                // Trim only half (pass RUNNING_LOW instead of BACKGROUND, which Coil treats as a full wipe)
+                // so the active screen's thumbnails stay warm when returning from background.
+                memCache?.trimMemory(ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)
+                "TRIM_HALF"
+            }
+            isUiHidden -> {
+                // Brief background switch: preserve Coil's RAM cache for instant 0ms resume.
+                "KEEP"
+            }
+            else -> "NONE"
+        }
+        val afterKb = (memCache?.size ?: 0) / 1024
+        android.util.Log.i(
+            com.saurav.pixelmusic.data.image.ArtworkSingleFlightInterceptor.LOG_TAG,
+            "CACHE_TRIM | level=$level action=$cacheAction memKb=$beforeKb->$afterKb"
+        )
+
+        if (isMemoryPressure) {
             themeStateHolder.get().trimMemory(level)
         }
 
-        if (isLowOrHidden) {
+        if (isUiHidden || isMemoryPressure) {
+            // Transient blur layers can always be rebuilt cheaply on resume.
             com.saurav.pixelmusic.ui.blur.GlassBackdropRegistry.discardAll()
             com.saurav.pixelmusic.ui.blur.BlurEffectCache.clear()
-            if (!isUiHidden && (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ||
-                    level >= ComponentCallbacks2.TRIM_MEMORY_COMPLETE)
-            ) {
-                imageLoader.get().memoryCache?.clear()
-            }
+        }
+
+        if (isMemoryPressure) {
             artistImageRepository.get().clearCache()
             MediaMetadataRetrieverPool.clear()
         }
