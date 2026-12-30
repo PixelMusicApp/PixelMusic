@@ -212,14 +212,14 @@ object QueuePreloadManager {
                         if (!optimizedUrl.isNullOrBlank()) {
                             val maxSize = effectiveQuality.maxSize
                             val canonicalDiskKey = com.saurav.pixelmusic.utils.ThumbnailUrlUtils.getCanonicalArtworkDiskCacheKey(optimizedUrl) ?: optimizedUrl
-                            val request = coil.request.ImageRequest.Builder(ctx)
+                            val request = coil3.request.ImageRequest.Builder(ctx)
                                 .data(optimizedUrl)
                                 .diskCacheKey(canonicalDiskKey)
                                 .apply {
                                     if (maxSize > 0) size(maxSize, maxSize)
                                 }
                                 .build()
-                            coil.Coil.imageLoader(ctx).enqueue(request)
+                            coil3.SingletonImageLoader.get(ctx).enqueue(request)
                             printd("QueuePreloadManager: enqueued thumbnail preload for $cleanYoutubeId")
                         }
                     } catch (e: Exception) {

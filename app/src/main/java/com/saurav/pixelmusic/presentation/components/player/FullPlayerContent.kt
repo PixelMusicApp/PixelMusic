@@ -53,7 +53,11 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.ui.draw.alpha
 import androidx.compose.animation.fadeIn
-import coil.imageLoader
+import coil3.BitmapImage
+import coil3.imageLoader
+import coil3.request.allowHardware
+import coil3.request.bitmapConfig
+import coil3.toBitmap
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.slideInVertically
@@ -1287,7 +1291,7 @@ fun FullPlayerContent(
                             model = optimizedAlbumArtUri,
                             contentDescription = null,
                             contentScale = ContentScale.Crop,
-                            targetSize = coil.size.Size.ORIGINAL,
+                            targetSize = coil3.size.Size.ORIGINAL,
                             modifier = Modifier
                                 .fillMaxSize()
                                 .graphicsLayer {
@@ -1437,7 +1441,7 @@ fun FullPlayerContent(
                             model = optimizedAlbumArtUri,
                             contentDescription = null,
                             contentScale = ContentScale.Crop,
-                            targetSize = coil.size.Size.ORIGINAL,
+                            targetSize = coil3.size.Size.ORIGINAL,
                             modifier = Modifier
                                 .fillMaxSize()
                                 .graphicsLayer {
@@ -3161,16 +3165,16 @@ suspend fun extractDominantColor(
         val optimizedUri = com.saurav.pixelmusic.utils.ThumbnailUrlUtils.optimizeArtworkUrl(uriString, effectiveQuality) ?: uriString
         val canonicalDiskKey = com.saurav.pixelmusic.utils.ThumbnailUrlUtils.getCanonicalArtworkDiskCacheKey(optimizedUri, effectiveQuality) ?: optimizedUri
 
-        val request = coil.request.ImageRequest.Builder(context)
+        val request = coil3.request.ImageRequest.Builder(context)
             .data(optimizedUri)
             .diskCacheKey(canonicalDiskKey)
             .allowHardware(false) // Palette needs a software bitmap
             .bitmapConfig(android.graphics.Bitmap.Config.RGB_565)
-            .memoryCachePolicy(coil.request.CachePolicy.DISABLED)
+            .memoryCachePolicy(coil3.request.CachePolicy.DISABLED)
             .size(96, 96)         // Compact software decode avoids full-res heap copies
             .build()
         val result = context.imageLoader.execute(request)
-        val bitmap = (result.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
+        val bitmap = result.image?.let { (it as? BitmapImage)?.bitmap ?: it.toBitmap() }
             ?: return@withContext fallback
         val palette = androidx.palette.graphics.Palette.from(bitmap).maximumColorCount(12).generate()
         val swatch = if (isDarkTheme) {

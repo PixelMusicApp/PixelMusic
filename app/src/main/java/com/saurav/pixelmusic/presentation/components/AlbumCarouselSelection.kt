@@ -14,7 +14,7 @@ import kotlinx.coroutines.flow.filter
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
-import coil.size.Size
+import coil3.size.Size
 import com.saurav.pixelmusic.data.model.Song
 import com.saurav.pixelmusic.data.preferences.CarouselStyle
 import com.saurav.pixelmusic.presentation.components.scoped.PrefetchAlbumNeighbors

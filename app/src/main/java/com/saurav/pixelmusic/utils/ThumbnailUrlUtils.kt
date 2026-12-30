@@ -1,7 +1,7 @@
 package com.saurav.pixelmusic.utils
 
-import coil.size.Dimension
-import coil.size.Size
+import coil3.size.Dimension
+import coil3.size.Size
 import com.saurav.pixelmusic.data.preferences.AlbumArtQuality
 
 object ThumbnailUrlUtils {

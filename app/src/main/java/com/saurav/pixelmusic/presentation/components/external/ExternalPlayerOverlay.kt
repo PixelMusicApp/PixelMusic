@@ -56,7 +56,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.media3.common.util.UnstableApi
-import coil.size.Size
+import coil3.size.Size
 import com.saurav.pixelmusic.R
 import com.saurav.pixelmusic.data.preferences.sanitizeNavBarCornerRadius
 import com.saurav.pixelmusic.presentation.components.OptimizedAlbumArt

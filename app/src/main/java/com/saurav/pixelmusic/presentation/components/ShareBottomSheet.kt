@@ -75,7 +75,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import dev.shreyaspatil.capturable.capturable
 import dev.shreyaspatil.capturable.controller.rememberCaptureController
-import coil.size.Size
+import coil3.size.Size
 import com.saurav.pixelmusic.R
 import com.saurav.pixelmusic.data.model.Song
 import com.saurav.pixelmusic.ui.theme.GoogleSansRounded

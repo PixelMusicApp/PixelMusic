@@ -55,7 +55,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp as lerpDp
-import coil.size.Size
+import coil3.size.Size
 import com.saurav.pixelmusic.data.model.Song
 import com.saurav.pixelmusic.presentation.components.AutoScrollingTextOnDemand
 import com.saurav.pixelmusic.presentation.components.ShimmerBox

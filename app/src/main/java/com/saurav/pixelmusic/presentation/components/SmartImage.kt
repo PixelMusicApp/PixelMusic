@@ -8,7 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
@@ -16,9 +16,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.asImageBitmap
@@ -29,13 +31,15 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.Alignment
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.unit.dp
-import coil.compose.AsyncImage
-import coil.compose.AsyncImagePainter
-import coil.request.CachePolicy
-import coil.request.ImageRequest
-import coil.size.Size // Import Coil's Size
-import coil.compose.SubcomposeAsyncImage
-import coil.compose.SubcomposeAsyncImageContent
+import coil3.compose.AsyncImage
+import coil3.compose.AsyncImagePainter
+import coil3.request.CachePolicy
+import coil3.request.ImageRequest
+import coil3.request.allowHardware
+import coil3.request.crossfade
+import coil3.size.Dimension
+import coil3.size.Precision
+import coil3.size.Size
 import com.saurav.pixelmusic.R
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
@@ -149,8 +153,8 @@ fun SmartImage(
                 val baseSize = safeAlbumArtTargetSize(targetSize)
                 val maxSize = effectiveQuality.maxSize
                 if (maxSize > 0) {
-                    val widthPx = (baseSize.width as? coil.size.Dimension.Pixels)?.px ?: maxSize
-                    val heightPx = (baseSize.height as? coil.size.Dimension.Pixels)?.px ?: maxSize
+                    val widthPx = (baseSize.width as? Dimension.Pixels)?.px ?: maxSize
+                    val heightPx = (baseSize.height as? Dimension.Pixels)?.px ?: maxSize
                     Size(minOf(widthPx, maxSize), minOf(heightPx, maxSize))
                 } else {
                     baseSize
@@ -194,24 +198,12 @@ fun SmartImage(
 
         if (model is ImageRequest) {
             model.newBuilder(context)
-                .precision(coil.size.Precision.INEXACT)
+                .precision(Precision.INEXACT)
                 .allowHardware(effectiveAllowHardware)
-                .setParameter(
-                    com.saurav.pixelmusic.data.image.ArtworkSingleFlightInterceptor.PARAM_QUALITY,
-                    effectiveQuality.name,
-                    memoryCacheKey = null
-                )
-                .setParameter(
-                    com.saurav.pixelmusic.data.image.ArtworkSingleFlightInterceptor.PARAM_HIGH_RES,
-                    usePreferredQuality,
-                    memoryCacheKey = null
-                )
-                .setParameter(
-                    com.saurav.pixelmusic.data.image.ArtworkSingleFlightInterceptor.PARAM_DECODER_REASON,
-                    decoderReason,
-                    memoryCacheKey = null
-                )
                 .apply {
+                    extras[com.saurav.pixelmusic.data.image.ArtworkSingleFlightInterceptor.EXTRA_QUALITY] = effectiveQuality.name
+                    extras[com.saurav.pixelmusic.data.image.ArtworkSingleFlightInterceptor.EXTRA_HIGH_RES] = usePreferredQuality
+                    extras[com.saurav.pixelmusic.data.image.ArtworkSingleFlightInterceptor.EXTRA_DECODER_REASON] = decoderReason
                     if (placeholderKey != null) {
                         placeholderMemoryCacheKey(placeholderKey)
                     }
@@ -223,27 +215,15 @@ fun SmartImage(
         } else {
             ImageRequest.Builder(context)
                 .data(model)
-                .precision(coil.size.Precision.INEXACT)
+                .precision(Precision.INEXACT)
                 .crossfade(crossfadeDurationMillis > 0)
                 .diskCachePolicy(if (useDiskCache) CachePolicy.ENABLED else CachePolicy.DISABLED)
                 .memoryCachePolicy(if (useMemoryCache) CachePolicy.ENABLED else CachePolicy.DISABLED)
                 .allowHardware(effectiveAllowHardware)
-                .setParameter(
-                    com.saurav.pixelmusic.data.image.ArtworkSingleFlightInterceptor.PARAM_QUALITY,
-                    effectiveQuality.name,
-                    memoryCacheKey = null
-                )
-                .setParameter(
-                    com.saurav.pixelmusic.data.image.ArtworkSingleFlightInterceptor.PARAM_HIGH_RES,
-                    usePreferredQuality,
-                    memoryCacheKey = null
-                )
-                .setParameter(
-                    com.saurav.pixelmusic.data.image.ArtworkSingleFlightInterceptor.PARAM_DECODER_REASON,
-                    decoderReason,
-                    memoryCacheKey = null
-                )
                 .apply {
+                    extras[com.saurav.pixelmusic.data.image.ArtworkSingleFlightInterceptor.EXTRA_QUALITY] = effectiveQuality.name
+                    extras[com.saurav.pixelmusic.data.image.ArtworkSingleFlightInterceptor.EXTRA_HIGH_RES] = usePreferredQuality
+                    extras[com.saurav.pixelmusic.data.image.ArtworkSingleFlightInterceptor.EXTRA_DECODER_REASON] = decoderReason
                     if (placeholderKey != null) {
                         placeholderMemoryCacheKey(placeholderKey)
                     }
@@ -255,51 +235,45 @@ fun SmartImage(
         }
     }
 
-    if (placeholderModel != null) {
-        SubcomposeAsyncImage(
-            model = request,
-            contentDescription = contentDescription,
-            modifier = clippedModifier,
-            contentScale = contentScale,
-            colorFilter = effectiveColorFilter,
-            alpha = alpha
-        ) {
-            val state = painter.state
-            LaunchedEffect(state) {
-                onState?.invoke(state)
-            }
+    val modulateModifier = clippedModifier.graphicsLayer {
+        compositingStrategy = CompositingStrategy.ModulateAlpha
+    }
 
-            when (state) {
-                is AsyncImagePainter.State.Success -> {
-                    SubcomposeAsyncImageContent()
-                }
-                is AsyncImagePainter.State.Loading -> {
-                    AsyncImage(
-                        model = placeholderModel,
-                        contentDescription = null,
-                        modifier = Modifier.fillMaxSize(),
-                        contentScale = contentScale,
-                        colorFilter = effectiveColorFilter,
-                        alpha = alpha
-                    )
-                }
-                else -> {
-                    Placeholder(
-                        modifier = Modifier.fillMaxSize(),
-                        drawableResId = if (state is AsyncImagePainter.State.Error) errorResId else placeholderResId,
-                        contentDescription = contentDescription,
-                        containerColor = placeHolderBackgroundColor,
-                        iconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        alpha = alpha
-                    )
-                }
+    if (placeholderModel != null) {
+        var loaded by remember(request.data) { mutableStateOf(false) }
+        Box(modifier = modulateModifier) {
+            if (!loaded) {
+                AsyncImage(
+                    model = placeholderModel,
+                    contentDescription = null,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = contentScale,
+                    colorFilter = effectiveColorFilter,
+                    alpha = alpha,
+                    placeholder = painterResource(placeholderResId),
+                    error = painterResource(errorResId)
+                )
             }
+            AsyncImage(
+                model = request,
+                contentDescription = contentDescription,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = contentScale,
+                colorFilter = effectiveColorFilter,
+                alpha = alpha,
+                onState = { state ->
+                    if (state is AsyncImagePainter.State.Success) {
+                        loaded = true
+                    }
+                    onState?.invoke(state)
+                }
+            )
         }
     } else {
         AsyncImage(
             model = request,
             contentDescription = contentDescription,
-            modifier = clippedModifier,
+            modifier = modulateModifier,
             contentScale = contentScale,
             colorFilter = effectiveColorFilter,
             alpha = alpha,

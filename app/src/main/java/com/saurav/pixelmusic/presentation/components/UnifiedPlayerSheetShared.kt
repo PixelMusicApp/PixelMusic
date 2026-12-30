@@ -69,7 +69,7 @@ import kotlinx.coroutines.launch
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.layout.onSizeChanged
-import coil.size.Size
+import coil3.size.Size
 import com.saurav.pixelmusic.data.model.Song
 import com.saurav.pixelmusic.presentation.components.player.AodSourceBounds
 import com.saurav.pixelmusic.presentation.components.player.MarqueeSyncState

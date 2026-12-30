@@ -1,13 +1,16 @@
 package com.saurav.pixelmusic.data.image
 
-import android.net.Uri
-import coil.ImageLoader
-import coil.fetch.FetchResult
-import coil.fetch.Fetcher
-import coil.fetch.SourceResult
-import coil.request.Options
+import coil3.ImageLoader
+import coil3.Uri
+import coil3.decode.DataSource
+import coil3.decode.ImageSource
+import coil3.fetch.FetchResult
+import coil3.fetch.Fetcher
+import coil3.fetch.SourceFetchResult
+import coil3.request.Options
 import com.saurav.pixelmusic.utils.AlbumArtUtils
 import com.saurav.pixelmusic.utils.LocalArtworkUri
+import okio.FileSystem
 import okio.Path.Companion.toPath
 import javax.inject.Inject
 
@@ -23,19 +26,19 @@ class LocalArtworkCoilFetcher(
             songId = songId
         ) ?: return null
 
-        return SourceResult(
-            source = coil.decode.ImageSource(
+        return SourceFetchResult(
+            source = ImageSource(
                 file = cachedFile.absolutePath.toPath(),
-                fileSystem = okio.FileSystem.SYSTEM
+                fileSystem = FileSystem.SYSTEM
             ),
             mimeType = null,
-            dataSource = coil.decode.DataSource.DISK
+            dataSource = DataSource.DISK
         )
     }
 
     class Factory @Inject constructor() : Fetcher.Factory<Uri> {
         override fun create(data: Uri, options: Options, imageLoader: ImageLoader): Fetcher? {
-            return if (LocalArtworkUri.isLocalArtworkUri(data)) {
+            return if (LocalArtworkUri.isLocalArtworkUri(data.toString())) {
                 LocalArtworkCoilFetcher(data, options)
             } else {
                 null

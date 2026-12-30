@@ -102,10 +102,12 @@ import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.atomic.AtomicInteger
-import coil.imageLoader
-import coil.request.CachePolicy
-import coil.request.ImageRequest
-import coil.size.Precision
+import coil3.imageLoader
+import coil3.request.CachePolicy
+import coil3.request.ImageRequest
+import coil3.request.allowHardware
+import coil3.size.Precision
+import coil3.toBitmap
 
 import javax.inject.Inject
 import androidx.core.net.toUri
@@ -3384,7 +3386,7 @@ class MusicService : MediaLibraryService() {
                 val altCanonicalKey = com.saurav.pixelmusic.utils.ThumbnailUrlUtils.getCanonicalArtworkDiskCacheKey(uriString, altQuality)
 
                 val cachedBytes = runCatching {
-                    val loader = coil.Coil.imageLoader(applicationContext)
+                    val loader = applicationContext.imageLoader
                     loader.diskCache?.openSnapshot(canonicalDiskKey)?.use { snapshot ->
                         snapshot.data.toFile().readBytes()
                     } ?: altCanonicalKey?.let { key ->
@@ -3431,12 +3433,11 @@ class MusicService : MediaLibraryService() {
             .build()
 
         return runCatching {
-            val drawable = applicationContext.imageLoader.execute(request).drawable ?: return@runCatching null
+            val image = applicationContext.imageLoader.execute(request).image ?: return@runCatching null
             val fallbackSizePx = ArtworkTransportSanitizer.WIDGET_CONFIG.maxDimensionPx
-            val bitmap = drawable.toBitmap(
-                width = drawable.intrinsicWidth.takeIf { it > 0 } ?: fallbackSizePx,
-                height = drawable.intrinsicHeight.takeIf { it > 0 } ?: fallbackSizePx,
-                config = Bitmap.Config.ARGB_8888,
+            val bitmap = image.toBitmap(
+                width = image.width.takeIf { it > 0 } ?: fallbackSizePx,
+                height = image.height.takeIf { it > 0 } ?: fallbackSizePx
             )
             val encodedBytes = ByteArrayOutputStream().use { output ->
                 bitmap.compress(Bitmap.CompressFormat.JPEG, 92, output)

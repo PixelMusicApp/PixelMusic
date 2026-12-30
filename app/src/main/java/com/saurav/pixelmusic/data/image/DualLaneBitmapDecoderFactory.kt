@@ -2,12 +2,12 @@ package com.saurav.pixelmusic.data.image
 
 import android.graphics.Bitmap
 import android.os.Build
-import coil.ImageLoader
-import coil.decode.BitmapFactoryDecoder
-import coil.decode.DecodeResult
-import coil.decode.Decoder
-import coil.fetch.SourceResult
-import coil.request.Options
+import coil3.ImageLoader
+import coil3.decode.BitmapFactoryDecoder
+import coil3.decode.Decoder
+import coil3.fetch.SourceFetchResult
+import coil3.request.Options
+import coil3.request.bitmapConfig
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 
@@ -23,16 +23,18 @@ class DualLaneBitmapDecoderFactory(
 
     private val hardwareDecodeGate = Semaphore(permits = hwPermits)
     private val softwareDecodeGate = Semaphore(permits = swPermits)
-    private val delegate = BitmapFactoryDecoder.Factory(maxParallelism = hwPermits + swPermits)
+    private val delegate = BitmapFactoryDecoder.Factory(
+        parallelismLock = Semaphore(permits = hwPermits + swPermits)
+    )
 
     override fun create(
-        result: SourceResult,
+        result: SourceFetchResult,
         options: Options,
         imageLoader: ImageLoader
     ): Decoder {
         val inner = delegate.create(result, options, imageLoader)
         val isHardware = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
-            options.config == Bitmap.Config.HARDWARE
+            options.bitmapConfig == Bitmap.Config.HARDWARE
         val gate = if (isHardware) hardwareDecodeGate else softwareDecodeGate
         return Decoder {
             gate.withPermit {

@@ -54,7 +54,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
-import coil.compose.AsyncImage
+import coil3.compose.AsyncImage
 import com.saurav.pixelmusic.data.preferences.AiGenerationAnimationStyle
 import com.saurav.pixelmusic.data.shazam.MusicRecognizer
 import com.saurav.pixelmusic.data.shazam.RecognitionResult

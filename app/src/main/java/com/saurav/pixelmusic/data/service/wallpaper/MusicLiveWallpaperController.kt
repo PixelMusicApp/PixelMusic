@@ -31,11 +31,14 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.util.lerp
 import androidx.core.content.res.ResourcesCompat
 import androidx.core.graphics.drawable.toBitmap
-import coil.imageLoader
-import coil.memory.MemoryCache
-import coil.request.CachePolicy
-import coil.request.ImageRequest
-import coil.size.Precision
+import coil3.BitmapImage
+import coil3.imageLoader
+import coil3.memory.MemoryCache
+import coil3.request.CachePolicy
+import coil3.request.ImageRequest
+import coil3.request.allowHardware
+import coil3.size.Precision
+import coil3.toBitmap
 import com.saurav.pixelmusic.R
 import com.saurav.pixelmusic.data.model.PlayerInfo
 import com.saurav.pixelmusic.data.preferences.AlbumArtQuality
@@ -1369,13 +1372,13 @@ object MusicLiveWallpaperStateHolder {
                     .networkCachePolicy(CachePolicy.DISABLED)
                     .build()
 
-                val drawable = runCatching { appContext.imageLoader.execute(offlineRequest).drawable }.getOrNull()
-                if (drawable != null) {
-                    val w = drawable.intrinsicWidth.coerceIn(1, MAX_ARTWORK_DIMENSION_PX)
-                    val h = drawable.intrinsicHeight.coerceIn(1, MAX_ARTWORK_DIMENSION_PX)
+                val image = runCatching { appContext.imageLoader.execute(offlineRequest).image }.getOrNull()
+                if (image != null) {
+                    val w = image.width.coerceIn(1, MAX_ARTWORK_DIMENSION_PX)
+                    val h = image.height.coerceIn(1, MAX_ARTWORK_DIMENSION_PX)
                     if (min(w, h) >= MIN_HD_ARTWORK_DIMENSION_PX || q == candidateQualities.last()) {
                         val bmp = runCatching {
-                            drawable.toBitmap(width = w, height = h, config = Bitmap.Config.ARGB_8888)
+                            image.toBitmap(width = w, height = h)
                         }.getOrNull()
                         if (bmp != null && !bmp.isRecycled) {
                             synchronized(bitmapCache) {
@@ -1404,13 +1407,12 @@ object MusicLiveWallpaperStateHolder {
                 .memoryCachePolicy(CachePolicy.ENABLED)
                 .diskCachePolicy(CachePolicy.ENABLED)
                 .build()
-            val drawable = runCatching { appContext.imageLoader.execute(request).drawable }.getOrNull()
-            if (drawable != null) {
+            val image = runCatching { appContext.imageLoader.execute(request).image }.getOrNull()
+            if (image != null) {
                 val bmp = runCatching {
-                    drawable.toBitmap(
-                        width = drawable.intrinsicWidth.coerceIn(1, MAX_ARTWORK_DIMENSION_PX),
-                        height = drawable.intrinsicHeight.coerceIn(1, MAX_ARTWORK_DIMENSION_PX),
-                        config = Bitmap.Config.ARGB_8888
+                    image.toBitmap(
+                        width = image.width.coerceIn(1, MAX_ARTWORK_DIMENSION_PX),
+                        height = image.height.coerceIn(1, MAX_ARTWORK_DIMENSION_PX)
                     )
                 }.getOrNull()
                 if (bmp != null && !bmp.isRecycled) {
@@ -1448,7 +1450,7 @@ object MusicLiveWallpaperStateHolder {
         candidateKeys.add(rawUri)
 
         for (keyStr in candidateKeys) {
-            val direct = memCache[MemoryCache.Key(keyStr)]?.bitmap
+            val direct = (memCache[MemoryCache.Key(keyStr)]?.image as? BitmapImage)?.bitmap
             if (direct != null && !direct.isRecycled &&
                 min(direct.width, direct.height) >= MIN_HD_ARTWORK_DIMENSION_PX
             ) {
@@ -1463,7 +1465,7 @@ object MusicLiveWallpaperStateHolder {
         for (cacheKey in allKeys) {
             val k = cacheKey.key
             if (candidateKeys.any { base -> k == base || k.startsWith("${base}_") }) {
-                val bmp = memCache[cacheKey]?.bitmap
+                val bmp = (memCache[cacheKey]?.image as? BitmapImage)?.bitmap
                 if (bmp != null && !bmp.isRecycled &&
                     min(bmp.width, bmp.height) >= MIN_HD_ARTWORK_DIMENSION_PX
                 ) {

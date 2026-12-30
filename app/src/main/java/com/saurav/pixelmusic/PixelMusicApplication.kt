@@ -11,10 +11,11 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
-import coil.ImageLoader
+import coil3.ImageLoader
+import coil3.PlatformContext
+import coil3.SingletonImageLoader
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.ExistingWorkPolicy
-import coil.ImageLoaderFactory
 import com.saurav.pixelmusic.data.preferences.UserPreferencesRepository
 import com.saurav.pixelmusic.data.repository.ArtistImageRepository
 import com.saurav.pixelmusic.presentation.viewmodel.LibraryStateHolder
@@ -48,7 +49,7 @@ import com.saurav.pixelmusic.utils.UpdateWorker
 
 
 @HiltAndroidApp
-class PixelMusicApplication : Application(), ImageLoaderFactory, Configuration.Provider {
+class PixelMusicApplication : Application(), SingletonImageLoader.Factory, Configuration.Provider {
 
     @Inject
     lateinit var workerFactory: HiltWorkerFactory
@@ -241,6 +242,11 @@ startupScope.launch {
             }
         }
 
+        // Preload CJK + emoji system fallback fonts off the main thread so first scroll never stalls ~6ms
+        startupScope.launch(Dispatchers.Default) {
+            runCatching { android.graphics.Paint().measureText("あ漢한😀") }
+        }
+
         startupScope.launch {
             AlbumArtUtils.migrateLegacyCacheLocation(this@PixelMusicApplication)
             val savedLimit = runCatching {
@@ -271,7 +277,7 @@ startupScope.launch {
         }
     }
 
-    override fun newImageLoader(): ImageLoader {
+    override fun newImageLoader(context: PlatformContext): ImageLoader {
         return imageLoader.get()
     }
 
@@ -304,9 +310,8 @@ startupScope.launch {
                 "CLEAR"
             }
             isMemoryPressure -> {
-                // Trim only half (pass RUNNING_LOW instead of BACKGROUND, which Coil treats as a full wipe)
-                // so the active screen's thumbnails stay warm when returning from background.
-                memCache?.trimMemory(ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)
+                // Trim only half so the active screen's thumbnails stay warm when returning from background.
+                memCache?.trimToSize(memCache.size / 2L)
                 "TRIM_HALF"
             }
             isUiHidden -> {

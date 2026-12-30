@@ -44,7 +44,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.res.stringResource
-import coil.size.Size
+import coil3.size.Size
 import com.saurav.pixelmusic.R
 import com.saurav.pixelmusic.data.model.Album
 import com.saurav.pixelmusic.ui.theme.GoogleSansRounded

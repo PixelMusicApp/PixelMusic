@@ -19,7 +19,7 @@ import androidx.annotation.OptIn
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.util.UnstableApi
-import coil.imageLoader
+import coil3.imageLoader
 import com.saurav.pixelmusic.BuildConfig
 import com.saurav.pixelmusic.audiolab.AudioLabStore
 import com.saurav.pixelmusic.data.database.DeviceCapabilitySongRow

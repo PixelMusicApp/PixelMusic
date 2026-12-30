@@ -199,7 +199,7 @@ fun ExpressivePlayerLayout(
                 model = optimizedArtUri,
                 contentDescription = resolvedTitle,
                 contentScale = ContentScale.Crop,
-                targetSize = coil.size.Size.ORIGINAL,
+                targetSize = coil3.size.Size.ORIGINAL,
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {

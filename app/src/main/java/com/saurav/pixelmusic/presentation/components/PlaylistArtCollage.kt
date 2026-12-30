@@ -22,7 +22,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.unit.dp
-import coil.size.Size
+import coil3.size.Size
 import com.saurav.pixelmusic.R
 import com.saurav.pixelmusic.data.model.Song
 import kotlin.math.floor

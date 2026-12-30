@@ -117,7 +117,7 @@ import androidx.core.view.HapticFeedbackConstantsCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.media3.common.util.UnstableApi
 import androidx.navigation.NavController
-import coil.size.Size
+import coil3.size.Size
 import com.saurav.pixelmusic.R
 import androidx.compose.animation.core.animateDpAsState
 import com.saurav.pixelmusic.data.model.Song

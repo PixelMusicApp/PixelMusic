@@ -3,14 +3,17 @@ package com.saurav.pixelmusic.presentation.components.scoped
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalContext
-import coil.request.CachePolicy
-import coil.size.Size
+import coil3.imageLoader
+import coil3.request.CachePolicy
+import coil3.request.ImageRequest
+import coil3.request.allowHardware
+import coil3.size.Dimension
+import coil3.size.Size
+import com.saurav.pixelmusic.data.image.ArtworkSingleFlightInterceptor
 import com.saurav.pixelmusic.data.model.Song
-import com.saurav.pixelmusic.presentation.components.albumArtMemoryCacheKey
 import com.saurav.pixelmusic.presentation.components.safeAlbumArtTargetSize
 import com.saurav.pixelmusic.utils.LocalArtworkUri
 import kotlinx.collections.immutable.ImmutableList
@@ -24,7 +27,7 @@ fun PrefetchAlbumNeighborsImg(
 ) {
     if (current == null) return
     val context = LocalContext.current
-    val loader = coil.Coil.imageLoader(context)
+    val loader = context.imageLoader
     val index = remember(current, queue) { queue.indexOfFirst { it.id == current.id } }
     LaunchedEffect(index, queue) {
         if (index == -1) return@LaunchedEffect
@@ -43,22 +46,16 @@ fun PrefetchAlbumNeighborsImg(
                     targetSize = targetSize,
                     quality = effectiveQuality
                 )
-                val req = coil.request.ImageRequest.Builder(context)
+                val req = ImageRequest.Builder(context)
                     .data(optimizedUri)
                     .diskCacheKey(if (diskPolicy == CachePolicy.DISABLED) null else canonicalDiskKey)
                     .memoryCacheKey(memoryCacheKey)
                     .diskCachePolicy(diskPolicy)
                     .allowHardware(false)
-                    .setParameter(
-                        com.saurav.pixelmusic.data.image.ArtworkSingleFlightInterceptor.PARAM_HIGH_RES,
-                        true,
-                        memoryCacheKey = null
-                    )
-                    .setParameter(
-                        com.saurav.pixelmusic.data.image.ArtworkSingleFlightInterceptor.PARAM_DECODER_REASON,
-                        "neighbor_prefetch_sw",
-                        memoryCacheKey = null
-                    )
+                    .apply {
+                        extras[ArtworkSingleFlightInterceptor.EXTRA_HIGH_RES] = true
+                        extras[ArtworkSingleFlightInterceptor.EXTRA_DECODER_REASON] = "neighbor_prefetch_sw"
+                    }
                     .size(targetSize)
                     .build()
                 loader.enqueue(req)
@@ -66,7 +63,6 @@ fun PrefetchAlbumNeighborsImg(
         }
     }
 }
-
 
 @Composable
 fun PrefetchAlbumNeighbors(
@@ -79,18 +75,15 @@ fun PrefetchAlbumNeighbors(
 ) {
     if (!isActive || queue.isEmpty()) return
     val context = LocalContext.current
-    val imageLoader = coil.Coil.imageLoader(context)
+    val imageLoader = context.imageLoader
     val requestTargetSize = remember(targetSize) {
         safeAlbumArtTargetSize(targetSize)
     }
 
     LaunchedEffect(pagerState, queue, anchorIndex, requestTargetSize) {
-        snapshotFlow { 
-            // If the user is manually scrolling, follow the PagerState.
-            // If the Pager is idle, prioritize the provided anchorIndex (which is tied to the current song)
-            // to avoid fetching neighbors of a stale index after a queue shift.
-            if (pagerState.isScrollInProgress) pagerState.currentPage 
-            else anchorIndex ?: pagerState.currentPage 
+        snapshotFlow {
+            if (pagerState.isScrollInProgress) pagerState.currentPage
+            else anchorIndex ?: pagerState.currentPage
         }
             .distinctUntilChanged()
             .collect { page ->
@@ -100,11 +93,11 @@ fun PrefetchAlbumNeighbors(
                     queue[idx].albumArtUriString?.let { uri ->
                         val effectiveQuality = com.saurav.pixelmusic.presentation.components.SmartImageCache.getEffectiveQuality()
                         val optimizedUri = com.saurav.pixelmusic.utils.ThumbnailUrlUtils.optimizeArtworkUrl(uri, effectiveQuality) ?: uri
-                        val diskPolicy = if (LocalArtworkUri.isLocalArtworkUri(optimizedUri)) coil.request.CachePolicy.DISABLED else coil.request.CachePolicy.ENABLED
+                        val diskPolicy = if (LocalArtworkUri.isLocalArtworkUri(optimizedUri)) CachePolicy.DISABLED else CachePolicy.ENABLED
                         val maxSize = effectiveQuality.maxSize
                         val clampedSize = if (maxSize > 0) {
-                            val widthPx = (requestTargetSize.width as? coil.size.Dimension.Pixels)?.px ?: maxSize
-                            val heightPx = (requestTargetSize.height as? coil.size.Dimension.Pixels)?.px ?: maxSize
+                            val widthPx = (requestTargetSize.width as? Dimension.Pixels)?.px ?: maxSize
+                            val heightPx = (requestTargetSize.height as? Dimension.Pixels)?.px ?: maxSize
                             val clampedW = if (widthPx > maxSize) maxSize else widthPx
                             val clampedH = if (heightPx > maxSize) maxSize else heightPx
                             Size(clampedW, clampedH)
@@ -117,25 +110,19 @@ fun PrefetchAlbumNeighbors(
                             targetSize = clampedSize,
                             quality = effectiveQuality
                         )
-                        val req = coil.request.ImageRequest.Builder(context)
+                        val req = ImageRequest.Builder(context)
                             .data(optimizedUri)
-                            .diskCacheKey(if (diskPolicy == coil.request.CachePolicy.DISABLED) null else canonicalDiskKey)
+                            .diskCacheKey(if (diskPolicy == CachePolicy.DISABLED) null else canonicalDiskKey)
                             .size(clampedSize)
-                            .memoryCachePolicy(coil.request.CachePolicy.ENABLED)
+                            .memoryCachePolicy(CachePolicy.ENABLED)
                             .memoryCacheKey(memoryCacheKey)
                             .diskCachePolicy(diskPolicy)
-                            .networkCachePolicy(coil.request.CachePolicy.ENABLED)
+                            .networkCachePolicy(CachePolicy.ENABLED)
                             .allowHardware(false)
-                            .setParameter(
-                                com.saurav.pixelmusic.data.image.ArtworkSingleFlightInterceptor.PARAM_HIGH_RES,
-                                true,
-                                memoryCacheKey = null
-                            )
-                            .setParameter(
-                                com.saurav.pixelmusic.data.image.ArtworkSingleFlightInterceptor.PARAM_DECODER_REASON,
-                                "neighbor_prefetch_sw",
-                                memoryCacheKey = null
-                            )
+                            .apply {
+                                extras[ArtworkSingleFlightInterceptor.EXTRA_HIGH_RES] = true
+                                extras[ArtworkSingleFlightInterceptor.EXTRA_DECODER_REASON] = "neighbor_prefetch_sw"
+                            }
                             .build()
                         imageLoader.enqueue(req) // fire-and-forget
                     }

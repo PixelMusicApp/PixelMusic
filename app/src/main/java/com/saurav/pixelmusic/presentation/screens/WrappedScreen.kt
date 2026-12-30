@@ -154,9 +154,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.saurav.pixelmusic.R
 import androidx.palette.graphics.Palette
-import coil.imageLoader
-import coil.request.ImageRequest
-import coil.request.SuccessResult
+import coil3.BitmapImage
+import coil3.imageLoader
+import coil3.request.ImageRequest
+import coil3.request.SuccessResult
+import coil3.request.allowHardware
+import coil3.toBitmap
 import com.saurav.pixelmusic.data.stats.PlaybackStatsRepository.SongPlaybackSummary
 import com.saurav.pixelmusic.data.stats.PlaybackStatsRepository.WrappedSummary
 import com.saurav.pixelmusic.data.wrapped.WrappedColorSource
@@ -543,17 +546,8 @@ fun WrappedScreen(
                     .size(128)
                     .build()
                 val result = context.imageLoader.execute(request) as? SuccessResult ?: return@runCatching null
-                val drawable = result.drawable
-                val bmp = Bitmap.createBitmap(
-                    drawable.intrinsicWidth.coerceAtLeast(1),
-                    drawable.intrinsicHeight.coerceAtLeast(1),
-                    Bitmap.Config.ARGB_8888
-                )
-                val canvas = Canvas(bmp)
-                drawable.setBounds(0, 0, canvas.width, canvas.height)
-                drawable.draw(canvas)
+                val bmp = result.image.toBitmap()
                 val pal = Palette.from(bmp).generate()
-                bmp.recycle()
                 val argb = pal.getVibrantColor(pal.getMutedColor(pal.getDominantColor(0)))
                 if (argb != 0) Color(argb) else null
             }.getOrNull()
@@ -4624,7 +4618,7 @@ private suspend fun renderWrappedFallbackBitmap(
                 .allowHardware(false)
                 .build()
             val result = context.imageLoader.execute(req) as? SuccessResult
-            (result?.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
+            result?.image?.let { (it as? BitmapImage)?.bitmap ?: it.toBitmap() }
         }.getOrNull()
     }
 

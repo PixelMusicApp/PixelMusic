@@ -3,13 +3,14 @@ package com.saurav.pixelmusic.data.image
 import android.content.Context
 import android.os.SystemClock
 import android.util.Log
-import coil.ImageLoader
-import coil.imageLoader
-import coil.memory.MemoryCache
-import coil.request.CachePolicy
-import coil.request.ImageRequest
-import coil.size.Precision
-import coil.size.Size
+import coil3.ImageLoader
+import coil3.imageLoader
+import coil3.memory.MemoryCache
+import coil3.request.CachePolicy
+import coil3.request.ImageRequest
+import coil3.request.allowHardware
+import coil3.size.Precision
+import coil3.size.Size
 import com.saurav.pixelmusic.data.preferences.AlbumArtQuality
 import com.saurav.pixelmusic.utils.LocalArtworkUri
 import com.saurav.pixelmusic.utils.ThumbnailUrlUtils
@@ -138,21 +139,11 @@ class ThumbnailPrefetcher @Inject constructor(
                             .size(targetSize)
                             .precision(Precision.INEXACT)
                             .allowHardware(false)
-                            .setParameter(
-                                ArtworkSingleFlightInterceptor.PARAM_QUALITY,
-                                effectiveQuality.name,
-                                memoryCacheKey = null
-                            )
-                            .setParameter(
-                                ArtworkSingleFlightInterceptor.PARAM_EXPLICIT_BUCKET,
-                                resolvedBucket.name,
-                                memoryCacheKey = null
-                            )
-                            .setParameter(
-                                ArtworkSingleFlightInterceptor.PARAM_DECODER_REASON,
-                                "prefetch_sw",
-                                memoryCacheKey = null
-                            )
+                            .apply {
+                                extras[ArtworkSingleFlightInterceptor.EXTRA_QUALITY] = effectiveQuality.name
+                                extras[ArtworkSingleFlightInterceptor.EXTRA_EXPLICIT_BUCKET] = resolvedBucket.name
+                                extras[ArtworkSingleFlightInterceptor.EXTRA_DECODER_REASON] = "prefetch_sw"
+                            }
                             .build()
 
                         loader.enqueue(request)

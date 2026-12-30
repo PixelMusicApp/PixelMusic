@@ -26,10 +26,11 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil.compose.AsyncImage
-import coil.request.ImageRequest
-import coil.size.Size
-import coil.transform.Transformation
+import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.request.transformations
+import coil3.size.Size
+import coil3.transform.Transformation
 import com.saurav.pixelmusic.R
 import com.saurav.pixelmusic.data.preferences.AppBackgroundStyle
 import com.saurav.pixelmusic.data.preferences.UserPreferencesRepository
@@ -39,7 +40,7 @@ import kotlin.math.roundToInt
  * Fast 2-pass separable box blur executed once off the main thread on a downscaled 128x128 bitmap
  * and cached by Coil, eliminating live per-frame GPU RenderEffect blur passes during crossfades.
  */
-private class FastBlurTransformation(radius: Int) : Transformation {
+private class FastBlurTransformation(radius: Int) : Transformation() {
     private val blurRadius = radius.coerceIn(1, 24)
 
     override val cacheKey: String = "fast_blur_r$blurRadius"

@@ -9,10 +9,14 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.graphics.createBitmap
-import coil.imageLoader
-import coil.request.CachePolicy
-import coil.request.ImageRequest
-import coil.size.Size
+import coil3.BitmapImage
+import coil3.imageLoader
+import coil3.request.CachePolicy
+import coil3.request.ImageRequest
+import coil3.request.allowHardware
+import coil3.request.bitmapConfig
+import coil3.size.Size
+import coil3.toBitmap
 import com.saurav.pixelmusic.data.preferences.AlbumArtColorAccuracy
 import com.saurav.pixelmusic.data.preferences.AlbumArtPaletteStyle
 import com.saurav.pixelmusic.data.database.AlbumArtThemeDao
@@ -202,17 +206,12 @@ class ColorSchemeProcessor @Inject constructor(
                 .diskCachePolicy(diskCachePolicy)
                 .build()
 
-            val drawable = context.imageLoader.execute(request).drawable ?: return null
-            (drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap?.takeIf { !it.isRecycled }
-                ?: createBitmap(
-                    drawable.intrinsicWidth.coerceIn(1, 128),
-                    drawable.intrinsicHeight.coerceIn(1, 128),
-                    Bitmap.Config.RGB_565
-                ).also { bmp ->
-                    val canvas = Canvas(bmp)
-                    drawable.setBounds(0, 0, canvas.width, canvas.height)
-                    drawable.draw(canvas)
-                }
+            val image = context.imageLoader.execute(request).image ?: return null
+            (image as? BitmapImage)?.bitmap?.takeIf { !it.isRecycled }
+                ?: image.toBitmap(
+                    width = image.width.coerceIn(1, 128),
+                    height = image.height.coerceIn(1, 128)
+                )
         } catch (e: Exception) {
             null
         }

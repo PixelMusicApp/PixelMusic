@@ -1,7 +1,7 @@
 package com.saurav.pixelmusic.presentation.components
 
-import coil.size.Dimension
-import coil.size.Size
+import coil3.size.Dimension
+import coil3.size.Size
 import com.google.common.truth.Truth.assertThat
 import org.junit.Test
 

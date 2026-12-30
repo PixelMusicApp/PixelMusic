@@ -74,10 +74,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.ColorUtils
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil.compose.AsyncImage
-import coil.decode.GifDecoder
-import coil.decode.ImageDecoderDecoder
-import coil.request.ImageRequest
+import coil3.asDrawable
+import coil3.compose.AsyncImage
+import coil3.gif.AnimatedImageDecoder
+import coil3.gif.GifDecoder
+import coil3.request.ImageRequest
+import coil3.request.crossfade
 import com.saurav.pixelmusic.R
 import com.saurav.pixelmusic.presentation.components.subcomps.MaterialYouVectorDrawable
 import com.saurav.pixelmusic.ui.theme.LocalIsBlackAndWhiteTheme
@@ -1445,25 +1447,12 @@ private fun ImageItemView(img: ChangelogItem.Image) {
     var isLoading by remember { mutableStateOf(true) }
     var isError by remember { mutableStateOf(false) }
 
-    val gifImageLoader = remember(context) {
-        coil.ImageLoader.Builder(context)
-            .components {
-                if (Build.VERSION.SDK_INT >= 28) {
-                    add(ImageDecoderDecoder.Factory())
-                } else {
-                    add(GifDecoder.Factory())
-                }
-            }
-            .respectCacheHeaders(false)
-            .build()
-    }
-
     val imageRequest = remember(normalizedUrl, context) {
         ImageRequest.Builder(context)
             .data(normalizedUrl)
             .apply {
                 if (Build.VERSION.SDK_INT >= 28) {
-                    decoderFactory(ImageDecoderDecoder.Factory())
+                    decoderFactory(AnimatedImageDecoder.Factory())
                 } else {
                     decoderFactory(GifDecoder.Factory())
                 }
@@ -1517,7 +1506,6 @@ private fun ImageItemView(img: ChangelogItem.Image) {
 
                 AsyncImage(
                     model = imageRequest,
-                    imageLoader = gifImageLoader,
                     contentDescription = img.alt ?: "Changelog Preview",
                     onLoading = {
                         isLoading = true
@@ -1526,7 +1514,7 @@ private fun ImageItemView(img: ChangelogItem.Image) {
                     onSuccess = { state ->
                         isLoading = false
                         isError = false
-                        val drawable = state.result.drawable
+                        val drawable = state.result.image.asDrawable(context.resources)
                         if (Build.VERSION.SDK_INT >= 28 && drawable is AnimatedImageDrawable) {
                             drawable.repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
                             drawable.start()

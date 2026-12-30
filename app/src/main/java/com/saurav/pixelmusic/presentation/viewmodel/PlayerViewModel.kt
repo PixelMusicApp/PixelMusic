@@ -159,8 +159,8 @@ import java.util.Locale
 import javax.inject.Inject
 import androidx.paging.PagingData
 import androidx.paging.cachedIn
-import coil.imageLoader
-import coil.memory.MemoryCache
+import coil3.imageLoader
+import coil3.memory.MemoryCache
 import dagger.Lazy
 
 private const val CAST_LOG_TAG = "PlayerCastTransfer"
@@ -283,7 +283,7 @@ private data class ResolvedAlbumSelection(
 
 @UnstableApi
 @SuppressLint("LogNotTimber")
-@OptIn(coil.annotation.ExperimentalCoilApi::class, ExperimentalCoroutinesApi::class)
+@OptIn(coil3.annotation.ExperimentalCoilApi::class, ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class PlayerViewModel @Inject constructor(
     @param:ApplicationContext private val context: Context,

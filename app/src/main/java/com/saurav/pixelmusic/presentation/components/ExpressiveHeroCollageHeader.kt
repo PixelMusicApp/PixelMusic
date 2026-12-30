@@ -73,8 +73,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
 import androidx.lifecycle.repeatOnLifecycle
-import coil.Coil
-import coil.request.ImageRequest
+import coil3.imageLoader
+import coil3.request.ImageRequest
 import com.saurav.pixelmusic.R
 import com.saurav.pixelmusic.data.model.Song
 import com.saurav.pixelmusic.ui.theme.GoogleSansRounded
@@ -232,7 +232,7 @@ fun ExpressiveHeroCollageHeader(
                             .data(nextUrl)
                             .size(1200)
                             .build()
-                        Coil.imageLoader(context).enqueue(request)
+                        context.imageLoader.enqueue(request)
                     }
                 }
             }

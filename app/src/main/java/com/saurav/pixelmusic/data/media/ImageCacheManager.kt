@@ -1,9 +1,9 @@
 package com.saurav.pixelmusic.data.media
 
 import android.content.Context
-import coil.annotation.ExperimentalCoilApi
-import coil.imageLoader
-import coil.memory.MemoryCache
+import coil3.annotation.ExperimentalCoilApi
+import coil3.imageLoader
+import coil3.memory.MemoryCache
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton

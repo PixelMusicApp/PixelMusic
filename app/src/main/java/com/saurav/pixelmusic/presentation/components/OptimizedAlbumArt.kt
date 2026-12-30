@@ -5,8 +5,8 @@ import android.net.Uri
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -16,24 +16,30 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
-import coil.annotation.ExperimentalCoilApi
-import coil.imageLoader
-import coil.compose.SubcomposeAsyncImage
-import coil.compose.SubcomposeAsyncImageContent
-import coil.memory.MemoryCache
-import coil.request.CachePolicy
-import coil.request.ImageRequest
-import coil.size.Dimension
-import coil.size.Size
+import coil3.annotation.ExperimentalCoilApi
+import coil3.compose.AsyncImage
+import coil3.compose.AsyncImagePainter
+import coil3.imageLoader
+import coil3.memory.MemoryCache
+import coil3.request.CachePolicy
+import coil3.request.ImageRequest
+import coil3.request.allowHardware
+import coil3.request.crossfade
+import coil3.request.error
+import coil3.size.Dimension
+import coil3.size.Size
 import com.saurav.pixelmusic.R
+import com.saurav.pixelmusic.data.image.ArtworkSingleFlightInterceptor
 import com.saurav.pixelmusic.data.preferences.AlbumArtQuality
 import com.saurav.pixelmusic.utils.LocalArtworkUri
 
@@ -47,7 +53,7 @@ fun OptimizedAlbumArt(
     title: String,
     modifier: Modifier = Modifier,
     targetSize: Size = SafeOriginalAlbumArtSize,
-    albumArtQuality: com.saurav.pixelmusic.data.preferences.AlbumArtQuality = com.saurav.pixelmusic.data.preferences.AlbumArtQuality.HIGH,
+    albumArtQuality: AlbumArtQuality = AlbumArtQuality.HIGH,
     placeholderModel: Any? = null
 ) {
     val context = LocalContext.current
@@ -59,8 +65,8 @@ fun OptimizedAlbumArt(
         val baseSize = safeAlbumArtTargetSize(targetSize)
         val maxSize = effectiveQuality.maxSize
         if (maxSize > 0) {
-            val widthPx = (baseSize.width as? coil.size.Dimension.Pixels)?.px ?: maxSize
-            val heightPx = (baseSize.height as? coil.size.Dimension.Pixels)?.px ?: maxSize
+            val widthPx = (baseSize.width as? Dimension.Pixels)?.px ?: maxSize
+            val heightPx = (baseSize.height as? Dimension.Pixels)?.px ?: maxSize
             val clampedW = if (widthPx > maxSize) maxSize else widthPx
             val clampedH = if (heightPx > maxSize) maxSize else heightPx
             Size(clampedW, clampedH)
@@ -116,37 +122,28 @@ fun OptimizedAlbumArt(
 
     val placeholderMemoryCacheKey = remember(canonicalDiskKey, memoryCacheKey, optimizedUri, uri, effectiveQuality) {
         when (optimizedUri) {
-            is ImageRequest -> optimizedUri.placeholderMemoryCacheKey
+            is ImageRequest -> optimizedUri.placeholderMemoryCacheKey?.key
                 ?: optimizedUri.memoryCacheKey
-                ?: MemoryCache.Key(canonicalDiskKey)
+                ?: canonicalDiskKey
             else -> {
-                val highKey = MemoryCache.Key(canonicalDiskKey)
-                val hasHighInRam = context.imageLoader.memoryCache?.get(highKey) != null
+                val hasHighInRam = context.imageLoader.memoryCache?.get(MemoryCache.Key(canonicalDiskKey)) != null
                 if (!hasHighInRam && effectiveQuality != AlbumArtQuality.LOW && uri is String) {
                     val lowKey = com.saurav.pixelmusic.utils.ThumbnailUrlUtils.getCanonicalArtworkDiskCacheKey(uri, AlbumArtQuality.LOW)
-                    if (!lowKey.isNullOrBlank()) MemoryCache.Key(lowKey) else highKey
+                    if (!lowKey.isNullOrBlank()) lowKey else canonicalDiskKey
                 } else {
-                    highKey
+                    canonicalDiskKey
                 }
             }
         }
     }
-    
-    val requestModel = remember(context, optimizedUri, requestTargetSize, canonicalDiskKey) {
+
+    val requestModel = remember(context, optimizedUri, requestTargetSize, canonicalDiskKey, placeholderMemoryCacheKey) {
         when (optimizedUri) {
             is ImageRequest -> optimizedUri.newBuilder(context).apply {
                 size(requestTargetSize)
                 allowHardware(false)
-                setParameter(
-                    com.saurav.pixelmusic.data.image.ArtworkSingleFlightInterceptor.PARAM_HIGH_RES,
-                    true,
-                    memoryCacheKey = null
-                )
-                setParameter(
-                    com.saurav.pixelmusic.data.image.ArtworkSingleFlightInterceptor.PARAM_DECODER_REASON,
-                    "optimized_album_art_sw",
-                    memoryCacheKey = null
-                )
+                extras[ArtworkSingleFlightInterceptor.EXTRA_HIGH_RES] = true
+                extras[ArtworkSingleFlightInterceptor.EXTRA_DECODER_REASON] = "optimized_album_art_sw"
                 if (optimizedUri.diskCacheKey == null) {
                     diskCacheKey(canonicalDiskKey)
                 }
@@ -160,82 +157,53 @@ fun OptimizedAlbumArt(
                 .diskCacheKey(canonicalDiskKey)
                 .memoryCacheKey(memoryCacheKey)
                 .placeholderMemoryCacheKey(placeholderMemoryCacheKey)
-                .crossfade(350) // Use Coil's native crossfade
+                .crossfade(350)
                 .error(R.drawable.ic_music_placeholder)
                 .size(requestTargetSize)
                 .allowHardware(false)
-                .setParameter(
-                    com.saurav.pixelmusic.data.image.ArtworkSingleFlightInterceptor.PARAM_HIGH_RES,
-                    true,
-                    memoryCacheKey = null
-                )
-                .setParameter(
-                    com.saurav.pixelmusic.data.image.ArtworkSingleFlightInterceptor.PARAM_DECODER_REASON,
-                    "optimized_album_art_sw",
-                    memoryCacheKey = null
-                )
+                .apply {
+                    extras[ArtworkSingleFlightInterceptor.EXTRA_HIGH_RES] = true
+                    extras[ArtworkSingleFlightInterceptor.EXTRA_DECODER_REASON] = "optimized_album_art_sw"
+                }
                 .memoryCachePolicy(CachePolicy.ENABLED)
                 .diskCachePolicy(if (isStableLocalArtwork) CachePolicy.DISABLED else CachePolicy.ENABLED)
                 .build()
         }
     }
-    var lastSuccessPainter by remember(requestModel.data) { mutableStateOf<Painter?>(null) }
 
-    val effectiveColorFilter: androidx.compose.ui.graphics.ColorFilter? = null
+    var isLoaded by remember(requestModel.data) { mutableStateOf(false) }
 
-    // Use SubcomposeAsyncImage with Coil's native crossfade instead of Crossfade wrapper
-    // This avoids recompositions on painter.state changes during scroll.
-    SubcomposeAsyncImage(
-        model = requestModel,
-        contentDescription = "Album art of $title",
-        modifier = modifier,
-        contentScale = ContentScale.Crop,
-        colorFilter = effectiveColorFilter,
-        onSuccess = { state ->
-            lastSuccessPainter = state.painter
-        },
-        loading = { state ->
-            val cachedPainter = state.painter ?: lastSuccessPainter
-            if (cachedPainter != null) {
-                SubcomposeAsyncImageContent(painter = cachedPainter)
-            } else if (placeholderModel != null) {
-                 SubcomposeAsyncImage(
+    // Plain AsyncImage + ModulateAlpha avoids SubcomposeAsyncImage's extra subcomposition passes
+    // and prevents offscreen render target allocations during sheet/pager transitions.
+    Box(modifier = modifier) {
+        if (!isLoaded) {
+            if (placeholderModel != null) {
+                AsyncImage(
                     model = placeholderModel,
                     contentDescription = null,
                     modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop,
-                    loading = { PlaceholderContent(title = title) },
-                    error = { PlaceholderContent(title = title) }
+                    contentScale = ContentScale.Crop
                 )
             } else {
                 PlaceholderContent(title = title)
             }
-        },
-        error = {
-            val cachedPainter = lastSuccessPainter
-            if (cachedPainter != null) {
-                SubcomposeAsyncImageContent(painter = cachedPainter)
-            } else {
-                val fallbackUrl = remember(optimizedUri) {
-                    if (optimizedUri is String) com.saurav.pixelmusic.utils.ThumbnailUrlUtils.getFallbackArtworkUrl(optimizedUri) else null
-                }
-                if (fallbackUrl != null) {
-                    SubcomposeAsyncImage(
-                        model = fallbackUrl,
-                        contentDescription = null,
-                        modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Crop,
-                        error = { PlaceholderContent(title = title) }
-                    )
-                } else {
-                    PlaceholderContent(title = title)
+        }
+        AsyncImage(
+            model = requestModel,
+            contentDescription = "Album art of $title",
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    compositingStrategy = CompositingStrategy.ModulateAlpha
+                },
+            contentScale = ContentScale.Crop,
+            onState = { state ->
+                if (state is AsyncImagePainter.State.Success) {
+                    isLoaded = true
                 }
             }
-        },
-        success = {
-            SubcomposeAsyncImageContent()
-        }
-    )
+        )
+    }
 }
 
 @Composable
@@ -336,87 +304,3 @@ internal fun albumArtMemoryCacheKey(model: Any?, targetSize: Size): String? {
         "${baseKey}_${targetSize.width}x${targetSize.height}"
     }
 }
-
-
-
-//@Composable
-//fun OptimizedAlbumArt(
-//    uri: String?,
-//    title: String,
-//    expansionFraction: Float,
-//    modifier: Modifier = Modifier,
-//    targetSize: Size = Size.ORIGINAL
-//) {
-//    val context = LocalContext.current
-//
-//    val painter = rememberAsyncImagePainter(
-//        model = ImageRequest.Builder(context)
-//            .data(uri)
-//            .crossfade(false)
-//            .placeholder(R.drawable.ic_music_placeholder)
-//            .error(R.drawable.rounded_broken_image_24)
-//            .size(targetSize) // Usar el parámetro targetSize
-//            .memoryCachePolicy(CachePolicy.ENABLED)
-//            .diskCachePolicy(CachePolicy.ENABLED)
-//            .build(),
-//        onState = { state ->
-//            Timber.tag("OptimizedAlbumArt")
-//                .d("Painter State (Size: $targetSize): $state for URI: $uri")
-//            if (state is AsyncImagePainter.State.Error) {
-//                Timber.tag("OptimizedAlbumArt")
-//                    .e(state.result.throwable, "Coil Error State for URI: $uri")
-//            }
-//        }
-//    )
-//
-//    val imageContainerModifier = modifier
-//        .padding(vertical = lerp(4.dp, 16.dp, expansionFraction))
-//        .fillMaxWidth(lerp(0.5f, 0.8f, expansionFraction))
-//        .aspectRatio(1f)
-//        //.clip(RoundedCornerShape(lerp(16.dp, 24.dp, expansionFraction)))
-//        .graphicsLayer {
-//            clip = true
-//            alpha = expansionFraction
-//        }
-//
-//    Crossfade(
-//        targetState = painter.state,
-//        modifier = imageContainerModifier,
-//        animationSpec = tween(durationMillis = 350),
-//        label = "AlbumArtCrossfade"
-//    ) { currentState ->
-//        when (currentState) {
-//            is AsyncImagePainter.State.Loading,
-//            is AsyncImagePainter.State.Empty -> { // Show static placeholder for Loading and Empty states
-//                Image(
-//                    painter = painterResource(id = R.drawable.ic_music_placeholder),
-//                    contentDescription = "$title placeholder", // Adjusted content description
-//                    contentScale = ContentScale.Crop,
-//                    modifier = Modifier.fillMaxSize(),
-//                    colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.onSurfaceVariant)
-//                )
-//            }
-//            is AsyncImagePainter.State.Error -> {
-//                Timber.tag("OptimizedAlbumArt")
-//                    .e(currentState.result.throwable, "Displaying error placeholder for URI: $uri")
-//                Image(
-//                    painter = painterResource(id = R.drawable.rounded_broken_image_24),
-//                    contentDescription = "Error loading album art for $title",
-//                    contentScale = ContentScale.Crop,
-//                    modifier = Modifier.fillMaxSize()
-//                )
-//            }
-//            is AsyncImagePainter.State.Success -> {
-//                Image(
-//                    painter = currentState.painter,
-//                    contentDescription = "Album art of $title",
-//                    contentScale = ContentScale.Crop,
-//                    modifier = Modifier.fillMaxSize()
-//                )
-//            }
-//            // Note: AsyncImagePainter.State.Empty is now handled with Loading.
-//            // If a distinct visual for Empty is needed and it's different from Loading,
-//            // it would need its own branch. For now, grouped with Loading to show the static placeholder.
-//        }
-//    }
-//}

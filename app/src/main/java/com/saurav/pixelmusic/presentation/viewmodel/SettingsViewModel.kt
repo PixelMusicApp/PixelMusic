@@ -66,7 +66,7 @@ import com.saurav.pixelmusic.data.model.Song
 import com.saurav.pixelmusic.data.service.player.HiFiCapabilityChecker
 import com.saurav.pixelmusic.utils.AppLocaleManager
 import java.io.File
-import coil.imageLoader
+import coil3.imageLoader
 
 
 

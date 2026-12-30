@@ -167,7 +167,7 @@ import java.util.Locale
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.text.style.TextOverflow
-import coil.compose.AsyncImage
+import coil3.compose.AsyncImage
 import androidx.compose.material.icons.outlined.Person
 import androidx.navigation.NavController
 import com.saurav.pixelmusic.presentation.navigation.navigateSafely
@@ -736,7 +736,7 @@ fun LoginPage(
                                 .background(MaterialTheme.colorScheme.primaryContainer)
                         ) {
                             if (uiState.ytAvatarUrl.isNotEmpty()) {
-                                coil.compose.AsyncImage(
+                                coil3.compose.AsyncImage(
                                     model = uiState.ytAvatarUrl,
                                     contentDescription = "Profile Picture",
                                     contentScale = ContentScale.Crop,

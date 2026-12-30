@@ -12,9 +12,13 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.work.WorkManager
-import coil.ImageLoader
-import coil.disk.DiskCache
-import coil.memory.MemoryCache
+import coil3.ImageLoader
+import coil3.disk.DiskCache
+import coil3.disk.directory
+import coil3.memory.MemoryCache
+import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import coil3.request.allowHardware
+import coil3.request.allowRgb565
 import com.saurav.pixelmusic.BuildConfig
 import com.saurav.pixelmusic.PixelMusicApplication
 import com.saurav.pixelmusic.data.database.AlbumArtThemeDao
@@ -259,46 +263,53 @@ object AppModule {
     @Singleton
     fun provideImageLoader(
         @ApplicationContext context: Context,
+        okHttpClient: OkHttpClient,
         localArtworkCoilFetcherFactory: com.saurav.pixelmusic.data.image.LocalArtworkCoilFetcher.Factory
     ): ImageLoader {
         val boundedDecoderDispatcher = Dispatchers.Default.limitedParallelism(4)
+        val allowHw = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P
         android.util.Log.i(
             com.saurav.pixelmusic.data.image.ArtworkSingleFlightInterceptor.LOG_TAG,
-            "ImageLoader init | defaultAllowHardware=true maxParallel=4 " +
+            "ImageLoader init (Coil3) | defaultAllowHardware=$allowHw rgb565=true maxParallel=4 " +
                 "hwGate=${com.saurav.pixelmusic.data.image.ArtworkSingleFlightInterceptor.HW_LANE_PERMITS} " +
                 "swGate=${com.saurav.pixelmusic.data.image.ArtworkSingleFlightInterceptor.SW_LANE_PERMITS} " +
                 "webp=enabled api=${android.os.Build.VERSION.SDK_INT}"
         )
         return ImageLoader.Builder(context)
-            .fetcherDispatcher(Dispatchers.IO) // Keep network/disk I/O off the CPU pool
-            .decoderDispatcher(boundedDecoderDispatcher) // Shared pool partitioned by HW (3) / SW (2) lane gates
-            .transformationDispatcher(boundedDecoderDispatcher)
-            .bitmapFactoryMaxParallelism(4)
-            .allowHardware(true) // Default to GPU hardware bitmaps for display lists/cards; SW surfaces opt out explicitly
+            .fetcherCoroutineContext(Dispatchers.IO) // Keep network/disk I/O off the CPU pool
+            .decoderCoroutineContext(boundedDecoderDispatcher) // Shared pool partitioned by HW (3) / SW (2) lane gates
+            .transformationCoroutineContext(boundedDecoderDispatcher)
+            .allowHardware(allowHw) // Default to GPU hardware bitmaps for display lists/cards; SW surfaces opt out explicitly
+            .allowRgb565(true) // Halve RAM footprint for opaque covers when alpha is not needed
             .components {
+                add(OkHttpNetworkFetcherFactory(callFactory = { okHttpClient }))
                 add(com.saurav.pixelmusic.data.image.ArtworkSingleFlightInterceptor(context))
                 add(localArtworkCoilFetcherFactory)
                 if (android.os.Build.VERSION.SDK_INT >= 28) {
-                    add(coil.decode.ImageDecoderDecoder.Factory())
+                    add(coil3.gif.AnimatedImageDecoder.Factory())
                 } else {
-                    add(coil.decode.GifDecoder.Factory())
+                    add(coil3.gif.GifDecoder.Factory())
                 }
                 add(com.saurav.pixelmusic.data.image.DualLaneBitmapDecoderFactory())
             }
             .memoryCache {
-                MemoryCache.Builder(context)
-                    .maxSizePercent(0.22)
+                MemoryCache.Builder()
+                    .maxSizePercent(context, 0.22)
                     .strongReferencesEnabled(true)
                     .weakReferencesEnabled(true)
                     .build()
             }
             .diskCache {
+                // Store artwork cache in noBackupFilesDir so OS cache-cleaner sweeps don't wipe covers
+                val coverDir = context.noBackupFilesDir.resolve("image_cache")
+                context.cacheDir.resolve("image_cache").let { old ->
+                    if (old.exists() && !coverDir.exists()) old.renameTo(coverDir)
+                }
                 DiskCache.Builder()
-                    .directory(context.cacheDir.resolve("image_cache"))
+                    .directory(coverDir)
                     .maxSizeBytes(350L * 1024 * 1024) // 350 MB disk cache
                     .build()
             }
-            .respectCacheHeaders(false) // Ignore server cache headers, always cache
             .build()
     }
 

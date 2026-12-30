@@ -78,11 +78,14 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
 import androidx.lifecycle.repeatOnLifecycle
-import coil.Coil
-import coil.compose.AsyncImage
-import coil.request.ImageRequest
-import coil.size.Size as CoilSize
-import coil.transform.Transformation
+import coil3.compose.AsyncImage
+import coil3.imageLoader
+import coil3.request.ImageRequest
+import coil3.request.allowHardware
+import coil3.request.crossfade
+import coil3.request.transformations
+import coil3.size.Size as CoilSize
+import coil3.transform.Transformation
 import com.saurav.pixelmusic.R
 import com.saurav.pixelmusic.data.model.Song
 import com.saurav.pixelmusic.data.remote.youtube.upgradeThumbnailUrlToHighQuality
@@ -189,7 +192,7 @@ fun ExploreHeroCarousel(
                     .data(nextUrl)
                     .size(1200)
                     .build()
-                Coil.imageLoader(context).enqueue(request)
+                context.imageLoader.enqueue(request)
             }
         }
     }
@@ -627,7 +630,7 @@ private fun ExploreHeroMedia(
 private class HeroEdgeBlurTransformation(
     private val isLightTheme: Boolean,
     private val targetAspect: Float,
-) : Transformation {
+) : Transformation() {
     override val cacheKey: String = "hero_edge_blur_${isLightTheme}_$targetAspect"
 
     override suspend fun transform(input: Bitmap, size: CoilSize): Bitmap {

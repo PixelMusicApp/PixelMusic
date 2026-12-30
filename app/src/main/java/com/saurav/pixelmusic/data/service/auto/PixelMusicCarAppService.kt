@@ -36,9 +36,12 @@ import androidx.media3.common.Timeline
 import androidx.media3.session.MediaBrowser
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionToken
-import coil.imageLoader
-import coil.request.ImageRequest
-import coil.request.SuccessResult
+import coil3.BitmapImage
+import coil3.imageLoader
+import coil3.request.ImageRequest
+import coil3.request.SuccessResult
+import coil3.request.allowHardware
+import coil3.toBitmap
 import com.google.common.util.concurrent.ListenableFuture
 import com.saurav.pixelmusic.R
 import com.saurav.pixelmusic.data.database.EngagementDao
@@ -474,8 +477,8 @@ class AutoCarSessionState(
                     .allowHardware(false)
                     .build()
                 val result = appContext.imageLoader.execute(request)
-                val bitmap = (result as? SuccessResult)?.drawable?.let {
-                    (it as? BitmapDrawable)?.bitmap
+                val bitmap = (result as? SuccessResult)?.image?.let {
+                    (it as? BitmapImage)?.bitmap ?: it.toBitmap()
                 }
                 if (bitmap != null) {
                     CarIcon.Builder(IconCompat.createWithBitmap(toRoundedSquareBitmap(bitmap, 288))).build()
