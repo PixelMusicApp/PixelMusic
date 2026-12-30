@@ -446,7 +446,10 @@ class MusicService : MediaLibraryService() {
 
         audioPassController.start()
         controller.initialize()
-        initializeCastWearSync()
+        serviceScope.launch {
+            delay(2_000L)
+            initializeCastWearSync()
+        }
         registerHeadsetReconnectMonitor()
 
         // Restore equalizer state from preferences and only attach audio effects when

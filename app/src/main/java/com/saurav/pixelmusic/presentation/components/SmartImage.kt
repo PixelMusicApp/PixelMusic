@@ -235,7 +235,11 @@ fun SmartImage(
         }
     }
 
-    val modulateModifier = clippedModifier.graphicsLayer {
+    val modulateModifier = modifier.graphicsLayer {
+        if (shape != RectangleShape) {
+            this.shape = shape
+            clip = true
+        }
         compositingStrategy = CompositingStrategy.ModulateAlpha
     }
 

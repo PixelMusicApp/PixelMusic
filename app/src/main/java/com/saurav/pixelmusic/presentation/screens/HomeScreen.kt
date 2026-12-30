@@ -661,7 +661,7 @@ fun HomeScreen(
 
     // Status-bar height + title alpha — used by the top scrim and "PixelMusic" title
     val statusBarHeight = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    val homeTitleAlpha by animateFloatAsState(
+    val homeTitleAlphaState = animateFloatAsState(
         targetValue = if (isScrolledPastThreshold) 0f else 1f,
         animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
         label = "homeTitleAlpha"
@@ -740,14 +740,7 @@ fun HomeScreen(
                     }
 
                     val sectionAnimModifier: androidx.compose.foundation.lazy.LazyItemScope.() -> Modifier = {
-                        Modifier.animateItem(
-                            fadeInSpec = tween(durationMillis = 450, easing = FastOutSlowInEasing),
-                            fadeOutSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
-                            placementSpec = androidx.compose.animation.core.spring(
-                                dampingRatio = 0.85f,
-                                stiffness = androidx.compose.animation.core.Spring.StiffnessLow
-                            )
-                        )
+                        Modifier
                     }
 
                     visibleHomeSections.forEach { section ->
@@ -1142,7 +1135,7 @@ fun HomeScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(start = 20.dp, end = 20.dp, top = statusBarHeight + 14.dp)
-                .graphicsLayer { alpha = homeTitleAlpha },
+                .graphicsLayer { alpha = homeTitleAlphaState.value },
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -1161,7 +1154,7 @@ fun HomeScreen(
                 val hasActiveTransfers by com.saurav.pixelmusic.data.notifications.NotificationTransferHub.hasActiveTransfers.collectAsStateWithLifecycle()
                 Surface(
                     onClick = {
-                        if (homeTitleAlpha > 0.05f) {
+                        if (homeTitleAlphaState.value > 0.05f) {
                             com.saurav.pixelmusic.data.notifications.NotificationSheetController.open()
                         }
                     },
@@ -1263,7 +1256,7 @@ fun HomeScreen(
             )
             Surface(
                 onClick = {
-                    if (homeTitleAlpha > 0.05f) {
+                    if (homeTitleAlphaState.value > 0.05f) {
                         navController.navigateSafely(Screen.Settings.route)
                     }
                 },

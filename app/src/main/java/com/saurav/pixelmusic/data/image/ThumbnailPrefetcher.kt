@@ -51,8 +51,8 @@ class ThumbnailPrefetcher @Inject constructor(
         const val DEFAULT_MAX_PREFETCH_COUNT = 24
         private const val PREFETCH_DEDUP_WINDOW_MS = 10 * 60 * 1000L
         private const val MAX_TRACKED_KEYS = 512
-        private const val COLD_START_GRACE_MS = 1_200L
-        private const val ENQUEUE_PACE_DELAY_MS = 24L
+        private const val COLD_START_GRACE_MS = 2_000L
+        private const val ENQUEUE_PACE_DELAY_MS = 32L
 
         private val processInitElapsedMs = SystemClock.elapsedRealtime()
         private val prefetchSemaphore = Semaphore(permits = 1)
@@ -130,6 +130,7 @@ class ThumbnailPrefetcher @Inject constructor(
                         }
                         recentPrefetchTimestamps[canonicalDiskKey] = now
 
+                        val allowHwPrefetch = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P
                         val request = ImageRequest.Builder(appContext)
                             .data(optimizedUrl)
                             .diskCacheKey(if (isLocal) null else canonicalDiskKey)
@@ -138,24 +139,32 @@ class ThumbnailPrefetcher @Inject constructor(
                             .memoryCachePolicy(CachePolicy.ENABLED)
                             .size(targetSize)
                             .precision(Precision.INEXACT)
-                            .allowHardware(false)
+                            .allowHardware(allowHwPrefetch)
                             .apply {
                                 extras[ArtworkSingleFlightInterceptor.EXTRA_QUALITY] = effectiveQuality.name
                                 extras[ArtworkSingleFlightInterceptor.EXTRA_EXPLICIT_BUCKET] = resolvedBucket.name
-                                extras[ArtworkSingleFlightInterceptor.EXTRA_DECODER_REASON] = "prefetch_sw"
+                                extras[ArtworkSingleFlightInterceptor.EXTRA_DECODER_REASON] =
+                                    if (allowHwPrefetch) "prefetch_hw" else "prefetch_sw"
                             }
                             .build()
 
-                        loader.enqueue(request)
+                        // Execute sequentially inside the single-permit prefetch lane so background
+                        // warming never floods OkHttp/decoders or starves visible on-screen artwork.
+                        runCatching { loader.execute(request) }
                         enqueuedCount++
                         delay(ENQUEUE_PACE_DELAY_MS)
                     }
 
                     if (enqueuedCount > 0) {
+                        val laneTag = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+                            "HW(prefetch_hw)"
+                        } else {
+                            "SW(prefetch_sw)"
+                        }
                         Log.i(
                             ArtworkSingleFlightInterceptor.LOG_TAG,
                             "PREFETCH | count=$enqueuedCount bucket=${resolvedBucket.name}(${resolvedBucket.tag}) " +
-                                "lane=SW(prefetch_sw) fmt=WEBP"
+                                "lane=$laneTag fmt=WEBP"
                         )
                     }
                 }

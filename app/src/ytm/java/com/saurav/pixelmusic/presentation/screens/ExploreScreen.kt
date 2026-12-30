@@ -270,15 +270,21 @@ private class ExpressiveHarmonicShape(
 }
 
 @Composable
-private fun expressiveArtistShape(index: Int): Shape = when (index % 8) {
-    0 -> MaterialShapes.Cookie9Sided.toShape()
-    1 -> MaterialShapes.Clover4Leaf.toShape()
-    2 -> MaterialShapes.SoftBurst.toShape()
-    3 -> MaterialShapes.Sunny.toShape()
-    4 -> MaterialShapes.Clover8Leaf.toShape()
-    5 -> MaterialShapes.Gem.toShape()
-    6 -> MaterialShapes.VerySunny.toShape()
-    else -> MaterialShapes.Arch.toShape()
+private fun expressiveArtistShape(index: Int): Shape {
+    val slot = index % 8
+    val polygon = remember(slot) {
+        when (slot) {
+            0 -> MaterialShapes.Cookie9Sided
+            1 -> MaterialShapes.Clover4Leaf
+            2 -> MaterialShapes.SoftBurst
+            3 -> MaterialShapes.Sunny
+            4 -> MaterialShapes.Clover8Leaf
+            5 -> MaterialShapes.Gem
+            6 -> MaterialShapes.VerySunny
+            else -> MaterialShapes.Arch
+        }
+    }
+    return polygon.toShape()
 }
 
 private fun exploreExpressiveTintPair(seed: String, colorScheme: ColorScheme): Pair<Color, Color> {
@@ -407,7 +413,7 @@ fun ExploreScreen(
         }
     }
     val isMotionBlurEnabled by playerViewModel.userPreferencesRepository.uiMotionBlurEnabledFlow
-        .collectAsStateWithLifecycle(initialValue = true)
+        .collectAsStateWithLifecycle(initialValue = false)
     val quickPicksDisplayMode by playerViewModel.quickPicksDisplayMode.collectAsStateWithLifecycle()
     val currentArtUri by remember(playerViewModel.stablePlayerState) {
         playerViewModel.stablePlayerState.map { it.currentSong?.albumArtUriString }.distinctUntilChanged()
@@ -426,7 +432,7 @@ fun ExploreScreen(
         }
     }
 
-    val exploreTitleAlpha by animateFloatAsState(
+    val exploreTitleAlphaState = animateFloatAsState(
         targetValue = if (isScrolled) 0f else 1f,
         animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
         label = "exploreTitleAlpha"
@@ -438,7 +444,7 @@ fun ExploreScreen(
             val totalItems = layoutInfo.totalItemsCount
             val lastVisibleItem = layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
             totalItems > 0 && lastVisibleItem >= totalItems - 6
-        }.collect { nearEnd ->
+        }.distinctUntilChanged().collect { nearEnd ->
             if (nearEnd && uiState.selectedFilter != "Charts") {
                 exploreViewModel.loadMore()
             }
@@ -871,8 +877,7 @@ fun ExploreScreen(
                                             onSongMoreOptions = { song ->
                                                 playerViewModel.selectSongForInfo(song)
                                                 showSongInfoBottomSheet = true
-                                            },
-                                            modifier = Modifier.animateItem()
+                                            }
                                         )
                                     }
                                 }
@@ -894,8 +899,7 @@ fun ExploreScreen(
                                                         "Trending on ${track.platform.label}"
                                                     )
                                                 }
-                                            },
-                                            modifier = Modifier.animateItem()
+                                            }
                                         )
                                     }
                                 }
@@ -1031,7 +1035,7 @@ fun ExploreScreen(
                 .align(Alignment.TopCenter)
                 .height(statusBarHeight + 76.dp)
                 .graphicsLayer {
-                    alpha = if (hasHeroAtTop) (1f - exploreTitleAlpha).coerceIn(0f, 1f) else 1f
+                    alpha = if (hasHeroAtTop) (1f - exploreTitleAlphaState.value).coerceIn(0f, 1f) else 1f
                 }
         )
 
@@ -1055,13 +1059,13 @@ fun ExploreScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(start = 20.dp, end = 20.dp, top = statusBarHeight + 14.dp)
-                .graphicsLayer { alpha = exploreTitleAlpha },
+                .graphicsLayer { alpha = exploreTitleAlphaState.value },
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Surface(
                 onClick = {
-                    if (exploreTitleAlpha > 0.05f) {
+                    if (exploreTitleAlphaState.value > 0.05f) {
                         scope.launch {
                             listState.animateScrollToItem(0)
                         }
@@ -1089,7 +1093,7 @@ fun ExploreScreen(
             val exploreAvatarName = userProfile.effectiveDisplayName(ytUsername, "Guest")
             Surface(
                 onClick = {
-                    if (exploreTitleAlpha > 0.05f) {
+                    if (exploreTitleAlphaState.value > 0.05f) {
                         navController.navigateSafely(Screen.Settings.route)
                     }
                 },
