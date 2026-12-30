@@ -409,11 +409,14 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            // Check for crash log when app starts
+            // Check for crash log off the main thread so ActivityManager IPC & tombstone I/O never stall UI
             LaunchedEffect(Unit) {
-                if (!isBenchmarkMode && CrashHandler.hasCrashLog()) {
-                    crashLogData = CrashHandler.getCrashLog()
-                    showCrashReportDialog = true
+                if (!isBenchmarkMode) {
+                    val found = withContext(Dispatchers.IO) { CrashHandler.getCrashLog() }
+                    if (found != null) {
+                        crashLogData = found
+                        showCrashReportDialog = true
+                    }
                 }
             }
 
@@ -1266,11 +1269,9 @@ class MainActivity : ComponentActivity() {
                             scaleY = zoomScale
                             shape = com.saurav.pixelmusic.presentation.components.BottomSheetBackdropShapes[step]
                             clip = p > 0f
-                            compositingStrategy = if (p > 0f && p < 1f) {
-                                androidx.compose.ui.graphics.CompositingStrategy.Offscreen
-                            } else {
-                                androidx.compose.ui.graphics.CompositingStrategy.Auto
-                            }
+                            // Keep Auto compositing to avoid allocating a full-screen offscreen FBO on RenderThread
+                            // during Dialog window focus/surface transitions.
+                            compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Auto
                             shadowElevation = 0f
                         }
                         .sourceSyncAirDropEffect()

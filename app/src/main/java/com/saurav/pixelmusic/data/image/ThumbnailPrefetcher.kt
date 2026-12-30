@@ -1,6 +1,7 @@
 package com.saurav.pixelmusic.data.image
 
 import android.content.Context
+import android.os.SystemClock
 import coil.ImageLoader
 import coil.imageLoader
 import coil.memory.MemoryCache
@@ -15,7 +16,10 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -44,7 +48,11 @@ class ThumbnailPrefetcher @Inject constructor(
         const val DEFAULT_MAX_PREFETCH_COUNT = 24
         private const val PREFETCH_DEDUP_WINDOW_MS = 10 * 60 * 1000L
         private const val MAX_TRACKED_KEYS = 512
+        private const val COLD_START_GRACE_MS = 1_500L
+        private const val ENQUEUE_PACE_DELAY_MS = 16L
 
+        private val processInitElapsedMs = SystemClock.elapsedRealtime()
+        private val prefetchSemaphore = Semaphore(permits = 1)
         private val prefetchScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         private val recentPrefetchTimestamps = ConcurrentHashMap<String, Long>()
 
@@ -75,50 +83,58 @@ class ThumbnailPrefetcher @Inject constructor(
             if (candidates.isEmpty()) return
 
             prefetchScope.launch {
-                val now = System.currentTimeMillis()
-                if (recentPrefetchTimestamps.size > MAX_TRACKED_KEYS) {
-                    val cutoff = now - PREFETCH_DEDUP_WINDOW_MS
-                    recentPrefetchTimestamps.entries.removeIf { it.value < cutoff }
+                val sinceInit = SystemClock.elapsedRealtime() - processInitElapsedMs
+                if (sinceInit < COLD_START_GRACE_MS) {
+                    delay(COLD_START_GRACE_MS - sinceInit)
                 }
 
-                val effectiveQuality = quality
-                val clampedPx = sizePx.coerceAtMost(effectiveQuality.maxSize.coerceAtLeast(DEFAULT_THUMBNAIL_PREFETCH_PX))
-                val targetSize = Size(clampedPx, clampedPx)
-                val memoryCache = loader.memoryCache
-
-                for (rawUrl in candidates) {
-                    val isLocal = LocalArtworkUri.isLocalArtworkUri(rawUrl)
-                    val optimizedUrl = if (isLocal) {
-                        rawUrl
-                    } else {
-                        ThumbnailUrlUtils.optimizeArtworkUrl(rawUrl, effectiveQuality) ?: rawUrl
-                    }
-                    val canonicalDiskKey = ThumbnailUrlUtils.getCanonicalArtworkDiskCacheKey(optimizedUrl, effectiveQuality)
-                        ?: optimizedUrl
-
-                    // Already warm in RAM — no work needed.
-                    if (memoryCache?.get(MemoryCache.Key(canonicalDiskKey)) != null) {
-                        continue
+                prefetchSemaphore.withPermit {
+                    val now = System.currentTimeMillis()
+                    if (recentPrefetchTimestamps.size > MAX_TRACKED_KEYS) {
+                        val cutoff = now - PREFETCH_DEDUP_WINDOW_MS
+                        recentPrefetchTimestamps.entries.removeIf { it.value < cutoff }
                     }
 
-                    val lastQueued = recentPrefetchTimestamps[canonicalDiskKey]
-                    if (lastQueued != null && (now - lastQueued) < PREFETCH_DEDUP_WINDOW_MS) {
-                        continue
+                    val effectiveQuality = quality
+                    val clampedPx = sizePx.coerceAtMost(effectiveQuality.maxSize.coerceAtLeast(DEFAULT_THUMBNAIL_PREFETCH_PX))
+                    val targetSize = Size(clampedPx, clampedPx)
+                    val memoryCache = loader.memoryCache
+
+                    for (rawUrl in candidates) {
+                        val isLocal = LocalArtworkUri.isLocalArtworkUri(rawUrl)
+                        val optimizedUrl = if (isLocal) {
+                            rawUrl
+                        } else {
+                            ThumbnailUrlUtils.optimizeArtworkUrl(rawUrl, effectiveQuality) ?: rawUrl
+                        }
+                        val canonicalDiskKey = ThumbnailUrlUtils.getCanonicalArtworkDiskCacheKey(optimizedUrl, effectiveQuality)
+                            ?: optimizedUrl
+
+                        // Already warm in RAM — no work needed.
+                        if (memoryCache?.get(MemoryCache.Key(canonicalDiskKey)) != null) {
+                            continue
+                        }
+
+                        val lastQueued = recentPrefetchTimestamps[canonicalDiskKey]
+                        if (lastQueued != null && (now - lastQueued) < PREFETCH_DEDUP_WINDOW_MS) {
+                            continue
+                        }
+                        recentPrefetchTimestamps[canonicalDiskKey] = now
+
+                        val request = ImageRequest.Builder(appContext)
+                            .data(optimizedUrl)
+                            .diskCacheKey(if (isLocal) null else canonicalDiskKey)
+                            .memoryCacheKey(canonicalDiskKey)
+                            .diskCachePolicy(if (isLocal) CachePolicy.DISABLED else CachePolicy.ENABLED)
+                            .memoryCachePolicy(CachePolicy.ENABLED)
+                            .size(targetSize)
+                            .precision(Precision.INEXACT)
+                            .allowHardware(false)
+                            .build()
+
+                        loader.enqueue(request)
+                        delay(ENQUEUE_PACE_DELAY_MS)
                     }
-                    recentPrefetchTimestamps[canonicalDiskKey] = now
-
-                    val request = ImageRequest.Builder(appContext)
-                        .data(optimizedUrl)
-                        .diskCacheKey(if (isLocal) null else canonicalDiskKey)
-                        .memoryCacheKey(canonicalDiskKey)
-                        .diskCachePolicy(if (isLocal) CachePolicy.DISABLED else CachePolicy.ENABLED)
-                        .memoryCachePolicy(CachePolicy.ENABLED)
-                        .size(targetSize)
-                        .precision(Precision.INEXACT)
-                        .allowHardware(false)
-                        .build()
-
-                    loader.enqueue(request)
                 }
             }
         }

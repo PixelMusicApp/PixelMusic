@@ -8,10 +8,13 @@ import android.util.Log
 import com.saurav.pixelmusic.BuildConfig
 import org.json.JSONObject
 import java.io.File
+import java.io.InputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Structured data for a captured crash or ANR report displayed by [com.saurav.pixelmusic.presentation.components.CrashReportDialog].
@@ -59,11 +62,16 @@ object CrashHandler : Thread.UncaughtExceptionHandler {
     private const val PREFS_NAME = "pixelmusic_crash_handler_prefs"
     private const val KEY_LAST_DISMISSED_EXIT_TS = "last_dismissed_exit_ts"
     private const val MAX_TRACE_CHARS = 16_000
+    private const val MAX_RAW_ANR_READ_CHARS = 512_000
 
     @Volatile
     private var appContext: Context? = null
     private var defaultHandler: Thread.UncaughtExceptionHandler? = null
     private val isCrashing = AtomicBoolean(false)
+    private val inMemoryDismissedTs = AtomicLong(0L)
+    private val ioExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "CrashHandler-IO").apply { isDaemon = true }
+    }
 
     /**
      * Installs this crash handler as the process default [Thread.UncaughtExceptionHandler].
@@ -135,20 +143,26 @@ object CrashHandler : Thread.UncaughtExceptionHandler {
 
     fun clearCrashLog() {
         val ctx = appContext ?: return
-        runCatching {
-            File(ctx.filesDir, CRASH_LOG_FILE_NAME).delete()
-            File(ctx.cacheDir, "last_crash.log").delete()
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        val now = System.currentTimeMillis()
+        inMemoryDismissedTs.accumulateAndGet(now, ::maxOf)
+        ioExecutor.execute {
             runCatching {
-                val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
-                val latestTs = am?.getHistoricalProcessExitReasons(ctx.packageName, 0, 5)
-                    ?.maxOfOrNull { it.timestamp }
-                    ?: System.currentTimeMillis()
-                ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                    .edit()
-                    .putLong(KEY_LAST_DISMISSED_EXIT_TS, maxOf(latestTs, System.currentTimeMillis()))
-                    .apply()
+                File(ctx.filesDir, CRASH_LOG_FILE_NAME).delete()
+                File(ctx.cacheDir, "last_crash.log").delete()
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                runCatching {
+                    val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+                    val latestTs = am?.getHistoricalProcessExitReasons(ctx.packageName, 0, 5)
+                        ?.maxOfOrNull { it.timestamp }
+                        ?: now
+                    val dismissedTs = maxOf(latestTs, now)
+                    inMemoryDismissedTs.accumulateAndGet(dismissedTs, ::maxOf)
+                    ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                        .edit()
+                        .putLong(KEY_LAST_DISMISSED_EXIT_TS, dismissedTs)
+                        .apply()
+                }
             }
         }
     }
@@ -176,7 +190,10 @@ object CrashHandler : Thread.UncaughtExceptionHandler {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
         return runCatching {
             val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            val lastDismissedTs = prefs.getLong(KEY_LAST_DISMISSED_EXIT_TS, 0L)
+            val lastDismissedTs = maxOf(
+                prefs.getLong(KEY_LAST_DISMISSED_EXIT_TS, 0L),
+                inMemoryDismissedTs.get()
+            )
             val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return null
             val reasons = am.getHistoricalProcessExitReasons(ctx.packageName, 0, 5)
             val crashExit = reasons.firstOrNull { info ->
@@ -196,11 +213,16 @@ object CrashHandler : Thread.UncaughtExceptionHandler {
             val message = if (desc.isNotEmpty()) "$reasonLabel: $desc" else reasonLabel
 
             val traceText = runCatching {
-                crashExit.traceInputStream?.bufferedReader()?.use { reader ->
-                    val buffer = CharArray(MAX_TRACE_CHARS)
-                    val read = reader.read(buffer)
-                    if (read > 0) String(buffer, 0, read) else ""
-                }.orEmpty()
+                val stream = crashExit.traceInputStream ?: return@runCatching ""
+                if (crashExit.reason == ApplicationExitInfo.REASON_ANR) {
+                    extractRelevantAnrTrace(stream)
+                } else {
+                    stream.bufferedReader().use { reader ->
+                        val buffer = CharArray(MAX_TRACE_CHARS)
+                        val read = reader.read(buffer)
+                        if (read > 0) String(buffer, 0, read) else ""
+                    }
+                }
             }.getOrDefault("")
 
             val stackTrace = traceText.ifBlank {
@@ -218,6 +240,86 @@ object CrashHandler : Thread.UncaughtExceptionHandler {
         }.onFailure {
             Log.w(TAG, "Failed to read historical process exit reasons", it)
         }.getOrNull()
+    }
+
+    /**
+     * Parses an ANR trace stream and prioritizes the header, main thread, RenderThread/HWUI
+     * threads, and any blocked or app-code threads so RenderThread is never truncated out.
+     */
+    private fun extractRelevantAnrTrace(stream: InputStream): String {
+        val header = StringBuilder()
+        val priorityBlocks = mutableListOf<String>()
+        val secondaryBlocks = mutableListOf<String>()
+        var inHeader = true
+        var currentBlock: StringBuilder? = null
+        var totalCharsRead = 0
+
+        fun flushBlock() {
+            val block = currentBlock?.toString()?.trimEnd() ?: return
+            currentBlock = null
+            if (block.isEmpty()) return
+            val firstLine = block.substringBefore('\n')
+            val isMain = firstLine.startsWith("\"main\"")
+            val isRender = firstLine.startsWith("\"RenderThread\"") ||
+                firstLine.contains("hwui", ignoreCase = true) ||
+                firstLine.contains("Surface", ignoreCase = true) ||
+                firstLine.contains("GPU", ignoreCase = true)
+            val isBlockedOrApp = firstLine.contains("Blocked") ||
+                block.contains("waiting to lock") ||
+                block.contains("com.saurav.pixelmusic")
+
+            when {
+                isMain || isRender -> priorityBlocks.add(block)
+                isBlockedOrApp && secondaryBlocks.size < 8 -> secondaryBlocks.add(block)
+            }
+        }
+
+        stream.bufferedReader().use { reader ->
+            while (totalCharsRead < MAX_RAW_ANR_READ_CHARS) {
+                val line = reader.readLine() ?: break
+                totalCharsRead += line.length + 1
+                val isThreadStart = line.startsWith("\"") && line.contains("tid=")
+                if (isThreadStart) {
+                    inHeader = false
+                    flushBlock()
+                    currentBlock = StringBuilder(line).append('\n')
+                } else if (inHeader) {
+                    if (header.length < 3_500) {
+                        header.append(line).append('\n')
+                    }
+                } else {
+                    currentBlock?.let { block ->
+                        if (block.length < 4_500) {
+                            block.append(line).append('\n')
+                        }
+                    }
+                }
+            }
+            flushBlock()
+        }
+
+        val result = StringBuilder(MAX_TRACE_CHARS)
+        fun appendBounded(section: String) {
+            if (result.length >= MAX_TRACE_CHARS) return
+            val remaining = MAX_TRACE_CHARS - result.length
+            if (section.length <= remaining) {
+                result.append(section)
+            } else {
+                result.append(section.substring(0, remaining))
+            }
+        }
+
+        appendBounded(header.toString().trimEnd())
+        for (block in priorityBlocks) {
+            appendBounded("\n\n")
+            appendBounded(block)
+        }
+        for (block in secondaryBlocks) {
+            if (result.length >= MAX_TRACE_CHARS - 256) break
+            appendBounded("\n\n")
+            appendBounded(block)
+        }
+        return result.toString().trim()
     }
 
     private fun formatTimestamp(epochMs: Long): String {
