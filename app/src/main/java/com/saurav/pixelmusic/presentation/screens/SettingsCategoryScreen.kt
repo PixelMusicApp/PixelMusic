@@ -957,8 +957,6 @@ fun SettingsCategoryScreen(
                                 }
 
                                 SettingsSubsection(title = "Home Screen") {
-                                    val hiddenHomeSections by playerViewModel.hiddenHomeSections.collectAsStateWithLifecycle()
-                                    val showHomeQueueHistory = com.saurav.pixelmusic.data.model.HomeSection.QUEUE_HISTORY !in hiddenHomeSections
                                     var showCustomizeHomeSheet by remember { mutableStateOf(false) }
                                     SettingsItem(
                                         title = "Customize Home",
@@ -986,24 +984,6 @@ fun SettingsCategoryScreen(
                                             onDismiss = { showCustomizeHomeSheet = false },
                                         )
                                     }
-                                    SwitchSettingItem(
-                                        title = "Queue history",
-                                        subtitle = "Show saved queues on the Home screen",
-                                        checked = showHomeQueueHistory,
-                                        onCheckedChange = { checked ->
-                                            playerViewModel.setHomeSectionVisible(
-                                                com.saurav.pixelmusic.data.model.HomeSection.QUEUE_HISTORY,
-                                                visible = checked
-                                            )
-                                        },
-                                        leadingIcon = {
-                                            Icon(
-                                                painterResource(R.drawable.rounded_queue_music_24),
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.secondary
-                                            )
-                                        }
-                                    )
                                 }
 
                                 SettingsSubsection(title = stringResource(R.string.setcat_home_collage)) {

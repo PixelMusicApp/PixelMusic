@@ -1,7 +1,5 @@
 package com.saurav.pixelmusic.presentation.screens
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
@@ -9,11 +7,6 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -29,18 +22,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
@@ -50,12 +40,10 @@ import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -63,6 +51,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -77,13 +66,13 @@ import com.saurav.pixelmusic.BuildConfig
 import com.saurav.pixelmusic.R
 import com.saurav.pixelmusic.data.model.HomeSection
 import com.saurav.pixelmusic.data.wrapped.WrappedHomeCardMode
-import com.saurav.pixelmusic.presentation.components.ClearQueueHistoryDialog
+import com.saurav.pixelmusic.presentation.components.ExpressiveGroupedCardSpacing
+import com.saurav.pixelmusic.presentation.components.ExpressiveSingleCardShape
 import com.saurav.pixelmusic.presentation.components.LocalSmoothDismiss
 import com.saurav.pixelmusic.presentation.components.MiniPlayerBottomSpacer
 import com.saurav.pixelmusic.presentation.components.MiniPlayerHeight
 import com.saurav.pixelmusic.presentation.components.SmoothModalBottomSheet
-import com.saurav.pixelmusic.presentation.navigation.Screen
-import com.saurav.pixelmusic.presentation.navigation.navigateSafely
+import com.saurav.pixelmusic.presentation.components.expressiveGroupedCardShape
 import com.saurav.pixelmusic.presentation.viewmodel.PlayerViewModel
 import com.saurav.pixelmusic.ui.theme.GoogleSansRounded
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -95,6 +84,7 @@ import sh.calvin.reorderable.rememberReorderableLazyListState
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun CustomizeHomeBottomSheet(
+    @Suppress("UNUSED_PARAMETER")
     navController: NavController,
     playerViewModel: PlayerViewModel,
     onDismiss: () -> Unit,
@@ -107,15 +97,9 @@ fun CustomizeHomeBottomSheet(
     ) {
         val smoothDismiss = LocalSmoothDismiss.current
         CustomizeHomeBody(
-            navController = navController,
             playerViewModel = playerViewModel,
             isBottomSheet = true,
             onClose = { smoothDismiss(null) },
-            onNavigate = { route ->
-                smoothDismiss {
-                    navController.navigateSafely(route)
-                }
-            },
         )
     }
 }
@@ -126,21 +110,17 @@ fun CustomizeHomeScreen(
     playerViewModel: PlayerViewModel,
 ) {
     CustomizeHomeBody(
-        navController = navController,
         playerViewModel = playerViewModel,
         isBottomSheet = false,
         onClose = { navController.popBackStack() },
-        onNavigate = { route -> navController.navigateSafely(route) },
     )
 }
 
 @Composable
 private fun CustomizeHomeBody(
-    navController: NavController,
     playerViewModel: PlayerViewModel,
     isBottomSheet: Boolean,
     onClose: () -> Unit,
-    onNavigate: (String) -> Unit,
 ) {
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
@@ -153,12 +133,8 @@ private fun CustomizeHomeBody(
 
     val persistedOrder by playerViewModel.homeSectionOrder.collectAsStateWithLifecycle()
     val hiddenSections by playerViewModel.hiddenHomeSections.collectAsStateWithLifecycle()
-    val savedQueueHistory by playerViewModel.savedQueueHistory.collectAsStateWithLifecycle()
     val wrappedSettings by playerViewModel.userPreferencesRepository.wrappedSettingsFlow
         .collectAsStateWithLifecycle(initialValue = com.saurav.pixelmusic.data.wrapped.WrappedSettings())
-
-    var selectedTab by remember { mutableIntStateOf(0) } // 0 = Items, 1 = Options
-    var showClearHistoryDialog by remember { mutableStateOf(false) }
 
     // Local mutable order for smooth drag-to-reorder without stutter
     var localOrder by remember { mutableStateOf(persistedOrder) }
@@ -224,446 +200,201 @@ private fun CustomizeHomeBody(
                 }
             ),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(top = if (isBottomSheet) 4.dp else statusTop + 10.dp),
+        // Edge-to-edge scrolling list with header inline (no sharp clipping seam)
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                top = if (isBottomSheet) 4.dp else statusTop + 10.dp,
+                bottom = navBottom + 104.dp,
+            ),
+            verticalArrangement = Arrangement.spacedBy(ExpressiveGroupedCardSpacing),
         ) {
-            // Top bar: Close, Title, Reset
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Surface(
-                    onClick = onClose,
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerLowest,
-                    tonalElevation = 1.dp,
-                    modifier = Modifier.size(44.dp),
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = "Close",
-                            tint = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(22.dp),
-                        )
-                    }
-                }
-
-                Text(
-                    text = "Customize Home",
-                    style = MaterialTheme.typography.titleLarge.copy(
-                        fontFamily = GoogleSansRounded,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 22.sp,
-                    ),
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-
-                Surface(
-                    onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        playerViewModel.resetHomeCustomization()
-                    },
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
-                    modifier = Modifier.size(44.dp),
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.Refresh,
-                            contentDescription = "Reset Home layout",
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.size(22.dp),
-                        )
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(16.dp))
-
-            // Smooth segmented pill tabs: Items | Options
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp)
-                    .height(50.dp),
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceContainerLowest,
-                tonalElevation = 1.dp,
-            ) {
+            item(key = "top_bar") {
                 Row(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .padding(4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    listOf("Items", "Options").forEachIndexed { idx, label ->
-                        val isSelected = selectedTab == idx
-                        val pillBg by animateColorAsState(
-                            targetValue = if (isSelected) {
-                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)
-                            } else {
-                                MaterialTheme.colorScheme.surfaceContainerLowest
-                            },
-                            animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing),
-                            label = "customizeTabBg_$idx",
-                        )
-                        val pillText by animateColorAsState(
-                            targetValue = if (isSelected) {
-                                MaterialTheme.colorScheme.onPrimaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing),
-                            label = "customizeTabText_$idx",
-                        )
-                        Surface(
-                            onClick = {
-                                if (selectedTab != idx) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    selectedTab = idx
-                                }
-                            },
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxSize(),
-                            shape = CircleShape,
-                            color = pillBg,
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Text(
-                                    text = label,
-                                    style = MaterialTheme.typography.titleSmall.copy(
-                                        fontFamily = GoogleSansRounded,
-                                        fontWeight = FontWeight.SemiBold,
-                                    ),
-                                    color = pillText,
-                                )
-                            }
+                    Surface(
+                        onClick = onClose,
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                        tonalElevation = 1.dp,
+                        modifier = Modifier.size(44.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Close",
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = "Customize Home",
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontFamily = GoogleSansRounded,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 22.sp,
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+
+                    Surface(
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            playerViewModel.resetHomeCustomization()
+                        },
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+                        modifier = Modifier.size(44.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Refresh,
+                                contentDescription = "Reset Home layout",
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(22.dp),
+                            )
                         }
                     }
                 }
             }
 
-            Spacer(Modifier.height(14.dp))
+            item(key = "subtitle") {
+                Text(
+                    text = "Build a Home screen around how you listen. Changes are saved automatically.",
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontFamily = GoogleSansRounded,
+                    ),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(
+                        start = 4.dp,
+                        end = 4.dp,
+                        top = 10.dp,
+                        bottom = 14.dp,
+                    ),
+                )
+            }
 
-            AnimatedContent(
-                targetState = selectedTab,
-                transitionSpec = {
-                    fadeIn(tween(durationMillis = 420, easing = FastOutSlowInEasing)) togetherWith
-                        fadeOut(tween(durationMillis = 320, easing = FastOutSlowInEasing))
-                },
-                label = "customizeHomeTabContent",
-                modifier = Modifier.weight(1f),
-            ) { tab ->
-                if (tab == 0) {
-                    LazyColumn(
-                        state = listState,
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(
-                            start = 20.dp,
-                            end = 20.dp,
-                            top = 4.dp,
-                            bottom = navBottom + 104.dp,
+            item(key = "header_visible") {
+                CustomizeSectionHeader(
+                    title = "On your Home",
+                    count = visibleSections.size,
+                    modifier = Modifier.padding(start = 4.dp, end = 4.dp, bottom = 8.dp),
+                )
+            }
+
+            itemsIndexed(
+                items = visibleSections,
+                key = { _, section -> "visible_${section.id}" },
+            ) { index, section ->
+                ReorderableItem(
+                    state = reorderableState,
+                    key = "visible_${section.id}",
+                ) { isDragging ->
+                    val elevation by animateDpAsState(
+                        targetValue = if (isDragging) 10.dp else 0.dp,
+                        animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
+                        label = "dragElevation_${section.id}",
+                    )
+                    val scale by animateFloatAsState(
+                        targetValue = if (isDragging) 1.02f else 1f,
+                        animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
+                        label = "dragScale_${section.id}",
+                    )
+                    val cardShape = if (isDragging) {
+                        ExpressiveSingleCardShape
+                    } else {
+                        expressiveGroupedCardShape(index, visibleSections.size)
+                    }
+                    CustomizeHomeItemCard(
+                        section = section,
+                        isOffline = isOffline,
+                        isVisibleOnHome = true,
+                        shape = cardShape,
+                        wrappedMode = wrappedSettings.homeCardMode,
+                        onWrappedModeChange = { mode ->
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            scope.launch {
+                                playerViewModel.userPreferencesRepository.setWrappedHomeCardMode(mode)
+                            }
+                        },
+                        onToggleVisibility = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            playerViewModel.setHomeSectionVisible(section, visible = false)
+                        },
+                        dragHandleModifier = Modifier.draggableHandle(
+                            onDragStarted = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            },
+                            onDragStopped = {
+                                playerViewModel.setHomeSectionOrder(localOrder)
+                            },
                         ),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        item(key = "subtitle") {
-                            Text(
-                                text = "Build a Home screen around how you listen. Changes are saved automatically.",
-                                style = MaterialTheme.typography.bodyMedium.copy(
-                                    fontFamily = GoogleSansRounded,
+                        modifier = Modifier
+                            .animateItem(
+                                fadeInSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing),
+                                fadeOutSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
+                                placementSpec = spring(
+                                    dampingRatio = 0.85f,
+                                    stiffness = Spring.StiffnessLow,
                                 ),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(bottom = 6.dp),
                             )
-                        }
+                            .graphicsLayer {
+                                scaleX = scale
+                                scaleY = scale
+                            },
+                        tonalElevation = elevation,
+                    )
+                }
+            }
 
-                        item(key = "header_visible") {
-                            CustomizeSectionHeader(
-                                title = "On your Home",
-                                count = visibleSections.size,
-                            )
-                        }
-
-                        items(
-                            items = visibleSections,
-                            key = { "visible_${it.id}" },
-                        ) { section ->
-                            ReorderableItem(
-                                state = reorderableState,
-                                key = "visible_${section.id}",
-                            ) { isDragging ->
-                                val elevation by animateDpAsState(
-                                    targetValue = if (isDragging) 10.dp else 0.dp,
-                                    animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
-                                    label = "dragElevation_${section.id}",
-                                )
-                                val scale by animateFloatAsState(
-                                    targetValue = if (isDragging) 1.02f else 1f,
-                                    animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
-                                    label = "dragScale_${section.id}",
-                                )
-                                CustomizeHomeItemCard(
-                                    section = section,
-                                    isOffline = isOffline,
-                                    isVisibleOnHome = true,
-                                    wrappedMode = wrappedSettings.homeCardMode,
-                                    onWrappedModeChange = { mode ->
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        scope.launch {
-                                            playerViewModel.userPreferencesRepository.setWrappedHomeCardMode(mode)
-                                        }
-                                    },
-                                    onToggleVisibility = {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        playerViewModel.setHomeSectionVisible(section, visible = false)
-                                    },
-                                    dragHandleModifier = Modifier.draggableHandle(
-                                        onDragStarted = {
-                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        },
-                                        onDragStopped = {
-                                            playerViewModel.setHomeSectionOrder(localOrder)
-                                        },
-                                    ),
-                                    modifier = Modifier
-                                        .animateItem(
-                                            fadeInSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing),
-                                            fadeOutSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
-                                            placementSpec = spring(
-                                                dampingRatio = 0.85f,
-                                                stiffness = Spring.StiffnessLow,
-                                            ),
-                                        )
-                                        .graphicsLayer {
-                                            scaleX = scale
-                                            scaleY = scale
-                                        },
-                                    tonalElevation = elevation,
-                                )
-                            }
-                        }
-
-                        if (hiddenOrderedSections.isNotEmpty()) {
-                            item(key = "header_hidden") {
-                                Spacer(Modifier.height(10.dp))
-                                CustomizeSectionHeader(
-                                    title = "Hidden",
-                                    count = hiddenOrderedSections.size,
-                                )
-                            }
-
-                            items(
-                                items = hiddenOrderedSections,
-                                key = { "hidden_${it.id}" },
-                            ) { section ->
-                                CustomizeHomeItemCard(
-                                    section = section,
-                                    isOffline = isOffline,
-                                    isVisibleOnHome = false,
-                                    wrappedMode = wrappedSettings.homeCardMode,
-                                    onWrappedModeChange = {},
-                                    onToggleVisibility = {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        playerViewModel.setHomeSectionVisible(section, visible = true)
-                                    },
-                                    dragHandleModifier = Modifier,
-                                    modifier = Modifier.animateItem(
-                                        fadeInSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing),
-                                        fadeOutSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
-                                        placementSpec = spring(
-                                            dampingRatio = 0.85f,
-                                            stiffness = Spring.StiffnessLow,
-                                        ),
-                                    ),
-                                    tonalElevation = 0.dp,
-                                )
-                            }
-                        }
+            if (hiddenOrderedSections.isNotEmpty()) {
+                item(key = "header_hidden") {
+                    Column {
+                        Spacer(Modifier.height(18.dp))
+                        CustomizeSectionHeader(
+                            title = "Hidden",
+                            count = hiddenOrderedSections.size,
+                            modifier = Modifier.padding(start = 4.dp, end = 4.dp, bottom = 8.dp),
+                        )
                     }
-                } else {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(
-                            start = 20.dp,
-                            end = 20.dp,
-                            top = 4.dp,
-                            bottom = navBottom + 104.dp,
+                }
+
+                itemsIndexed(
+                    items = hiddenOrderedSections,
+                    key = { _, section -> "hidden_${section.id}" },
+                ) { index, section ->
+                    CustomizeHomeItemCard(
+                        section = section,
+                        isOffline = isOffline,
+                        isVisibleOnHome = false,
+                        shape = expressiveGroupedCardShape(index, hiddenOrderedSections.size),
+                        wrappedMode = wrappedSettings.homeCardMode,
+                        onWrappedModeChange = {},
+                        onToggleVisibility = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            playerViewModel.setHomeSectionVisible(section, visible = true)
+                        },
+                        dragHandleModifier = Modifier,
+                        modifier = Modifier.animateItem(
+                            fadeInSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing),
+                            fadeOutSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
+                            placementSpec = spring(
+                                dampingRatio = 0.85f,
+                                stiffness = Spring.StiffnessLow,
+                            ),
                         ),
-                        verticalArrangement = Arrangement.spacedBy(14.dp),
-                    ) {
-                        item(key = "opt_queue_history") {
-                            val queueHistoryShown = HomeSection.QUEUE_HISTORY !in hiddenSections
-                            Surface(
-                                shape = RoundedCornerShape(28.dp),
-                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f),
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(18.dp),
-                                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.weight(1f),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                        ) {
-                                            Surface(
-                                                shape = CircleShape,
-                                                color = MaterialTheme.colorScheme.primaryContainer,
-                                                modifier = Modifier.size(40.dp),
-                                            ) {
-                                                Box(contentAlignment = Alignment.Center) {
-                                                    Icon(
-                                                        painter = painterResource(R.drawable.rounded_history_24),
-                                                        contentDescription = null,
-                                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                                        modifier = Modifier.size(20.dp),
-                                                    )
-                                                }
-                                            }
-                                            Column {
-                                                Text(
-                                                    text = "Queue history",
-                                                    style = MaterialTheme.typography.titleMedium.copy(
-                                                        fontFamily = GoogleSansRounded,
-                                                        fontWeight = FontWeight.SemiBold,
-                                                    ),
-                                                    color = MaterialTheme.colorScheme.onSurface,
-                                                )
-                                                Text(
-                                                    text = "Show saved queues on your Home screen",
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                )
-                                            }
-                                        }
-                                        Switch(
-                                            checked = queueHistoryShown,
-                                            onCheckedChange = { checked ->
-                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                playerViewModel.setHomeSectionVisible(
-                                                    HomeSection.QUEUE_HISTORY,
-                                                    visible = checked,
-                                                )
-                                            },
-                                        )
-                                    }
-
-                                    AnimatedVisibility(
-                                        visible = savedQueueHistory.isNotEmpty(),
-                                        enter = expandVertically(tween(400, easing = FastOutSlowInEasing)) +
-                                            fadeIn(tween(360)),
-                                        exit = shrinkVertically(tween(340, easing = FastOutSlowInEasing)) +
-                                            fadeOut(tween(260)),
-                                    ) {
-                                        Surface(
-                                            onClick = { showClearHistoryDialog = true },
-                                            shape = CircleShape,
-                                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
-                                            modifier = Modifier.fillMaxWidth(),
-                                        ) {
-                                            Row(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.Center,
-                                            ) {
-                                                Icon(
-                                                    painter = painterResource(R.drawable.rounded_delete_outline_24),
-                                                    contentDescription = null,
-                                                    tint = MaterialTheme.colorScheme.error,
-                                                    modifier = Modifier.size(18.dp),
-                                                )
-                                                Spacer(Modifier.width(8.dp))
-                                                val plural = if (savedQueueHistory.size == 1) "saved queue" else "saved queues"
-                                                Text(
-                                                    text = "Clear queue history (${savedQueueHistory.size} $plural)",
-                                                    style = MaterialTheme.typography.labelLarge.copy(
-                                                        fontFamily = GoogleSansRounded,
-                                                        fontWeight = FontWeight.SemiBold,
-                                                    ),
-                                                    color = MaterialTheme.colorScheme.error,
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        item(key = "opt_collage_style") {
-                            Surface(
-                                onClick = { onNavigate(Screen.CollageStyle.route) },
-                                shape = RoundedCornerShape(28.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(18.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                ) {
-                                    Row(
-                                        modifier = Modifier.weight(1f),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                    ) {
-                                        Surface(
-                                            shape = CircleShape,
-                                            color = MaterialTheme.colorScheme.secondaryContainer,
-                                            modifier = Modifier.size(40.dp),
-                                        ) {
-                                            Box(contentAlignment = Alignment.Center) {
-                                                Icon(
-                                                    painter = painterResource(R.drawable.rounded_tune_24),
-                                                    contentDescription = null,
-                                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                                    modifier = Modifier.size(20.dp),
-                                                )
-                                            }
-                                        }
-                                        Column {
-                                            Text(
-                                                text = "Your Mix collage style",
-                                                style = MaterialTheme.typography.titleMedium.copy(
-                                                    fontFamily = GoogleSansRounded,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                ),
-                                                color = MaterialTheme.colorScheme.onSurface,
-                                            )
-                                            Text(
-                                                text = "Customize shapes, motion, and spacing",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            )
-                                        }
-                                    }
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                            }
-                        }
-                    }
+                        tonalElevation = 0.dp,
+                    )
                 }
             }
         }
@@ -698,26 +429,16 @@ private fun CustomizeHomeBody(
                 .padding(end = 20.dp, bottom = doneBottomPadding),
         )
     }
-
-    if (showClearHistoryDialog) {
-        ClearQueueHistoryDialog(
-            entryCount = savedQueueHistory.size,
-            onDismiss = { showClearHistoryDialog = false },
-            onConfirmClear = {
-                showClearHistoryDialog = false
-                playerViewModel.clearQueueHistory()
-            },
-        )
-    }
 }
 
 @Composable
 private fun CustomizeSectionHeader(
     title: String,
     count: Int,
+    modifier: Modifier = Modifier,
 ) {
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -753,6 +474,7 @@ private fun CustomizeHomeItemCard(
     section: HomeSection,
     isOffline: Boolean,
     isVisibleOnHome: Boolean,
+    shape: Shape,
     wrappedMode: WrappedHomeCardMode,
     onWrappedModeChange: (WrappedHomeCardMode) -> Unit,
     onToggleVisibility: () -> Unit,
@@ -772,14 +494,14 @@ private fun CustomizeHomeItemCard(
 
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(28.dp),
+        shape = shape,
         color = cardColor,
         tonalElevation = tonalElevation,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+                .padding(horizontal = 14.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(

@@ -356,7 +356,7 @@ private fun QueueHistoryCard(
 
     Surface(
         modifier = modifier
-            .width(256.dp)
+            .width(248.dp)
             .graphicsLayer {
                 scaleX = cardScale
                 scaleY = cardScale
@@ -374,11 +374,11 @@ private fun QueueHistoryCard(
                     onClick = onCardClick,
                 ),
         ) {
-            // Edge-to-edge 1st track album artwork hero
+            // Edge-to-edge 1st track album artwork hero (tall portrait card: height > width)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(168.dp)
+                    .height(260.dp)
                     .background(MaterialTheme.colorScheme.surfaceContainerHighest),
             ) {
                 SmartImage(
@@ -462,8 +462,8 @@ private fun QueueHistoryCard(
                 Surface(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .padding(end = 12.dp, bottom = 10.dp)
-                        .size(56.dp)
+                        .padding(end = 14.dp, bottom = 12.dp)
+                        .size(58.dp)
                         .graphicsLayer {
                             scaleX = playScale
                             scaleY = playScale
@@ -500,7 +500,7 @@ private fun QueueHistoryCard(
                                 ),
                                 contentDescription = if (playing) "Pause queue" else "Replay queue",
                                 tint = playIconTint,
-                                modifier = Modifier.size(26.dp),
+                                modifier = Modifier.size(28.dp),
                             )
                         }
                     }
@@ -511,8 +511,8 @@ private fun QueueHistoryCard(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(3.dp),
+                    .padding(horizontal = 16.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -542,7 +542,7 @@ private fun QueueHistoryCard(
                     style = MaterialTheme.typography.titleMedium.copy(
                         fontFamily = GoogleSansRounded,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 16.sp,
+                        fontSize = 17.sp,
                     ),
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
