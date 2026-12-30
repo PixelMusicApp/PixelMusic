@@ -278,7 +278,6 @@ object AppModule {
         return ImageLoader.Builder(context)
             .fetcherCoroutineContext(Dispatchers.IO) // Keep network/disk I/O off the CPU pool
             .decoderCoroutineContext(boundedDecoderDispatcher) // Shared pool partitioned by HW (3) / SW (2) lane gates
-            .transformationCoroutineContext(boundedDecoderDispatcher)
             .allowHardware(allowHw) // Default to GPU hardware bitmaps for display lists/cards; SW surfaces opt out explicitly
             .allowRgb565(true) // Halve RAM footprint for opaque covers when alpha is not needed
             .components {
