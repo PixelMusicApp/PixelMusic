@@ -233,7 +233,7 @@ fun Modifier.glassRoot(state: GlassState, isActive: () -> Boolean = { true }): M
                 target.nativeCanvas.isHardwareAccelerated
             ) {
                 val nativeCanvas = glassNodeBeginRecording(node)
-                drawContext.canvas = Canvas(nativeCanvas)
+                drawContext.canvas = androidx.compose.ui.graphics.Canvas(nativeCanvas)
                 try {
                     drawContent()
                 } finally {
