@@ -296,14 +296,25 @@ class MainActivity : ComponentActivity() {
         }
         requestHighRefreshRate()
         super.onCreate(savedInstanceState)
-        com.saurav.pixelmusic.utils.InAppUpdater.prefetchUpdateCheck(BuildConfig.VERSION_NAME)
-        com.saurav.pixelmusic.utils.AppIconManager.syncRecentsTaskIcon(this)
+        // Defer non-critical update check & recents icon bitmap work until after first frame renders.
+        lifecycleScope.launch(Dispatchers.Default) {
+            delay(1_200L)
+            runCatching {
+                com.saurav.pixelmusic.utils.InAppUpdater.prefetchUpdateCheck(BuildConfig.VERSION_NAME)
+            }
+            kotlinx.coroutines.withContext(Dispatchers.Main) {
+                runCatching { com.saurav.pixelmusic.utils.AppIconManager.syncRecentsTaskIcon(this@MainActivity) }
+            }
+        }
 
-        // Suppress default system splash icon exit animation and release immediately to Compose splash.
+        // Hold the system splash until Compose completes its first frame (with a 350ms fail-safe)
+        // so the splash exit never stutters mid-layout on cold start.
+        var firstComposeFrameReady = false
+        window.decorView.postDelayed({ firstComposeFrameReady = true }, 350L)
         splashScreen.setOnExitAnimationListener { splashScreenViewProvider ->
             splashScreenViewProvider.remove()
         }
-        splashScreen.setKeepOnScreenCondition { false }
+        splashScreen.setKeepOnScreenCondition { !firstComposeFrameReady }
 
         // LEER SEÑAL DE BENCHMARK
         val isBenchmarkMode = intent.getBooleanExtra("is_benchmark", false)
@@ -324,6 +335,9 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
+            androidx.compose.runtime.SideEffect {
+                firstComposeFrameReady = true
+            }
             val systemDarkTheme = isSystemInDarkTheme()
             val themeTransitionController = rememberThemeTransitionController()
             val appThemeMode by themePreferencesRepository.appThemeModeFlow.collectAsStateWithLifecycle(initialValue = AppThemeMode.DARK)

@@ -256,10 +256,11 @@ class YtmEditionHooks @Inject constructor(
         startupScope: CoroutineScope,
         userPreferencesRepository: UserPreferencesRepository
     ) {
-        InnerTubeXPlayer.initialize(app)
-        // Prewarm cached feeds in priority order with exact bucket sizes and capped startup counts
-        // so Home paints immediately without creating an SW decode backlog on cold start.
+        // Initialize InnerTubeXPlayer & prewarm cached feeds off the main thread after first-frame grace
+        // so cold-start UI composition & splash animation get full CPU priority.
         startupScope.launch(Dispatchers.IO) {
+            runCatching { InnerTubeXPlayer.initialize(app) }
+            kotlinx.coroutines.delay(400L)
             runCatching {
                 val qpSongs = com.saurav.pixelmusic.data.cache.QuickPicksCache.hydrate(app)
                 if (qpSongs.isNotEmpty()) {

@@ -105,7 +105,9 @@ override fun onCreate() {
 
     // 1. Init the logger sink FIRST (before anything else may log)
     PixelLogger.init(this)
-    com.saurav.pixelmusic.utils.InAppUpdater.init(this)
+    startupScope.launch {
+        runCatching { com.saurav.pixelmusic.utils.InAppUpdater.init(this@PixelMusicApplication) }
+    }
 
     // Install app-scoped Compose MotionDurationScale before any Activity creates a Recomposer
     com.saurav.pixelmusic.utils.AppAnimationManager.install(this)
@@ -153,9 +155,11 @@ startupScope.launch {
 
     MediaItemBuilder.initialize(this)
 
-    com.saurav.pixelmusic.data.service.wallpaper.MusicLiveWallpaperStateHolder.initialize(this)
-    // Music Live Wallpaper needs Android 12+; defer PackageManager IPC off the main startup thread.
+    // Defer Live Wallpaper init & PackageManager IPC off the main cold-start path.
     startupScope.launch {
+        runCatching {
+            com.saurav.pixelmusic.data.service.wallpaper.MusicLiveWallpaperStateHolder.initialize(this@PixelMusicApplication)
+        }
         runCatching {
             packageManager.setComponentEnabledSetting(
                 android.content.ComponentName(
@@ -186,8 +190,10 @@ startupScope.launch {
         com.saurav.pixelmusic.edition.EditionHooksRegistry.instance = hooks
         hooks.onAppCreate(this, startupScope, userPreferencesRepository.get())
 
-        // Start automatic persistent backup observer (debounced on settings changes)
-        autoBackupManager.get().startObserving(startupScope)
+        // Defer automatic persistent backup observer off the main cold-start path
+        startupScope.launch {
+            runCatching { autoBackupManager.get().startObserving(startupScope) }
+        }
 
         // Benchmark variant intentionally restarts/kills app process during tests.
         // Avoid persisting those events as user-facing crash reports.

@@ -283,6 +283,7 @@ object AppModule {
                 } else {
                     add(coil.decode.GifDecoder.Factory())
                 }
+                add(com.saurav.pixelmusic.data.image.DualLaneBitmapDecoderFactory())
             }
             .memoryCache {
                 MemoryCache.Builder(context)

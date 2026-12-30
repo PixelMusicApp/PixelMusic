@@ -18,9 +18,7 @@ import com.saurav.pixelmusic.presentation.components.SmartImageCache
 import com.saurav.pixelmusic.utils.LocalArtworkUri
 import com.saurav.pixelmusic.utils.ThumbnailUrlUtils
 import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.sync.withPermit
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
@@ -52,8 +50,6 @@ class ArtworkSingleFlightInterceptor(
     }
 
     private val keyLocks = ConcurrentHashMap<String, Mutex>()
-    private val hardwareDecodeGate = Semaphore(permits = HW_LANE_PERMITS)
-    private val softwareDecodeGate = Semaphore(permits = SW_LANE_PERMITS)
 
     private fun lockFor(key: String): Mutex {
         if (keyLocks.size > 512) {
@@ -128,9 +124,8 @@ class ArtworkSingleFlightInterceptor(
         val lane = if (allowHw) "HW" else "SW"
         val decoderReason = originalRequest.parameters.value<String>(PARAM_DECODER_REASON)
             ?: if (allowHw) "display" else "caller_sw"
-        val decodeGate = if (allowHw) hardwareDecodeGate else softwareDecodeGate
 
-        // Local artwork / non-HTTP URIs: still route through separate HW/SW decoder lanes & log.
+        // Local artwork / non-HTTP URIs: DualLaneBitmapDecoderFactory handles HW/SW decode isolation.
         if (rawUrl.isNullOrBlank() ||
             LocalArtworkUri.isLocalArtworkUri(rawUrl) ||
             (!rawUrl.startsWith("http://") && !rawUrl.startsWith("https://") && !rawUrl.startsWith("//"))
@@ -143,11 +138,7 @@ class ArtworkSingleFlightInterceptor(
                 requestedMemKey != null &&
                 memoryCache[requestedMemKey] != null
 
-            val result = if (isMemHit) {
-                chain.proceed(originalRequest)
-            } else {
-                decodeGate.withPermit { chain.proceed(originalRequest) }
-            }
+            val result = chain.proceed(originalRequest)
             if (!rawUrl.isNullOrBlank() && !isMemHit) {
                 val elapsed = SystemClock.elapsedRealtime() - startMs
                 Log.i(
@@ -264,9 +255,7 @@ class ArtworkSingleFlightInterceptor(
         return mutex.withLock {
             var usedFallback = false
             var finalUrl = optimizedUrl
-            var result = decodeGate.withPermit {
-                chain.proceed(normalizedRequest)
-            }
+            var result = chain.proceed(normalizedRequest)
             if (result is ErrorResult) {
                 val fallbacks = ThumbnailUrlUtils.getFallbackArtworkUrls(optimizedUrl)
                 for (fallbackUrl in fallbacks) {
@@ -275,9 +264,7 @@ class ArtworkSingleFlightInterceptor(
                         .diskCacheKey(canonicalKey)
                         .memoryCacheKey(targetMemoryCacheKey)
                         .build()
-                    result = decodeGate.withPermit {
-                        chain.proceed(fallbackRequest)
-                    }
+                    result = chain.proceed(fallbackRequest)
                     if (result !is ErrorResult) {
                         usedFallback = true
                         finalUrl = fallbackUrl
