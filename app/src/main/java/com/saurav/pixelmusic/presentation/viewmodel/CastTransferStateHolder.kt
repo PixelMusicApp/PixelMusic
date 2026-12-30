@@ -126,6 +126,8 @@ class CastTransferStateHolder @Inject constructor(
     private var remoteStatusRefreshJob: Job? = null
     private var sessionSuspendedRecoveryJob: Job? = null
     private var alignToTargetJob: Job? = null
+    private var castSessionSetupJob: Job? = null
+    private var isSessionListenerRegistered: Boolean = false
     private val httpServerStartMutex = Mutex()
 
     fun initialize(
@@ -231,25 +233,35 @@ class CastTransferStateHolder @Inject constructor(
             }
         }
         
-        sessionManager?.addSessionManagerListener(castSessionManagerListener as SessionManagerListener<CastSession>, CastSession::class.java)
-        
-        // Sync initial state if session exists
-        val currentSession = sessionManager?.currentCastSession
-        castStateHolder.setCastSession(currentSession)
-        castStateHolder.setRemotePlaybackActive(currentSession != null)
-        
-        if (currentSession != null) {
-            val callback = remoteMediaClientCallback
-            val progressListener = remoteProgressListener
-            if (callback != null) {
-                currentSession.remoteMediaClient?.registerCallback(callback)
+        // Defer CastContext / CastDynamiteModule initialization past cold-start first frames
+        castSessionSetupJob?.cancel()
+        castSessionSetupJob = scope?.launch {
+            delay(2_000L)
+            val listener = castSessionManagerListener ?: return@launch
+            val manager = sessionManager ?: return@launch
+            if (!isSessionListenerRegistered) {
+                manager.addSessionManagerListener(listener, CastSession::class.java)
+                isSessionListenerRegistered = true
             }
-            if (progressListener != null) {
-                currentSession.remoteMediaClient?.addProgressListener(progressListener, 1000)
+
+            // Sync initial state if session exists
+            val currentSession = manager.currentCastSession
+            castStateHolder.setCastSession(currentSession)
+            castStateHolder.setRemotePlaybackActive(currentSession != null)
+
+            if (currentSession != null) {
+                val callback = remoteMediaClientCallback
+                val progressListener = remoteProgressListener
+                if (callback != null) {
+                    currentSession.remoteMediaClient?.registerCallback(callback)
+                }
+                if (progressListener != null) {
+                    currentSession.remoteMediaClient?.addProgressListener(progressListener, 1000)
+                }
+                startRemoteProgressObserver()
+                playbackStateHolder.startProgressUpdates()
+                currentSession.remoteMediaClient?.requestStatus()
             }
-            startRemoteProgressObserver()
-            playbackStateHolder.startProgressUpdates()
-            currentSession.remoteMediaClient?.requestStatus()
         }
     }
 
@@ -1301,17 +1313,22 @@ class CastTransferStateHolder @Inject constructor(
      */
     fun onCleared() {
         // Cancel all active jobs
+        castSessionSetupJob?.cancel()
+        castSessionSetupJob = null
         remoteProgressObserverJob?.cancel()
         remoteStatusRefreshJob?.cancel()
         sessionSuspendedRecoveryJob?.cancel()
         alignToTargetJob?.cancel()
 
-        // Unregister Cast session manager listener
-        castSessionManagerListener?.let { listener ->
-            sessionManager?.removeSessionManagerListener(
-                listener,
-                CastSession::class.java
-            )
+        // Unregister Cast session manager listener only if it was registered
+        if (isSessionListenerRegistered) {
+            castSessionManagerListener?.let { listener ->
+                sessionManager?.removeSessionManagerListener(
+                    listener,
+                    CastSession::class.java
+                )
+            }
+            isSessionListenerRegistered = false
         }
 
         // Unregister remote media client listeners from active session

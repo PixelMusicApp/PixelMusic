@@ -2295,7 +2295,7 @@ class PlayerViewModel @Inject constructor(
 
         // Defer CastContext / CastDynamiteModule loading past cold-start first frames
         viewModelScope.launch {
-            kotlinx.coroutines.delay(1_500L)
+            kotlinx.coroutines.delay(2_000L)
             val currentSession = sessionManager?.currentCastSession
             if (currentSession != null) {
                 castStateHolder.setCastPlayer(CastPlayer(currentSession, context.contentResolver))
@@ -2480,8 +2480,14 @@ class PlayerViewModel @Inject constructor(
         connectMediaController()
 
 
-        // Start Cast discovery
-        castStateHolder.startDiscovery()
+        // Defer Cast discovery past cold-start first frames so MediaRouter / CastDynamiteModule
+        // don't block the Main thread during startup.
+        viewModelScope.launch {
+            kotlinx.coroutines.delay(2_000L)
+            if (!castStateHolder.isRefreshingRoutes.value) {
+                castStateHolder.startDiscovery()
+            }
+        }
 
         // Observe selection for HTTP server management
         viewModelScope.launch {
