@@ -62,8 +62,10 @@ import androidx.compose.ui.unit.dp
 import com.google.android.material.color.utilities.Hct
 import com.saurav.pixelmusic.utils.AndroidVersionCompat
 import com.saurav.pixelmusic.utils.AppAnimationManager
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.min
@@ -1687,8 +1689,10 @@ float rotatingDistortionMask(float2 p, float2 center, float amp, float freq, flo
     return amp * (length(float2(sinX, sinY)) / 1.41421356237);
 }
 
-float trigValueHash(float2 uv) {
-    return fract(sin(dot(uv, float2(12.9898, 78.233))) * 43758.5453);
+float fastHash12(float2 p) {
+    float3 p3 = fract(float3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
 }
 
 float3 valueGradientNoise(float2 p) {
@@ -1697,10 +1701,10 @@ float3 valueGradientNoise(float2 p) {
     float2 u = f * f * (3.0 - 2.0 * f);
     float2 du = 6.0 * f * (1.0 - f);
 
-    float a = trigValueHash(i + float2(0.0, 0.0));
-    float b = trigValueHash(i + float2(1.0, 0.0));
-    float c = trigValueHash(i + float2(0.0, 1.0));
-    float d = trigValueHash(i + float2(1.0, 1.0));
+    float a = fastHash12(i + float2(0.0, 0.0));
+    float b = fastHash12(i + float2(1.0, 0.0));
+    float c = fastHash12(i + float2(0.0, 1.0));
+    float d = fastHash12(i + float2(1.0, 1.0));
 
     float k0 = a;
     float k1 = b - a;
@@ -2182,44 +2186,49 @@ fun Modifier.energyAuraTopEdgeReaction(
     val densityValue = LocalDensity.current.density
     val supportsAgsl = AndroidVersionCompat.supportsInteractiveAgslButtonEffects &&
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM
-    val auraShader = remember(supportsAgsl) {
-        if (supportsAgsl) createEnergyAuraPillShader() else null
-    }
+    var auraShader by remember(supportsAgsl) { mutableStateOf<Any?>(null) }
     val auraPaint = remember { AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG) }
 
     val intensity = remember { Animatable(0f) }
     var timeSec by remember { mutableFloatStateOf(0f) }
     var isRunning by remember { mutableStateOf(false) }
 
-    LaunchedEffect(triggerKey, auraActive) {
-        isRunning = true
+    LaunchedEffect(triggerKey, auraActive, supportsAgsl) {
         intensity.snapTo(0f)
-        delay(60L)
-        // Silky bloom in right as the sheet arrives
+        // Wait for the Dialog opening spring to settle before compiling/drawing the AGSL shader
+        // so frame-1 sheet open never drops frames on UI or RenderThread.
+        delay(260L)
+        if (supportsAgsl && auraShader == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            auraShader = withContext(Dispatchers.Default) { createEnergyAuraPillShader() }
+        }
+        isRunning = true
+        // Silky bloom in right as the sheet settles
         intensity.animateTo(
             targetValue = 1f,
-            animationSpec = tween(durationMillis = 720, easing = EnergyBloomEasing)
+            animationSpec = tween(durationMillis = 620, easing = EnergyBloomEasing)
         )
         // Living breathing moment while top blur, rim, and halftone dots drift smoothly
-        delay(880L)
+        delay(760L)
         // Unhurried dreamy dissolve back to crisp normal sheet edge
         intensity.animateTo(
             targetValue = 0f,
-            animationSpec = tween(durationMillis = 1650, easing = EnergyDissolveEasing)
+            animationSpec = tween(durationMillis = 1350, easing = EnergyDissolveEasing)
         )
         isRunning = false
     }
 
     LaunchedEffect(isRunning) {
         if (!isRunning) return@LaunchedEffect
-        var lastNanos = 0L
+        var lastStepNanos = 0L
         while (isRunning) {
             withFrameNanos { frameNanos ->
-                if (lastNanos != 0L) {
-                    val dt = ((frameNanos - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
-                    timeSec = (timeSec + dt) % 3600f
+                if (lastStepNanos == 0L || (frameNanos - lastStepNanos) >= 15_000_000L) {
+                    if (lastStepNanos != 0L) {
+                        val dt = ((frameNanos - lastStepNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
+                        timeSec = (timeSec + dt) % 3600f
+                    }
+                    lastStepNanos = frameNanos
                 }
-                lastNanos = frameNanos
             }
         }
     }
@@ -2306,41 +2315,44 @@ fun Modifier.energyAuraLeftEdgeReaction(
     val densityValue = LocalDensity.current.density
     val supportsAgsl = AndroidVersionCompat.supportsInteractiveAgslButtonEffects &&
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM
-    val auraShader = remember(supportsAgsl) {
-        if (supportsAgsl) createEnergyAuraPillShader() else null
-    }
+    var auraShader by remember(supportsAgsl) { mutableStateOf<Any?>(null) }
     val auraPaint = remember { AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG) }
 
     val intensity = remember { Animatable(0f) }
     var timeSec by remember { mutableFloatStateOf(0f) }
     var isRunning by remember { mutableStateOf(false) }
 
-    LaunchedEffect(triggerKey, auraActive) {
-        isRunning = true
+    LaunchedEffect(triggerKey, auraActive, supportsAgsl) {
         intensity.snapTo(0f)
-        delay(60L)
+        delay(260L)
+        if (supportsAgsl && auraShader == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            auraShader = withContext(Dispatchers.Default) { createEnergyAuraPillShader() }
+        }
+        isRunning = true
         intensity.animateTo(
             targetValue = 1f,
-            animationSpec = tween(durationMillis = 720, easing = EnergyBloomEasing)
+            animationSpec = tween(durationMillis = 620, easing = EnergyBloomEasing)
         )
-        delay(880L)
+        delay(760L)
         intensity.animateTo(
             targetValue = 0f,
-            animationSpec = tween(durationMillis = 1650, easing = EnergyDissolveEasing)
+            animationSpec = tween(durationMillis = 1350, easing = EnergyDissolveEasing)
         )
         isRunning = false
     }
 
     LaunchedEffect(isRunning) {
         if (!isRunning) return@LaunchedEffect
-        var lastNanos = 0L
+        var lastStepNanos = 0L
         while (isRunning) {
             withFrameNanos { frameNanos ->
-                if (lastNanos != 0L) {
-                    val dt = ((frameNanos - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
-                    timeSec = (timeSec + dt) % 3600f
+                if (lastStepNanos == 0L || (frameNanos - lastStepNanos) >= 15_000_000L) {
+                    if (lastStepNanos != 0L) {
+                        val dt = ((frameNanos - lastStepNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
+                        timeSec = (timeSec + dt) % 3600f
+                    }
+                    lastStepNanos = frameNanos
                 }
-                lastNanos = frameNanos
             }
         }
     }

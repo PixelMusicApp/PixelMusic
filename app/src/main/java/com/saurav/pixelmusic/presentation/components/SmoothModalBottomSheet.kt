@@ -129,11 +129,19 @@ private class WavyTopSheetShape(
     private val valleyDip: Dp = 9.dp,
     private val cornerDrop: Dp = 42.dp
 ) : Shape {
+    private var cachedSize: Size = Size.Unspecified
+    private var cachedDensity: Float = -1f
+    private var cachedOutline: Outline? = null
+
     override fun createOutline(
         size: Size,
         layoutDirection: LayoutDirection,
         density: Density
     ): Outline {
+        val existing = cachedOutline
+        if (existing != null && cachedSize == size && cachedDensity == density.density) {
+            return existing
+        }
         val w = size.width.coerceAtLeast(1f)
         val h = size.height.coerceAtLeast(1f)
         val dipY = with(density) { valleyDip.toPx() }.coerceAtMost(h * 0.08f)
@@ -157,7 +165,11 @@ private class WavyTopSheetShape(
             lineTo(0f, h)
             close()
         }
-        return Outline.Generic(path)
+        val outline = Outline.Generic(path)
+        cachedSize = size
+        cachedDensity = density.density
+        cachedOutline = outline
+        return outline
     }
 }
 
@@ -212,11 +224,11 @@ val SmoothBottomSheetCloseSpec: FiniteAnimationSpec<Float> = tween(
  * Pre-allocated rounded shapes (0.dp .. 28.dp in 0.5.dp steps) so the receding background
  * in MainActivity never allocates per-frame Shape objects during sheet motion.
  */
-const val BottomSheetBackdropMaxStep: Int = 56
+const val BottomSheetBackdropMaxStep: Int = 28
 
 val BottomSheetBackdropShapes: Array<RoundedCornerShape> =
     Array(BottomSheetBackdropMaxStep + 1) { step ->
-        RoundedCornerShape((step * 0.5f).dp)
+        RoundedCornerShape(step.dp)
     }
 
 /**
