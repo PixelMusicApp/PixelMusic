@@ -274,40 +274,37 @@ class YtmEditionHooks @Inject constructor(
             }.getOrDefault(emptyList())
 
             com.saurav.pixelmusic.presentation.screens.LaunchGate.awaitIntro()
-            kotlinx.coroutines.delay(1_200L)
+            kotlinx.coroutines.delay(3_500L)
 
             if (qpUrls.isNotEmpty()) {
                 runCatching {
                     thumbnailPrefetcher.prefetchUrls(
                         qpUrls,
-                        maxCount = 8,
+                        maxCount = 6,
                         bucket = com.saurav.pixelmusic.utils.ThumbnailUrlUtils.ArtworkBucket.LIST_COMPACT
                     )
                 }
-                kotlinx.coroutines.delay(250L)
+                kotlinx.coroutines.delay(600L)
             }
             if (historyUrls.isNotEmpty()) {
                 runCatching {
                     thumbnailPrefetcher.prefetchUrls(
                         historyUrls,
-                        maxCount = 8,
-                        bucket = com.saurav.pixelmusic.utils.ThumbnailUrlUtils.ArtworkBucket.CARD_SQUARE
-                    )
-                }
-                kotlinx.coroutines.delay(250L)
-            }
-            if (exploreArtUrls.isNotEmpty()) {
-                runCatching {
-                    thumbnailPrefetcher.prefetchUrls(
-                        exploreArtUrls,
                         maxCount = 6,
                         bucket = com.saurav.pixelmusic.utils.ThumbnailUrlUtils.ArtworkBucket.CARD_SQUARE
                     )
                 }
-                kotlinx.coroutines.delay(250L)
+                kotlinx.coroutines.delay(600L)
             }
-            runCatching {
-                com.saurav.pixelmusic.data.cache.BrowseScreenCache.prewarm(app, thumbnailPrefetcher)
+            // Hydrate BrowseScreenCache JSON into RAM without decoding 24 off-screen bitmaps on cold start
+            if (exploreArtUrls.isNotEmpty() || true) {
+                runCatching {
+                    com.saurav.pixelmusic.data.cache.BrowseScreenCache.prewarm(
+                        app,
+                        thumbnailPrefetcher,
+                        prefetchImages = false
+                    )
+                }
             }
         }
         startupScope.launch(Dispatchers.IO) {
@@ -411,25 +408,10 @@ class YtmEditionHooks @Inject constructor(
                 if (lbUrl.isNotBlank()) ListenBrainz.serverUrl = lbUrl
             }
         }
-        // Defer WebView/BotGuard prewarming well past initial cold-start rendering and first scroll
-        // so libwebviewchromium + AddRemoveAppImageSpace GC never stalls startup.
-        startupScope.launch(Dispatchers.IO) {
-            com.saurav.pixelmusic.presentation.screens.LaunchGate.awaitIntro()
-            kotlinx.coroutines.delay(8_000L)
-            runCatching { InnerTubeXPlayer.prewarm() }
-            runCatching {
-                val addonOn = userPreferencesRepository.addonSourcesEnabledFlow.first()
-                val wifiQuality = userPreferencesRepository.streamingAudioQualityWifiFlow.first()
-                val mobileQuality = userPreferencesRepository.streamingAudioQualityMobileFlow.first()
-                val losslessSelected =
-                    wifiQuality == com.saurav.pixelmusic.data.preferences.StreamingAudioQuality.LOSSLESS ||
-                    mobileQuality == com.saurav.pixelmusic.data.preferences.StreamingAudioQuality.LOSSLESS
-                if (addonOn && losslessSelected) {
-                    pixelAddonClient.prewarmMonochromeSessionIfNeeded()
-                    pixelAddonClient.prewarmZarzSessionsIfNeeded()
-                }
-            }
-        }
+        // Do NOT eagerly cold-boot Chromium WebView (InnerTubeXPlayer.prewarm / addon WebView sessions)
+        // on app startup: loading libwebviewchromium.so + cr_CombinedPProvider hops to the main thread
+        // and causes a ~700ms+ freeze (80+ skipped frames) + heavy GC churn while browsing or swiping
+        // to recents. PoTokenGenerator and addon sessions initialize lazily on demand during playback.
     }
 
     private fun buildPlayReporterListener(): Player.Listener = object : Player.Listener {

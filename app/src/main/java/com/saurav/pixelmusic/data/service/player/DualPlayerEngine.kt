@@ -1446,6 +1446,7 @@ class DualPlayerEngine @Inject constructor(
         cancelAudioOffloadFallback()
 
         val desiredPlayWhenReady = playerA.playWhenReady
+        val shouldPrepare = playerA.playbackState != Player.STATE_IDLE || desiredPlayWhenReady
         val positionMs = playerA.currentPosition
         val currentIndex = playerA.currentMediaItemIndex.coerceAtLeast(0)
         val mediaItems = (0 until playerA.mediaItemCount).map { playerA.getMediaItemAt(it) }
@@ -1473,7 +1474,9 @@ class DualPlayerEngine @Inject constructor(
             nextPlayer.setMediaItems(mediaItems, currentIndex, positionMs)
             nextPlayer.repeatMode = repeatMode
             nextPlayer.shuffleModeEnabled = shuffleMode
-            nextPlayer.prepare()
+            if (shouldPrepare) {
+                nextPlayer.prepare()
+            }
             nextPlayer.playWhenReady = desiredPlayWhenReady
             applyWakeModeForCurrentItem()
         }

@@ -219,14 +219,15 @@ startupScope.launch {
 
         ProcessLifecycleOwner.get().lifecycle.addObserver(appLifecycleObserver)
 
-        // Prewarm top local library rows after launch splash so startup frames stay 100% stutter-free
+        // Prewarm top local library rows well after launch splash so startup frames stay stutter-free
         startupScope.launch {
             com.saurav.pixelmusic.presentation.screens.LaunchGate.awaitIntro()
+            kotlinx.coroutines.delay(4_500L)
             runCatching {
                 val songs = libraryStateHolder.get().allSongs.first { it.isNotEmpty() }
                 thumbnailPrefetcher.get().prefetchUrls(
-                    songs.take(16).map { it.albumArtUriString },
-                    maxCount = 14,
+                    songs.take(10).map { it.albumArtUriString },
+                    maxCount = 8,
                     bucket = com.saurav.pixelmusic.utils.ThumbnailUrlUtils.ArtworkBucket.LIST_COMPACT
                 )
             }

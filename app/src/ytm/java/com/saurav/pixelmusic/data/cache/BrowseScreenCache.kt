@@ -304,7 +304,11 @@ object BrowseScreenCache {
      * Hydrates cached browse screens into RAM at app startup and prefetches their artwork
      * into Coil so Charts, New Releases, Moods & Genres, and Podcasts open instantaneously.
      */
-    suspend fun prewarm(context: Context, thumbnailPrefetcher: ThumbnailPrefetcher) {
+    suspend fun prewarm(
+        context: Context,
+        thumbnailPrefetcher: ThumbnailPrefetcher,
+        prefetchImages: Boolean = true
+    ) {
         val appCtx = context.applicationContext
         val deviceCountry = Locale.getDefault().country.uppercase(Locale.US).takeIf { it.isNotBlank() }
         val urls = mutableListOf<String?>()
@@ -333,7 +337,7 @@ object BrowseScreenCache {
         runCatching {
             getMoodsAndGenres(appCtx)
         }
-        if (urls.isNotEmpty()) {
+        if (prefetchImages && urls.isNotEmpty()) {
             thumbnailPrefetcher.prefetchUrls(urls, maxCount = 24)
         }
     }

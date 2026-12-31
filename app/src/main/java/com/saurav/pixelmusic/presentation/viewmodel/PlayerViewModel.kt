@@ -1414,6 +1414,8 @@ class PlayerViewModel @Inject constructor(
             val uriStr = currentItem.uri
             if (uriStr.isNotBlank() && uriStr.startsWith("youtube://")) {
                 launch(Dispatchers.IO) {
+                    com.saurav.pixelmusic.presentation.screens.LaunchGate.awaitIntro()
+                    kotlinx.coroutines.delay(3_000L)
                     try {
                         dualPlayerEngine.resolveCloudUri(uriStr.toUri(), currentItem.title, currentItem.artist)
                     } catch (e: Exception) {
@@ -2125,6 +2127,9 @@ class PlayerViewModel @Inject constructor(
 
     fun updateCastSheetVisibility(visible: Boolean) {
         _isCastSheetVisible.value = visible
+        if (visible && !castStateHolder.isRefreshingRoutes.value) {
+            castStateHolder.startDiscovery()
+        }
     }
 
     // Helper to resolve stored sort keys against the allowed group
@@ -2482,12 +2487,8 @@ class PlayerViewModel @Inject constructor(
 
         // Defer Cast discovery past cold-start first frames so MediaRouter / CastDynamiteModule
         // don't block the Main thread during startup.
-        viewModelScope.launch {
-            kotlinx.coroutines.delay(2_000L)
-            if (!castStateHolder.isRefreshingRoutes.value) {
-                castStateHolder.startDiscovery()
-            }
-        }
+        // Cast/MediaRouter discovery is started lazily when the user opens the Cast sheet
+        // (updateCastSheetVisibility) so CastDynamiteModule never blocks the main thread on cold start.
 
         // Observe selection for HTTP server management
         viewModelScope.launch {
