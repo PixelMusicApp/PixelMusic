@@ -81,12 +81,10 @@ data class SettingsUiState(
     val appThemeMode: String = AppThemeMode.DARK,
     val appFontMode: String = AppFontMode.APP_DEFAULT,
     val amoledBlackModeEnabled: Boolean = true,
-    val uiCornerRadiusPx: Float = com.saurav.pixelmusic.ui.motion.DefaultUiCornerRadiusPx,
     val uiBlurEnabled: Boolean = true,
     val uiProgressiveBlurEnabled: Boolean = true,
     val uiBlurQuality: com.saurav.pixelmusic.ui.blur.BlurQuality = com.saurav.pixelmusic.ui.blur.DefaultBlurQuality,
     val uiBlurStrengthPx: Float = com.saurav.pixelmusic.ui.motion.DefaultUiBlurStrengthPx,
-    val uiAnimationEnabled: Boolean = true,
     val uiAnimationSpeed: Float = 1f,
     val uiMotionCurves: String = "",
     val playerThemePreference: String = ThemePreference.ALBUM_ART,
@@ -944,12 +942,6 @@ class SettingsViewModel @Inject constructor(
         }
 
         viewModelScope.launch {
-            themePreferencesRepository.uiCornerRadiusPxFlow.collect { radius ->
-                _uiState.update { it.copy(uiCornerRadiusPx = radius) }
-            }
-        }
-
-        viewModelScope.launch {
             themePreferencesRepository.uiBlurEnabledFlow.collect { enabled ->
                 _uiState.update { it.copy(uiBlurEnabled = enabled) }
             }
@@ -970,12 +962,6 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             themePreferencesRepository.uiBlurStrengthPxFlow.collect { strength ->
                 _uiState.update { it.copy(uiBlurStrengthPx = strength) }
-            }
-        }
-
-        viewModelScope.launch {
-            themePreferencesRepository.uiAnimationEnabledFlow.collect { enabled ->
-                _uiState.update { it.copy(uiAnimationEnabled = enabled) }
             }
         }
 
@@ -1599,10 +1585,6 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
-    fun setUiCornerRadiusPx(radiusPx: Float) {
-        viewModelScope.launch { themePreferencesRepository.setUiCornerRadiusPx(radiusPx) }
-    }
-
     fun setUiBlurEnabled(enabled: Boolean) {
         viewModelScope.launch { themePreferencesRepository.setUiBlurEnabled(enabled) }
     }
@@ -1623,12 +1605,11 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { themePreferencesRepository.resetUiBlurSettings() }
     }
 
-    fun setUiAnimationEnabled(enabled: Boolean) {
-        viewModelScope.launch { themePreferencesRepository.setUiAnimationEnabled(enabled) }
-    }
-
     fun setUiAnimationSpeed(speed: Float) {
-        viewModelScope.launch { themePreferencesRepository.setUiAnimationSpeed(speed) }
+        val clamped = speed.coerceIn(0.25f, 3f)
+        com.saurav.pixelmusic.ui.motion.AppMotion.speed = clamped
+        com.saurav.pixelmusic.utils.AppAnimationManager.setAnimationSpeed(clamped)
+        viewModelScope.launch { themePreferencesRepository.setUiAnimationSpeed(clamped) }
     }
 
     fun setUiMotionCurves(encoded: String) {

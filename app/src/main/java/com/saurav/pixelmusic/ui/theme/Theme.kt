@@ -709,20 +709,10 @@ fun PixelMusicTheme(
         LocalPixelMusicDarkTheme provides darkTheme,
         LocalIsBlackAndWhiteTheme provides isBwTheme
     ) {
-        val roundness = com.saurav.pixelmusic.ui.motion.AppLookConfig.roundness
-        val dynamicShapes = remember(roundness) {
-            androidx.compose.material3.Shapes(
-                extraSmall = androidx.compose.foundation.shape.RoundedCornerShape((4f * roundness).coerceAtLeast(0f).let { androidx.compose.ui.unit.Dp(it) }),
-                small = androidx.compose.foundation.shape.RoundedCornerShape((8f * roundness).coerceAtLeast(0f).let { androidx.compose.ui.unit.Dp(it) }),
-                medium = androidx.compose.foundation.shape.RoundedCornerShape((16f * roundness).coerceAtLeast(0f).let { androidx.compose.ui.unit.Dp(it) }),
-                large = androidx.compose.foundation.shape.RoundedCornerShape((24f * roundness).coerceAtLeast(0f).let { androidx.compose.ui.unit.Dp(it) }),
-                extraLarge = androidx.compose.foundation.shape.RoundedCornerShape((28f * roundness).coerceAtLeast(0f).let { androidx.compose.ui.unit.Dp(it) }),
-            )
-        }
         MaterialTheme(
             colorScheme = activeColorScheme,
             typography = Typography,
-            shapes = dynamicShapes,
+            shapes = Shapes,
             motionScheme = MotionScheme.expressive(),
             content = content
         )

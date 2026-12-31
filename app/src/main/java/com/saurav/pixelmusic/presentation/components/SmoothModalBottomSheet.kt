@@ -10,7 +10,6 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import com.saurav.pixelmusic.ui.motion.AppLookConfig
 import com.saurav.pixelmusic.ui.motion.AppMotion
 import com.saurav.pixelmusic.ui.motion.MotionCurves
 import com.saurav.pixelmusic.ui.motion.MotionGroup
@@ -329,7 +328,6 @@ fun SmoothModalBottomSheet(
             visibilityThreshold = 0.0005f,
         )
     }
-    val roundness = AppLookConfig.roundness
 
     // In landscape mode, present bottom sheets as a GPU-driven right-side modal panel.
     if (isLandscape) {
@@ -449,8 +447,7 @@ fun SmoothModalBottomSheet(
                     )
                 }
 
-                val landscapeCornerDp = (28f * roundness).dp
-                val landscapeSheetShape = RoundedCornerShape(topStart = landscapeCornerDp, bottomStart = landscapeCornerDp)
+                val landscapeSheetShape = RoundedCornerShape(topStart = 28.dp, bottomStart = 28.dp)
                 Surface(
                     modifier = Modifier
                         .align(Alignment.CenterEnd)
@@ -896,14 +893,7 @@ fun SmoothModalBottomSheet(
                         )
                     }
             ) {
-                val portraitCornerDp = (28f * roundness).dp
-                val wavyPortraitShape: Shape = remember(roundness) {
-                    if (abs(roundness - 1f) < 0.02f) {
-                        WavyTopSheetShape()
-                    } else {
-                        RoundedCornerShape(topStart = portraitCornerDp, topEnd = portraitCornerDp)
-                    }
-                }
+                val wavyPortraitShape: Shape = remember { WavyTopSheetShape() }
                 CompositionLocalProvider(
                     LocalSmoothDismiss provides { afterDismiss ->
                         dismissSmoothly(afterDismiss = afterDismiss)

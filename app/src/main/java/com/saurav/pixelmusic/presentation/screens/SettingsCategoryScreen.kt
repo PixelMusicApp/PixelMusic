@@ -845,12 +845,7 @@ fun SettingsCategoryScreen(
                                 }
 
                                 SettingsSubsection(title = "Look & Motion") {
-                                    com.saurav.pixelmusic.presentation.screens.customisation.RoundedCornersSection(
-                                        radiusPx = uiState.uiCornerRadiusPx,
-                                        onRadiusChange = { settingsViewModel.setUiCornerRadiusPx(it) },
-                                    )
-                                    Spacer(Modifier.height(14.dp))
-                                    com.saurav.pixelmusic.presentation.screens.customisation.BlurSection(
+                                    com.saurav.pixelmusic.presentation.screens.customisation.BlurSettingsRow(
                                         blurEnabled = uiState.uiBlurEnabled,
                                         progressiveBlur = uiState.uiProgressiveBlurEnabled,
                                         blurQuality = uiState.uiBlurQuality,
@@ -861,11 +856,10 @@ fun SettingsCategoryScreen(
                                         onBlurStrengthChange = { settingsViewModel.setUiBlurStrengthPx(it) },
                                         onReset = { settingsViewModel.resetUiBlurSettings() },
                                     )
-                                    Spacer(Modifier.height(14.dp))
-                                    com.saurav.pixelmusic.presentation.screens.customisation.AnimationSection(
-                                        animationEnabled = uiState.uiAnimationEnabled,
+                                    com.saurav.pixelmusic.presentation.screens.customisation.MotionSettingsRow(
+                                        removeAnimationsEnabled = uiState.removeAnimationsEnabled,
                                         animationSpeed = uiState.uiAnimationSpeed,
-                                        onAnimationEnabledChange = { settingsViewModel.setUiAnimationEnabled(it) },
+                                        onRemoveAnimationsChange = { settingsViewModel.setRemoveAnimationsEnabled(it) },
                                         onAnimationSpeedChange = { settingsViewModel.setUiAnimationSpeed(it) },
                                         onOpenCurves = { navController.navigateSafely(Screen.MotionCurves.route) },
                                     )

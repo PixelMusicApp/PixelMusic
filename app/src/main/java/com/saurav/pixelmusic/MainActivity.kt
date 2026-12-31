@@ -229,7 +229,6 @@ class MainActivity : ComponentActivity() {
     private val mainViewModel: MainViewModel by viewModels()
     private var isUIVisiblyReady = false
     private var mediaControllerFuture: ListenableFuture<MediaController>? = null
-    private var systemScaleObserver: android.database.ContentObserver? = null
     @Inject
     lateinit var userPreferencesRepository: UserPreferencesRepository // Inject here
     @Inject
@@ -336,25 +335,15 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        systemScaleObserver = com.saurav.pixelmusic.ui.motion.AppMotion.followSystemScale(this)
-        lifecycleScope.launch {
-            themePreferencesRepository.uiAnimationEnabledFlow.collect {
-                com.saurav.pixelmusic.ui.motion.AppMotion.enabled = it
-            }
-        }
         lifecycleScope.launch {
             themePreferencesRepository.uiAnimationSpeedFlow.collect {
                 com.saurav.pixelmusic.ui.motion.AppMotion.speed = it
+                com.saurav.pixelmusic.utils.AppAnimationManager.setAnimationSpeed(it)
             }
         }
         lifecycleScope.launch {
             themePreferencesRepository.uiMotionCurvesFlow.collect {
                 com.saurav.pixelmusic.ui.motion.MotionCurves.load(it)
-            }
-        }
-        lifecycleScope.launch {
-            themePreferencesRepository.uiCornerRadiusPxFlow.collect {
-                com.saurav.pixelmusic.ui.motion.AppLookConfig.cornerRadiusPx = it
             }
         }
         lifecycleScope.launch {
@@ -378,12 +367,7 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        val motionRecomposer = window.decorView.createLifecycleAwareWindowRecomposer(
-            coroutineContext = com.saurav.pixelmusic.ui.motion.AppMotion.durationScale,
-            lifecycle = lifecycle,
-        )
-
-        setContent(parent = motionRecomposer) {
+        setContent {
             androidx.compose.runtime.SideEffect {
                 firstComposeFrameReady = true
             }
@@ -1080,7 +1064,7 @@ class MainActivity : ComponentActivity() {
         val navBarStyle by playerViewModel.navBarStyle.collectAsStateWithLifecycle()
         val navBarCompactMode by playerViewModel.navBarCompactMode.collectAsStateWithLifecycle()
         val navBarCornerRadiusRaw by playerViewModel.navBarCornerRadius.collectAsStateWithLifecycle()
-        val navBarCornerRadius = (sanitizeNavBarCornerRadius(navBarCornerRadiusRaw) * com.saurav.pixelmusic.ui.motion.AppLookConfig.roundness).toInt()
+        val navBarCornerRadius = sanitizeNavBarCornerRadius(navBarCornerRadiusRaw)
         val isMiniPlayerDismissing by playerViewModel.isMiniPlayerDismissing.collectAsStateWithLifecycle()
         val hapticsEnabled by playerViewModel.hapticsEnabled.collectAsStateWithLifecycle()
         val rootView = LocalView.current
@@ -2227,8 +2211,6 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        systemScaleObserver?.let { contentResolver.unregisterContentObserver(it) }
-        systemScaleObserver = null
         super.onDestroy()
     }
 }

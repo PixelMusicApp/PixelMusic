@@ -10,9 +10,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import com.saurav.pixelmusic.ui.blur.BlurQuality
 import com.saurav.pixelmusic.ui.blur.DefaultBlurQuality
 import com.saurav.pixelmusic.ui.motion.DefaultUiBlurStrengthPx
-import com.saurav.pixelmusic.ui.motion.DefaultUiCornerRadiusPx
 import com.saurav.pixelmusic.ui.motion.MaxUiBlurStrengthPx
-import com.saurav.pixelmusic.ui.motion.MaxUiCornerRadiusPx
 import com.saurav.pixelmusic.ui.motion.MinUiBlurStrengthPx
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -31,12 +29,10 @@ class ThemePreferencesRepository @Inject constructor(
         val COLOR_PALETTE_PREFERENCE = stringPreferencesKey("color_palette_preference")
         val APP_FONT_PREFERENCE = stringPreferencesKey("app_font_preference")
         val AMOLED_BLACK_MODE = booleanPreferencesKey("amoled_black_mode")
-        val UI_CORNER_RADIUS_PX = floatPreferencesKey("ui_corner_radius_px")
         val UI_BLUR_ENABLED = booleanPreferencesKey("ui_blur_enabled")
         val UI_PROGRESSIVE_BLUR_ENABLED = booleanPreferencesKey("ui_progressive_blur_enabled")
         val UI_BLUR_QUALITY = stringPreferencesKey("ui_blur_quality")
         val UI_BLUR_STRENGTH_PX = floatPreferencesKey("ui_blur_strength_px")
-        val UI_ANIMATION_ENABLED = booleanPreferencesKey("ui_animation_enabled")
         val UI_ANIMATION_SPEED = floatPreferencesKey("ui_animation_speed")
         val UI_MOTION_CURVES = stringPreferencesKey("ui_motion_curves")
     }
@@ -119,10 +115,6 @@ class ThemePreferencesRepository @Inject constructor(
         preferences[Keys.ALBUM_ART_COLOR_ACCURACY] = AlbumArtColorAccuracy.clamp(accuracyLevel)
     }
 
-    val uiCornerRadiusPxFlow: Flow<Float> = dataStore.data.map { preferences ->
-        (preferences[Keys.UI_CORNER_RADIUS_PX] ?: DefaultUiCornerRadiusPx).coerceIn(0f, MaxUiCornerRadiusPx)
-    }
-
     val uiBlurEnabledFlow: Flow<Boolean> = dataStore.data.map { preferences ->
         preferences[Keys.UI_BLUR_ENABLED] ?: true
     }
@@ -142,20 +134,12 @@ class ThemePreferencesRepository @Inject constructor(
             .coerceIn(MinUiBlurStrengthPx, MaxUiBlurStrengthPx)
     }
 
-    val uiAnimationEnabledFlow: Flow<Boolean> = dataStore.data.map { preferences ->
-        preferences[Keys.UI_ANIMATION_ENABLED] ?: true
-    }
-
     val uiAnimationSpeedFlow: Flow<Float> = dataStore.data.map { preferences ->
-        (preferences[Keys.UI_ANIMATION_SPEED] ?: 1f).coerceIn(0.5f, 2f)
+        (preferences[Keys.UI_ANIMATION_SPEED] ?: 1f).coerceIn(0.25f, 3f)
     }
 
     val uiMotionCurvesFlow: Flow<String> = dataStore.data.map { preferences ->
         preferences[Keys.UI_MOTION_CURVES] ?: ""
-    }
-
-    suspend fun setUiCornerRadiusPx(radiusPx: Float) = dataStore.edit { preferences ->
-        preferences[Keys.UI_CORNER_RADIUS_PX] = radiusPx.coerceIn(0f, MaxUiCornerRadiusPx)
     }
 
     suspend fun setUiBlurEnabled(enabled: Boolean) = dataStore.edit { preferences ->
@@ -181,12 +165,8 @@ class ThemePreferencesRepository @Inject constructor(
         preferences[Keys.UI_BLUR_STRENGTH_PX] = DefaultUiBlurStrengthPx
     }
 
-    suspend fun setUiAnimationEnabled(enabled: Boolean) = dataStore.edit { preferences ->
-        preferences[Keys.UI_ANIMATION_ENABLED] = enabled
-    }
-
     suspend fun setUiAnimationSpeed(speed: Float) = dataStore.edit { preferences ->
-        preferences[Keys.UI_ANIMATION_SPEED] = speed.coerceIn(0.5f, 2f)
+        preferences[Keys.UI_ANIMATION_SPEED] = speed.coerceIn(0.25f, 3f)
     }
 
     suspend fun setUiMotionCurves(encoded: String) = dataStore.edit { preferences ->

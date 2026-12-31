@@ -74,6 +74,9 @@ object AppAnimationManager : MotionDurationScale {
     @Volatile
     private var systemAnimatorScale: Float = 1f
 
+    @Volatile
+    private var animationSpeedMultiplier: Float = 1f
+
     private var effectiveScaleFactor by mutableFloatStateOf(1f)
     var isAnimationsRemoved by mutableStateOf(false)
         private set
@@ -125,6 +128,11 @@ object AppAnimationManager : MotionDurationScale {
         recomputeScale()
     }
 
+    fun setAnimationSpeed(speed: Float) {
+        animationSpeedMultiplier = speed.coerceIn(0.25f, 3f)
+        recomputeScale()
+    }
+
     private fun refreshSystemAnimatorScale(context: Context) {
         systemAnimatorScale = runCatching {
             Settings.Global.getFloat(
@@ -137,7 +145,11 @@ object AppAnimationManager : MotionDurationScale {
     }
 
     private fun recomputeScale() {
-        val nextScale = if (appRemoveAnimations) 0f else systemAnimatorScale
+        val nextScale = if (appRemoveAnimations) {
+            0f
+        } else {
+            systemAnimatorScale / animationSpeedMultiplier.coerceAtLeast(0.1f)
+        }
         effectiveScaleFactor = nextScale
         isAnimationsRemoved = appRemoveAnimations || nextScale == 0f
     }

@@ -2,159 +2,105 @@ package com.saurav.pixelmusic.presentation.screens.customisation
 
 import android.graphics.Shader
 import android.os.Build
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.draggable
-import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import com.saurav.pixelmusic.R
+import com.saurav.pixelmusic.presentation.components.LocalSmoothDismiss
+import com.saurav.pixelmusic.presentation.components.SmoothModalBottomSheet
+import com.saurav.pixelmusic.presentation.screens.SettingsItem
 import com.saurav.pixelmusic.ui.blur.BlurEffectCache
 import com.saurav.pixelmusic.ui.blur.BlurQuality
 import com.saurav.pixelmusic.ui.blur.DefaultBlurQuality
+import com.saurav.pixelmusic.ui.liquidglass.LiquidGlassSwitch
 import com.saurav.pixelmusic.ui.motion.AnimationSpeeds
 import com.saurav.pixelmusic.ui.motion.DefaultUiBlurStrengthPx
-import com.saurav.pixelmusic.ui.motion.DefaultUiCornerRadiusPx
 import com.saurav.pixelmusic.ui.motion.MaxUiBlurStrengthPx
-import com.saurav.pixelmusic.ui.motion.MaxUiCornerRadiusPx
 import com.saurav.pixelmusic.ui.motion.MinUiBlurStrengthPx
 import com.saurav.pixelmusic.ui.motion.MotionCurves
 import com.saurav.pixelmusic.ui.motion.MotionGroup
 import com.saurav.pixelmusic.ui.motion.animationSpeedLabel
 import com.saurav.pixelmusic.ui.motion.spring
 import com.saurav.pixelmusic.ui.motion.tween
+import com.saurav.pixelmusic.ui.theme.GoogleSansRounded
 import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-internal data class CustomiseColors(
-    val card: Color,
-    val row: Color,
-    val screen: Color,
-    val ink: Color,
-    val inkInverse: Color,
-    val frameFill: Color,
-)
-
-@Composable
-internal fun rememberCustomiseColors(): CustomiseColors {
-    val bg = MaterialTheme.colorScheme.background
-    val isDark = bg.luminance() < 0.5f
-    val surfaceHigh = MaterialTheme.colorScheme.surfaceContainerHigh
-    val surfaceHighest = MaterialTheme.colorScheme.surfaceContainerHighest
-    val onSurface = MaterialTheme.colorScheme.onSurface
-    val surface = MaterialTheme.colorScheme.surface
-    return remember(isDark, surfaceHigh, surfaceHighest, onSurface, surface, bg) {
-        if (isDark) {
-            CustomiseColors(
-                card = Color(0xFF171719),
-                row = Color(0xFF252529),
-                screen = Color.Black,
-                ink = Color.White,
-                inkInverse = Color.Black,
-                frameFill = Color(0xFF212124),
-            )
-        } else {
-            CustomiseColors(
-                card = surfaceHigh,
-                row = surfaceHighest,
-                screen = bg,
-                ink = onSurface,
-                inkInverse = surface,
-                // Keep the mini-phone stage mockup dark in Light Mode so preview bones, pills,
-                // and animated sheet/player/page layers always stay crisp and high-contrast.
-                frameFill = Color(0xFF1C1C1F),
-            )
-        }
-    }
-}
-
-internal val CardShape: RoundedCornerShape
-    get() = RoundedCornerShape((22f * com.saurav.pixelmusic.ui.motion.AppLookConfig.roundness).dp)
-internal val SliderCardShape: RoundedCornerShape
-    get() = RoundedCornerShape((20f * com.saurav.pixelmusic.ui.motion.AppLookConfig.roundness).dp)
-internal val PillShape: RoundedCornerShape
-    get() = RoundedCornerShape((14f * com.saurav.pixelmusic.ui.motion.AppLookConfig.roundness).dp)
-internal val StyleCardHeight = 188.dp
-internal val CardTextInset = 22.dp
-internal val PreviewWidth = 122.dp
-private val BlurPreviewWidth = 104.dp
-private val RoundingCardHeight = 186.dp
-private val SwatchWidth = 146.dp
-private val SwatchHeight = 135.dp
-private val SwatchColor = Color(0xFFD9D9D9)
-private val ArcGap = 19.dp
-private val ArcTail = 12.dp
-private val PreviewDot = 26.dp
+internal val CardShape = RoundedCornerShape(22.dp)
+internal val SliderCardShape = RoundedCornerShape(20.dp)
+internal val PillShape = RoundedCornerShape(14.dp)
 
 internal val PreviewArt = Brush.linearGradient(
     listOf(Color(0xFFF28BA8), Color(0xFF8C9EF2), Color(0xFFF2A46B))
@@ -162,103 +108,41 @@ internal val PreviewArt = Brush.linearGradient(
 internal val PreviewTile = Brush.linearGradient(
     listOf(Color(0xFF6BD9C4), Color(0xFFB98CF2))
 )
-internal val Bone = Color.White.copy(alpha = 0.22f)
-internal val BoneDim = Color.White.copy(alpha = 0.12f)
 
 internal val CardLabelStyle = TextStyle(
+    fontFamily = GoogleSansRounded,
     fontWeight = FontWeight.SemiBold,
     fontSize = 15.sp,
     lineHeight = 18.sp,
-    letterSpacing = (-0.02).em,
+    letterSpacing = (-0.01).em,
 )
 internal val CardValueStyle = TextStyle(
+    fontFamily = GoogleSansRounded,
     fontWeight = FontWeight.Bold,
-    fontSize = 32.sp,
-    lineHeight = 34.sp,
-    letterSpacing = (-0.04).em,
-)
-internal val SliderTitleStyle = TextStyle(
-    fontWeight = FontWeight.Bold,
-    fontSize = 13.sp,
-    letterSpacing = (-0.02).em,
+    fontSize = 30.sp,
+    lineHeight = 32.sp,
+    letterSpacing = (-0.03).em,
 )
 internal val PillTextStyle = TextStyle(
+    fontFamily = GoogleSansRounded,
     fontWeight = FontWeight.SemiBold,
-    fontSize = 11.sp,
-    letterSpacing = (-0.02).em,
+    fontSize = 12.sp,
 )
 internal val CaptionStyle = TextStyle(
+    fontFamily = GoogleSansRounded,
     fontWeight = FontWeight.Medium,
-    fontSize = 10.sp,
-    lineHeight = 13.sp,
-    letterSpacing = (-0.01).em,
+    fontSize = 12.sp,
+    lineHeight = 16.sp,
 )
 internal val SmallLabelStyle = TextStyle(
+    fontFamily = GoogleSansRounded,
     fontWeight = FontWeight.Medium,
-    fontSize = 9.sp,
-    letterSpacing = (-0.01).em,
+    fontSize = 10.sp,
 )
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun RoundedCornersSection(
-    radiusPx: Float,
-    onRadiusChange: (Float) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = rememberCustomiseColors()
-    val haptic = LocalHapticFeedback.current
-    var lastTick by remember { mutableIntStateOf((radiusPx / 5f).roundToInt()) }
-
-    Column(modifier = modifier.fillMaxWidth()) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(RoundingCardHeight)
-                .clip(CardShape)
-                .background(colors.card),
-        ) {
-            RoundingSwatch(
-                radiusPx = radiusPx,
-                arcColor = colors.ink,
-                modifier = Modifier.matchParentSize(),
-            )
-            CardTitle(
-                title = "Rounded\ncorners",
-                canReset = abs(radiusPx - DefaultUiCornerRadiusPx) >= 0.5f,
-                onReset = { onRadiusChange(DefaultUiCornerRadiusPx) },
-                ink = colors.ink,
-            )
-            BasicText(
-                text = "${radiusPx.roundToInt()}px",
-                style = CardValueStyle.copy(color = colors.ink),
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(start = CardTextInset, bottom = 24.dp),
-            )
-        }
-
-        Spacer(Modifier.height(11.dp))
-
-        CustomiseSliderCard(
-            title = "customize it",
-            startLabel = "square",
-            endLabel = "more rounded",
-            fraction = radiusPx / MaxUiCornerRadiusPx,
-            onFractionChange = { f ->
-                val next = f * MaxUiCornerRadiusPx
-                val tick = (next / 5f).roundToInt()
-                if (tick != lastTick) {
-                    lastTick = tick
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                }
-                onRadiusChange(next)
-            },
-        )
-    }
-}
-
-@Composable
-fun BlurSection(
+fun BlurSettingsRow(
     blurEnabled: Boolean,
     progressiveBlur: Boolean,
     blurQuality: BlurQuality,
@@ -268,71 +152,251 @@ fun BlurSection(
     onBlurQualityChange: (BlurQuality) -> Unit,
     onBlurStrengthChange: (Float) -> Unit,
     onReset: () -> Unit,
-    modifier: Modifier = Modifier,
 ) {
-    val colors = rememberCustomiseColors()
+    var showSheet by remember { mutableStateOf(false) }
+
+    val qualityLabel = when (blurQuality) {
+        BlurQuality.LOW -> "Low"
+        BlurQuality.MEDIUM -> "Medium"
+        BlurQuality.HIGH -> "High"
+    }
+    val subtitle = if (!blurEnabled) {
+        "Off"
+    } else {
+        val mode = if (progressiveBlur) "Progressive" else "Uniform"
+        "$mode · $qualityLabel · ${blurStrengthPx.roundToInt()}px"
+    }
+
+    SettingsItem(
+        title = "Blur & Progressive Blur",
+        subtitle = subtitle,
+        leadingIcon = {
+            Icon(
+                painter = painterResource(R.drawable.rounded_blur_on_24),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.secondary,
+            )
+        },
+        trailingIcon = {
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        },
+        onClick = { showSheet = true },
+    )
+
+    if (showSheet) {
+        SmoothModalBottomSheet(
+            onDismissRequest = { showSheet = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        ) {
+            BlurSettingsSheetContent(
+                blurEnabled = blurEnabled,
+                progressiveBlur = progressiveBlur,
+                blurQuality = blurQuality,
+                blurStrengthPx = blurStrengthPx,
+                onBlurEnabledChange = onBlurEnabledChange,
+                onProgressiveBlurChange = onProgressiveBlurChange,
+                onBlurQualityChange = onBlurQualityChange,
+                onBlurStrengthChange = onBlurStrengthChange,
+                onReset = onReset,
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun MotionSettingsRow(
+    removeAnimationsEnabled: Boolean,
+    animationSpeed: Float,
+    onRemoveAnimationsChange: (Boolean) -> Unit,
+    onAnimationSpeedChange: (Float) -> Unit,
+    onOpenCurves: () -> Unit,
+) {
+    var showSheet by remember { mutableStateOf(false) }
+
+    val animationsEnabled = !removeAnimationsEnabled
+    val subtitle = if (!animationsEnabled) {
+        "Animations off (Remove animations active)"
+    } else {
+        "Speed ${animationSpeedLabel(animationSpeed)} · Motion curves"
+    }
+
+    SettingsItem(
+        title = "Animations & Motion",
+        subtitle = subtitle,
+        leadingIcon = {
+            Icon(
+                painter = painterResource(R.drawable.rounded_speed_24),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.secondary,
+            )
+        },
+        trailingIcon = {
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        },
+        onClick = { showSheet = true },
+    )
+
+    if (showSheet) {
+        SmoothModalBottomSheet(
+            onDismissRequest = { showSheet = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        ) {
+            val smoothDismiss = LocalSmoothDismiss.current
+            MotionSettingsSheetContent(
+                animationsEnabled = animationsEnabled,
+                animationSpeed = animationSpeed,
+                onAnimationsEnabledChange = { enabled -> onRemoveAnimationsChange(!enabled) },
+                onAnimationSpeedChange = onAnimationSpeedChange,
+                onOpenCurves = {
+                    smoothDismiss {
+                        showSheet = false
+                        onOpenCurves()
+                    }
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun BlurSettingsSheetContent(
+    blurEnabled: Boolean,
+    progressiveBlur: Boolean,
+    blurQuality: BlurQuality,
+    blurStrengthPx: Float,
+    onBlurEnabledChange: (Boolean) -> Unit,
+    onProgressiveBlurChange: (Boolean) -> Unit,
+    onBlurQualityChange: (BlurQuality) -> Unit,
+    onBlurStrengthChange: (Float) -> Unit,
+    onReset: () -> Unit,
+) {
     val haptic = LocalHapticFeedback.current
     var lastTick by remember { mutableIntStateOf((blurStrengthPx / 5f).roundToInt()) }
-    val changed = !blurEnabled || !progressiveBlur || blurQuality != DefaultBlurQuality ||
+    val canReset = !blurEnabled || !progressiveBlur || blurQuality != DefaultBlurQuality ||
         abs(blurStrengthPx - DefaultUiBlurStrengthPx) >= 0.5f
 
-    Column(modifier = modifier.fillMaxWidth()) {
-        EffectCard(
-            title = "Blur",
-            checked = blurEnabled,
-            onCheckedChange = onBlurEnabledChange,
-            canReset = changed,
-            onReset = {
-                onReset()
-                lastTick = (DefaultUiBlurStrengthPx / 5f).roundToInt()
-            },
-            previewWidth = BlurPreviewWidth,
-            preview = {
-                BlurPreview(
-                    blurEnabled = blurEnabled,
-                    progressiveBlur = progressiveBlur,
-                    blurQuality = blurQuality,
-                    blurStrengthPx = blurStrengthPx,
-                )
-            },
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .navigationBarsPadding()
+            .padding(horizontal = 20.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.graphicsLayer { alpha = if (blurEnabled) 1f else 0.45f },
-            ) {
-                PillSwitchRow(
-                    title = "Progressive blur",
-                    checked = progressiveBlur,
-                    onCheckedChange = onProgressiveBlurChange,
-                    enabled = blurEnabled,
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Blur & Progressive Blur",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontFamily = GoogleSansRounded,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
                 )
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(PillShape)
-                        .background(colors.row)
-                        .padding(horizontal = 12.dp, vertical = 9.dp),
-                ) {
-                    Text("Blur quality", style = PillTextStyle, color = colors.ink)
-                    Spacer(Modifier.height(7.dp))
-                    MiniSegmented(
-                        options = listOf("Low", "Medium", "High"),
-                        selectedIndex = blurQuality.ordinal,
-                        onSelect = { onBlurQualityChange(BlurQuality.entries[it]) },
-                        enabled = blurEnabled,
-                    )
-                }
+                Text(
+                    text = "Softly blurs headers behind scrolling content across PixelMusic",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            FilledTonalIconButton(
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onReset()
+                    lastTick = (DefaultUiBlurStrengthPx / 5f).roundToInt()
+                },
+                enabled = canReset,
+                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                ),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Refresh,
+                    contentDescription = "Reset blur settings",
+                    modifier = Modifier.size(18.dp),
+                )
             }
         }
-        Spacer(Modifier.height(11.dp))
-        CustomiseSliderCard(
-            title = "Blur strength",
+
+        // PixelMusic theme-aware live phone mockup
+        PmBlurLiveMockup(
+            blurEnabled = blurEnabled,
+            progressiveBlur = progressiveBlur,
+            blurQuality = blurQuality,
+            blurStrengthPx = blurStrengthPx,
+        )
+
+        // Master blur switch
+        PmSheetSwitchCard(
+            title = "Enable Header Blur",
+            subtitle = "Apply frosted backdrop blur behind top bars",
+            checked = blurEnabled,
+            onCheckedChange = onBlurEnabledChange,
+        )
+
+        // Progressive blur switch
+        PmSheetSwitchCard(
+            title = "Progressive Blur",
+            subtitle = "Smoothly fade blur from the top edge down into the page",
+            checked = progressiveBlur,
+            onCheckedChange = onProgressiveBlurChange,
+            enabled = blurEnabled,
+        )
+
+        // Blur quality segmented selector
+        Surface(
+            shape = SliderCardShape,
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            modifier = Modifier
+                .fillMaxWidth()
+                .graphicsLayer { alpha = if (blurEnabled) 1f else 0.48f },
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = "Blur Quality",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontFamily = GoogleSansRounded,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                MiniSegmented(
+                    options = listOf("Low", "Medium", "High"),
+                    selectedIndex = blurQuality.ordinal,
+                    onSelect = { onBlurQualityChange(BlurQuality.entries[it]) },
+                    enabled = blurEnabled,
+                    height = 36.dp,
+                )
+            }
+        }
+
+        // Blur strength expressive slider
+        PmExpressiveSliderCard(
+            title = "Blur Strength",
             valueText = "${blurStrengthPx.roundToInt()}px",
             startLabel = "${MinUiBlurStrengthPx.roundToInt()}px",
             endLabel = "${MaxUiBlurStrengthPx.roundToInt()}px",
-            fraction = (blurStrengthPx - MinUiBlurStrengthPx) / (MaxUiBlurStrengthPx - MinUiBlurStrengthPx),
-            onFractionChange = { f ->
-                val next = MinUiBlurStrengthPx + f * (MaxUiBlurStrengthPx - MinUiBlurStrengthPx)
+            value = blurStrengthPx,
+            valueRange = MinUiBlurStrengthPx..MaxUiBlurStrengthPx,
+            onValueChange = { next ->
                 val tick = (next / 5f).roundToInt()
                 if (tick != lastTick) {
                     lastTick = tick
@@ -342,260 +406,387 @@ fun BlurSection(
             },
             enabled = blurEnabled,
         )
+
+        Spacer(Modifier.height(12.dp))
     }
 }
 
 @Composable
-fun AnimationSection(
-    animationEnabled: Boolean,
+private fun MotionSettingsSheetContent(
+    animationsEnabled: Boolean,
     animationSpeed: Float,
-    onAnimationEnabledChange: (Boolean) -> Unit,
+    onAnimationsEnabledChange: (Boolean) -> Unit,
     onAnimationSpeedChange: (Float) -> Unit,
     onOpenCurves: () -> Unit,
-    modifier: Modifier = Modifier,
 ) {
-    val colors = rememberCustomiseColors()
     val haptic = LocalHapticFeedback.current
     val stops = AnimationSpeeds
-    val index = stops.indexOfFirst { it >= animationSpeed - 0.01f }.takeIf { it >= 0 } ?: stops.lastIndex
-
-    Column(modifier = modifier.fillMaxWidth()) {
-        EffectCard(
-            title = "Animation",
-            checked = animationEnabled,
-            onCheckedChange = onAnimationEnabledChange,
-            value = if (animationEnabled) animationSpeedLabel(animationSpeed) else "Off",
-            preview = { AnimationPreview(enabled = animationEnabled) },
-        ) {
-            Text(
-                text = if (animationSpeed == 1f) {
-                    "Follows your phone's animation speed"
-                } else {
-                    "On top of your phone's animation speed"
-                },
-                style = CaptionStyle,
-                color = colors.ink.copy(alpha = 0.55f),
-            )
-        }
-        Spacer(Modifier.height(11.dp))
-        CustomiseSliderCard(
-            title = "Animation speed",
-            valueText = animationSpeedLabel(animationSpeed),
-            startLabel = "slower",
-            endLabel = "faster",
-            fraction = index / stops.lastIndex.toFloat(),
-            onFractionChange = { f ->
-                val next = stops[(f * stops.lastIndex).roundToInt()]
-                if (next != animationSpeed) {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onAnimationSpeedChange(next)
-                }
-            },
-            enabled = animationEnabled,
-        )
-        Spacer(Modifier.height(11.dp))
-        MotionCurvesCard(onClick = onOpenCurves)
+    val selectedIndex = remember(animationSpeed) {
+        stops.indices.minByOrNull { abs(stops[it] - animationSpeed) } ?: stops.indexOf(1f).coerceAtLeast(0)
     }
-}
 
-@Composable
-internal fun MotionCurvesCard(onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val colors = rememberCustomiseColors()
     Column(
-        modifier
+        modifier = Modifier
             .fillMaxWidth()
-            .clip(SliderCardShape)
-            .background(colors.card)
-            .clickable(onClick = onClick)
-            .padding(start = CardTextInset, end = 16.dp, top = 16.dp, bottom = 14.dp),
+            .verticalScroll(rememberScrollState())
+            .navigationBarsPadding()
+            .padding(horizontal = 20.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = "Animation curves",
-                style = CardLabelStyle,
-                color = colors.ink,
-                modifier = Modifier.weight(1f),
-            )
-            Icon(
-                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                contentDescription = null,
-                tint = colors.ink.copy(alpha = 0.6f),
-                modifier = Modifier.size(18.dp),
-            )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Animations & Motion",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontFamily = GoogleSansRounded,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = if (animationSpeed == 1f) {
+                        "Follows your device's animation speed"
+                    } else {
+                        "Scales on top of your device's animation speed"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            FilledTonalIconButton(
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onAnimationSpeedChange(1f)
+                },
+                enabled = animationsEnabled && abs(animationSpeed - 1f) >= 0.01f,
+                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                ),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Refresh,
+                    contentDescription = "Reset animation speed",
+                    modifier = Modifier.size(18.dp),
+                )
+            }
         }
-        Spacer(Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-            MotionGroup.entries.forEach { group ->
-                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
-                    Spacer(Modifier.size(width = 30.dp, height = 24.dp).curveLine(MotionCurves[group], colors.ink))
-                    Spacer(Modifier.height(6.dp))
+
+        // PixelMusic theme-aware live motion mockup
+        PmMotionLiveMockup(
+            animationsEnabled = animationsEnabled,
+            animationSpeed = animationSpeed,
+        )
+
+        // Master animation toggle synced 1:1 with Performance & Battery -> Remove animations
+        PmSheetSwitchCard(
+            title = "Animations",
+            subtitle = "Master switch synced with Remove animations in Performance & Battery",
+            checked = animationsEnabled,
+            onCheckedChange = onAnimationsEnabledChange,
+        )
+
+        // Speed slider + quick-pick chips (0.25x .. 3x)
+        Surface(
+            shape = SliderCardShape,
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            modifier = Modifier
+                .fillMaxWidth()
+                .graphicsLayer { alpha = if (animationsEnabled) 1f else 0.48f },
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Text(
-                        text = group.title,
-                        style = SmallLabelStyle,
-                        color = colors.ink.copy(alpha = 0.55f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        text = "Animation Speed",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontFamily = GoogleSansRounded,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f),
                     )
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                    ) {
+                        Text(
+                            text = if (animationsEnabled) animationSpeedLabel(animationSpeed) else "Off",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontFamily = GoogleSansRounded,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        )
+                    }
+                }
+
+                Slider(
+                    value = selectedIndex.toFloat(),
+                    onValueChange = { raw ->
+                        val idx = raw.roundToInt().coerceIn(0, stops.lastIndex)
+                        val next = stops[idx]
+                        if (next != animationSpeed) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onAnimationSpeedChange(next)
+                        }
+                    },
+                    valueRange = 0f..stops.lastIndex.toFloat(),
+                    steps = (stops.size - 2).coerceAtLeast(0),
+                    enabled = animationsEnabled,
+                    colors = SliderDefaults.colors(
+                        thumbColor = MaterialTheme.colorScheme.primary,
+                        activeTrackColor = MaterialTheme.colorScheme.primary,
+                        inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    ),
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = "0.25x (slower)",
+                        style = SmallLabelStyle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = "3x (faster)",
+                        style = SmallLabelStyle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    stops.forEach { stop ->
+                        val selected = abs(stop - animationSpeed) < 0.01f
+                        val bgColor by animateColorAsState(
+                            targetValue = if (selected) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerHighest
+                            },
+                            animationSpec = tween(150),
+                            label = "speedChipBg",
+                        )
+                        val fgColor by animateColorAsState(
+                            targetValue = if (selected) {
+                                MaterialTheme.colorScheme.onPrimary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            animationSpec = tween(150),
+                            label = "speedChipFg",
+                        )
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(bgColor)
+                                .clickable(enabled = animationsEnabled) {
+                                    if (!selected) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onAnimationSpeedChange(stop)
+                                    }
+                                }
+                                .padding(horizontal = 12.dp, vertical = 7.dp),
+                        ) {
+                            Text(
+                                text = animationSpeedLabel(stop),
+                                style = PillTextStyle,
+                                color = fgColor,
+                                maxLines = 1,
+                            )
+                        }
+                    }
                 }
             }
         }
+
+        // Animation Curves entry card
+        MotionCurvesCard(onClick = onOpenCurves)
+
+        Spacer(Modifier.height(12.dp))
     }
 }
 
 @Composable
-internal fun EffectCard(
+internal fun PmSheetSwitchCard(
     title: String,
+    subtitle: String,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
-    modifier: Modifier = Modifier,
-    value: String? = null,
-    previewWidth: Dp = PreviewWidth,
-    canReset: Boolean = false,
-    onReset: (() -> Unit)? = null,
-    preview: @Composable BoxScope.() -> Unit,
-    content: @Composable ColumnScope.() -> Unit = {},
+    enabled: Boolean = true,
 ) {
-    val colors = rememberCustomiseColors()
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(StyleCardHeight)
-            .clip(CardShape)
-            .background(colors.card),
-    ) {
-        PreviewFrame(
-            modifier = Modifier.align(Alignment.BottomEnd),
-            width = previewWidth,
-            top = 58.dp,
-            content = preview,
-        )
-        CardTitle(title = title, canReset = canReset, onReset = onReset, ink = colors.ink)
-        CustomiseSwitch(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(top = 14.dp, end = 16.dp),
-        )
-        Column(
-            modifier = Modifier.padding(
-                start = CardTextInset,
-                top = 52.dp,
-                end = previewWidth + 28.dp,
-            ),
-            content = content,
-        )
-        if (value != null) {
-            BasicText(
-                text = value,
-                style = CardValueStyle.copy(color = colors.ink),
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(start = CardTextInset, bottom = 24.dp),
-            )
-        }
-    }
-}
-
-@Composable
-internal fun PreviewFrame(
-    modifier: Modifier = Modifier,
-    width: Dp = PreviewWidth,
-    top: Dp = 18.dp,
-    floating: Boolean = false,
-    content: @Composable BoxScope.() -> Unit,
-) {
-    val colors = rememberCustomiseColors()
-    val shape = if (floating) RoundedCornerShape(16.dp) else RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
-    Box(
-        modifier = modifier
-            .padding(
-                top = top,
-                end = 18.dp,
-                bottom = if (floating) 18.dp else 0.dp,
-            )
-            .size(width = width, height = if (floating) 212.dp else 132.dp)
-            .clip(shape)
-            .background(colors.frameFill),
-        content = content,
-    )
-}
-
-@Composable
-internal fun CardTitle(title: String, canReset: Boolean, onReset: (() -> Unit)?, ink: Color) {
     val haptic = LocalHapticFeedback.current
-    Row(modifier = Modifier.padding(start = CardTextInset, top = CardTextInset)) {
-        Text(text = title, style = CardLabelStyle, color = ink.copy(alpha = 0.92f))
-        if (onReset != null) {
-            Icon(
-                imageVector = Icons.Rounded.Refresh,
-                contentDescription = "Reset",
-                tint = ink.copy(alpha = if (canReset) 0.85f else 0.25f),
-                modifier = Modifier
-                    .offset(x = 2.dp, y = (-8).dp)
-                    .size(34.dp)
-                    .clip(CircleShape)
-                    .clickable(enabled = canReset) {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        onReset()
-                    }
-                    .padding(8.dp),
+    Surface(
+        shape = SliderCardShape,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = Modifier
+            .fillMaxWidth()
+            .graphicsLayer { alpha = if (enabled) 1f else 0.48f }
+            .clip(SliderCardShape)
+            .clickable(enabled = enabled) {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onCheckedChange(!checked)
+            },
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontFamily = GoogleSansRounded,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            PmNativeSwitch(
+                checked = checked,
+                onCheckedChange = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onCheckedChange(it)
+                },
+                enabled = enabled,
             )
         }
     }
 }
 
 @Composable
-private fun CustomiseSwitch(
+internal fun PmNativeSwitch(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
-    val colors = rememberCustomiseColors()
-    Switch(
+    LiquidGlassSwitch(
         checked = checked,
         onCheckedChange = onCheckedChange,
         enabled = enabled,
         modifier = modifier,
+        thumbContent = {
+            AnimatedContent(
+                targetState = checked,
+                transitionSpec = { fadeIn(tween(100)) togetherWith fadeOut(tween(100)) },
+                label = "pm_look_switch_thumb",
+            ) { isChecked ->
+                Icon(
+                    imageVector = if (isChecked) Icons.Rounded.Check else Icons.Rounded.Close,
+                    contentDescription = null,
+                    modifier = Modifier.size(SwitchDefaults.IconSize),
+                )
+            }
+        },
         colors = SwitchDefaults.colors(
-            checkedThumbColor = colors.ink,
-            checkedTrackColor = colors.ink.copy(alpha = 0.42f),
-            checkedBorderColor = Color.Transparent,
-            uncheckedThumbColor = colors.ink.copy(alpha = 0.65f),
-            uncheckedTrackColor = colors.ink.copy(alpha = 0.16f),
-            uncheckedBorderColor = Color.Transparent,
+            checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+            checkedTrackColor = MaterialTheme.colorScheme.primary,
+            checkedIconColor = MaterialTheme.colorScheme.primary,
+            uncheckedThumbColor = MaterialTheme.colorScheme.onSurface,
+            uncheckedTrackColor = MaterialTheme.colorScheme.surfaceVariant,
+            uncheckedIconColor = MaterialTheme.colorScheme.surfaceVariant,
         ),
     )
 }
 
 @Composable
-private fun PillSwitchRow(
+internal fun PmExpressiveSliderCard(
     title: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-    enabled: Boolean,
+    startLabel: String,
+    endLabel: String,
+    value: Float,
+    valueRange: ClosedFloatingPointRange<Float>,
+    onValueChange: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+    valueText: String? = null,
+    enabled: Boolean = true,
+    onValueChangeFinished: (() -> Unit)? = null,
 ) {
-    val colors = rememberCustomiseColors()
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
+    Surface(
+        shape = SliderCardShape,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = modifier
             .fillMaxWidth()
-            .clip(PillShape)
-            .background(colors.row)
-            .clickable(enabled = enabled) { onCheckedChange(!checked) }
-            .padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+            .graphicsLayer { alpha = if (enabled) 1f else 0.48f },
     ) {
-        Text(title, style = PillTextStyle, color = colors.ink, modifier = Modifier.weight(1f))
-        Box(Modifier.size(width = 38.dp, height = 24.dp), contentAlignment = Alignment.Center) {
-            CustomiseSwitch(
-                checked = checked,
-                onCheckedChange = onCheckedChange,
+        Column(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontFamily = GoogleSansRounded,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f),
+                )
+                if (valueText != null) {
+                    Text(
+                        text = valueText,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontFamily = GoogleSansRounded,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
+            Slider(
+                value = value.coerceIn(valueRange.start, valueRange.endInclusive),
+                onValueChange = onValueChange,
+                valueRange = valueRange,
                 enabled = enabled,
-                modifier = Modifier
-                    .requiredSize(52.dp, 32.dp)
-                    .scale(0.72f),
+                onValueChangeFinished = onValueChangeFinished,
+                colors = SliderDefaults.colors(
+                    thumbColor = MaterialTheme.colorScheme.primary,
+                    activeTrackColor = MaterialTheme.colorScheme.primary,
+                    inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                ),
             )
+            Row(
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    text = startLabel,
+                    style = SmallLabelStyle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = endLabel,
+                    style = SmallLabelStyle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }
@@ -606,11 +797,13 @@ internal fun MiniSegmented(
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
     enabled: Boolean,
-    height: Dp = 24.dp,
+    height: Dp = 34.dp,
     track: Color? = null,
 ) {
-    val colors = rememberCustomiseColors()
-    val trackColor = track ?: colors.card
+    val trackColor = track ?: MaterialTheme.colorScheme.surfaceContainerHighest
+    val activeBg = MaterialTheme.colorScheme.primary
+    val activeFg = MaterialTheme.colorScheme.onPrimary
+    val inactiveFg = MaterialTheme.colorScheme.onSurfaceVariant
     val count = options.size.coerceAtLeast(1)
     val slide = animateFloatAsState(
         targetValue = selectedIndex.toFloat(),
@@ -623,7 +816,7 @@ internal fun MiniSegmented(
             .height(height)
             .clip(RoundedCornerShape(50))
             .background(trackColor)
-            .padding(2.dp),
+            .padding(3.dp),
     ) {
         Box(
             Modifier
@@ -631,12 +824,12 @@ internal fun MiniSegmented(
                 .fillMaxHeight()
                 .graphicsLayer { translationX = slide.value * size.width }
                 .clip(RoundedCornerShape(50))
-                .background(colors.ink),
+                .background(activeBg),
         )
         Row(Modifier.fillMaxWidth().fillMaxHeight()) {
             options.forEachIndexed { index, label ->
                 val color by animateColorAsState(
-                    targetValue = if (index == selectedIndex) colors.inkInverse else colors.ink,
+                    targetValue = if (index == selectedIndex) activeFg else inactiveFg,
                     animationSpec = MotionGroup.TABS.tween(160),
                     label = "miniSegmentText",
                 )
@@ -659,289 +852,423 @@ internal fun MiniSegmented(
 }
 
 @Composable
-internal fun CustomiseSliderCard(
-    title: String,
-    startLabel: String,
-    endLabel: String,
-    fraction: Float,
-    onFractionChange: (Float) -> Unit,
-    modifier: Modifier = Modifier,
-    valueText: String? = null,
-    enabled: Boolean = true,
-    onDone: () -> Unit = {},
-) {
-    val colors = rememberCustomiseColors()
-    Column(
+internal fun MotionCurvesCard(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val ink = MaterialTheme.colorScheme.primary
+    val onSurface = MaterialTheme.colorScheme.onSurface
+    val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
+    Surface(
+        shape = SliderCardShape,
+        color = MaterialTheme.colorScheme.surfaceContainer,
         modifier = modifier
             .fillMaxWidth()
             .clip(SliderCardShape)
-            .background(colors.card)
-            .graphicsLayer { alpha = if (enabled) 1f else 0.45f }
-            .padding(start = CardTextInset, end = CardTextInset, top = 16.dp, bottom = 12.dp),
+            .clickable(onClick = onClick),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            Text(text = title, style = SliderTitleStyle, color = colors.ink, modifier = Modifier.weight(1f))
-            if (valueText != null) {
-                Text(text = valueText, style = SliderTitleStyle, color = colors.ink.copy(alpha = 0.7f))
-            }
-        }
-        Spacer(Modifier.height(4.dp))
-        BareSlider(
-            fraction = fraction,
-            onFractionChange = onFractionChange,
-            enabled = enabled,
-            ink = colors.ink,
-            onDone = onDone,
-        )
-        Row(
-            horizontalArrangement = Arrangement.SpaceBetween,
-            modifier = Modifier.fillMaxWidth(),
+        Column(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
         ) {
-            Text(startLabel, style = SmallLabelStyle, color = colors.ink.copy(alpha = 0.5f))
-            Text(endLabel, style = SmallLabelStyle, color = colors.ink.copy(alpha = 0.5f))
-        }
-    }
-}
-
-@Composable
-private fun BareSlider(
-    fraction: Float,
-    onFractionChange: (Float) -> Unit,
-    enabled: Boolean,
-    ink: Color,
-    onDone: () -> Unit,
-) {
-    var widthPx by remember { mutableFloatStateOf(1f) }
-    val shown = fraction.coerceIn(0f, 1f)
-    val currentShown by rememberUpdatedState(shown)
-    val currentOnChange by rememberUpdatedState(onFractionChange)
-    val currentOnDone by rememberUpdatedState(onDone)
-
-    fun updateFromX(x: Float) {
-        currentOnChange((x / widthPx).coerceIn(0f, 1f))
-    }
-
-    var dragX by remember { mutableFloatStateOf(0f) }
-    val dragState = rememberDraggableState { delta ->
-        dragX += delta
-        updateFromX(dragX)
-    }
-
-    Canvas(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(20.dp)
-            .onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) }
-            .pointerInput(enabled) {
-                if (!enabled) return@pointerInput
-                detectTapGestures { offset ->
-                    updateFromX(offset.x)
-                    currentOnDone()
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "Animation Curves",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontFamily = GoogleSansRounded,
+                    fontWeight = FontWeight.SemiBold,
+                    color = onSurface,
+                    modifier = Modifier.weight(1f),
+                )
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                MotionGroup.entries.forEach { group ->
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Spacer(
+                            Modifier
+                                .size(width = 30.dp, height = 22.dp)
+                                .curveLine(MotionCurves[group], ink)
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = group.title,
+                            style = SmallLabelStyle,
+                            color = onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
-            .draggable(
-                state = dragState,
-                orientation = Orientation.Horizontal,
-                enabled = enabled,
-                onDragStarted = { dragX = currentShown * widthPx },
-                onDragStopped = { currentOnDone() },
-            ),
-    ) {
-        val y = size.height / 2f
-        val stroke = 3.dp.toPx()
-        val start = stroke / 2f
-        val end = size.width - stroke / 2f
-        drawLine(ink.copy(alpha = 0.2f), Offset(start, y), Offset(end, y), stroke, StrokeCap.Round)
-        drawLine(ink, Offset(start, y), Offset(start + (end - start) * shown, y), stroke, StrokeCap.Round)
+        }
     }
 }
 
 @Composable
-private fun RoundingSwatch(radiusPx: Float, arcColor: Color, modifier: Modifier) {
-    val path = remember { Path() }
-    val strokeWidthPx = with(LocalDensity.current) { 4.5.dp.toPx() }
-    val stroke = remember(strokeWidthPx) { Stroke(width = strokeWidthPx, cap = StrokeCap.Round) }
-    Canvas(modifier = modifier) {
-        val r = radiusPx.coerceIn(0f, MaxUiCornerRadiusPx).dp.toPx()
-        val left = size.width - SwatchWidth.toPx()
-        val bottom = SwatchHeight.toPx()
-        drawRoundRect(
-            color = SwatchColor,
-            topLeft = Offset(left, -r),
-            size = Size(size.width - left + r, bottom + r),
-            cornerRadius = CornerRadius(r, r),
-        )
-
-        val gap = ArcGap.toPx()
-        val tail = ArcTail.toPx()
-        val arcR = r + gap
-        val x = left - gap
-        val y = bottom + gap
-        path.reset()
-        path.moveTo(x, y - arcR - tail)
-        path.lineTo(x, y - arcR)
-        path.arcTo(
-            rect = Rect(left = x, top = y - arcR * 2f, right = x + arcR * 2f, bottom = y),
-            startAngleDegrees = 180f,
-            sweepAngleDegrees = -90f,
-            forceMoveTo = false,
-        )
-        path.lineTo(x + arcR + tail, y)
-        drawPath(path = path, color = arcColor, style = stroke)
-    }
-}
-
-@Composable
-private fun BlurPreview(
+private fun PmBlurLiveMockup(
     blurEnabled: Boolean,
     progressiveBlur: Boolean,
     blurQuality: BlurQuality,
     blurStrengthPx: Float,
 ) {
+    val surfaceBg = MaterialTheme.colorScheme.surface
+    val surfaceContainer = MaterialTheme.colorScheme.surfaceContainerHigh
+    val primary = MaterialTheme.colorScheme.primary
+    val primaryContainer = MaterialTheme.colorScheme.primaryContainer
+    val onPrimaryContainer = MaterialTheme.colorScheme.onPrimaryContainer
+    val onSurface = MaterialTheme.colorScheme.onSurface
+    val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
+
     val qualityMultiplier = when (blurQuality) {
         BlurQuality.LOW -> 0.55f
         BlurQuality.MEDIUM -> 0.8f
         BlurQuality.HIGH -> 1f
     }
     val effectiveRadius = if (!blurEnabled) 0f else (blurStrengthPx * 0.65f * qualityMultiplier)
-    Box(Modifier.fillMaxSize()) {
-        // Base mini-page
-        BlurPreviewPage(Modifier.fillMaxSize())
 
-        // Blurred top header overlay
-        if (blurEnabled) {
+    Surface(
+        shape = CardShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(176.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(14.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            // PixelMusic mini screen frame
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(42.dp)
-                    .graphicsLayer {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && effectiveRadius > 0.5f) {
-                            renderEffect = BlurEffectCache.get(effectiveRadius, Shader.TileMode.CLAMP)
-                        }
-                        clip = true
-                    },
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(surfaceBg),
             ) {
-                BlurPreviewPage(Modifier.fillMaxSize())
-            }
-        }
-        // Progressive or flat tint scrim over top bar
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(42.dp)
-                .background(
-                    if (progressiveBlur && blurEnabled) {
-                        Brush.verticalGradient(
-                            0f to Color.Black.copy(alpha = 0.42f),
-                            0.65f to Color.Black.copy(alpha = 0.14f),
-                            1f to Color.Transparent,
-                        )
-                    } else {
-                        Brush.verticalGradient(
-                            0f to Color.Black.copy(alpha = if (blurEnabled) 0.34f else 0.55f),
-                            1f to Color.Black.copy(alpha = if (blurEnabled) 0.24f else 0.55f),
+                PmBlurMockupContent(
+                    surfaceBg = surfaceBg,
+                    cardColor = surfaceContainer,
+                    primary = primary,
+                    primaryContainer = primaryContainer,
+                    onSurface = onSurface,
+                    onSurfaceVariant = onSurfaceVariant,
+                    modifier = Modifier.fillMaxSize(),
+                )
+
+                // Top blurred header layer
+                if (blurEnabled) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(54.dp)
+                            .graphicsLayer {
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && effectiveRadius > 0.5f) {
+                                    renderEffect = BlurEffectCache.get(effectiveRadius, Shader.TileMode.CLAMP)
+                                }
+                                clip = true
+                            },
+                    ) {
+                        PmBlurMockupContent(
+                            surfaceBg = surfaceBg,
+                            cardColor = surfaceContainer,
+                            primary = primary,
+                            primaryContainer = primaryContainer,
+                            onSurface = onSurface,
+                            onSurfaceVariant = onSurfaceVariant,
+                            modifier = Modifier.fillMaxSize(),
                         )
                     }
-                ),
-        )
-        // Top header chrome dots
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 9.dp, end = 9.dp, top = 12.dp),
-        ) {
-            Box(Modifier.size(13.dp).background(Color.White.copy(alpha = 0.85f), CircleShape))
-            Spacer(Modifier.weight(1f))
-            Box(
-                Modifier
-                    .size(width = 16.dp, height = 4.dp)
-                    .clip(RoundedCornerShape(50))
-                    .background(Color.White.copy(alpha = 0.8f)),
-            )
+                }
+
+                // Progressive or flat header scrim matching PixelMusic's surface
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(54.dp)
+                        .background(
+                            if (progressiveBlur && blurEnabled) {
+                                Brush.verticalGradient(
+                                    0f to surfaceBg.copy(alpha = 0.72f),
+                                    0.58f to surfaceBg.copy(alpha = 0.28f),
+                                    1f to Color.Transparent,
+                                )
+                            } else {
+                                Brush.verticalGradient(
+                                    0f to surfaceBg.copy(alpha = if (blurEnabled) 0.54f else 0.92f),
+                                    1f to surfaceBg.copy(alpha = if (blurEnabled) 0.42f else 0.86f),
+                                )
+                            }
+                        ),
+                )
+
+                // PM-style top bar chrome
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 12.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(24.dp)
+                            .clip(CircleShape)
+                            .background(surfaceContainer),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(onSurface.copy(alpha = 0.75f)),
+                        )
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        text = "PixelMusic",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontFamily = GoogleSansRounded,
+                        fontWeight = FontWeight.Bold,
+                        color = onSurface,
+                    )
+                    Spacer(Modifier.weight(1f))
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(primaryContainer)
+                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                    ) {
+                        Text(
+                            text = if (!blurEnabled) "Off" else if (progressiveBlur) "Progressive" else "Uniform",
+                            style = SmallLabelStyle,
+                            fontWeight = FontWeight.SemiBold,
+                            color = onPrimaryContainer,
+                        )
+                    }
+                }
+
+                // PM floating mini-player pill at bottom
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                        .fillMaxWidth()
+                        .height(34.dp)
+                        .clip(RoundedCornerShape(17.dp))
+                        .background(primaryContainer)
+                        .padding(horizontal = 8.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(22.dp)
+                            .clip(CircleShape)
+                            .background(PreviewArt),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Box(
+                        modifier = Modifier
+                            .width(72.dp)
+                            .height(6.dp)
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(onPrimaryContainer.copy(alpha = 0.75f)),
+                    )
+                    Spacer(Modifier.weight(1f))
+                    Box(
+                        modifier = Modifier
+                            .size(20.dp)
+                            .clip(CircleShape)
+                            .background(primary),
+                    )
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun BlurPreviewPage(modifier: Modifier = Modifier) {
-    Canvas(modifier) {
-        drawRect(Color(0xFF1D1D20))
-        val side = 9.dp.toPx()
+private fun PmBlurMockupContent(
+    surfaceBg: Color,
+    cardColor: Color,
+    primary: Color,
+    primaryContainer: Color,
+    onSurface: Color,
+    onSurfaceVariant: Color,
+    modifier: Modifier = Modifier,
+) {
+    Canvas(modifier = modifier) {
+        drawRect(surfaceBg)
+        val pad = 12.dp.toPx()
+        // Hero card sliding under the header
         drawRoundRect(
             brush = PreviewArt,
-            topLeft = Offset(side, 6.dp.toPx()),
-            size = Size(size.width - side * 2, 64.dp.toPx()),
-            cornerRadius = CornerRadius(10.dp.toPx()),
+            topLeft = Offset(pad, 16.dp.toPx()),
+            size = Size(size.width * 0.46f, 68.dp.toPx()),
+            cornerRadius = CornerRadius(14.dp.toPx()),
         )
-        var y = 78.dp.toPx()
-        repeat(4) { row ->
-            if (row == 3) {
-                drawRoundRect(
-                    brush = PreviewTile,
-                    topLeft = Offset(side, y),
-                    size = Size(14.dp.toPx(), 14.dp.toPx()),
-                    cornerRadius = CornerRadius(3.dp.toPx()),
-                )
-            } else {
-                drawRoundRect(
-                    color = Bone,
-                    topLeft = Offset(side, y),
-                    size = Size(14.dp.toPx(), 14.dp.toPx()),
-                    cornerRadius = CornerRadius(3.dp.toPx()),
-                )
-            }
+        drawRoundRect(
+            brush = PreviewTile,
+            topLeft = Offset(pad + size.width * 0.46f + 8.dp.toPx(), 16.dp.toPx()),
+            size = Size(size.width - (pad * 2 + size.width * 0.46f + 8.dp.toPx()), 68.dp.toPx()),
+            cornerRadius = CornerRadius(14.dp.toPx()),
+        )
+        // Track rows
+        var y = 92.dp.toPx()
+        repeat(2) { idx ->
             drawRoundRect(
-                color = Color.White.copy(alpha = 0.6f),
-                topLeft = Offset(side + 19.dp.toPx(), y + 2.dp.toPx()),
-                size = Size(38.dp.toPx(), 4.dp.toPx()),
+                color = cardColor,
+                topLeft = Offset(pad, y),
+                size = Size(size.width - pad * 2, 24.dp.toPx()),
+                cornerRadius = CornerRadius(10.dp.toPx()),
+            )
+            drawRoundRect(
+                color = if (idx == 0) primary.copy(alpha = 0.45f) else primaryContainer,
+                topLeft = Offset(pad + 6.dp.toPx(), y + 5.dp.toPx()),
+                size = Size(14.dp.toPx(), 14.dp.toPx()),
+                cornerRadius = CornerRadius(4.dp.toPx()),
+            )
+            drawRoundRect(
+                color = onSurface.copy(alpha = 0.55f),
+                topLeft = Offset(pad + 26.dp.toPx(), y + 7.dp.toPx()),
+                size = Size(84.dp.toPx(), 4.dp.toPx()),
                 cornerRadius = CornerRadius(2.dp.toPx()),
             )
             drawRoundRect(
-                color = BoneDim,
-                topLeft = Offset(side + 19.dp.toPx(), y + 8.dp.toPx()),
-                size = Size(24.dp.toPx(), 3.dp.toPx()),
+                color = onSurfaceVariant.copy(alpha = 0.35f),
+                topLeft = Offset(pad + 26.dp.toPx(), y + 14.dp.toPx()),
+                size = Size(48.dp.toPx(), 3.dp.toPx()),
                 cornerRadius = CornerRadius(1.5.dp.toPx()),
             )
-            y += 20.dp.toPx()
+            y += 28.dp.toPx()
         }
     }
 }
 
 @Composable
-private fun AnimationPreview(enabled: Boolean) {
+private fun PmMotionLiveMockup(
+    animationsEnabled: Boolean,
+    animationSpeed: Float,
+) {
+    val primary = MaterialTheme.colorScheme.primary
+    val primaryContainer = MaterialTheme.colorScheme.primaryContainer
+    val onPrimaryContainer = MaterialTheme.colorScheme.onPrimaryContainer
+    val surfaceBg = MaterialTheme.colorScheme.surface
+    val surfaceContainerHighest = MaterialTheme.colorScheme.surfaceContainerHighest
+
     val travel = remember { Animatable(0f) }
-    LaunchedEffect(enabled) {
+    LaunchedEffect(animationsEnabled, animationSpeed) {
         var target = 1f
         while (true) {
-            if (enabled) {
-                travel.animateTo(target, spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessLow))
+            if (animationsEnabled) {
+                travel.animateTo(
+                    targetValue = target,
+                    animationSpec = spring(
+                        dampingRatio = 0.65f,
+                        stiffness = Spring.StiffnessLow,
+                    ),
+                )
             } else {
                 travel.snapTo(target)
             }
-            delay(650)
+            delay((650f / animationSpeed.coerceIn(0.25f, 3f)).roundToInt().toLong().coerceIn(220L, 1600L))
             target = 1f - target
         }
     }
-    Box(Modifier.fillMaxSize()) {
+
+    Surface(
+        shape = CardShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(124.dp),
+    ) {
         Box(
-            Modifier
-                .align(Alignment.Center)
-                .offset(y = (-14).dp)
-                .padding(horizontal = 16.dp)
-                .fillMaxWidth()
-                .height(2.dp)
-                .background(BoneDim, CircleShape),
-        )
-        Box(
-            Modifier
-                .align(Alignment.CenterStart)
-                .offset {
-                    val span = (PreviewWidth - 20.dp - PreviewDot).toPx()
-                    IntOffset((10.dp.toPx() + travel.value * span).roundToInt(), (-14).dp.roundToPx())
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(14.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(surfaceBg)
+                .padding(horizontal = 16.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = if (animationsEnabled) "Live Motion Preview" else "Animations Disabled",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontFamily = GoogleSansRounded,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        text = if (animationsEnabled) animationSpeedLabel(animationSpeed) else "0x",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontFamily = GoogleSansRounded,
+                        fontWeight = FontWeight.Bold,
+                        color = primary,
+                    )
                 }
-                .size(PreviewDot)
-                .background(Color.White, CircleShape),
-        )
+
+                // Spring track with PM mini-player pill sliding smoothly across
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(38.dp)
+                        .clip(RoundedCornerShape(19.dp))
+                        .background(surfaceContainerHighest)
+                        .padding(4.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .fillMaxWidth(0.42f)
+                            .graphicsLayer {
+                                val maxTravel = (size.width / 0.42f) - size.width
+                                translationX = travel.value * maxTravel
+                            }
+                            .clip(RoundedCornerShape(15.dp))
+                            .background(primaryContainer),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(18.dp)
+                                    .clip(CircleShape)
+                                    .background(primary),
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(5.dp)
+                                    .clip(RoundedCornerShape(2.5.dp))
+                                    .background(onPrimaryContainer.copy(alpha = 0.7f)),
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }
