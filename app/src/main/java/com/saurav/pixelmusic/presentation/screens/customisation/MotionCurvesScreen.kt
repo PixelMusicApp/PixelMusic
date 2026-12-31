@@ -60,6 +60,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.lerp
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
@@ -694,12 +695,17 @@ internal fun Modifier.curveLine(curve: MotionCurve, color: Color): Modifier = dr
 private data class StagePalette(
     val bg: Color,
     val sheetFill: Color,
-    val raisedFill: Color,
+    val card: Color,
+    val cardHigh: Color,
+    val cardHighest: Color,
+    val primary: Color,
+    val onPrimary: Color,
+    val primaryContainer: Color,
+    val onPrimaryContainer: Color,
     val ink: Color,
+    val inkMuted: Color,
     val bone: Color,
     val boneDim: Color,
-    val accent: Color,
-    val onAccent: Color,
 )
 
 @Composable
@@ -707,17 +713,23 @@ private fun MotionCurveStage(group: MotionGroup, progress: () -> Float) {
     val cs = MaterialTheme.colorScheme
     val palette = remember(cs) {
         StagePalette(
-            bg = cs.surface,
+            bg = cs.background,
             sheetFill = cs.surfaceContainerLow,
-            raisedFill = cs.surfaceContainerHighest,
+            card = cs.surfaceContainer,
+            cardHigh = cs.surfaceContainerHigh,
+            cardHighest = cs.surfaceContainerHighest,
+            primary = cs.primary,
+            onPrimary = cs.onPrimary,
+            primaryContainer = cs.primaryContainer,
+            onPrimaryContainer = cs.onPrimaryContainer,
             ink = cs.onSurface.copy(alpha = 0.88f),
-            bone = cs.onSurface.copy(alpha = 0.18f),
-            boneDim = cs.onSurface.copy(alpha = 0.10f),
-            accent = cs.primary,
-            onAccent = cs.onPrimary,
+            inkMuted = cs.onSurfaceVariant.copy(alpha = 0.7f),
+            bone = cs.onSurface.copy(alpha = 0.16f),
+            boneDim = cs.onSurface.copy(alpha = 0.09f),
         )
     }
     Canvas(Modifier.fillMaxSize()) {
+        drawRect(palette.bg)
         val p = progress()
         when (group) {
             MotionGroup.SHEETS -> sheetScene(p, palette)
@@ -731,198 +743,467 @@ private fun MotionCurveStage(group: MotionGroup, progress: () -> Float) {
     }
 }
 
+/**
+ * PixelMusic SmoothModalBottomSheet: 3-dome wavy top edge rising over the Explore screen
+ * with grouped M3 Expressive toggle & slider cards inside.
+ */
 private fun DrawScope.sheetScene(p: Float, pal: StagePalette) {
-    scale(1f - 0.08f * p.coerceIn(0f, 1f)) { bonesPage(pal) }
-    drawRect(Color.Black, alpha = 0.35f * p.coerceIn(0f, 1f))
-    val top = size.height - size.height * 0.58f * p
-    val side = 14.dp.toPx()
-    stageBox(Rect(0f, top, size.width, size.height + side), pal.sheetFill, 16.dp.toPx())
-    stagePill(size.width / 2f - 11.dp.toPx(), top + 7.dp.toPx(), 22.dp, 3.dp, pal.bone)
-    stagePill(side, top + 22.dp.toPx(), 58.dp, 7.dp, pal.ink)
-    repeat(3) { row ->
-        val y = top + 42.dp.toPx() + row * 27.dp.toPx()
-        stageBox(Rect(side, y, size.width - side, y + 21.dp.toPx()), pal.raisedFill, 8.dp.toPx())
+    val clamped = p.coerceIn(0f, 1f)
+    scale(1f - 0.055f * clamped) {
+        pmExploreBackdrop(pal)
+        pmFloatingNavBar(pal, activeTab = 1f)
     }
+    drawRect(Color.Black, alpha = 0.36f * clamped)
+
+    val top = size.height - size.height * 0.62f * p
+    val waveAmp = 4.dp.toPx()
+    val wavyPath = pmWavySheetPath(top = top, width = size.width, height = size.height + 24.dp.toPx(), amp = waveAmp)
+    drawPath(wavyPath, pal.sheetFill)
+
+    // Centered drag handle pill
+    stagePill(size.width / 2f - 10.dp.toPx(), top + 8.dp.toPx(), 20.dp, 2.8.dp, pal.inkMuted.copy(alpha = 0.45f))
+
+    // Sheet header + reset circle
+    val side = 10.dp.toPx()
+    stagePill(side, top + 19.dp.toPx(), 54.dp, 6.dp, pal.ink)
+    drawCircle(pal.cardHighest, 7.dp.toPx(), Offset(size.width - side - 7.dp.toPx(), top + 22.dp.toPx()))
+
+    // Connected M3 Expressive grouped cards (switch card + slider card)
+    val c1Top = top + 34.dp.toPx()
+    val c1H = 26.dp.toPx()
+    stageBox(Rect(side, c1Top, size.width - side, c1Top + c1H), pal.cardHigh, 9.dp.toPx())
+    stagePill(side + 7.dp.toPx(), c1Top + 7.dp.toPx(), 40.dp, 4.dp, pal.ink)
+    stagePill(side + 7.dp.toPx(), c1Top + 15.dp.toPx(), 26.dp, 3.dp, pal.bone)
+    // LiquidGlassSwitch pill
+    val swRect = Rect(size.width - side - 24.dp.toPx(), c1Top + 7.dp.toPx(), size.width - side - 6.dp.toPx(), c1Top + 18.dp.toPx())
+    stageBox(swRect, pal.primary, swRect.height / 2f)
+    drawCircle(pal.onPrimary, 4.dp.toPx(), Offset(swRect.right - 5.5.dp.toPx(), swRect.center.y))
+
+    val c2Top = c1Top + c1H + 3.dp.toPx()
+    val c2H = 34.dp.toPx()
+    stageBox(Rect(side, c2Top, size.width - side, c2Top + c2H), pal.cardHigh, 9.dp.toPx())
+    stagePill(side + 7.dp.toPx(), c2Top + 7.dp.toPx(), 34.dp, 4.dp, pal.ink)
+    // Expressive slider track + thumb
+    val trackY = c2Top + 22.dp.toPx()
+    val trackL = side + 7.dp.toPx()
+    val trackR = size.width - side - 7.dp.toPx()
+    val splitX = lerp(trackL, trackR, 0.56f)
+    drawLine(pal.cardHighest, Offset(trackL, trackY), Offset(trackR, trackY), 4.dp.toPx(), StrokeCap.Round)
+    drawLine(pal.primary, Offset(trackL, trackY), Offset(splitX, trackY), 4.dp.toPx(), StrokeCap.Round)
+    drawLine(pal.primary, Offset(splitX, trackY - 5.dp.toPx()), Offset(splitX, trackY + 5.dp.toPx()), 2.2.dp.toPx(), StrokeCap.Round)
 }
 
+/**
+ * PixelMusic floating pill Mini-Player (circular art + prev/pause/next) morphing into
+ * PixelMusic's Full Player sheet.
+ */
 private fun DrawScope.playerScene(p: Float, pal: StagePalette) {
-    bonesPage(pal)
-    val gap = 9.dp.toPx()
-    val pillHeight = 28.dp.toPx()
-    val small = Rect(gap, size.height - gap - pillHeight, size.width - gap, size.height - gap)
-    val sheet = lerp(small, Rect(Offset.Zero, size), p)
-    val inside = 5.dp.toPx()
-    val miniCover = Rect(small.left + inside, small.top + inside, small.left + pillHeight - inside, small.bottom - inside)
-    val bigCover = Rect(0f, 0f, size.width, size.width * 1.02f)
-    val cover = lerp(miniCover, bigCover, p)
-    clipPath(roundedPath(sheet, lerp(pillHeight / 2f, 15.dp.toPx(), p))) {
-        drawRect(pal.raisedFill, sheet.topLeft, sheet.size)
-        clipPath(roundedPath(cover, lerp(5.dp.toPx(), 0f, p))) { drawRect(PreviewArt, cover.topLeft, cover.size) }
-        val away = (1f - p * 4f).coerceIn(0f, 1f)
-        if (away > 0f) stagePill(small.left + pillHeight + 3.dp.toPx(), small.center.y - 2.dp.toPx(), 48.dp, 4.dp, pal.ink, away)
-        val shown = ((p - 0.45f) / 0.55f).coerceIn(0f, 1f)
-        if (shown > 0f) nowPlaying(cover.bottom + 14.dp.toPx(), shown, pal)
+    val clamped = p.coerceIn(0f, 1f)
+    pmExploreBackdrop(pal, alpha = 1f - clamped * 0.35f)
+    val navAlpha = (1f - clamped * 2.5f).coerceIn(0f, 1f)
+    if (navAlpha > 0f) {
+        pmFloatingNavBar(pal, activeTab = 1f, alpha = navAlpha)
     }
-}
 
-private fun DrawScope.pageScene(p: Float, pal: StagePalette) {
-    val gap = 10.dp.toPx()
-    val side = (size.width - gap * 3f) / 2f
-    val corner = 8.dp.toPx()
-    scale(1f - 0.08f * p.coerceIn(0f, 1f)) {
-        for (i in 1 until 6) {
-            val at = Offset(gap + (i % 2) * (side + gap), gap + (i / 2) * (side + gap))
-            stageBox(Rect(at, Size(side, side)), pal.bone, corner)
+    val gap = 7.dp.toPx()
+    val navReserve = 28.dp.toPx()
+    val miniH = 26.dp.toPx()
+    val miniRect = Rect(gap, size.height - navReserve - miniH, size.width - gap, size.height - navReserve)
+    val sheet = lerp(miniRect, Rect(Offset.Zero, size), p)
+
+    val miniArtPad = 4.dp.toPx()
+    val miniArtSize = miniH - miniArtPad * 2f
+    val miniCover = Rect(miniRect.left + miniArtPad, miniRect.top + miniArtPad, miniRect.left + miniArtPad + miniArtSize, miniRect.bottom - miniArtPad)
+    val bigArtPad = 14.dp.toPx()
+    val bigArtSize = size.width - bigArtPad * 2f
+    val bigCover = Rect(bigArtPad, 22.dp.toPx(), bigArtPad + bigArtSize, 22.dp.toPx() + bigArtSize)
+    val cover = lerp(miniCover, bigCover, p)
+
+    val sheetCorner = lerp(miniH / 2f, 18.dp.toPx(), clamped)
+    val sheetColor = androidx.compose.ui.graphics.lerp(pal.primaryContainer, pal.sheetFill, clamped)
+
+    clipPath(roundedPath(sheet, sheetCorner)) {
+        drawRect(sheetColor, sheet.topLeft, sheet.size)
+
+        // Album art morphs from circle (mini-player) to rounded square (full player)
+        val artCorner = lerp(miniArtSize / 2f, 14.dp.toPx(), clamped)
+        clipPath(roundedPath(cover, artCorner)) {
+            drawRect(PreviewArt, cover.topLeft, cover.size)
+        }
+
+        // Mini-player text + prev/play/next buttons fade out quickly as sheet opens
+        val miniUi = (1f - clamped * 3.5f).coerceIn(0f, 1f)
+        if (miniUi > 0f) {
+            val tx = miniCover.right + 5.dp.toPx()
+            stagePill(tx, miniRect.center.y - 5.dp.toPx(), 34.dp, 3.8.dp, pal.onPrimaryContainer, miniUi)
+            stagePill(tx, miniRect.center.y + 1.5.dp.toPx(), 24.dp, 2.8.dp, pal.onPrimaryContainer.copy(alpha = 0.65f), miniUi)
+            val playCenter = Offset(miniRect.right - 16.dp.toPx(), miniRect.center.y)
+            stageBox(
+                Rect(playCenter.x - 6.dp.toPx(), playCenter.y - 6.dp.toPx(), playCenter.x + 6.dp.toPx(), playCenter.y + 6.dp.toPx()),
+                pal.primary,
+                4.dp.toPx(),
+                miniUi,
+            )
+            drawCircle(pal.bg, 4.5.dp.toPx(), Offset(playCenter.x - 13.dp.toPx(), playCenter.y), alpha = miniUi)
+            drawCircle(pal.bg, 4.5.dp.toPx(), Offset(playCenter.x + 11.dp.toPx(), playCenter.y), alpha = miniUi)
+        }
+
+        // Full player controls fade in
+        val fullUi = ((p - 0.42f) / 0.58f).coerceIn(0f, 1f)
+        if (fullUi > 0f) {
+            stagePill(size.width / 2f - 10.dp.toPx(), 9.dp.toPx(), 20.dp, 2.5.dp, pal.bone, fullUi)
+            pmNowPlayingControls(top = cover.bottom + 12.dp.toPx(), shown = fullUi, pal = pal)
         }
     }
-    drawRect(Color.Black, alpha = 0.35f * p.coerceIn(0f, 1f))
-    val page = lerp(Rect(Offset(gap, gap), Size(side, side)), Rect(Offset.Zero, size), p)
-    clipPath(roundedPath(page, lerp(corner, 15.dp.toPx(), p))) {
-        drawRect(pal.sheetFill, page.topLeft, page.size)
-        drawRect(PreviewArt, page.topLeft, Size(page.width, page.width * 0.98f))
-        val shown = ((p - 0.4f) / 0.6f).coerceIn(0f, 1f)
+}
+
+/**
+ * PixelMusic Quick Picks 2x2 card grid expanding into an Album / Playlist detail screen.
+ */
+private fun DrawScope.pageScene(p: Float, pal: StagePalette) {
+    val clamped = p.coerceIn(0f, 1f)
+    val gap = 7.dp.toPx()
+    val headerY = 14.dp.toPx()
+    val cardW = (size.width - gap * 3f) / 2f
+    val cardH = cardW + 20.dp.toPx()
+    val gridTop = 32.dp.toPx()
+
+    scale(1f - 0.06f * clamped) {
+        stagePill(gap, headerY, 44.dp, 6.dp, pal.ink)
+        for (i in 1 until 4) {
+            val cx = gap + (i % 2) * (cardW + gap)
+            val cy = gridTop + (i / 2) * (cardH + gap)
+            pmQuickPickCard(Rect(cx, cy, cx + cardW, cy + cardH), pal, useAltArt = i == 2)
+        }
+    }
+    drawRect(Color.Black, alpha = 0.30f * clamped)
+
+    val originCard = Rect(gap, gridTop, gap + cardW, gridTop + cardH)
+    val page = lerp(originCard, Rect(Offset.Zero, size), p)
+    val corner = lerp(11.dp.toPx(), 18.dp.toPx(), clamped)
+
+    clipPath(roundedPath(page, corner)) {
+        drawRect(pal.bg, page.topLeft, page.size)
+        val artInset = lerp(4.dp.toPx(), 18.dp.toPx(), clamped)
+        val artTop = lerp(page.top + 4.dp.toPx(), page.top + 22.dp.toPx(), clamped)
+        val artSide = (page.width - artInset * 2f).coerceAtLeast(8.dp.toPx())
+        val artRect = Rect(page.left + artInset, artTop, page.left + artInset + artSide, artTop + artSide)
+        clipPath(roundedPath(artRect, lerp(8.dp.toPx(), 14.dp.toPx(), clamped))) {
+            drawRect(PreviewArt, artRect.topLeft, artRect.size)
+        }
+
+        // Card caption fades out; detail header & tracks fade in
+        val cardCaption = (1f - clamped * 3f).coerceIn(0f, 1f)
+        if (cardCaption > 0f) {
+            stagePill(page.left + 5.dp.toPx(), artRect.bottom + 4.dp.toPx(), 30.dp, 3.5.dp, pal.ink, cardCaption)
+            stagePill(page.left + 5.dp.toPx(), artRect.bottom + 10.dp.toPx(), 20.dp, 2.5.dp, pal.bone, cardCaption)
+        }
+
+        val shown = ((p - 0.38f) / 0.62f).coerceIn(0f, 1f)
         if (shown > 0f) {
-            val y = page.top + page.width
-            stagePill(page.left + 13.dp.toPx(), y + 12.dp.toPx(), 62.dp, 7.dp, pal.ink, shown)
-            repeat(3) {
-                stagePill(page.left + 13.dp.toPx(), y + 32.dp.toPx() + it * 15.dp.toPx(), if (it == 1) 72.dp else 92.dp, 5.dp, pal.bone, shown)
+            // Circular tonal back button
+            drawCircle(pal.cardHigh, 7.dp.toPx(), Offset(page.left + 14.dp.toPx(), page.top + 13.dp.toPx()), alpha = shown)
+            val y = artRect.bottom + 10.dp.toPx()
+            stagePill(page.left + 12.dp.toPx(), y, 56.dp, 6.dp, pal.ink, shown)
+            stagePill(page.left + 12.dp.toPx(), y + 10.dp.toPx(), 36.dp, 3.5.dp, pal.inkMuted, shown)
+            // Primary Play pill + tonal Shuffle pill
+            stageBox(Rect(page.left + 12.dp.toPx(), y + 19.dp.toPx(), page.left + 54.dp.toPx(), y + 33.dp.toPx()), pal.primary, 7.dp.toPx(), shown)
+            stageBox(Rect(page.left + 58.dp.toPx(), y + 19.dp.toPx(), page.right - 12.dp.toPx(), y + 33.dp.toPx()), pal.primaryContainer, 7.dp.toPx(), shown)
+            // Connected M3 Expressive track rows
+            repeat(2) { row ->
+                val ry = y + 40.dp.toPx() + row * 19.dp.toPx()
+                stageBox(Rect(page.left + 10.dp.toPx(), ry, page.right - 10.dp.toPx(), ry + 16.dp.toPx()), pal.card, 6.dp.toPx(), shown)
+                stagePill(page.left + 16.dp.toPx(), ry + 6.dp.toPx(), if (row == 0) 48.dp else 38.dp, 3.8.dp, pal.ink, shown)
             }
         }
     }
 }
 
+/**
+ * PixelMusic Explore floating pill header ("Explore" pill + circular profile avatar)
+ * with progressive blur veil activating over scrolling Hero & Quick Picks content.
+ */
 private fun DrawScope.barScene(p: Float, pal: StagePalette) {
-    val side = 12.dp.toPx()
-    val round = 20.dp.toPx()
-    val shift = -46.dp.toPx() * p
-    repeat(7) { row ->
-        val y = 108.dp.toPx() + shift + row * 24.dp.toPx()
-        stageBox(Rect(side, y, side + 17.dp.toPx(), y + 17.dp.toPx()), pal.bone, 5.dp.toPx())
-        stagePill(side + 25.dp.toPx(), y + 3.dp.toPx(), if (row % 2 == 0) 64.dp else 50.dp, 4.dp, pal.ink)
-        stagePill(side + 25.dp.toPx(), y + 10.dp.toPx(), 34.dp, 3.dp, pal.boneDim)
+    val clamped = p.coerceIn(0f, 1f)
+    val shift = -54.dp.toPx() * p
+    translate(top = shift) {
+        pmExploreBackdrop(pal)
+        // Additional Quick Picks row below
+        val gap = 7.dp.toPx()
+        val cardW = (size.width - gap * 3f) / 2f
+        val y = 178.dp.toPx()
+        pmQuickPickCard(Rect(gap, y, gap + cardW, y + 58.dp.toPx()), pal, useAltArt = true)
+        pmQuickPickCard(Rect(gap * 2f + cardW, y, size.width - gap, y + 58.dp.toPx()), pal, useAltArt = false)
     }
-    drawRect(pal.bg, Offset.Zero, Size(size.width, 100.dp.toPx() + shift))
-    drawCircle(pal.bone, round / 2f, Offset(side + round / 2f, 14.dp.toPx() + round / 2f))
-    val title = lerp(Offset(side, 44.dp.toPx()), Offset(side + 28.dp.toPx(), 20.dp.toPx()), p)
-    val titleSize = lerp(Size(74.dp.toPx(), 12.dp.toPx()), Size(44.dp.toPx(), 7.dp.toPx()), p)
-    stageBox(Rect(title, titleSize), pal.ink, titleSize.height / 2f)
-    val field = lerp(
-        Rect(side, 68.dp.toPx(), size.width - side, 68.dp.toPx() + 22.dp.toPx()),
-        Rect(size.width - side - round, 14.dp.toPx(), size.width - side, 14.dp.toPx() + round),
-        p,
+
+    // Progressive top header blur/scrim veil fades in smoothly as user scrolls
+    val headerH = lerp(42.dp.toPx(), 48.dp.toPx(), clamped)
+    val veilAlpha = lerp(0.18f, 0.92f, clamped)
+    drawRect(
+        brush = Brush.verticalGradient(
+            0f to pal.bg.copy(alpha = veilAlpha),
+            0.55f to pal.bg.copy(alpha = veilAlpha * 0.65f),
+            1f to Color.Transparent,
+            startY = 0f,
+            endY = headerH,
+        ),
+        size = Size(size.width, headerH),
     )
-    val folded = p.coerceIn(0f, 1f)
-    stageBox(field, pal.raisedFill, field.height / 2f)
-    drawCircle(pal.ink, 3.dp.toPx(), Offset(lerp(field.left + 11.dp.toPx(), field.center.x, folded), field.center.y))
+
+    // Floating "Explore" frosted pill on left + circular profile avatar on right
+    val side = 8.dp.toPx()
+    val barTop = 10.dp.toPx()
+    val pillW = lerp(52.dp.toPx(), 44.dp.toPx(), clamped)
+    val pillH = lerp(20.dp.toPx(), 17.dp.toPx(), clamped)
+    val pillRect = Rect(side, barTop, side + pillW, barTop + pillH)
+    stageBox(pillRect, pal.bg.copy(alpha = lerp(0.84f, 0.96f, clamped)), pillH / 2f)
+    stagePill(
+        pillRect.left + 8.dp.toPx(),
+        pillRect.center.y - 2.5.dp.toPx(),
+        (pillW - 16.dp.toPx()).toDp(),
+        5.dp,
+        pal.primary,
+    )
+
+    // Circular profile avatar on top-right
+    val avatarR = lerp(9.dp.toPx(), 8.dp.toPx(), clamped)
+    val avatarCenter = Offset(size.width - side - avatarR, barTop + pillH / 2f)
+    drawCircle(pal.bg.copy(alpha = 0.9f), avatarR + 1.5.dp.toPx(), avatarCenter)
+    drawCircle(pal.primary, avatarR, avatarCenter)
+    drawCircle(pal.onPrimary, avatarR * 0.34f, avatarCenter)
 }
 
+/**
+ * PixelMusic floating 3-tab capsule bottom nav bar (Home, Explore, Library) + detached
+ * circular Search FAB on the right, sliding cleanly between Explore and Library.
+ */
 private fun DrawScope.tabScene(p: Float, pal: StagePalette) {
-    val slide = size.width / 8f
-    translate(left = -slide * p) { bonesPage(pal, alpha = 1f - p.coerceIn(0f, 1f)) }
-    translate(left = slide * (1f - p)) { rowsPage(pal, alpha = p.coerceIn(0f, 1f)) }
-    val gap = 9.dp.toPx()
-    val height = 30.dp.toPx()
-    val bar = Rect(gap, size.height - gap - height, size.width - gap, size.height - gap)
-    stageBox(bar, pal.raisedFill, height / 2f)
-    val inset = 3.dp.toPx()
-    val slot = (bar.width - inset * 2f) / 4f
-    val lit = Rect(Offset(bar.left + inset + slot * 2f * p, bar.top + inset), Size(slot, height - inset * 2f))
-    stageBox(lit, pal.accent.copy(alpha = 0.28f), lit.height / 2f)
-    repeat(4) { tab ->
-        val near = when (tab) {
-            0 -> 1f - p.coerceIn(0f, 1f)
-            2 -> p.coerceIn(0f, 1f)
-            else -> 0f
-        }
-        drawCircle(
-            pal.accent,
-            4.dp.toPx(),
-            Offset(bar.left + inset + slot * (tab + 0.5f), bar.center.y),
-            alpha = lerp(0.35f, 1f, near),
-        )
+    val clamped = p.coerceIn(0f, 1f)
+    val slide = size.width * 0.14f
+    translate(left = -slide * p) {
+        pmExploreBackdrop(pal, alpha = 1f - clamped)
     }
+    translate(left = slide * (1f - p)) {
+        pmLibraryBackdrop(pal, alpha = clamped)
+    }
+    // Active tab glides from Explore (1) to Library (2)
+    pmFloatingNavBar(pal, activeTab = 1f + p)
 }
 
+/**
+ * PixelMusic expressive Play button press feedback with corner-radius spring & touch ripple.
+ */
 private fun DrawScope.tapScene(p: Float, pal: StagePalette) {
-    val cover = Rect(Offset(size.width * 0.19f, 20.dp.toPx()), Size(size.width * 0.62f, size.width * 0.62f))
-    clipPath(roundedPath(cover, 10.dp.toPx())) { drawRect(PreviewArt, cover.topLeft, cover.size) }
-    val y = cover.bottom + 17.dp.toPx()
-    stagePill(cover.left, y, 54.dp, 6.dp, pal.ink)
-    stagePill(cover.left, y + 11.dp.toPx(), 36.dp, 4.dp, pal.bone)
-    val button = Offset(size.width / 2f, y + 62.dp.toPx())
-    listOf(-1f, 1f).forEach { drawCircle(pal.bone, 7.dp.toPx(), button + Offset(it * 42.dp.toPx(), 0f)) }
-    scale(lerp(0.74f, 1f, p), button) {
-        drawCircle(pal.accent, 21.dp.toPx(), button)
-        val mark = 7.dp.toPx()
+    val artPad = 20.dp.toPx()
+    val artSide = size.width - artPad * 2f
+    val cover = Rect(artPad, 16.dp.toPx(), artPad + artSide, 16.dp.toPx() + artSide)
+    clipPath(roundedPath(cover, 14.dp.toPx())) {
+        drawRect(PreviewArt, cover.topLeft, cover.size)
+    }
+    val y = cover.bottom + 14.dp.toPx()
+    stagePill(artPad, y, 52.dp, 5.5.dp, pal.ink)
+    stagePill(artPad, y + 10.dp.toPx(), 34.dp, 3.5.dp, pal.inkMuted)
+    // Seek bar
+    val seekY = y + 23.dp.toPx()
+    drawLine(pal.cardHighest, Offset(artPad, seekY), Offset(size.width - artPad, seekY), 3.dp.toPx(), StrokeCap.Round)
+    drawLine(pal.primary, Offset(artPad, seekY), Offset(lerp(artPad, size.width - artPad, 0.42f), seekY), 3.dp.toPx(), StrokeCap.Round)
+
+    val center = Offset(size.width / 2f, seekY + 28.dp.toPx())
+    listOf(-1f, 1f).forEach { dir ->
+        drawCircle(pal.cardHigh, 10.dp.toPx(), center + Offset(dir * 34.dp.toPx(), 0f))
+        drawCircle(pal.inkMuted, 3.dp.toPx(), center + Offset(dir * 34.dp.toPx(), 0f))
+    }
+
+    val pressed = (1f - p).coerceIn(0f, 1f)
+    scale(lerp(0.80f, 1f, p), center) {
+        val btnR = 19.dp.toPx()
+        val btnCorner = lerp(11.dp.toPx(), btnR, p.coerceIn(0f, 1f))
+        stageBox(
+            Rect(center.x - btnR, center.y - btnR, center.x + btnR, center.y + btnR),
+            pal.primary,
+            btnCorner,
+        )
+        val mark = 6.5.dp.toPx()
         val play = Path().apply {
-            moveTo(button.x - mark * 0.7f, button.y - mark)
-            lineTo(button.x + mark, button.y)
-            lineTo(button.x - mark * 0.7f, button.y + mark)
+            moveTo(center.x - mark * 0.65f, center.y - mark)
+            lineTo(center.x + mark, center.y)
+            lineTo(center.x - mark * 0.65f, center.y + mark)
             close()
         }
-        drawPath(play, pal.onAccent)
+        drawPath(play, pal.onPrimary)
     }
-    val touch = (1f - p).coerceIn(0f, 1f)
-    if (touch > 0f) drawCircle(pal.ink.copy(alpha = 0.45f), 9.dp.toPx(), button + Offset(9.dp.toPx(), 11.dp.toPx()), alpha = touch)
-}
-
-private fun DrawScope.fadeScene(p: Float, pal: StagePalette) {
-    val shown = p.coerceIn(0f, 1f)
-    val cover = Size(size.width, size.width * 0.92f)
-    drawRect(PreviewArt, size = cover)
-    drawRect(PreviewTile, size = cover, alpha = shown)
-    val x = 13.dp.toPx()
-    val y = cover.height + 15.dp.toPx()
-    stagePill(x, y, 70.dp, 7.dp, pal.ink, 1f - shown)
-    stagePill(x, y, 48.dp, 7.dp, pal.ink, shown)
-    repeat(3) { line ->
-        val lit = if (line == 1) shown else if (line == 0) 1f - shown else 0f
-        stagePill(
-            x,
-            y + 26.dp.toPx() + line * 17.dp.toPx(),
-            if (line == 1) 98.dp else 82.dp,
-            7.dp,
-            pal.ink,
-            lerp(0.16f, 0.92f, lit),
+    if (pressed > 0f) {
+        drawCircle(
+            pal.primary.copy(alpha = 0.25f * pressed),
+            lerp(22.dp.toPx(), 28.dp.toPx(), 1f - pressed),
+            center,
+            style = Stroke(2.dp.toPx()),
         )
     }
 }
 
-private fun DrawScope.nowPlaying(top: Float, shown: Float, pal: StagePalette) {
-    val x = 13.dp.toPx()
-    stagePill(x, top, 62.dp, 7.dp, pal.ink, shown)
-    stagePill(x, top + 12.dp.toPx(), 40.dp, 4.dp, pal.bone, shown)
-    drawRect(pal.bone, Offset(x, top + 28.dp.toPx()), Size(size.width - x * 2f, 2.dp.toPx()), alpha = shown)
-    val y = top + 50.dp.toPx()
-    drawCircle(pal.accent, 10.dp.toPx(), Offset(size.width / 2f, y), alpha = shown)
-    listOf(-1f, 1f).forEach {
-        drawCircle(pal.ink, 5.dp.toPx(), Offset(size.width / 2f + it * 32.dp.toPx(), y), alpha = 0.4f * shown)
+/**
+ * PixelMusic Now Playing track & synced lyrics crossfade.
+ */
+private fun DrawScope.fadeScene(p: Float, pal: StagePalette) {
+    val shown = p.coerceIn(0f, 1f)
+    val artPad = 14.dp.toPx()
+    val artSide = size.width - artPad * 2f
+    val cover = Rect(artPad, 14.dp.toPx(), artPad + artSide, 14.dp.toPx() + artSide)
+    clipPath(roundedPath(cover, 14.dp.toPx())) {
+        drawRect(PreviewArt, cover.topLeft, cover.size)
+        drawRect(PreviewTile, cover.topLeft, cover.size, alpha = shown)
     }
-}
+    val x = artPad
+    val y = cover.bottom + 12.dp.toPx()
+    stagePill(x, y, 64.dp, 6.dp, pal.ink, 1f - shown)
+    stagePill(x, y, 48.dp, 6.dp, pal.ink, shown)
+    stagePill(x, y + 10.dp.toPx(), 38.dp, 3.5.dp, pal.inkMuted, 1f - shown)
+    stagePill(x, y + 10.dp.toPx(), 46.dp, 3.5.dp, pal.inkMuted, shown)
 
-private fun DrawScope.bonesPage(pal: StagePalette, alpha: Float = 1f) {
-    val side = 12.dp.toPx()
-    val tile = 46.dp.toPx()
-    stagePill(side, 16.dp.toPx(), 56.dp, 8.dp, pal.ink, alpha)
-    repeat(2) { shelf ->
-        val y = 38.dp.toPx() + shelf * 80.dp.toPx()
-        repeat(3) { i ->
-            val x = side + i * (tile + 7.dp.toPx())
-            stageBox(Rect(Offset(x, y), Size(tile, tile)), pal.bone, 7.dp.toPx(), alpha)
+    // Synced lyrics lines illuminating smoothly in primary / ink
+    val lyricTop = y + 24.dp.toPx()
+    repeat(3) { line ->
+        val lit = when (line) {
+            0 -> 1f - shown
+            1 -> shown
+            else -> 0f
         }
-        stagePill(side, y + tile + 7.dp.toPx(), 36.dp, 4.dp, pal.bone, alpha)
+        val color = androidx.compose.ui.graphics.lerp(pal.bone, pal.primary, lit)
+        stagePill(
+            x,
+            lyricTop + line * 15.dp.toPx(),
+            if (line == 1) 82.dp else if (line == 0) 68.dp else 54.dp,
+            5.5.dp,
+            color,
+            lerp(0.55f, 1f, lit),
+        )
     }
 }
 
-private fun DrawScope.rowsPage(pal: StagePalette, alpha: Float) {
-    val side = 12.dp.toPx()
-    stagePill(side, 16.dp.toPx(), 44.dp, 8.dp, pal.ink, alpha)
-    repeat(6) { row ->
-        val y = 38.dp.toPx() + row * 25.dp.toPx()
-        stageBox(Rect(Offset(side, y), Size(18.dp.toPx(), 18.dp.toPx())), pal.bone, 5.dp.toPx(), alpha)
-        stagePill(side + 26.dp.toPx(), y + 3.dp.toPx(), if (row % 2 == 0) 62.dp else 48.dp, 4.dp, pal.bone, alpha)
-        stagePill(side + 26.dp.toPx(), y + 11.dp.toPx(), 32.dp, 3.dp, pal.boneDim, alpha)
+private fun DrawScope.pmNowPlayingControls(top: Float, shown: Float, pal: StagePalette) {
+    val x = 14.dp.toPx()
+    stagePill(x, top, 56.dp, 6.dp, pal.ink, shown)
+    stagePill(x, top + 10.dp.toPx(), 36.dp, 3.5.dp, pal.inkMuted, shown)
+    val seekY = top + 24.dp.toPx()
+    drawLine(pal.cardHighest, Offset(x, seekY), Offset(size.width - x, seekY), 3.dp.toPx(), StrokeCap.Round, alpha = shown)
+    drawLine(pal.primary, Offset(x, seekY), Offset(lerp(x, size.width - x, 0.45f), seekY), 3.dp.toPx(), StrokeCap.Round, alpha = shown)
+    val y = seekY + 24.dp.toPx()
+    val cx = size.width / 2f
+    listOf(-1f, 1f).forEach { dir ->
+        drawCircle(pal.cardHigh, 8.dp.toPx(), Offset(cx + dir * 28.dp.toPx(), y), alpha = shown)
     }
+    stageBox(Rect(cx - 12.dp.toPx(), y - 12.dp.toPx(), cx + 12.dp.toPx(), y + 12.dp.toPx()), pal.primary, 8.dp.toPx(), shown)
+}
+
+private fun DrawScope.pmExploreBackdrop(pal: StagePalette, alpha: Float = 1f) {
+    // Full-bleed Explore hero artwork fading seamlessly into background
+    val heroH = 84.dp.toPx()
+    drawRect(PreviewArt, Offset.Zero, Size(size.width, heroH), alpha = alpha)
+    drawRect(
+        brush = Brush.verticalGradient(
+            0f to Color.Transparent,
+            0.55f to pal.bg.copy(alpha = 0.65f),
+            0.92f to pal.bg,
+            1f to pal.bg,
+            startY = 0f,
+            endY = heroH,
+        ),
+        topLeft = Offset.Zero,
+        size = Size(size.width, heroH),
+        alpha = alpha,
+    )
+    // Hero title + Play Now pill
+    val side = 8.dp.toPx()
+    stagePill(side, 50.dp.toPx(), 60.dp, 6.dp, pal.ink, alpha)
+    stagePill(side, 60.dp.toPx(), 34.dp, 3.5.dp, pal.inkMuted, alpha)
+    stageBox(Rect(side, 68.dp.toPx(), side + 36.dp.toPx(), 80.dp.toPx()), pal.primary, 6.dp.toPx(), alpha)
+
+    // Quick Picks header + 2-column cards
+    stagePill(side, 92.dp.toPx(), 38.dp, 5.dp, pal.ink, alpha)
+    val gap = 7.dp.toPx()
+    val cardW = (size.width - gap * 3f) / 2f
+    val cardTop = 104.dp.toPx()
+    pmQuickPickCard(Rect(gap, cardTop, gap + cardW, cardTop + 62.dp.toPx()), pal, useAltArt = false, alpha = alpha)
+    pmQuickPickCard(Rect(gap * 2f + cardW, cardTop, size.width - gap, cardTop + 62.dp.toPx()), pal, useAltArt = true, alpha = alpha)
+}
+
+private fun DrawScope.pmQuickPickCard(rect: Rect, pal: StagePalette, useAltArt: Boolean, alpha: Float = 1f) {
+    stageBox(rect, pal.card, 10.dp.toPx(), alpha)
+    val inset = 4.dp.toPx()
+    val artSide = (rect.width - inset * 2f).coerceAtLeast(4.dp.toPx())
+    val artRect = Rect(rect.left + inset, rect.top + inset, rect.left + inset + artSide, rect.top + inset + artSide)
+    clipPath(roundedPath(artRect, 7.dp.toPx())) {
+        drawRect(if (useAltArt) PreviewTile else PreviewArt, artRect.topLeft, artRect.size, alpha = alpha)
+    }
+    stagePill(rect.left + inset, artRect.bottom + 4.dp.toPx(), (artSide * 0.72f).toDp(), 3.2.dp, pal.ink, alpha)
+    stagePill(rect.left + inset, artRect.bottom + 9.5.dp.toPx(), (artSide * 0.48f).toDp(), 2.4.dp, pal.bone, alpha)
+}
+
+private fun DrawScope.pmLibraryBackdrop(pal: StagePalette, alpha: Float) {
+    val side = 8.dp.toPx()
+    stagePill(side, 14.dp.toPx(), 42.dp, 7.dp, pal.ink, alpha)
+    // Filter chips
+    stageBox(Rect(side, 28.dp.toPx(), side + 30.dp.toPx(), 40.dp.toPx()), pal.primaryContainer, 6.dp.toPx(), alpha)
+    stageBox(Rect(side + 34.dp.toPx(), 28.dp.toPx(), side + 68.dp.toPx(), 40.dp.toPx()), pal.cardHigh, 6.dp.toPx(), alpha)
+    stageBox(Rect(side + 72.dp.toPx(), 28.dp.toPx(), side + 102.dp.toPx(), 40.dp.toPx()), pal.cardHigh, 6.dp.toPx(), alpha)
+    // Connected M3 Expressive playlist/song rows
+    repeat(5) { row ->
+        val y = 48.dp.toPx() + row * 24.dp.toPx()
+        stageBox(Rect(side, y, size.width - side, y + 21.dp.toPx()), pal.card, 7.dp.toPx(), alpha)
+        val artRect = Rect(side + 4.dp.toPx(), y + 3.5.dp.toPx(), side + 18.dp.toPx(), y + 17.5.dp.toPx())
+        clipPath(roundedPath(artRect, 4.dp.toPx())) {
+            drawRect(if (row % 2 == 0) PreviewArt else PreviewTile, artRect.topLeft, artRect.size, alpha = alpha)
+        }
+        stagePill(side + 23.dp.toPx(), y + 6.dp.toPx(), if (row % 2 == 0) 50.dp else 38.dp, 3.6.dp, pal.ink, alpha)
+        stagePill(side + 23.dp.toPx(), y + 12.dp.toPx(), 28.dp, 2.6.dp, pal.bone, alpha)
+    }
+}
+
+/**
+ * PixelMusic floating 3-tab primary capsule nav bar + detached circular Search FAB on the right.
+ */
+private fun DrawScope.pmFloatingNavBar(pal: StagePalette, activeTab: Float, alpha: Float = 1f) {
+    val gap = 7.dp.toPx()
+    val barH = 22.dp.toPx()
+    val fabSize = barH
+    val barTop = size.height - gap - barH
+    val barRight = size.width - gap - fabSize - 5.dp.toPx()
+    val barRect = Rect(gap, barTop, barRight, barTop + barH)
+
+    // Primary 3-tab capsule
+    stageBox(barRect, pal.primary, barH / 2f, alpha)
+
+    val inset = 2.5.dp.toPx()
+    val slotW = (barRect.width - inset * 2f) / 3f
+    val pillW = slotW + 5.dp.toPx()
+    val clampedTab = activeTab.coerceIn(0f, 2f)
+    val pillLeft = (barRect.left + inset + clampedTab * ((barRect.width - inset * 2f - pillW) / 2f))
+    val activePill = Rect(pillLeft, barRect.top + inset, pillLeft + pillW, barRect.bottom - inset)
+    stageBox(activePill, pal.bg, activePill.height / 2f, alpha)
+
+    repeat(3) { tab ->
+        val dist = kotlin.math.abs(tab - clampedTab).coerceIn(0f, 1f)
+        val dotColor = androidx.compose.ui.graphics.lerp(pal.primary, pal.onPrimary.copy(alpha = 0.72f), dist)
+        val cx = barRect.left + inset + slotW * (tab + 0.5f)
+        drawCircle(dotColor, 3.dp.toPx(), Offset(cx, barRect.center.y), alpha = alpha)
+    }
+
+    // Detached circular Search FAB on the right
+    val fabCenter = Offset(size.width - gap - fabSize / 2f, barRect.center.y)
+    drawCircle(pal.primaryContainer, fabSize / 2f, fabCenter, alpha = alpha)
+    drawCircle(pal.onPrimaryContainer, 3.2.dp.toPx(), fabCenter, alpha = alpha, style = Stroke(1.4.dp.toPx()))
+}
+
+private fun pmWavySheetPath(top: Float, width: Float, height: Float, amp: Float): Path = Path().apply {
+    val seg = width / 3f
+    moveTo(0f, top + amp)
+    cubicTo(seg * 0.25f, top - amp * 0.4f, seg * 0.75f, top - amp * 0.4f, seg, top + amp * 0.45f)
+    cubicTo(seg * 1.28f, top - amp * 0.55f, seg * 1.72f, top - amp * 0.55f, seg * 2f, top + amp * 0.45f)
+    cubicTo(seg * 2.25f, top - amp * 0.4f, seg * 2.75f, top - amp * 0.4f, width, top + amp)
+    lineTo(width, height)
+    lineTo(0f, height)
+    close()
 }
 
 private fun DrawScope.stagePill(x: Float, y: Float, width: Dp, height: Dp, color: Color, alpha: Float = 1f) {

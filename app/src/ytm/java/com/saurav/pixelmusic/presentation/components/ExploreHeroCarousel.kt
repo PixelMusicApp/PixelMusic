@@ -217,13 +217,12 @@ fun ExploreHeroCarousel(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        // Full-bleed edge-to-edge hero artwork (zero horizontal margins, zero card border)
+        // Full-bleed edge-to-edge hero artwork that melts transparently into the underlying Explore background
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(heroHeight)
-                .clipToBounds()
-                .background(pageBackgroundColor),
+                .clipToBounds(),
         ) {
             HorizontalPager(
                 state = pagerState,
@@ -599,6 +598,26 @@ private fun ExploreHeroMedia(
     Box(
         modifier = modifier
             .fillMaxSize()
+            .graphicsLayer {
+                // Single-pass alpha mask so the hero artwork + edge blur fade to 100% transparent
+                // well before the bottom edge of the hero container (zero color seam or hairline).
+                compositingStrategy = CompositingStrategy.Offscreen
+            }
+            .drawWithContent {
+                drawContent()
+                val bottomAlphaMask = Brush.verticalGradient(
+                    0.00f to Color.Black,
+                    0.42f to Color.Black,
+                    0.56f to Color.Black.copy(alpha = 0.72f),
+                    0.70f to Color.Black.copy(alpha = 0.34f),
+                    0.82f to Color.Black.copy(alpha = 0.08f),
+                    0.90f to Color.Transparent,
+                    1.00f to Color.Transparent,
+                    startY = 0f,
+                    endY = size.height,
+                )
+                drawRect(brush = bottomAlphaMask, blendMode = BlendMode.DstIn)
+            }
             .clickable(onClick = onClick),
     ) {
         // Sharp primary hero artwork
@@ -818,53 +837,36 @@ private fun BoxScope.ExploreHeroScrims(
             .matchParentSize()
             .drawWithCache {
                 if (isLightTheme) {
-                    // Light Mode: luminous top veil for crisp dark status bar icons, and a pure
-                    // light-background bottom melt with zero muddy black-under-white overlap.
+                    // Light Mode: luminous top veil for crisp dark status bar icons; bottom melts
+                    // transparently via ExploreHeroMedia's DstIn alpha mask so there is never a hard seam.
                     val topLightScrim = Brush.verticalGradient(
-                        0.00f to pageBackgroundColor.copy(alpha = 0.80f),
-                        0.12f to pageBackgroundColor.copy(alpha = 0.44f),
-                        0.24f to pageBackgroundColor.copy(alpha = 0.12f),
+                        0.00f to pageBackgroundColor.copy(alpha = 0.78f),
+                        0.12f to pageBackgroundColor.copy(alpha = 0.42f),
+                        0.24f to pageBackgroundColor.copy(alpha = 0.10f),
                         0.36f to Color.Transparent,
-                        startY = 0f,
-                        endY = size.height,
-                    )
-                    val bottomLightMelt = Brush.verticalGradient(
-                        0.36f to Color.Transparent,
-                        0.54f to pageBackgroundColor.copy(alpha = 0.50f),
-                        0.70f to pageBackgroundColor.copy(alpha = 0.86f),
-                        0.85f to pageBackgroundColor.copy(alpha = 0.97f),
-                        1.00f to pageBackgroundColor,
                         startY = 0f,
                         endY = size.height,
                     )
                     onDrawBehind {
                         drawRect(topLightScrim)
-                        drawRect(bottomLightMelt)
                     }
                 } else {
-                    // Dark Mode: cinematic dark vignette & seamless melt into dark page background.
-                    val topEnd = 0.40f
-                    val bottomStart = 0.44f
+                    // Dark Mode: cinematic top vignette + soft mid-lower contrast veil that fades
+                    // back to transparent before the bottom edge (zero horizontal cutoff line).
                     val verticalScrim = Brush.verticalGradient(
-                        0.00f to heroDarkScrim(0.56f),
-                        0.18f to heroDarkScrim(0.24f),
-                        topEnd to heroDarkScrim(0f),
-                        bottomStart to heroDarkScrim(0f),
-                        0.68f to heroDarkScrim(0.58f),
-                        0.86f to pageBackgroundColor.copy(alpha = 0.92f),
-                        1.00f to pageBackgroundColor,
+                        0.00f to heroDarkScrim(0.54f),
+                        0.18f to heroDarkScrim(0.22f),
+                        0.38f to Color.Transparent,
+                        0.50f to Color.Transparent,
+                        0.70f to Color.Black.copy(alpha = 0.42f),
+                        0.86f to Color.Black.copy(alpha = 0.14f),
+                        0.95f to Color.Transparent,
+                        1.00f to Color.Transparent,
                         startY = 0f,
                         endY = size.height,
                     )
-                    val wordBackdrop = Brush.horizontalGradient(
-                        0.00f to Color.Black.copy(alpha = 0.36f),
-                        0.45f to Color.Black.copy(alpha = 0.14f),
-                        0.78f to Color.Transparent,
-                        endX = size.width,
-                    )
                     onDrawBehind {
                         drawRect(verticalScrim)
-                        drawRect(wordBackdrop)
                     }
                 }
             },
