@@ -156,9 +156,10 @@ startupScope.launch {
 
     MediaItemBuilder.initialize(this)
 
-    // Defer Live Wallpaper init & PackageManager IPC until after the launch splash settles.
+    // Defer Live Wallpaper init & PackageManager IPC until well after the launch splash settles.
     startupScope.launch {
         com.saurav.pixelmusic.presentation.screens.LaunchGate.awaitIntro()
+        kotlinx.coroutines.delay(4_000L)
         runCatching {
             com.saurav.pixelmusic.data.service.wallpaper.MusicLiveWallpaperStateHolder.initialize(this@PixelMusicApplication)
         }
@@ -192,9 +193,10 @@ startupScope.launch {
         com.saurav.pixelmusic.edition.EditionHooksRegistry.instance = hooks
         hooks.onAppCreate(this, startupScope, userPreferencesRepository.get())
 
-        // Defer automatic persistent backup observer until after the launch splash settles
+        // Defer automatic persistent backup observer until well after the launch splash settles
         startupScope.launch {
             com.saurav.pixelmusic.presentation.screens.LaunchGate.awaitIntro()
+            kotlinx.coroutines.delay(7_000L)
             runCatching { autoBackupManager.get().startObserving(startupScope) }
         }
 
@@ -222,7 +224,7 @@ startupScope.launch {
         // Prewarm top local library rows well after launch splash so startup frames stay stutter-free
         startupScope.launch {
             com.saurav.pixelmusic.presentation.screens.LaunchGate.awaitIntro()
-            kotlinx.coroutines.delay(4_500L)
+            kotlinx.coroutines.delay(16_000L)
             runCatching {
                 val songs = libraryStateHolder.get().allSongs.first { it.isNotEmpty() }
                 thumbnailPrefetcher.get().prefetchUrls(
@@ -253,6 +255,7 @@ startupScope.launch {
 
         startupScope.launch {
             com.saurav.pixelmusic.presentation.screens.LaunchGate.awaitIntro()
+            kotlinx.coroutines.delay(9_000L)
             AlbumArtUtils.migrateLegacyCacheLocation(this@PixelMusicApplication)
             val savedLimit = runCatching {
                 userPreferencesRepository.get().albumArtCacheLimitMbFlow.first()
@@ -262,9 +265,10 @@ startupScope.launch {
             }
         }
 
-        // Schedule the daily update checker after launch splash to avoid WorkManager SQLite init during startup
+        // Schedule the daily update checker well after launch splash to avoid WorkManager SQLite init during startup
         startupScope.launch {
             com.saurav.pixelmusic.presentation.screens.LaunchGate.awaitIntro()
+            kotlinx.coroutines.delay(14_000L)
             runCatching {
                 val constraints = Constraints.Builder()
                     .setRequiredNetworkType(NetworkType.CONNECTED)

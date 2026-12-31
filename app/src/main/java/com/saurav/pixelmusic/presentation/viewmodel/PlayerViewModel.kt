@@ -4262,13 +4262,15 @@ class PlayerViewModel @Inject constructor(
             0L
         }
 
+        val shouldLoadLyricsNow = song != null &&
+            (player.isPlaying || player.playWhenReady || _sheetState.value == PlayerSheetState.EXPANDED)
         playbackStateHolder.updateStablePlayerState {
             it.copy(
                 currentSong = song,
                 currentMediaItemIndex = player.currentMediaItemIndex,
                 totalDuration = resolvedDuration,
                 lyrics = null,
-                isLoadingLyrics = song != null,
+                isLoadingLyrics = shouldLoadLyricsNow,
                 isPlaying = player.isPlaying,
                 playWhenReady = player.playWhenReady
             )
@@ -4281,7 +4283,9 @@ class PlayerViewModel @Inject constructor(
                 val currentUri = playbackStateHolder.stablePlayerState.value.currentSong?.albumArtUriString
                 themeStateHolder.extractAndGenerateColorScheme(uri, currentUri)
             }
-            loadLyricsForCurrentSong()
+            if (shouldLoadLyricsNow) {
+                loadLyricsForCurrentSong()
+            }
         }
     }
 
@@ -4325,7 +4329,9 @@ class PlayerViewModel @Inject constructor(
                     val currentUri = playbackStateHolder.stablePlayerState.value.currentSong?.albumArtUriString
                     themeStateHolder.extractAndGenerateColorScheme(uri, currentUri)
                 }
-                loadLyricsForCurrentSong()
+                if (playerCtrl.isPlaying || playerCtrl.playWhenReady || _sheetState.value == PlayerSheetState.EXPANDED) {
+                    loadLyricsForCurrentSong()
+                }
                 if (playerCtrl.isPlaying) {
                     _isSheetVisible.value = true
                     startProgressUpdates()
@@ -4370,6 +4376,13 @@ class PlayerViewModel @Inject constructor(
                     _isSheetVisible.value = true
                     clearPreparingSongIfMatching(playerCtrl.currentMediaItem?.mediaId)
                     startProgressUpdates()
+                    val currentState = playbackStateHolder.stablePlayerState.value
+                    if (currentState.currentSong != null &&
+                        currentState.lyrics == null &&
+                        !currentState.isLoadingLyrics
+                    ) {
+                        loadLyricsForCurrentSong()
+                    }
 
                     val currentItem = playerCtrl.currentMediaItem
                     val songId = currentItem?.mediaId
@@ -4452,6 +4465,8 @@ class PlayerViewModel @Inject constructor(
                         } else {
                             0L
                         }
+                        val shouldLoadLyricsNow = song != null &&
+                            (playerCtrl.isPlaying || playerCtrl.playWhenReady || _sheetState.value == PlayerSheetState.EXPANDED)
                         resetLyricsSearchState()
                         playbackStateHolder.updateStablePlayerState {
                             it.copy(
@@ -4459,7 +4474,7 @@ class PlayerViewModel @Inject constructor(
                                 currentMediaItemIndex = playerCtrl.currentMediaItemIndex,
                                 totalDuration = resolvedDuration,
                                 lyrics = null,
-                                isLoadingLyrics = song != null,
+                                isLoadingLyrics = shouldLoadLyricsNow,
                                 playWhenReady = playerCtrl.playWhenReady
                             )
                         }
@@ -4474,7 +4489,9 @@ class PlayerViewModel @Inject constructor(
                                 val currentUri = playbackStateHolder.stablePlayerState.value.currentSong?.albumArtUriString
                                 themeStateHolder.extractAndGenerateColorScheme(uri, currentUri)
                             }
-                            loadLyricsForCurrentSong()
+                            if (shouldLoadLyricsNow) {
+                                loadLyricsForCurrentSong()
+                            }
 
                             val youtubeId = currentSongValue.youtubeId
                             if (youtubeId != null && currentSongValue.path.isBlank()) {

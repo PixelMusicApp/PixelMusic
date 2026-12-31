@@ -326,7 +326,7 @@ class MainActivity : ComponentActivity() {
         // Defer non-critical update check & recents icon bitmap work until after splash intro finishes.
         lifecycleScope.launch(Dispatchers.Default) {
             com.saurav.pixelmusic.presentation.screens.LaunchGate.awaitIntro()
-            delay(400L)
+            delay(10_000L)
             runCatching {
                 com.saurav.pixelmusic.utils.InAppUpdater.prefetchUpdateCheck(BuildConfig.VERSION_NAME)
             }
@@ -494,7 +494,7 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(showSetupScreen, showYoutubeLoginGate) {
                 if (showSetupScreen == false && showYoutubeLoginGate == false) {
                     com.saurav.pixelmusic.presentation.screens.LaunchGate.awaitIntro()
-                    delay(5_000L)
+                    delay(12_000L)
                     LogUtils.i(this, "Setup complete/skipped, permissions valid, and auth satisfied. Starting sync.")
                     mainViewModel.startSync()
                 }

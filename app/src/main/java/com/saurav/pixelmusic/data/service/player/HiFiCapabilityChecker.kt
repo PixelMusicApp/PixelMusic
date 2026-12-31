@@ -21,9 +21,12 @@ object HiFiCapabilityChecker {
 
     fun isSupported(): Boolean {
         cachedResult?.let { return it }
-        return runCheck().also {
-            cachedResult = it
-            Timber.tag("HiFiCapability").i("PCM_FLOAT AudioTrack supported: $it")
+        return synchronized(this) {
+            cachedResult?.let { return@synchronized it }
+            runCheck().also {
+                cachedResult = it
+                Timber.tag("HiFiCapability").i("PCM_FLOAT AudioTrack supported: $it")
+            }
         }
     }
 

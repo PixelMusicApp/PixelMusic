@@ -97,7 +97,7 @@ class QuickPicksViewModel @Inject constructor(
                 _categories.value = com.saurav.pixelmusic.data.cache.QuickPicksCache.peekCategories()
                 viewModelScope.launch {
                     com.saurav.pixelmusic.presentation.screens.LaunchGate.awaitIntro()
-                    kotlinx.coroutines.delay(3_000L)
+                    kotlinx.coroutines.delay(13_000L)
                     thumbnailPrefetcher.prefetchUrls(cached.map { it.albumArtUriString }, maxCount = 8)
                 }
             } else {

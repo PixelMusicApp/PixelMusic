@@ -274,7 +274,7 @@ class YtmEditionHooks @Inject constructor(
             }.getOrDefault(emptyList())
 
             com.saurav.pixelmusic.presentation.screens.LaunchGate.awaitIntro()
-            kotlinx.coroutines.delay(3_500L)
+            kotlinx.coroutines.delay(14_000L)
 
             if (qpUrls.isNotEmpty()) {
                 runCatching {

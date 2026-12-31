@@ -133,7 +133,23 @@ class DualPlayerEngine @Inject constructor(
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     var hiFiModeEnabled: Boolean = false
         private set
+    private var pendingHiFiMode: Boolean? = null
     private var audioOffloadEnabled = false
+
+    private fun bootPrefs() = context.getSharedPreferences("pixelmusic_engine_boot_prefs", Context.MODE_PRIVATE)
+
+    private fun readCachedHiFiModeEnabled(): Boolean {
+        val prefs = bootPrefs()
+        if (prefs.getString("hi_fi_fingerprint", null) != Build.FINGERPRINT) return false
+        return prefs.getBoolean("hi_fi_mode_enabled", false)
+    }
+
+    private fun persistCachedHiFiModeEnabled(enabled: Boolean) {
+        bootPrefs().edit()
+            .putString("hi_fi_fingerprint", Build.FINGERPRINT)
+            .putBoolean("hi_fi_mode_enabled", enabled)
+            .apply()
+    }
     private var sessionOffloadDisabled = false
     private var transitionJob: Job? = null
     private var bufferingFallbackJob: Job? = null
@@ -617,6 +633,13 @@ class DualPlayerEngine @Inject constructor(
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
             if (playWhenReady) {
                 lastPlayWhenReadyAtMs = SystemClock.elapsedRealtime()
+                val deferredHiFi = pendingHiFiMode
+                if (deferredHiFi != null && deferredHiFi != hiFiModeEnabled) {
+                    pendingHiFiMode = null
+                    hiFiModeEnabled = deferredHiFi
+                    rebuildPlayersPreservingMasterState("Applying deferred Hi-Fi mode ($deferredHiFi) on play")
+                    return
+                }
                 requestAudioFocus()
             } else {
                 cancelAudioOffloadFallback()
@@ -1169,6 +1192,7 @@ class DualPlayerEngine @Inject constructor(
     }
 
     init {
+        hiFiModeEnabled = readCachedHiFiModeEnabled()
         syncSystemVolumeFraction()
         runCatching {
             val filter = android.content.IntentFilter("android.media.VOLUME_CHANGED_ACTION")
@@ -2202,11 +2226,23 @@ class DualPlayerEngine @Inject constructor(
     }
 
     fun setHiFiMode(enabled: Boolean) {
-        if (hiFiModeEnabled == enabled) return
-        if (enabled && !HiFiCapabilityChecker.isSupported()) {
-            Timber.tag("DualPlayerEngine").w("Hi-Fi mode requested but device does not support PCM_FLOAT")
+        if (hiFiModeEnabled == enabled) {
+            pendingHiFiMode = null
+            persistCachedHiFiModeEnabled(enabled)
             return
         }
+        if (enabled && !HiFiCapabilityChecker.isSupported()) {
+            Timber.tag("DualPlayerEngine").w("Hi-Fi mode requested but device does not support PCM_FLOAT")
+            persistCachedHiFiModeEnabled(false)
+            return
+        }
+        persistCachedHiFiModeEnabled(enabled)
+        if (::playerA.isInitialized && !playerA.isPlaying && !playerA.playWhenReady) {
+            pendingHiFiMode = enabled
+            Timber.tag("DualPlayerEngine").d("Deferred Hi-Fi mode rebuild (%b) while player is paused/idle", enabled)
+            return
+        }
+        pendingHiFiMode = null
         hiFiModeEnabled = enabled
         rebuildPlayersPreservingMasterState("Hi-Fi mode set to $enabled")
     }

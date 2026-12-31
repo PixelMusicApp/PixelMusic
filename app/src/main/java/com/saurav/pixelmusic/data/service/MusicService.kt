@@ -20,6 +20,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.graphics.drawable.toBitmap
 import androidx.glance.appwidget.GlanceAppWidgetManager
+import androidx.glance.appwidget.state.getAppWidgetState
 import androidx.glance.appwidget.state.updateAppWidgetState
 import androidx.media3.common.C
 import androidx.media3.common.ForwardingPlayer
@@ -2966,7 +2967,7 @@ class MusicService : MediaLibraryService() {
             }
             if (!isActivelyPlaying) {
                 com.saurav.pixelmusic.presentation.screens.LaunchGate.awaitIntro()
-                delay(3_000L)
+                delay(10_000L)
             }
         }
         val playerInfo = buildPlayerInfo()
@@ -3624,6 +3625,33 @@ class MusicService : MediaLibraryService() {
 
             if (!mainChanged && !barChanged && !blurSquareChanged && !controlChanged && !expressiveChanged) {
                 return@withContext
+            }
+
+            // On a paused cold start, if Glance DataStore already holds the exact same paused
+            // track, seed the digests and skip spawning Glance SessionWorker altogether.
+            if (!widgetPlayerInfo.isPlaying &&
+                lastPushedMainDigest == null &&
+                lastPushedBarDigest == null &&
+                lastPushedBlurSquareDigest == null &&
+                lastPushedControlDigest == null &&
+                lastPushedExpressiveDigest == null
+            ) {
+                val persisted = runCatching {
+                    getAppWidgetState(applicationContext, PlayerInfoStateDefinition, firstGlanceId)
+                }.getOrNull()
+                if (persisted != null &&
+                    !persisted.isPlaying &&
+                    persisted.songTitle == widgetPlayerInfo.songTitle &&
+                    persisted.artistName == widgetPlayerInfo.artistName &&
+                    persisted.albumArtUri == widgetPlayerInfo.albumArtUri
+                ) {
+                    if (glanceIds.isNotEmpty()) lastPushedMainDigest = mainDigest
+                    if (barGlanceIds.isNotEmpty()) lastPushedBarDigest = barDigest
+                    if (blurSquareGlanceIds.isNotEmpty()) lastPushedBlurSquareDigest = barDigest
+                    if (controlGlanceIds.isNotEmpty()) lastPushedControlDigest = controlDigest
+                    if (hasAnyExpressive) lastPushedExpressiveDigest = expressiveDigest
+                    return@withContext
+                }
             }
 
             // All widgets share PlayerInfoStateDefinition's single DataStore: write state once
