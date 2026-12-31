@@ -3,6 +3,7 @@ package com.saurav.pixelmusic.data.wrapped
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.TextStyle
+import java.time.temporal.ChronoUnit
 import java.util.Locale
 
 enum class WrappedCadence(val storageKey: String, val label: String) {
@@ -131,6 +132,44 @@ data class WrappedPeriod(
     val month: Int? = null,
     val isInProgress: Boolean = false
 ) {
+    val isBaking: Boolean
+        get() = isInProgress
+
+    fun unlockDateLabel(): String = when (cadence) {
+        WrappedCadence.MONTHLY -> {
+            val nextMonth = YearMonth.of(year, (month ?: 1).coerceIn(1, 12)).plusMonths(1)
+            val shortMonth = nextMonth.month.getDisplayName(TextStyle.SHORT, Locale.US)
+            "Ready $shortMonth 1"
+        }
+        WrappedCadence.YEARLY -> "Ready Jan 1, ${year + 1}"
+    }
+
+    fun daysUntilUnlock(today: LocalDate = LocalDate.now()): Int {
+        val unlockDate = when (cadence) {
+            WrappedCadence.MONTHLY -> YearMonth.of(year, (month ?: 1).coerceIn(1, 12)).plusMonths(1).atDay(1)
+            WrappedCadence.YEARLY -> LocalDate.of(year + 1, 1, 1)
+        }
+        return ChronoUnit.DAYS.between(today, unlockDate).toInt().coerceAtLeast(1)
+    }
+
+    fun bakingProgress(today: LocalDate = LocalDate.now()): Float = when (cadence) {
+        WrappedCadence.MONTHLY -> {
+            val targetYm = YearMonth.of(year, (month ?: 1).coerceIn(1, 12))
+            val currentYm = YearMonth.from(today)
+            when {
+                currentYm.isBefore(targetYm) -> 0.04f
+                currentYm.isAfter(targetYm) -> 1f
+                else -> (today.dayOfMonth.toFloat() / today.lengthOfMonth().toFloat()).coerceIn(0.05f, 0.98f)
+            }
+        }
+        WrappedCadence.YEARLY -> {
+            when {
+                today.year < year -> 0.04f
+                today.year > year -> 1f
+                else -> (today.dayOfYear.toFloat() / today.lengthOfYear().toFloat()).coerceIn(0.05f, 0.98f)
+            }
+        }
+    }
     companion object {
         fun yearly(year: Int, currentYear: Int = LocalDate.now().year): WrappedPeriod = WrappedPeriod(
             id = year.toString(),

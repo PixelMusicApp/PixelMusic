@@ -82,6 +82,7 @@ class WrappedViewModel @Inject constructor(
         val settings: WrappedSettings = WrappedSettings(),
         val editionBadge: WrappedEditionBadge? = null,
         val featuredTeaser: WrappedTeaser? = null,
+        val bakingMonthlyTeaser: WrappedTeaser? = null,
         val previews: List<WrappedTeaser> = emptyList(),
         val monthlyPreviews: List<WrappedTeaser> = emptyList(),
         val yearlyPreviews: List<WrappedTeaser> = emptyList(),
@@ -155,18 +156,18 @@ class WrappedViewModel @Inject constructor(
                     val yearlyPreviews = yearlyPeriods.map { period ->
                         playbackStatsRepository.loadWrappedTeaser(period, mergedSongs, ytData.events)
                     }
-                    val allPreviews = monthlyPreviews + yearlyPreviews
-                    val featured = monthlyPreviews.firstOrNull { it.isReady }
-                        ?: yearlyPreviews.firstOrNull { it.isReady }
-                        ?: monthlyPreviews.firstOrNull()
-                        ?: yearlyPreviews.firstOrNull()
+                    val bakingMonthly = monthlyPreviews.firstOrNull { it.period.isInProgress }
+                    val completedMonthly = monthlyPreviews.filter { !it.period.isInProgress && it.isReady }
+                    val allPreviews = completedMonthly + yearlyPreviews
+                    val featured = completedMonthly.firstOrNull()
+                        ?: yearlyPreviews.firstOrNull { !it.period.isInProgress && it.isReady }
                     val coverage = if (badge?.isCloudBacked == false && featured != null && localSongs.isNotEmpty()) {
                         runCatching {
                             playbackStatsRepository.loadWrappedSummaryForPeriod(featured.period, mergedSongs, ytData.events)
                                 .libraryCoveragePercent
                         }.getOrNull()
                     } else null
-                    listOf(settings, badge, featured, allPreviews, monthlyPreviews, yearlyPreviews, coverage)
+                    listOf(settings, badge, featured, bakingMonthly, allPreviews, completedMonthly, yearlyPreviews, coverage)
                 }
             }.onSuccess { result ->
                 @Suppress("UNCHECKED_CAST")
@@ -176,10 +177,11 @@ class WrappedViewModel @Inject constructor(
                         settings = result[0] as WrappedSettings,
                         editionBadge = result[1] as WrappedEditionBadge?,
                         featuredTeaser = result[2] as WrappedTeaser?,
-                        previews = result[3] as List<WrappedTeaser>,
-                        monthlyPreviews = result[4] as List<WrappedTeaser>,
-                        yearlyPreviews = result[5] as List<WrappedTeaser>,
-                        libraryCoveragePercent = result[6] as Int?
+                        bakingMonthlyTeaser = result[3] as WrappedTeaser?,
+                        previews = result[4] as List<WrappedTeaser>,
+                        monthlyPreviews = result[5] as List<WrappedTeaser>,
+                        yearlyPreviews = result[6] as List<WrappedTeaser>,
+                        libraryCoveragePercent = result[7] as Int?
                     )
                 }
             }.onFailure { throwable ->

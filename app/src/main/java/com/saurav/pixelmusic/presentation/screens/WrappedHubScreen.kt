@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -142,8 +143,9 @@ fun WrappedHubScreen(
     }
     val cs = MaterialTheme.colorScheme
     val featured = hubState.featuredTeaser
+    val bakingMonth = hubState.bakingMonthlyTeaser
     val pastMonths = remember(hubState.monthlyPreviews, featured?.period?.id) {
-        hubState.monthlyPreviews.filterNot { it.period.id == featured?.period?.id }
+        hubState.monthlyPreviews.filterNot { it.period.id == featured?.period?.id || it.period.isInProgress }
     }
     val yearlyRecaps = remember(hubState.yearlyPreviews, featured?.period?.id) {
         hubState.yearlyPreviews.filterNot { it.period.id == featured?.period?.id }
@@ -255,7 +257,7 @@ fun WrappedHubScreen(
                 .fillMaxSize()
                 .padding(top = currentHeaderDp)
         ) {
-            if (hubState.isLoading && featured == null) {
+            if (hubState.isLoading && featured == null && bakingMonth == null) {
                 Box(
                     modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center
@@ -300,6 +302,12 @@ fun WrappedHubScreen(
                                     )
                                 }
                             )
+                        }
+                    }
+
+                    bakingMonth?.let { baking ->
+                        item(span = { GridItemSpan(columns) }, key = "baking_${baking.period.id}") {
+                            WrappedBakingPeriodCard(teaser = baking)
                         }
                     }
 
@@ -523,14 +531,15 @@ private fun WrappedEditorialPeriodCard(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = if (teaser.isReady) {
-                            "${formatWrappedNumber(teaser.minutes)} min"
-                        } else {
-                            "Keep listening"
+                        text = when {
+                            teaser.isReady -> "${formatWrappedNumber(teaser.minutes)} min"
+                            teaser.period.isBaking -> "Baking · ${teaser.period.unlockDateLabel()}"
+                            else -> "No listens yet"
                         },
                         style = subtitleStyle,
                         color = fg.copy(alpha = 0.86f),
-                        maxLines = 1
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     if (teaser.isReady) {
                         val songsLabel = if (teaser.uniqueSongs == 1) "1 song" else "${teaser.uniqueSongs} songs"
@@ -540,8 +549,121 @@ private fun WrappedEditorialPeriodCard(
                             color = fg.copy(alpha = 0.70f),
                             maxLines = 1
                         )
+                    } else if (teaser.period.isBaking) {
+                        val progress = remember(teaser.period.id) { teaser.period.bakingProgress() }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
+                                .clip(CircleShape)
+                                .background(fg.copy(alpha = 0.16f))
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(progress)
+                                    .fillMaxHeight()
+                                    .clip(CircleShape)
+                                    .background(cs.primary)
+                            )
+                        }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WrappedBakingPeriodCard(
+    teaser: WrappedTeaser,
+    modifier: Modifier = Modifier
+) {
+    val cs = MaterialTheme.colorScheme
+    val progress = remember(teaser.period.id) { teaser.period.bakingProgress() }
+    val daysLeft = remember(teaser.period.id) { teaser.period.daysUntilUnlock() }
+    val unlockLabel = remember(teaser.period.id) { teaser.period.unlockDateLabel() }
+    val titleStyle = rememberPixelWrappedDisplayStyle(
+        fontSize = 18.sp,
+        weight = 800,
+        width = 108f,
+        round = 100f,
+        letterSpacingEm = -0.01f
+    )
+
+    Surface(
+        shape = RoundedCornerShape(30.dp),
+        color = cs.surfaceContainerHigh,
+        contentColor = cs.onSurface,
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp,
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                PixelWrappedBadge(
+                    containerColor = cs.secondaryContainer,
+                    contentColor = cs.onSecondaryContainer,
+                    size = 44.dp,
+                    glyphSize = 20.sp,
+                    animateRotation = true
+                )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = "Baking ${teaser.period.label}",
+                        style = titleStyle,
+                        color = cs.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "$unlockLabel · ${daysLeft}d left",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = cs.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Surface(
+                    shape = CircleShape,
+                    color = cs.secondaryContainer
+                ) {
+                    Text(
+                        text = "Baking",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = cs.onSecondaryContainer,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                    )
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(8.dp)
+                    .clip(CircleShape)
+                    .background(cs.surfaceContainerHighest)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(progress)
+                        .fillMaxHeight()
+                        .clip(CircleShape)
+                        .background(cs.primary)
+                )
             }
         }
     }

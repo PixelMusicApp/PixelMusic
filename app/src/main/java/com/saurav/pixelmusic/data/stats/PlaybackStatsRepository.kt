@@ -885,7 +885,8 @@ class PlaybackStatsRepository @Inject constructor(
             topArtistName = summary.topArtists.firstOrNull()?.artist,
             topGenreName = summary.topGenres.firstOrNull()?.genre,
             coverUris = covers,
-            isReady = summary.totalPlayCount > 0 && minutes >= 1L
+            // Only completed periods are finalized and ready; the current month/year stays in "baking" state
+            isReady = !period.isInProgress && summary.totalPlayCount > 0 && minutes >= 1L
         )
     }
 

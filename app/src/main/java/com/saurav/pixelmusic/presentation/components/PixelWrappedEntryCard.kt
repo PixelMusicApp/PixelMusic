@@ -19,7 +19,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -329,8 +331,13 @@ fun PixelWrappedEntryCard(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                        val resolvedSubtitle = if (teaser != null && teaser.period.isBaking && !teaser.isReady) {
+                            "Baking ${teaser.period.label} · ${teaser.period.unlockDateLabel()}"
+                        } else {
+                            subtitle
+                        }
                         Text(
-                            text = subtitle,
+                            text = resolvedSubtitle,
                             style = subtitleStyle,
                             color = if (showReadyDot) contentColor else contentColor.copy(alpha = 0.80f),
                             maxLines = 1,
@@ -357,12 +364,59 @@ fun PixelWrappedEntryCard(
                 }
 
                 if (teaser != null) {
-                    PixelWrappedStatsStrip(
-                        minutes = teaser.minutes,
-                        activeDays = teaser.activeDays,
-                        uniqueSongs = teaser.uniqueSongs,
-                        contentColor = contentColor
-                    )
+                    if (teaser.period.isBaking && !teaser.isReady) {
+                        val progress = remember(teaser.period.id) { teaser.period.bakingProgress() }
+                        val daysLeft = remember(teaser.period.id) { teaser.period.daysUntilUnlock() }
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(contentColor.copy(alpha = 0.10f))
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Baking your ${teaser.period.shortLabel} recap",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = contentColor
+                                )
+                                Text(
+                                    text = "${daysLeft}d left",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = contentColor.copy(alpha = 0.82f)
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(7.dp)
+                                    .clip(CircleShape)
+                                    .background(contentColor.copy(alpha = 0.18f))
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(progress)
+                                        .fillMaxHeight()
+                                        .clip(CircleShape)
+                                        .background(contentColor)
+                                )
+                            }
+                        }
+                    } else {
+                        PixelWrappedStatsStrip(
+                            minutes = teaser.minutes,
+                            activeDays = teaser.activeDays,
+                            uniqueSongs = teaser.uniqueSongs,
+                            contentColor = contentColor
+                        )
+                    }
                 }
             }
         }

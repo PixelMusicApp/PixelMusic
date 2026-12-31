@@ -101,9 +101,26 @@ class StatsViewModel @Inject constructor(
                     val profileName = runCatching { userPreferencesRepository.userProfileFlow.first().displayName }.getOrDefault("")
                     val badge = runCatching { editionHooks.getWrappedEditionBadge(profileName) }.getOrNull()
                     val songs = loadSongs()
-                    val periods = playbackStatsRepository.listWrappedPeriods(settings.cadence)
-                    val targetPeriod = periods.firstOrNull() ?: WrappedPeriod.yearly(java.time.LocalDate.now().year)
-                    val teaser = playbackStatsRepository.loadWrappedTeaser(targetPeriod, songs)
+                    val monthlyPeriods = playbackStatsRepository.listWrappedPeriods(WrappedCadence.MONTHLY)
+                    val yearlyPeriods = playbackStatsRepository.listWrappedPeriods(WrappedCadence.YEARLY)
+                    val readyMonthly = monthlyPeriods
+                        .filterNot { it.isInProgress }
+                        .asSequence()
+                        .map { playbackStatsRepository.loadWrappedTeaser(it, songs) }
+                        .firstOrNull { it.isReady }
+                    val readyYearly = if (readyMonthly == null) {
+                        yearlyPeriods
+                            .filterNot { it.isInProgress }
+                            .asSequence()
+                            .map { playbackStatsRepository.loadWrappedTeaser(it, songs) }
+                            .firstOrNull { it.isReady }
+                    } else null
+                    val teaser = readyMonthly
+                        ?: readyYearly
+                        ?: playbackStatsRepository.loadWrappedTeaser(
+                            monthlyPeriods.firstOrNull() ?: WrappedPeriod.monthly(java.time.YearMonth.now()),
+                            songs
+                        )
                     teaser to badge
                 }
             }.onSuccess { (teaser, badge) ->
@@ -265,7 +282,6 @@ class StatsViewModel @Inject constructor(
                         refreshWeeklyOverview()
                     }
                     refreshHomeOverview()
-                    refreshWrappedTeaser()
                 }
         }
     }
