@@ -12,6 +12,7 @@ import android.provider.MediaStore
 import com.saurav.pixelmusic.data.backup.format.BackupReader
 import com.saurav.pixelmusic.data.backup.model.BackupSection
 import com.saurav.pixelmusic.data.preferences.UserPreferencesRepository
+import com.saurav.pixelmusic.data.stats.PlaybackStatsRepository
 import com.saurav.pixelmusic.presentation.components.SourceSyncBeacon
 import com.saurav.pixelmusic.presentation.components.SyncSourceType
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -67,7 +68,8 @@ class AutoBackupManager @Inject constructor(
     @ApplicationContext private val context: Context,
     private val backupManager: BackupManager,
     private val backupReader: BackupReader,
-    private val userPreferencesRepository: UserPreferencesRepository
+    private val userPreferencesRepository: UserPreferencesRepository,
+    private val playbackStatsRepository: PlaybackStatsRepository
 ) {
     companion object {
         private const val TAG = "AutoBackupManager"
@@ -77,13 +79,15 @@ class AutoBackupManager @Inject constructor(
         const val BACKUP_SUBDIR = "PixelMusic"
         const val DEFAULT_LOCATION_LABEL = "Hidden storage (.PixelMusic)"
         private const val SETTINGS_DEBOUNCE_MS = 30_000L
+        private const val STATS_DEBOUNCE_MS = 60_000L
         private const val MIN_AUTO_BACKUP_INTERVAL_MS = 2L * 60L * 1000L
         private const val STARTUP_INITIAL_CHECK_DELAY_MS = 4_500L
 
         /**
-         * Lean section set for automatic background backups: preserves all user settings,
-         * playlists, favorites, equalizer, transitions, custom genres, and stats while
-         * skipping large re-fetchable caches (lyrics, artist images, playback timeline, logs).
+         * Persistent section set for automatic background backups: preserves all user settings
+         * (including PixelWrapped preferences), playlists, favorites, equalizer, transitions,
+         * custom genres, engagement stats, and full Listening Stats / PixelWrapped playback history
+         * so they survive app uninstallation or clearing app data.
          */
         private val AUTO_BACKUP_SECTIONS: Set<BackupSection> = setOf(
             BackupSection.GLOBAL_SETTINGS,
@@ -92,7 +96,8 @@ class AutoBackupManager @Inject constructor(
             BackupSection.EQUALIZER,
             BackupSection.TRANSITIONS,
             BackupSection.QUICK_FILL,
-            BackupSection.ENGAGEMENT_STATS
+            BackupSection.ENGAGEMENT_STATS,
+            BackupSection.PLAYBACK_HISTORY
         )
 
         private fun hasDirectExternalStorageAccess(): Boolean {
@@ -180,6 +185,24 @@ class AutoBackupManager @Inject constructor(
             userPreferencesRepository.settingsChangeFingerprintFlow
                 .drop(1)
                 .debounce(SETTINGS_DEBOUNCE_MS)
+                .collect {
+                    if (shouldRunAutomaticBackup()) {
+                        val lastTime = runCatching {
+                            userPreferencesRepository.autoBackupLastTimeMsFlow.first()
+                        }.getOrDefault(0L)
+                        val elapsed = System.currentTimeMillis() - lastTime
+                        if (lastTime == 0L || elapsed >= MIN_AUTO_BACKUP_INTERVAL_MS) {
+                            runAutoBackupNow()
+                        }
+                    }
+                }
+        }
+
+        // Watch Listening Stats & PixelWrapped history updates so listening data is persisted to auto-backup
+        scope.launch(Dispatchers.IO) {
+            playbackStatsRepository.refreshFlow
+                .drop(1)
+                .debounce(STATS_DEBOUNCE_MS)
                 .collect {
                     if (shouldRunAutomaticBackup()) {
                         val lastTime = runCatching {

@@ -44,6 +44,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
@@ -183,12 +184,13 @@ fun PixelWrappedBadge(
                 .clip(cookieShape)
                 .background(containerColor)
         )
-        Text(
-            text = "W",
-            style = wStyle,
-            color = contentColor,
-            maxLines = 1,
-            modifier = Modifier.align(Alignment.Center)
+        Icon(
+            painter = painterResource(R.drawable.pixelmusic_base_monochrome),
+            contentDescription = "PixelMusic",
+            tint = contentColor,
+            modifier = Modifier
+                .size(size * 0.56f)
+                .align(Alignment.Center)
         )
         if (showReadyDot) {
             Box(

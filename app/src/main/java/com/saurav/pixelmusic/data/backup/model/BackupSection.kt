@@ -54,7 +54,7 @@ enum class BackupSection(
     PLAYBACK_HISTORY(
         key = "playback_history",
         label = "Playback History",
-        description = "Timeline-based listening history for stats.",
+        description = "Timeline listening history, genres, and albums for Listening Stats and PixelWrapped.",
         iconRes = R.drawable.rounded_schedule_24
     ),
     QUICK_FILL(

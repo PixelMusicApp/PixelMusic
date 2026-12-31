@@ -145,7 +145,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.core.graphics.drawable.DrawableCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -464,6 +466,10 @@ fun WrappedScreen(
         val songCount = uiState.summary?.topSongs?.size ?: 0
         val hasObsession = uiState.summary?.obsessionSong != null
         val filtered = WrappedSlide.entries.filter { slide ->
+            val kindEnabled = slide.toStoryKind()?.let { kind ->
+                uiState.settings.isStoryEnabled(kind)
+            } ?: true
+            if (!kindEnabled) return@filter false
             when (slide) {
                 WrappedSlide.ARTIST_QUIZ -> hasQuiz
                 WrappedSlide.TOP_SONG_3 -> songCount >= 3
@@ -615,7 +621,22 @@ fun WrappedScreen(
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val pageCaptureLayer = rememberGraphicsLayer()
     var isCapturingCard by remember { mutableStateOf(false) }
+    var isSavingImage by remember { mutableStateOf(false) }
     var capturedPreviewBitmap by remember { mutableStateOf<Bitmap?>(null) }
+
+    val nowPlayingTitle = uiState.activeTrackTitle
+    val nowPlayingArt = remember(uiState.activeHighlightSongId, uiState.summary) {
+        val activeId = uiState.activeHighlightSongId ?: return@remember null
+        uiState.summary?.topSongs?.firstOrNull { it.songId == activeId }?.albumArtUri
+            ?: uiState.summary?.topSongs?.firstOrNull()?.albumArtUri
+    }
+    val showPill = !nowPlayingTitle.isNullOrBlank() && uiState.settings.playMusic && currentSlide != WrappedSlide.SUMMARY
+    val animatedLiveBottomPadding by animateDpAsState(
+        targetValue = if (showPill) navBarBottom + 88.dp else navBarBottom + 18.dp,
+        animationSpec = tween(durationMillis = if (reducedMotion) 0 else 240, easing = WrappedEaseOut),
+        label = "wrapped_slide_bottom_clearance"
+    )
+    val slideBottomPadding = if (isCapturingCard) navBarBottom + 58.dp else animatedLiveBottomPadding
 
     suspend fun captureCurrentSlideBitmap(): Bitmap? {
         isCapturingCard = true
@@ -659,7 +680,7 @@ fun WrappedScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(top = statusBarTop + 96.dp, bottom = navBarBottom + 14.dp)
+                    .padding(top = statusBarTop + 96.dp, bottom = slideBottomPadding)
             ) {
                 if (uiState.isLoading || uiState.summary == null) {
                     Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -831,6 +852,7 @@ fun WrappedScreen(
                                         isOffScreen = isOffScreen,
                                         isSavingPlaylist = uiState.isSavingPlaylist,
                                         savedPlaylistId = uiState.savedPlaylistId,
+                                        isSavingImage = isSavingImage,
                                         isCapturing = isCapturingCard,
                                         onReplay = {
                                             scope.launch {
@@ -845,18 +867,24 @@ fun WrappedScreen(
                                             }
                                         },
                                         onSaveImage = {
+                                            if (isSavingImage) return@SummaryStorySlide
                                             scope.launch {
-                                                val captured = captureCurrentSlideBitmap()
-                                                saveWrappedPosterToPictures(
-                                                    context = context,
-                                                    summary = summary,
-                                                    slideTag = currentSlide.name.lowercase(Locale.ROOT),
-                                                    capturedBitmap = captured,
-                                                    bgArgb = p.background.toArgb(),
-                                                    cardArgb = p.cardBg.toArgb(),
-                                                    onCardArgb = p.onCard.toArgb(),
-                                                    textArgb = p.onBackground.toArgb()
-                                                )
+                                                isSavingImage = true
+                                                try {
+                                                    val captured = captureCurrentSlideBitmap()
+                                                    saveWrappedPosterToPictures(
+                                                        context = context,
+                                                        summary = summary,
+                                                        slideTag = currentSlide.name.lowercase(Locale.ROOT),
+                                                        capturedBitmap = captured,
+                                                        bgArgb = p.background.toArgb(),
+                                                        cardArgb = p.cardBg.toArgb(),
+                                                        onCardArgb = p.onCard.toArgb(),
+                                                        textArgb = p.onBackground.toArgb()
+                                                    )
+                                                } finally {
+                                                    isSavingImage = false
+                                                }
                                             }
                                         },
                                         onShare = {
@@ -891,15 +919,32 @@ fun WrappedScreen(
 
             if (isCapturingCard) {
                 uiState.summary?.let { capSummary ->
-                    Text(
-                        text = "PixelMusic · PixelWrapped ${capSummary.periodLabel}",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = animatedOnBg.copy(alpha = 0.72f),
+                    Surface(
+                        shape = CircleShape,
+                        color = animatedOnBg.copy(alpha = 0.12f),
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
-                            .padding(bottom = navBarBottom + 18.dp)
-                    )
+                            .padding(bottom = navBarBottom + 16.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.pixelmusic_base_monochrome),
+                                contentDescription = null,
+                                tint = animatedOnBg.copy(alpha = 0.90f),
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "PixelMusic · PixelWrapped ${capSummary.periodLabel}",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = animatedOnBg.copy(alpha = 0.88f)
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -1050,19 +1095,26 @@ fun WrappedScreen(
                     val currentSummary = uiState.summary
                     if (currentSummary != null && currentSummary.totalPlayCount > 0) {
                         IconButton(
+                            enabled = !isSavingImage,
                             onClick = {
+                                if (isSavingImage) return@IconButton
                                 scope.launch {
-                                    val captured = captureCurrentSlideBitmap()
-                                    saveWrappedPosterToPictures(
-                                        context = context,
-                                        summary = currentSummary,
-                                        slideTag = currentSlide.name.lowercase(Locale.ROOT),
-                                        capturedBitmap = captured,
-                                        bgArgb = palette.background.toArgb(),
-                                        cardArgb = palette.cardBg.toArgb(),
-                                        onCardArgb = palette.onCard.toArgb(),
-                                        textArgb = palette.onBackground.toArgb()
-                                    )
+                                    isSavingImage = true
+                                    try {
+                                        val captured = captureCurrentSlideBitmap()
+                                        saveWrappedPosterToPictures(
+                                            context = context,
+                                            summary = currentSummary,
+                                            slideTag = currentSlide.name.lowercase(Locale.ROOT),
+                                            capturedBitmap = captured,
+                                            bgArgb = palette.background.toArgb(),
+                                            cardArgb = palette.cardBg.toArgb(),
+                                            onCardArgb = palette.onCard.toArgb(),
+                                            textArgb = palette.onBackground.toArgb()
+                                        )
+                                    } finally {
+                                        isSavingImage = false
+                                    }
                                 }
                             },
                             modifier = Modifier.semantics { contentDescription = "Download PNG" }
@@ -1131,13 +1183,6 @@ fun WrappedScreen(
         }
 
         // Floating inverted Now Playing pill matching base.apk z0c.e ("wrappedNowPlaying" / "wrappedPillBottom")
-        val nowPlayingTitle = uiState.activeTrackTitle
-        val nowPlayingArt = remember(uiState.activeHighlightSongId, uiState.summary) {
-            val activeId = uiState.activeHighlightSongId ?: return@remember null
-            uiState.summary?.topSongs?.firstOrNull { it.songId == activeId }?.albumArtUri
-                ?: uiState.summary?.topSongs?.firstOrNull()?.albumArtUri
-        }
-        val showPill = !nowPlayingTitle.isNullOrBlank() && uiState.settings.playMusic && currentSlide != WrappedSlide.SUMMARY
         val pillOffset by animateDpAsState(
             targetValue = if (showPill) 0.dp else 44.dp,
             animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = 0.78f),
@@ -1237,20 +1282,26 @@ fun WrappedScreen(
                 }
             },
             onSave = {
+                if (isSavingImage) return@WrappedSharePreviewSheet
                 val bitmapToSave = capturedPreviewBitmap
                 showShareSheet = false
                 capturedPreviewBitmap = null
                 scope.launch {
-                    saveWrappedPosterToPictures(
-                        context = context,
-                        summary = shareSummary,
-                        slideTag = currentSlide.name.lowercase(Locale.ROOT),
-                        capturedBitmap = bitmapToSave,
-                        bgArgb = palette.background.toArgb(),
-                        cardArgb = palette.cardBg.toArgb(),
-                        onCardArgb = palette.onCard.toArgb(),
-                        textArgb = palette.onBackground.toArgb()
-                    )
+                    isSavingImage = true
+                    try {
+                        saveWrappedPosterToPictures(
+                            context = context,
+                            summary = shareSummary,
+                            slideTag = currentSlide.name.lowercase(Locale.ROOT),
+                            capturedBitmap = bitmapToSave,
+                            bgArgb = palette.background.toArgb(),
+                            cardArgb = palette.cardBg.toArgb(),
+                            onCardArgb = palette.onCard.toArgb(),
+                            textArgb = palette.onBackground.toArgb()
+                        )
+                    } finally {
+                        isSavingImage = false
+                    }
                 }
             }
         )
@@ -1679,18 +1730,35 @@ private fun WrappedEmptyState(
 }
 
 @Composable
-private fun StoryBadgePill(text: String, palette: SlidePalette) {
+private fun StoryBadgePill(
+    text: String,
+    palette: SlidePalette,
+    leadingIconRes: Int? = null
+) {
     Surface(
         shape = CircleShape,
         color = palette.pillBg
     ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.SemiBold,
-            color = palette.onPill,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 7.dp)
-        )
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+            if (leadingIconRes != null) {
+                Icon(
+                    painter = painterResource(leadingIconRes),
+                    contentDescription = null,
+                    tint = palette.onPill,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = palette.onPill
+            )
+        }
     }
 }
 
@@ -1872,7 +1940,11 @@ private fun IntroStorySlide(
                     animationSpec = tween(360, easing = WrappedEaseOut)
                 )
         ) {
-            StoryBadgePill("✦ PixelWrapped", palette)
+            StoryBadgePill(
+                text = "PixelWrapped",
+                palette = palette,
+                leadingIconRes = R.drawable.pixelmusic_base_monochrome
+            )
         }
         Spacer(modifier = Modifier.height(20.dp))
         WrappedExpressiveHaloFrame(
@@ -1981,17 +2053,17 @@ private fun MinutesStorySlide(summary: WrappedSummary, palette: SlidePalette, is
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 26.dp, vertical = 20.dp),
-        verticalArrangement = Arrangement.SpaceBetween
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 24.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(24.dp, Alignment.CenterVertically)
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Spacer(modifier = Modifier.height(32.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             StoryBadgePill("You listened for", palette)
             Text(
                 text = "$animatedMinutes",
                 style = MaterialTheme.typography.displayLarge.copy(
-                    fontSize = 82.sp,
-                    lineHeight = 86.sp,
+                    fontSize = 80.sp,
+                    lineHeight = 84.sp,
                     fontFeatureSettings = "tnum"
                 ),
                 fontWeight = FontWeight.ExtraBold,
@@ -2000,7 +2072,7 @@ private fun MinutesStorySlide(summary: WrappedSummary, palette: SlidePalette, is
             )
             Text(
                 text = "minutes",
-                style = MaterialTheme.typography.headlineMedium.copy(fontSize = 32.sp, lineHeight = 36.sp),
+                style = MaterialTheme.typography.headlineMedium.copy(fontSize = 30.sp, lineHeight = 34.sp),
                 fontWeight = FontWeight.Bold,
                 color = palette.onBackground.copy(alpha = 0.9f)
             )
@@ -2037,63 +2109,72 @@ private fun MinutesStorySlide(summary: WrappedSummary, palette: SlidePalette, is
             }
         }
 
-        // 12-month interactive pill bars at bottom
+        // 12-month interactive pill bars inside a solid tonal container
         var selectedMonthIdx by remember(summary.year, isOffScreen) { mutableStateOf<Int?>(null) }
         val selectedEntry = selectedMonthIdx?.let { summary.monthlyTrend.getOrNull(it) }
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(130.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.Bottom
+        Surface(
+            shape = RoundedCornerShape(28.dp),
+            color = palette.cardBg,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 18.dp, vertical = 18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                summary.monthlyTrend.forEachIndexed { idx, entry ->
-                    val target = (entry.totalDurationMs.toFloat() / maxMonthMs.toFloat()).coerceIn(0.05f, 1f)
-                    val animFrac by animateFloatAsState(
-                        targetValue = if (revealed || reducedMotion) target else 0.05f,
-                        animationSpec = tween(if (reducedMotion) 0 else 860, delayMillis = if (reducedMotion) 0 else idx * 35, easing = WrappedEaseOut),
-                        label = "min_month_$idx"
-                    )
-                    val isPeak = entry.label == summary.peakMonthLabel && entry.totalDurationMs > 0L
-                    val isSelected = selectedMonthIdx == idx
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight(animFrac)
-                            .clip(CircleShape)
-                            .background(
-                                when {
-                                    isSelected -> palette.accent
-                                    isPeak && selectedMonthIdx == null -> palette.onBackground
-                                    else -> palette.onBackground.copy(alpha = 0.30f)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(132.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.Bottom
+                ) {
+                    summary.monthlyTrend.forEachIndexed { idx, entry ->
+                        val target = (entry.totalDurationMs.toFloat() / maxMonthMs.toFloat()).coerceIn(0.06f, 1f)
+                        val animFrac by animateFloatAsState(
+                            targetValue = if (revealed || reducedMotion) target else 0.06f,
+                            animationSpec = tween(if (reducedMotion) 0 else 860, delayMillis = if (reducedMotion) 0 else idx * 35, easing = WrappedEaseOut),
+                            label = "min_month_$idx"
+                        )
+                        val isPeak = entry.label == summary.peakMonthLabel && entry.totalDurationMs > 0L
+                        val isSelected = selectedMonthIdx == idx
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight(animFrac)
+                                .clip(CircleShape)
+                                .background(
+                                    when {
+                                        isSelected -> palette.accent
+                                        isPeak && selectedMonthIdx == null -> palette.onCard
+                                        else -> palette.onCard.copy(alpha = 0.28f)
+                                    }
+                                )
+                                .semantics {
+                                    contentDescription = "${entry.label}: ${(entry.totalDurationMs / 60000L).toInt()} minutes"
                                 }
-                            )
-                            .semantics {
-                                contentDescription = "${entry.label}: ${(entry.totalDurationMs / 60000L).toInt()} minutes"
-                            }
-                            .clickable {
-                                selectedMonthIdx = if (selectedMonthIdx == idx) null else idx
-                            }
-                    )
+                                .clickable {
+                                    selectedMonthIdx = if (selectedMonthIdx == idx) null else idx
+                                }
+                        )
+                    }
                 }
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text("Jan", style = MaterialTheme.typography.labelMedium, color = palette.onBackground.copy(alpha = 0.78f))
-                Text(
-                    text = when {
-                        selectedEntry != null -> "${selectedEntry.label}: ${(selectedEntry.totalDurationMs / 60000L).toInt()} min"
-                        summary.peakMonthLabel != null -> "Peak: ${summary.peakMonthLabel} (tap a bar)"
-                        else -> ""
-                    },
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = palette.onBackground
-                )
-                Text("Dec", style = MaterialTheme.typography.labelMedium, color = palette.onBackground.copy(alpha = 0.78f))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("Jan", style = MaterialTheme.typography.labelMedium, color = palette.onCard.copy(alpha = 0.76f))
+                    Text(
+                        text = when {
+                            selectedEntry != null -> "${selectedEntry.label}: ${(selectedEntry.totalDurationMs / 60000L).toInt()} min"
+                            summary.peakMonthLabel != null -> "Peak: ${summary.peakMonthLabel} (tap a bar)"
+                            else -> ""
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = palette.onCard
+                    )
+                    Text("Dec", style = MaterialTheme.typography.labelMedium, color = palette.onCard.copy(alpha = 0.76f))
+                }
             }
         }
     }
@@ -4047,6 +4128,7 @@ private fun SummaryStorySlide(
     isOffScreen: Boolean,
     isSavingPlaylist: Boolean,
     savedPlaylistId: String?,
+    isSavingImage: Boolean = false,
     isCapturing: Boolean = false,
     onReplay: () -> Unit,
     onSaveImage: () -> Unit,
@@ -4075,13 +4157,35 @@ private fun SummaryStorySlide(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = "PixelWrapped ${summary.periodLabel}",
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.ExtraBold,
-                color = palette.onBackground,
-                modifier = Modifier.semantics { heading() }
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = palette.cardBg,
+                    modifier = Modifier.size(34.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            painter = painterResource(R.drawable.pixelmusic_base_monochrome),
+                            contentDescription = "PixelMusic",
+                            tint = palette.onCard,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+                }
+                Text(
+                    text = "PixelWrapped ${summary.periodLabel}",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = palette.onBackground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.semantics { heading() }
+                )
+            }
             Surface(
                 shape = CircleShape,
                 color = tonalSurface
@@ -4308,10 +4412,10 @@ private fun SummaryStorySlide(
                 )
             }
 
-            // Bottom Replay / Share Recap row (1-tap PNG download is in the top-right bar)
+            // Bottom Replay / Save PNG / Share Recap row
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 FilledTonalButton(
                     onClick = onReplay,
@@ -4324,9 +4428,34 @@ private fun SummaryStorySlide(
                         .weight(1f)
                         .defaultMinSize(minHeight = 48.dp)
                 ) {
-                    Icon(imageVector = Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Icon(imageVector = Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(17.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
                     Text("Replay", maxLines = 1, softWrap = false, fontWeight = FontWeight.SemiBold)
+                }
+                FilledTonalButton(
+                    onClick = onSaveImage,
+                    enabled = !isSavingImage,
+                    shape = CircleShape,
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = palette.onBackground.copy(alpha = 0.12f),
+                        contentColor = palette.onBackground
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .defaultMinSize(minHeight = 48.dp)
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.rounded_download_24),
+                        contentDescription = null,
+                        modifier = Modifier.size(17.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (isSavingImage) "Saving…" else "Save",
+                        maxLines = 1,
+                        softWrap = false,
+                        fontWeight = FontWeight.SemiBold
+                    )
                 }
                 Button(
                     onClick = onShare,
@@ -4339,8 +4468,8 @@ private fun SummaryStorySlide(
                         .weight(1f)
                         .defaultMinSize(minHeight = 48.dp)
                 ) {
-                    Icon(imageVector = Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Icon(imageVector = Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(17.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
                     Text("Share", maxLines = 1, softWrap = false, fontWeight = FontWeight.SemiBold)
                 }
             }
@@ -4376,14 +4505,30 @@ private fun DiscoveryStorySlide(
         animationSpec = tween(if (reducedMotion) 0 else 900, easing = WrappedEaseOut),
         label = "disc_artists"
     )
+    val discoveryRate = if (summary.uniqueSongs > 0) {
+        ((summary.newSongsCount.toFloat() / summary.uniqueSongs.toFloat()) * 100f).roundToInt().coerceIn(0, 100)
+    } else 0
+    val totalBlendTracks = (summary.cloudTracksCount + summary.localTracksCount).coerceAtLeast(1)
+    val cloudShare = (summary.cloudTracksCount.toFloat() / totalBlendTracks.toFloat()).coerceIn(0f, 1f)
+    val animCloudShare by animateFloatAsState(
+        targetValue = if (revealed || reducedMotion) cloudShare else 0f,
+        animationSpec = tween(if (reducedMotion) 0 else 850, easing = WrappedEaseOut),
+        label = "disc_cloud_share"
+    )
+    val animCoverage by animateFloatAsState(
+        targetValue = if (revealed || reducedMotion) (summary.libraryCoveragePercent / 100f).coerceIn(0f, 1f) else 0f,
+        animationSpec = tween(if (reducedMotion) 0 else 850, easing = WrappedEaseOut),
+        label = "disc_coverage"
+    )
+
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 26.dp, vertical = 20.dp),
-        verticalArrangement = Arrangement.SpaceBetween
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 24.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterVertically)
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Spacer(modifier = Modifier.height(32.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             StoryBadgePill("New discoveries", palette)
             Text(
                 text = "$animNewSongs",
@@ -4402,13 +4547,30 @@ private fun DiscoveryStorySlide(
                 fontWeight = FontWeight.Bold,
                 color = palette.onBackground.copy(alpha = 0.9f)
             )
-            Surface(shape = CircleShape, color = palette.cardBg) {
-                Text(
-                    text = "$animNewArtists new ${if (summary.newArtistsCount == 1) "artist" else "artists"} heard",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = palette.onCard,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp)
-                )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(shape = CircleShape, color = palette.cardBg) {
+                    Text(
+                        text = "$animNewArtists new ${if (summary.newArtistsCount == 1) "artist" else "artists"}",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = palette.onCard,
+                        modifier = Modifier.padding(horizontal = 15.dp, vertical = 8.dp)
+                    )
+                }
+                if (summary.uniqueSongs > 0) {
+                    Surface(shape = CircleShape, color = palette.cardBg) {
+                        Text(
+                            text = "$discoveryRate% fresh",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = palette.accent,
+                            modifier = Modifier.padding(horizontal = 15.dp, vertical = 8.dp)
+                        )
+                    }
+                }
             }
         }
 
@@ -4419,7 +4581,7 @@ private fun DiscoveryStorySlide(
         ) {
             Column(
                 modifier = Modifier.padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 if (isCloudBacked) {
                     Text(
@@ -4435,7 +4597,7 @@ private fun DiscoveryStorySlide(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "${summary.cloudTracksCount}",
-                                style = MaterialTheme.typography.headlineMedium,
+                                style = MaterialTheme.typography.headlineMedium.copy(fontFeatureSettings = "tnum"),
                                 fontWeight = FontWeight.ExtraBold,
                                 color = palette.accent
                             )
@@ -4448,7 +4610,7 @@ private fun DiscoveryStorySlide(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "${summary.localTracksCount}",
-                                style = MaterialTheme.typography.headlineMedium,
+                                style = MaterialTheme.typography.headlineMedium.copy(fontFeatureSettings = "tnum"),
                                 fontWeight = FontWeight.ExtraBold,
                                 color = palette.onCard
                             )
@@ -4459,6 +4621,21 @@ private fun DiscoveryStorySlide(
                             )
                         }
                     }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(10.dp)
+                            .clip(CircleShape)
+                            .background(palette.onCard.copy(alpha = 0.18f))
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(animCloudShare.coerceAtLeast(if (summary.cloudTracksCount > 0) 0.04f else 0f))
+                                .fillMaxHeight()
+                                .clip(CircleShape)
+                                .background(palette.accent)
+                        )
+                    }
                 } else {
                     Text(
                         text = "Local library explored",
@@ -4468,10 +4645,25 @@ private fun DiscoveryStorySlide(
                     )
                     Text(
                         text = "${summary.libraryCoveragePercent}%",
-                        style = MaterialTheme.typography.displaySmall,
+                        style = MaterialTheme.typography.displaySmall.copy(fontFeatureSettings = "tnum"),
                         fontWeight = FontWeight.ExtraBold,
                         color = palette.accent
                     )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(10.dp)
+                            .clip(CircleShape)
+                            .background(palette.onCard.copy(alpha = 0.18f))
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(animCoverage.coerceAtLeast(if (summary.libraryCoveragePercent > 0) 0.04f else 0f))
+                                .fillMaxHeight()
+                                .clip(CircleShape)
+                                .background(palette.accent)
+                        )
+                    }
                     Text(
                         text = "of your on-device music library heard during ${summary.periodLabel}",
                         style = MaterialTheme.typography.bodySmall,
@@ -4502,15 +4694,15 @@ private fun ObsessionStorySlide(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 26.dp, vertical = 20.dp),
-        verticalArrangement = Arrangement.SpaceBetween,
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 24.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Spacer(modifier = Modifier.height(32.dp))
             StoryBadgePill("Most replayed obsession", palette)
             Text(
                 text = "You couldn't stop playing this",
@@ -4631,11 +4823,25 @@ private suspend fun renderWrappedFallbackBitmap(
     val regularTypeface = CustomFontManager.resolveTypeface(context, FontSettings.appFontMode, bold = false)
     val boldTypeface = CustomFontManager.resolveTypeface(context, FontSettings.appFontMode, bold = true)
 
+    val appIconDrawable = runCatching {
+        ContextCompat.getDrawable(context, R.drawable.pixelmusic_base_monochrome)?.mutate()?.also { drawable ->
+            DrawableCompat.setTint(drawable, textArgb)
+        }
+    }.getOrNull()
+
     val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     paint.color = textArgb
     paint.typeface = boldTypeface
-    paint.textSize = 62f
-    canvas.drawText("PixelWrapped ${summary.periodLabel}", 80f, 150f, paint)
+    paint.textSize = 60f
+    var titleX = 80f
+    if (appIconDrawable != null) {
+        val iconSize = 56
+        val iconTop = 100
+        appIconDrawable.setBounds(80, iconTop, 80 + iconSize, iconTop + iconSize)
+        appIconDrawable.draw(canvas)
+        titleX = 152f
+    }
+    canvas.drawText("PixelWrapped ${summary.periodLabel}", titleX, 150f, paint)
 
     // Hero pill card with album art
     paint.color = cardArgb
@@ -4723,8 +4929,18 @@ private suspend fun renderWrappedFallbackBitmap(
     paint.typeface = regularTypeface
     paint.textSize = 32f
     val footer = "PixelMusic · PixelWrapped ${summary.periodLabel}"
-    val footerX = (width - paint.measureText(footer)) / 2f
-    canvas.drawText(footer, footerX, 1480f, paint)
+    val footerTextW = paint.measureText(footer)
+    val footerIconSize = if (appIconDrawable != null) 34 else 0
+    val footerIconGap = if (appIconDrawable != null) 14f else 0f
+    val totalFooterW = footerIconSize + footerIconGap + footerTextW
+    val footerStartX = (width - totalFooterW) / 2f
+    if (appIconDrawable != null) {
+        val iconLeft = footerStartX.toInt()
+        val iconTop = 1452
+        appIconDrawable.setBounds(iconLeft, iconTop, iconLeft + footerIconSize, iconTop + footerIconSize)
+        appIconDrawable.draw(canvas)
+    }
+    canvas.drawText(footer, footerStartX + footerIconSize + footerIconGap, 1480f, paint)
 
     return bitmap
 }
@@ -4740,30 +4956,52 @@ private suspend fun saveWrappedPosterToPictures(
     textArgb: Int
 ) {
     val saved = withContext(Dispatchers.IO) {
-        runCatching {
-            val ownsBitmap = capturedBitmap == null || capturedBitmap.isRecycled
-            val bitmap = if (!ownsBitmap) {
-                capturedBitmap
-            } else {
-                renderWrappedFallbackBitmap(context, summary, bgArgb, cardArgb, onCardArgb, textArgb)
-            }
-            val filename = "pixelwrapped_${summary.periodId}_${slideTag}_${System.currentTimeMillis()}.png"
+        val ownsBitmap = capturedBitmap == null || capturedBitmap.isRecycled
+        val bitmap = if (!ownsBitmap) {
+            capturedBitmap
+        } else {
+            renderWrappedFallbackBitmap(context, summary, bgArgb, cardArgb, onCardArgb, textArgb)
+        }
+        var insertedUri: android.net.Uri? = null
+        try {
+            val safePeriod = summary.periodId.replace(Regex("[^a-zA-Z0-9_-]"), "_")
+            val filename = "pixelwrapped_${safePeriod}_${slideTag}_${System.currentTimeMillis()}.png"
             val values = ContentValues().apply {
                 put(MediaStore.Images.Media.DISPLAY_NAME, filename)
                 put(MediaStore.Images.Media.MIME_TYPE, "image/png")
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/PixelMusic")
+                    put(MediaStore.Images.Media.IS_PENDING, 1)
                 }
             }
-            val uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
-            if (uri != null) {
-                context.contentResolver.openOutputStream(uri)?.use { out ->
-                    bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
-                }
+            val resolver = context.contentResolver
+            val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                ?: return@withContext false
+            insertedUri = uri
+            val compressed = resolver.openOutputStream(uri)?.use { out ->
+                bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+            } ?: false
+            if (!compressed) {
+                runCatching { resolver.delete(uri, null, null) }
+                return@withContext false
             }
-            if (ownsBitmap) bitmap.recycle()
-            uri != null
-        }.getOrDefault(false)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val publishValues = ContentValues().apply {
+                    put(MediaStore.Images.Media.IS_PENDING, 0)
+                }
+                resolver.update(uri, publishValues, null, null)
+            }
+            true
+        } catch (_: Throwable) {
+            insertedUri?.let { uri ->
+                runCatching { context.contentResolver.delete(uri, null, null) }
+            }
+            false
+        } finally {
+            if (ownsBitmap && !bitmap.isRecycled) {
+                bitmap.recycle()
+            }
+        }
     }
     Toast.makeText(
         context,

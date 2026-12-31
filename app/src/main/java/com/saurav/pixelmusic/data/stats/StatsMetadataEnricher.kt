@@ -104,6 +104,60 @@ class StatsMetadataEnricher @Inject constructor(
         }.getOrElse { EnrichedMetadataSnapshot() }
     }
 
+    /**
+     * Warms the disk metadata cache from restored backup playback events so
+     * Listening Stats and PixelWrapped immediately retain genres and albums after reinstall.
+     */
+    fun seedFromBackupEvents(events: List<PlaybackStatsRepository.PlaybackEvent>) {
+        if (events.isEmpty()) return
+        runCatching {
+            val cache = loadCacheLocked()
+            val now = System.currentTimeMillis()
+            var changed = false
+            synchronized(cacheLock) {
+                events.forEach { event ->
+                    val genre = event.genre?.trim()?.takeIf { it.isNotBlank() }
+                    val album = event.album?.trim()?.takeIf { it.isNotBlank() }
+                    val art = event.thumbnail?.trim()?.takeIf { it.isNotBlank() }
+                    if (genre == null && album == null) return@forEach
+
+                    val existingById = cache.bySongId[event.songId]
+                    val merged = CachedTrackMetadata(
+                        genre = existingById?.genre?.takeIf { it.isNotBlank() } ?: genre,
+                        album = existingById?.album?.takeIf { it.isNotBlank() } ?: album,
+                        artworkUrl = existingById?.artworkUrl?.takeIf { it.isNotBlank() } ?: art,
+                        checkedAtMs = existingById?.checkedAtMs?.takeIf { it > 0L } ?: now
+                    )
+                    if (merged != existingById) {
+                        cache.bySongId[event.songId] = merged
+                        changed = true
+                    }
+                    val primaryArtist = event.artist
+                        ?.split(",", "&", "feat.", "ft.", "·", ";")
+                        ?.firstOrNull()
+                        ?.trim()
+                    val trackKey = buildTrackKey(event.title, primaryArtist)
+                    if (trackKey != null && cache.byTrackKey[trackKey] != merged) {
+                        cache.byTrackKey[trackKey] = merged
+                        changed = true
+                    }
+                    if (!primaryArtist.isNullOrBlank() && !isIgnoredArtistKey(primaryArtist) && genre != null) {
+                        val artistKey = primaryArtist.lowercase(Locale.ROOT)
+                        if (cache.artistGenres[artistKey].isNullOrBlank()) {
+                            cache.artistGenres[artistKey] = genre
+                            changed = true
+                        }
+                    }
+                }
+            }
+            if (changed) {
+                persistCacheLocked(cache)
+            }
+        }.onFailure {
+            Timber.w(it, "Failed seeding stats metadata cache from backup events")
+        }
+    }
+
     suspend fun enrichMissingMetadata(
         tracks: List<TrackLookupInput>,
         topArtistNames: List<String> = emptyList(),
