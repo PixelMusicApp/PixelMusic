@@ -297,9 +297,36 @@ class MainActivity : ComponentActivity() {
         }
         requestHighRefreshRate()
         super.onCreate(savedInstanceState)
-        // Defer non-critical update check & recents icon bitmap work until after first frame renders.
+
+        // LEER SEÑAL DE BENCHMARK
+        val isBenchmarkMode = intent.getBooleanExtra("is_benchmark", false)
+
+        val initialSkipSplash = run {
+            val action = intent?.action
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE ||
+                isBenchmarkMode ||
+                savedInstanceState != null ||
+                action == Intent.ACTION_VIEW ||
+                action == Intent.ACTION_SEND ||
+                action == MainActivityIntentContract.ACTION_SHUFFLE_ALL ||
+                action == MainActivityIntentContract.ACTION_OPEN_PLAYLIST ||
+                action == MainActivityIntentContract.ACTION_OPEN_AI_PLAYLIST_SHEET ||
+                action == "com.saurav.pixelmusic.ACTION_PLAY_SONG" ||
+                action == "OPEN_UPDATE_SHEET" ||
+                intent?.getBooleanExtra("OPEN_UPDATE_SHEET", false) == true ||
+                intent?.getBooleanExtra("ACTION_SHOW_PLAYER", false) == true ||
+                intent?.getBooleanExtra("NAVIGATE_TO_ABOUT", false) == true
+        }
+        if (initialSkipSplash) {
+            com.saurav.pixelmusic.presentation.screens.LaunchGate.skip()
+        } else {
+            com.saurav.pixelmusic.presentation.screens.LaunchGate.begin()
+        }
+
+        // Defer non-critical update check & recents icon bitmap work until after splash intro finishes.
         lifecycleScope.launch(Dispatchers.Default) {
-            delay(1_200L)
+            com.saurav.pixelmusic.presentation.screens.LaunchGate.awaitIntro()
+            delay(400L)
             runCatching {
                 com.saurav.pixelmusic.utils.InAppUpdater.prefetchUpdateCheck(BuildConfig.VERSION_NAME)
             }
@@ -308,17 +335,29 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        // Hold the system splash until Compose completes its first frame (with a 350ms fail-safe)
-        // so the splash exit never stutters mid-layout on cold start.
+        // Hold the system splash until Compose draws its first themed frame (with a 400ms fail-safe),
+        // then smoothly crossfade the system splash off so there is never a hard cut or theme flash.
         var firstComposeFrameReady = false
-        window.decorView.postDelayed({ firstComposeFrameReady = true }, 350L)
+        var themeStateLoaded = false
+        window.decorView.postDelayed({
+            firstComposeFrameReady = true
+            themeStateLoaded = true
+        }, 400L)
         splashScreen.setOnExitAnimationListener { splashScreenViewProvider ->
-            splashScreenViewProvider.remove()
+            val root = splashScreenViewProvider.view
+            android.animation.ObjectAnimator.ofFloat(root, android.view.View.ALPHA, 1f, 0f).apply {
+                duration = if (initialSkipSplash) 180L else 110L
+                interpolator = android.view.animation.PathInterpolator(0.4f, 0f, 1f, 1f)
+                addListener(object : android.animation.AnimatorListenerAdapter() {
+                    override fun onAnimationEnd(animation: android.animation.Animator) {
+                        splashScreenViewProvider.remove()
+                        com.saurav.pixelmusic.presentation.screens.LaunchGate.onSplashGone()
+                    }
+                })
+                start()
+            }
         }
-        splashScreen.setKeepOnScreenCondition { !firstComposeFrameReady }
-
-        // LEER SEÑAL DE BENCHMARK
-        val isBenchmarkMode = intent.getBooleanExtra("is_benchmark", false)
+        splashScreen.setKeepOnScreenCondition { !(firstComposeFrameReady && themeStateLoaded) }
         val shouldBenchmarkRebuildDatabase =
             isBenchmarkMode && intent.getBooleanExtra("benchmark_rebuild_database", false)
         Log.i(
@@ -368,12 +407,15 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
-            androidx.compose.runtime.SideEffect {
-                firstComposeFrameReady = true
-            }
             val systemDarkTheme = isSystemInDarkTheme()
             val themeTransitionController = rememberThemeTransitionController()
-            val appThemeMode by themePreferencesRepository.appThemeModeFlow.collectAsStateWithLifecycle(initialValue = AppThemeMode.DARK)
+            val appThemeMode by themePreferencesRepository.appThemeModeFlow.collectAsStateWithLifecycle(initialValue = null)
+            androidx.compose.runtime.SideEffect {
+                firstComposeFrameReady = true
+                if (appThemeMode != null) {
+                    themeStateLoaded = true
+                }
+            }
             val useDarkTheme = when (appThemeMode) {
                 AppThemeMode.DARK -> true
                 AppThemeMode.LIGHT -> false
@@ -448,17 +490,19 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            // Sync Trigger: When setup is done, permissions are good, and YTM sign-in requirement is met
+            // Sync Trigger: wait for launch splash to land before starting heavy library/YTM sync
             LaunchedEffect(showSetupScreen, showYoutubeLoginGate) {
                 if (showSetupScreen == false && showYoutubeLoginGate == false) {
-                     LogUtils.i(this, "Setup complete/skipped, permissions valid, and auth satisfied. Starting sync.")
-                     mainViewModel.startSync()
+                    com.saurav.pixelmusic.presentation.screens.LaunchGate.awaitIntro()
+                    LogUtils.i(this, "Setup complete/skipped, permissions valid, and auth satisfied. Starting sync.")
+                    mainViewModel.startSync()
                 }
             }
 
-            // Check for crash log off the main thread so ActivityManager IPC & tombstone I/O never stall UI
+            // Check for crash log off the main thread after splash finishes so IPC & I/O never stall startup
             LaunchedEffect(Unit) {
                 if (!isBenchmarkMode) {
+                    com.saurav.pixelmusic.presentation.screens.LaunchGate.awaitIntro()
                     val found = withContext(Dispatchers.IO) { CrashHandler.getCrashLog() }
                     if (found != null) {
                         crashLogData = found
@@ -487,21 +531,7 @@ class MainActivity : ComponentActivity() {
                         controller = themeTransitionController,
                         modifier = Modifier.fillMaxSize()
                     ) {
-                        val shouldSkipSplash = remember {
-                    val action = intent?.action
-                    Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE ||
-                        isBenchmarkMode ||
-                        action == Intent.ACTION_VIEW ||
-                        action == Intent.ACTION_SEND ||
-                        action == MainActivityIntentContract.ACTION_SHUFFLE_ALL ||
-                        action == MainActivityIntentContract.ACTION_OPEN_PLAYLIST ||
-                        action == MainActivityIntentContract.ACTION_OPEN_AI_PLAYLIST_SHEET ||
-                        action == "com.saurav.pixelmusic.ACTION_PLAY_SONG" ||
-                        action == "OPEN_UPDATE_SHEET" ||
-                        intent?.getBooleanExtra("OPEN_UPDATE_SHEET", false) == true ||
-                        intent?.getBooleanExtra("ACTION_SHOW_PLAYER", false) == true ||
-                        intent?.getBooleanExtra("NAVIGATE_TO_ABOUT", false) == true
-                }
+                        val shouldSkipSplash = remember { initialSkipSplash }
                 var showSplashScreen by remember {
                     mutableStateOf(!shouldSkipSplash).also {
                         com.saurav.pixelmusic.presentation.screens.SplashTransitionState.isSplashActive = it.value

@@ -156,8 +156,9 @@ startupScope.launch {
 
     MediaItemBuilder.initialize(this)
 
-    // Defer Live Wallpaper init & PackageManager IPC off the main cold-start path.
+    // Defer Live Wallpaper init & PackageManager IPC until after the launch splash settles.
     startupScope.launch {
+        com.saurav.pixelmusic.presentation.screens.LaunchGate.awaitIntro()
         runCatching {
             com.saurav.pixelmusic.data.service.wallpaper.MusicLiveWallpaperStateHolder.initialize(this@PixelMusicApplication)
         }
@@ -191,8 +192,9 @@ startupScope.launch {
         com.saurav.pixelmusic.edition.EditionHooksRegistry.instance = hooks
         hooks.onAppCreate(this, startupScope, userPreferencesRepository.get())
 
-        // Defer automatic persistent backup observer off the main cold-start path
+        // Defer automatic persistent backup observer until after the launch splash settles
         startupScope.launch {
+            com.saurav.pixelmusic.presentation.screens.LaunchGate.awaitIntro()
             runCatching { autoBackupManager.get().startObserving(startupScope) }
         }
 
@@ -217,8 +219,9 @@ startupScope.launch {
 
         ProcessLifecycleOwner.get().lifecycle.addObserver(appLifecycleObserver)
 
-        // Prewarm top local library rows at LIST_COMPACT bucket so Library opens with instant RAM hits
+        // Prewarm top local library rows after launch splash so startup frames stay 100% stutter-free
         startupScope.launch {
+            com.saurav.pixelmusic.presentation.screens.LaunchGate.awaitIntro()
             runCatching {
                 val songs = libraryStateHolder.get().allSongs.first { it.isNotEmpty() }
                 thumbnailPrefetcher.get().prefetchUrls(
@@ -248,6 +251,7 @@ startupScope.launch {
         }
 
         startupScope.launch {
+            com.saurav.pixelmusic.presentation.screens.LaunchGate.awaitIntro()
             AlbumArtUtils.migrateLegacyCacheLocation(this@PixelMusicApplication)
             val savedLimit = runCatching {
                 userPreferencesRepository.get().albumArtCacheLimitMbFlow.first()
@@ -257,8 +261,9 @@ startupScope.launch {
             }
         }
 
-        // Schedule the daily update checker off the main thread to avoid WorkManager SQLite init on cold start
+        // Schedule the daily update checker after launch splash to avoid WorkManager SQLite init during startup
         startupScope.launch {
+            com.saurav.pixelmusic.presentation.screens.LaunchGate.awaitIntro()
             runCatching {
                 val constraints = Constraints.Builder()
                     .setRequiredNetworkType(NetworkType.CONNECTED)
