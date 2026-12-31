@@ -1804,9 +1804,9 @@ half4 main(float2 fragCoord) {
     half4 finalColor = half4(0.0);
 
     if (uTopOnly > 0.5) {
-        // Normal smooth top-arch EnergyShader for SmoothModalBottomSheet:
-        // soft surface blur, radial glow, rim light, and slow-moving 45-degree halftone dots
-        // extending smoothly both above and into the top header of the sheet.
+        // Crisp top-arch EnergyShader for generation SmoothModalBottomSheets:
+        // no blurred contour veil on the top edge — preserves subtle radial glow,
+        // crisp rim highlight, and slow-moving 45-degree halftone dots.
         float innerBand = max(uSpread, 96.0 * px);
         float innerFade = 1.0 - smoothstep(0.0, innerBand * 0.94, max(fragCoord.y, 0.0));
         float outerTopFade = 1.0 - smoothstep(0.0, effectiveOuter * 0.96, max(-fragCoord.y, 0.0));
@@ -1816,30 +1816,23 @@ half4 main(float2 fragCoord) {
             return half4(0.0);
         }
 
-        // 1. Plush blurred contour melt
-        float meltBlur = (42.0 * px + ripple * 6.5 * px) * fxBlur;
-        float meltMask = smoothpeak(-meltBlur * 1.25, 0.0, meltBlur * 1.15, mainSdf);
-        half3 meltRgb = mix(uPanelColor.rgb, mix(uGlowOuter.rgb, uGlowInner.rgb, half(ripple * 0.65 + 0.25)), half(0.68));
-        float meltAlpha = 0.70 * fxBlur * topWeight;
-        finalColor = normalBlendPreMulti(finalColor, half4(meltRgb, half(1.0)) * half(meltMask * meltAlpha));
-
-        // 2. Sweeping radial ripple glow wash across both outer arch and top header area
+        // 1. Subtle radial ripple glow wash (no opaque contour blur)
         float radRadius = max(115.0 * px, 1.0);
         float2 topCenter = float2(center.x, 0.0);
         float radDist = length((fragCoord - topCenter) * float2(0.45, 1.0));
         float radMask = clamp(1.0 - smoothstep(0.0, radRadius, radDist), 0.0, 1.0);
         half3 radRgb = mix(uGlowOuter.rgb, uGlowInner.rgb, half(radMask * 0.75 + ripple * 0.25));
-        float washAlpha = 0.36 * fxSpread * mix(0.62, 1.0, ripple) * topWeight;
+        float washAlpha = 0.22 * fxSpread * mix(0.62, 1.0, ripple) * topWeight;
         finalColor = normalBlendPreMulti(finalColor, half4(radRgb, half(1.0)) * half(washAlpha));
 
-        // 3. Soft border rim light
-        float borderDistort = rotatingDistortionMask(p, center, 1.8 * px, 0.069672 / px, 0.48, uTime);
-        float borderBlur = (58.0 * px * 0.42) * max(fxBlur, 0.06);
-        float borderMask = smoothpeak(-borderBlur + borderDistort, 0.0, borderBlur, mainSdf);
-        float borderAlpha = 0.54 * fxSpread * mix(0.62, 1.0, ripple) * topWeight;
+        // 2. Crisp thin border rim highlight (keeps sheet top edge sharp without blur haze)
+        float borderDistort = rotatingDistortionMask(p, center, 1.4 * px, 0.069672 / px, 0.48, uTime);
+        float borderWidth = 8.0 * px * max(fxBlur, 0.06);
+        float borderMask = smoothpeak(-borderWidth + borderDistort, 0.0, borderWidth, mainSdf);
+        float borderAlpha = 0.36 * fxSpread * mix(0.62, 1.0, ripple) * topWeight;
         finalColor = normalBlendPreMulti(finalColor, half4(uBorderColor.rgb, half(1.0)) * half(borderMask * borderAlpha));
 
-        // 4. Slow-drifting 45-degree halftone soft-square dots across the top arch
+        // 3. Slow-drifting 45-degree halftone soft-square dots across the top arch
         float dotBand = smoothpeak(-innerBand * 0.88, 2.0 * px, effectiveOuter * 0.92, mainSdf) * topWeight;
         float dotAreaMask = dotBand * fxDots;
         if (dotAreaMask > 0.002) {
@@ -2172,7 +2165,8 @@ fun Modifier.energyAuraTopEdgeReaction(
     bandHeight: Dp = 196.dp,
     outerSpread: Dp = 78.dp,
     surfaceColor: Color? = null,
-    triggerKey: Any? = Unit
+    triggerKey: Any? = Unit,
+    continuous: Boolean = true
 ): Modifier = composed {
     val auraActive = enabled && isEnergyAuraActive()
     if (!auraActive) return@composed this
@@ -2193,7 +2187,7 @@ fun Modifier.energyAuraTopEdgeReaction(
     var timeSec by remember { mutableFloatStateOf(0f) }
     var isRunning by remember { mutableStateOf(false) }
 
-    LaunchedEffect(triggerKey, auraActive, supportsAgsl) {
+    LaunchedEffect(triggerKey, auraActive, supportsAgsl, continuous) {
         intensity.snapTo(0f)
         // Wait for the Dialog opening spring to settle before compiling/drawing the AGSL shader
         // so frame-1 sheet open never drops frames on UI or RenderThread.
@@ -2207,14 +2201,14 @@ fun Modifier.energyAuraTopEdgeReaction(
             targetValue = 1f,
             animationSpec = tween(durationMillis = 620, easing = EnergyBloomEasing)
         )
-        // Living breathing moment while top blur, rim, and halftone dots drift smoothly
-        delay(760L)
-        // Unhurried dreamy dissolve back to crisp normal sheet edge
-        intensity.animateTo(
-            targetValue = 0f,
-            animationSpec = tween(durationMillis = 1350, easing = EnergyDissolveEasing)
-        )
-        isRunning = false
+        if (!continuous) {
+            delay(760L)
+            intensity.animateTo(
+                targetValue = 0f,
+                animationSpec = tween(durationMillis = 1350, easing = EnergyDissolveEasing)
+            )
+            isRunning = false
+        }
     }
 
     LaunchedEffect(isRunning) {
@@ -2302,7 +2296,8 @@ fun Modifier.energyAuraLeftEdgeReaction(
     bandWidth: Dp = 196.dp,
     outerSpread: Dp = 78.dp,
     surfaceColor: Color? = null,
-    triggerKey: Any? = Unit
+    triggerKey: Any? = Unit,
+    continuous: Boolean = true
 ): Modifier = composed {
     val auraActive = enabled && isEnergyAuraActive()
     if (!auraActive) return@composed this
@@ -2323,7 +2318,7 @@ fun Modifier.energyAuraLeftEdgeReaction(
     var timeSec by remember { mutableFloatStateOf(0f) }
     var isRunning by remember { mutableStateOf(false) }
 
-    LaunchedEffect(triggerKey, auraActive, supportsAgsl) {
+    LaunchedEffect(triggerKey, auraActive, supportsAgsl, continuous) {
         intensity.snapTo(0f)
         delay(260L)
         if (supportsAgsl && auraShader == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
@@ -2334,12 +2329,14 @@ fun Modifier.energyAuraLeftEdgeReaction(
             targetValue = 1f,
             animationSpec = tween(durationMillis = 620, easing = EnergyBloomEasing)
         )
-        delay(760L)
-        intensity.animateTo(
-            targetValue = 0f,
-            animationSpec = tween(durationMillis = 1350, easing = EnergyDissolveEasing)
-        )
-        isRunning = false
+        if (!continuous) {
+            delay(760L)
+            intensity.animateTo(
+                targetValue = 0f,
+                animationSpec = tween(durationMillis = 1350, easing = EnergyDissolveEasing)
+            )
+            isRunning = false
+        }
     }
 
     LaunchedEffect(isRunning) {

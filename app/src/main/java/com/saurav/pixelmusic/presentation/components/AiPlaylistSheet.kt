@@ -205,6 +205,7 @@ fun AiPlaylistSheet(
             sheetState = sheetState,
             onDismissRequest = onDismiss,
             slowAndSmooth = true,
+            showEnergyAura = true,
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             contentWindowInsets = { WindowInsets.navigationBars },
             dragHandle = {

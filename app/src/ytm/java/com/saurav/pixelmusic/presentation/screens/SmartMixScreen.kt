@@ -1280,6 +1280,7 @@ private fun GenerationProgressDialog(
             shouldDismissOnBackPress = false
         ),
         slowAndSmooth = true,
+        showEnergyAura = true,
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
     ) {
         Surface(

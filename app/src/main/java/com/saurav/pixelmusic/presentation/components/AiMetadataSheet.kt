@@ -97,6 +97,7 @@ fun AiMetadataSheet(
     SmoothModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        showEnergyAura = true,
         containerColor = colors.surfaceContainerLow,
         tonalElevation = 8.dp
     ) {

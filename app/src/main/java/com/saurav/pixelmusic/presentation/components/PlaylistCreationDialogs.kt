@@ -320,6 +320,7 @@ fun PlaylistCreationTypeDialog(
     SmoothModalBottomSheet(
         onDismissRequest = onDismiss,
         slowAndSmooth = true,
+        showEnergyAura = true,
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
     ) {
         Surface(
@@ -539,6 +540,7 @@ fun CreateAiPlaylistDialog(
                 onDismissRequest = onDismiss,
                 sheetState = sheetState,
                 slowAndSmooth = true,
+                showEnergyAura = true,
                 containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                 contentWindowInsets = { WindowInsets.navigationBars },
                 dragHandle = {

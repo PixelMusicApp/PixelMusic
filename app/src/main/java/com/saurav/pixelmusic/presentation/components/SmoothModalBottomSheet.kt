@@ -318,6 +318,7 @@ fun SmoothModalBottomSheet(
     contentWindowInsets: @Composable () -> WindowInsets = { WindowInsets(0, 0, 0, 0) },
     properties: ModalBottomSheetProperties = ModalBottomSheetProperties(shouldDismissOnBackPress = true),
     slowAndSmooth: Boolean = false,
+    showEnergyAura: Boolean = false,
     topPreviewContent: (@Composable BoxScope.() -> Unit)? = null,
     floatingOverlayPreviewContent: (@Composable BoxScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
@@ -532,14 +533,15 @@ fun SmoothModalBottomSheet(
                             )
                         }
                         .then(
-                            if (useFrostedGlass) {
+                            if (useFrostedGlass || !showEnergyAura) {
                                 Modifier
                             } else {
                                 Modifier.energyAuraLeftEdgeReaction(
                                     cornerRadius = 28.dp,
                                     bandWidth = 196.dp,
                                     outerSpread = 78.dp,
-                                    surfaceColor = containerColor
+                                    surfaceColor = containerColor,
+                                    continuous = true
                                 )
                             }
                         ),
@@ -943,11 +945,18 @@ fun SmoothModalBottomSheet(
                         Surface(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .energyAuraTopEdgeReaction(
-                                    cornerRadius = 28.dp,
-                                    bandHeight = 196.dp,
-                                    outerSpread = 78.dp,
-                                    surfaceColor = containerColor
+                                .then(
+                                    if (showEnergyAura) {
+                                        Modifier.energyAuraTopEdgeReaction(
+                                            cornerRadius = 28.dp,
+                                            bandHeight = 196.dp,
+                                            outerSpread = 78.dp,
+                                            surfaceColor = containerColor,
+                                            continuous = true
+                                        )
+                                    } else {
+                                        Modifier
+                                    }
                                 ),
                             shape = wavyPortraitShape,
                             color = containerColor,
