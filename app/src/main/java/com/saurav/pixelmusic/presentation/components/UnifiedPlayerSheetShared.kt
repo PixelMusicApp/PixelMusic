@@ -112,7 +112,7 @@ internal fun MiniPlayerContentInternal(
     val playPauseInteraction = remember { MutableInteractionSource() }
     val nextInteraction = remember { MutableInteractionSource() }
     val miniPlayerIndication = remember { ripple(bounded = false) }
-    val miniDissolveController = rememberGrainDissolveController()
+    val miniDissolveController = rememberBorealisTapController()
     var miniRootCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var prevBtnCenter by remember { mutableStateOf<Offset?>(null) }
     var playBtnCenter by remember { mutableStateOf<Offset?>(null) }
@@ -123,7 +123,7 @@ internal fun MiniPlayerContentInternal(
             .fillMaxWidth()
             .height(MiniPlayerHeight)
             .onGloballyPositioned { miniRootCoords = it }
-            .grainDissolveContainer(
+            .borealisTapContainer(
                 controller = miniDissolveController,
                 enabled = controlsEnabled,
                 surfaceWaveTint = LocalMaterialTheme.current.onPrimaryContainer

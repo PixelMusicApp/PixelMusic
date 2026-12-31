@@ -1,7 +1,7 @@
 package com.saurav.pixelmusic.presentation.components.player
 
 import com.saurav.pixelmusic.presentation.components.expressiveTapColorWave
-import com.saurav.pixelmusic.presentation.components.grainDissolveOnInteract
+import com.saurav.pixelmusic.presentation.components.borealisTapOnInteract
 
 
 import android.content.res.Configuration
@@ -2059,7 +2059,7 @@ private fun VerticalExpressiveControlStack(
                     translationY = (miniBtnTopPx - destY) * (1f - s.posT)
                     alpha = if (aodTransitionProgressProvider() > 0.001f) 0f else 1f
                 }
-                .grainDissolveOnInteract(waveTint = onSkipContainerColor),
+                .borealisTapOnInteract(waveTint = onSkipContainerColor),
             defaultCornerDp = 34.dp,
             pressedCornerDp = 16.dp,
             miniCornerDp = 18.dp,
@@ -2123,7 +2123,7 @@ private fun VerticalExpressiveControlStack(
                     translationY = (miniBtnTopPx - destY) * (1f - s.posT)
                     alpha = if (aodTransitionProgressProvider() > 0.001f) 0f else 1f
                 }
-                .grainDissolveOnInteract(waveTint = onPlayPauseContainerColor)
+                .borealisTapOnInteract(waveTint = onPlayPauseContainerColor)
                 .expressiveTapColorWave(
                     waveColor = onPlayPauseContainerColor.copy(alpha = 0.28f),
                     shape = RoundedCornerShape(if (playPauseVisualState) 20.dp else 34.dp)
@@ -2208,7 +2208,7 @@ private fun VerticalExpressiveControlStack(
                     translationY = (miniBtnTopPx - destY) * (1f - s.posT)
                     alpha = if (aodTransitionProgressProvider() > 0.001f) 0f else 1f
                 }
-                .grainDissolveOnInteract(waveTint = onSkipContainerColor),
+                .borealisTapOnInteract(waveTint = onSkipContainerColor),
             defaultCornerDp = 34.dp,
             pressedCornerDp = 16.dp,
             miniCornerDp = 18.dp,

@@ -1029,7 +1029,7 @@ fun LyricsSheet(
                         modifier = Modifier
                             .size(78.dp)
                             .clip(RoundedCornerShape(playPauseCornerRadius))
-                            .grainDissolveOnInteract()
+                            .borealisTapOnInteract()
                             .background(playPauseColor)
                             .clickable(
                                 interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },

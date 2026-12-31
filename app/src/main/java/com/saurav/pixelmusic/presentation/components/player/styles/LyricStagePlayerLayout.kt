@@ -115,7 +115,7 @@ import com.saurav.pixelmusic.data.model.Lyrics
 import com.saurav.pixelmusic.presentation.components.LocalMaterialTheme
 import com.saurav.pixelmusic.presentation.components.SmartImage
 import com.saurav.pixelmusic.presentation.components.expressiveTapColorWave
-import com.saurav.pixelmusic.presentation.components.grainDissolveOnInteract
+import com.saurav.pixelmusic.presentation.components.borealisTapOnInteract
 import com.saurav.pixelmusic.presentation.components.lyrics.PixelMusicSyncedLyricsView
 import com.saurav.pixelmusic.presentation.components.player.AodSourceArtStyle
 import com.saurav.pixelmusic.presentation.components.player.ArtworkMorphTracker
@@ -1085,7 +1085,7 @@ private fun LyricStagePlayPausePill(
                 )
                 clip = true
             }
-            .grainDissolveOnInteract(waveTint = contentColor)
+            .borealisTapOnInteract(waveTint = contentColor)
             .drawBehind {
                 val t = morphTracker.evaluate(expansionFractionProvider()).sizeT.coerceIn(0f, 1f)
                 drawRect(lerpColor(miniContainerColor, containerColor, t))
@@ -1251,7 +1251,7 @@ private fun LyricStageCookieSkipButton(
                 this.shape = if (s.sizeT < 0.22f) CircleShape else shape
                 clip = true
             }
-            .grainDissolveOnInteract(waveTint = iconTint)
+            .borealisTapOnInteract(waveTint = iconTint)
             .drawBehind {
                 val t = morphTracker.evaluate(expansionFractionProvider()).sizeT.coerceIn(0f, 1f)
                 drawRect(lerpColor(miniContainerColor, containerColor, t))
@@ -1572,7 +1572,7 @@ private fun LyricStageConnectedBottomDock(
                 alpha = a
                 translationY = (1f - a) * slideOffsetPx
             }
-            .grainDissolveOnInteract(durationMillis = 1400),
+            .borealisTapOnInteract(durationMillis = 1400),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

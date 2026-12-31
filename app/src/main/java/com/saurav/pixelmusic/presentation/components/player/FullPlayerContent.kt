@@ -1,6 +1,6 @@
 package com.saurav.pixelmusic.presentation.components.player
 
-import com.saurav.pixelmusic.presentation.components.grainDissolveOnInteract
+import com.saurav.pixelmusic.presentation.components.borealisTapOnInteract
 import com.saurav.pixelmusic.presentation.components.player.styles.ExpressivePlayerLayout
 import com.saurav.pixelmusic.presentation.components.player.styles.LyricStagePlayerLayout
 import com.saurav.pixelmusic.presentation.components.player.styles.PillarsPlayerLayout
@@ -4692,7 +4692,7 @@ private fun BottomToggleRow(
     }
     val containerModifier = modifier
         .clip(rowShape)
-        .grainDissolveOnInteract(durationMillis = 1400)
+        .borealisTapOnInteract(durationMillis = 1400)
         .background(color = containerBg, shape = rowShape)
 
     Box(

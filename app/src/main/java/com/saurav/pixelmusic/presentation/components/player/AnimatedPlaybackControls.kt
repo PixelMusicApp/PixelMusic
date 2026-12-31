@@ -2,7 +2,7 @@ package com.saurav.pixelmusic.presentation.components.player
 
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import com.saurav.pixelmusic.presentation.components.expressiveTapColorWave
-import com.saurav.pixelmusic.presentation.components.grainDissolveOnInteract
+import com.saurav.pixelmusic.presentation.components.borealisTapOnInteract
 
 import android.os.Build
 import androidx.compose.animation.Crossfade
@@ -299,7 +299,7 @@ fun AnimatedPlaybackControls(
                         clip = true
                         shape = DynamicTransportButtonShape(rxPx = rx, ryPx = ry)
                     }
-                    .grainDissolveOnInteract(waveTint = tintPreviousIcon)
+                    .borealisTapOnInteract(waveTint = tintPreviousIcon)
                     .drawBehind {
                         val baseColor = if (sourceMorphProgressProvider != null && sourceColorOtherButtons != Color.Unspecified) {
                             val f = sourceMorphProgressProvider().coerceIn(0f, 1f)
@@ -430,7 +430,7 @@ fun AnimatedPlaybackControls(
                         clip = true
                         shape = DynamicTransportButtonShape(rxPx = rx, ryPx = ry)
                     }
-                    .grainDissolveOnInteract(waveTint = tintPlayPauseIcon)
+                    .borealisTapOnInteract(waveTint = tintPlayPauseIcon)
                     .drawBehind {
                         val baseColor = if (sourceMorphProgressProvider != null && sourceColorPlayPause != Color.Unspecified) {
                             val f = sourceMorphProgressProvider().coerceIn(0f, 1f)
@@ -561,7 +561,7 @@ fun AnimatedPlaybackControls(
                         clip = true
                         shape = DynamicTransportButtonShape(rxPx = rx, ryPx = ry)
                     }
-                    .grainDissolveOnInteract(waveTint = tintNextIcon)
+                    .borealisTapOnInteract(waveTint = tintNextIcon)
                     .drawBehind {
                         val baseColor = if (sourceMorphProgressProvider != null && sourceColorOtherButtons != Color.Unspecified) {
                             val f = sourceMorphProgressProvider().coerceIn(0f, 1f)

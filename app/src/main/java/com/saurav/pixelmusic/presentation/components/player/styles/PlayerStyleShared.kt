@@ -85,7 +85,7 @@ import com.saurav.pixelmusic.data.preferences.AlbumArtQuality
 import com.saurav.pixelmusic.presentation.components.LocalMaterialTheme
 import com.saurav.pixelmusic.presentation.components.WavyMusicSlider
 import com.saurav.pixelmusic.presentation.components.expressiveTapColorWave
-import com.saurav.pixelmusic.presentation.components.grainDissolveOnInteract
+import com.saurav.pixelmusic.presentation.components.borealisTapOnInteract
 import com.saurav.pixelmusic.presentation.components.player.AodSourceBounds
 import com.saurav.pixelmusic.presentation.components.player.ArtworkMorphTracker
 import com.saurav.pixelmusic.presentation.components.player.LayoutCoordsHolder
@@ -732,7 +732,7 @@ internal fun StyleMorphingTransportRow(
                         clip = true
                         shape = DynamicStyleTransportShape(rxPx = rx, ryPx = ry)
                     }
-                    .grainDissolveOnInteract(waveTint = targetIconColor)
+                    .borealisTapOnInteract(waveTint = targetIconColor)
                     .drawBehind {
                         drawRect(targetBgColor)
                     }
@@ -948,7 +948,7 @@ internal fun StyleExpressiveBottomBarWithMenu(
                 .heightIn(min = 66.dp, max = 68.dp)
                 .height(66.dp)
                 .clip(rowShape)
-                .grainDissolveOnInteract(durationMillis = 1400)
+                .borealisTapOnInteract(durationMillis = 1400)
                 .background(outerContainerColor, rowShape)
                 .padding(6.dp)
         ) {
