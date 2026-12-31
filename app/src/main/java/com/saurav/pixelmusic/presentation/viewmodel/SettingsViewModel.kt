@@ -708,12 +708,15 @@ class SettingsViewModel @Inject constructor(
             }
         }
 
-        // One-time device capability check — result is cached inside HiFiCapabilityChecker
         _uiState.update {
             it.copy(
-                hiFiModeDeviceSupported = HiFiCapabilityChecker.isSupported(),
                 appLanguageTag = AppLocaleManager.currentLanguageTag(context)
             )
+        }
+        // One-time device capability check off the main thread (creates a probe AudioTrack)
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val supported = HiFiCapabilityChecker.isSupported()
+            _uiState.update { it.copy(hiFiModeDeviceSupported = supported) }
         }
 
         // Consolidated collectors using combine() to reduce coroutine overhead

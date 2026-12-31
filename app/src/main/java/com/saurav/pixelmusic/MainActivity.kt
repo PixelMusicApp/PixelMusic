@@ -490,10 +490,11 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            // Sync Trigger: wait for launch splash to land before starting heavy library/YTM sync
+            // Sync Trigger: wait for launch splash + initial interaction window before starting heavy library/YTM sync
             LaunchedEffect(showSetupScreen, showYoutubeLoginGate) {
                 if (showSetupScreen == false && showYoutubeLoginGate == false) {
                     com.saurav.pixelmusic.presentation.screens.LaunchGate.awaitIntro()
+                    delay(5_000L)
                     LogUtils.i(this, "Setup complete/skipped, permissions valid, and auth satisfied. Starting sync.")
                     mainViewModel.startSync()
                 }

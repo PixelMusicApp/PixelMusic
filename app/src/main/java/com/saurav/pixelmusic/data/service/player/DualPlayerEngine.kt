@@ -1220,7 +1220,15 @@ class DualPlayerEngine @Inject constructor(
                     com.saurav.pixelmusic.presentation.screens.LaunchGate.awaitIntro()
                     if (audioOffloadEnabled != effectiveEnabled) {
                         audioOffloadEnabled = effectiveEnabled
-                        rebuildPlayersPreservingMasterState("Effective audio offload changed to $effectiveEnabled")
+                        if (::playerA.isInitialized &&
+                            playerA.playbackState == Player.STATE_IDLE &&
+                            !playerA.playWhenReady
+                        ) {
+                            setPlayerAudioOffload(playerA, effectiveEnabled)
+                            Timber.tag("DualPlayerEngine").d("Updated idle playerA audio offload in-place to %b", effectiveEnabled)
+                        } else {
+                            rebuildPlayersPreservingMasterState("Effective audio offload changed to $effectiveEnabled")
+                        }
                     }
                 }
             }

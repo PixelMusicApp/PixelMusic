@@ -2127,8 +2127,11 @@ class PlayerViewModel @Inject constructor(
 
     fun updateCastSheetVisibility(visible: Boolean) {
         _isCastSheetVisible.value = visible
-        if (visible && !castStateHolder.isRefreshingRoutes.value) {
-            castStateHolder.startDiscovery()
+        if (visible) {
+            castTransferStateHolder.ensureSessionListenerRegistered()
+            if (!castStateHolder.isRefreshingRoutes.value) {
+                castStateHolder.startDiscovery()
+            }
         }
     }
 
@@ -2298,15 +2301,8 @@ class PlayerViewModel @Inject constructor(
         }
         startProgressUpdates()
 
-        // Defer CastContext / CastDynamiteModule loading past cold-start first frames
-        viewModelScope.launch {
-            kotlinx.coroutines.delay(2_000L)
-            val currentSession = sessionManager?.currentCastSession
-            if (currentSession != null) {
-                castStateHolder.setCastPlayer(CastPlayer(currentSession, context.contentResolver))
-                castStateHolder.setRemotePlaybackActive(true)
-            }
-        }
+        // Cast session re-attachment is handled lazily by CastTransferStateHolder (on Cast sheet open
+        // or after the idle fallback) so CastContext/CastDynamiteModule never stalls cold start.
 
 
 

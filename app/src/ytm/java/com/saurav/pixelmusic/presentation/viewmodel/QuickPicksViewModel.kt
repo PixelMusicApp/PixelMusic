@@ -95,7 +95,11 @@ class QuickPicksViewModel @Inject constructor(
             if (cached.isNotEmpty()) {
                 _quickPicks.value = cached
                 _categories.value = com.saurav.pixelmusic.data.cache.QuickPicksCache.peekCategories()
-                thumbnailPrefetcher.prefetchUrls(cached.map { it.albumArtUriString }, maxCount = 24)
+                viewModelScope.launch {
+                    com.saurav.pixelmusic.presentation.screens.LaunchGate.awaitIntro()
+                    kotlinx.coroutines.delay(3_000L)
+                    thumbnailPrefetcher.prefetchUrls(cached.map { it.albumArtUriString }, maxCount = 8)
+                }
             } else {
                 loadQuickPicks("All", forceRefresh = false)
             }
@@ -204,7 +208,7 @@ class QuickPicksViewModel @Inject constructor(
                             if (songs.isNotEmpty()) {
                                 _quickPicks.value = songs
                                 saveToCache(songs, _categories.value)
-                                thumbnailPrefetcher.prefetchUrls(songs.map { it.albumArtUriString }, maxCount = 20)
+                                thumbnailPrefetcher.prefetchUrls(songs.map { it.albumArtUriString }, maxCount = 8)
                             }
                         }
                     }

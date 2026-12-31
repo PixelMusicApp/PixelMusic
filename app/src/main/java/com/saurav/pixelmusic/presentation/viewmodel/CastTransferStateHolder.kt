@@ -233,37 +233,46 @@ class CastTransferStateHolder @Inject constructor(
             }
         }
         
-        // Defer CastContext / CastDynamiteModule initialization well past cold-start first frames
-        // so Dynamite APK loading and AssetManager2 reloads do not stall the main thread.
+        // Defer CastContext / CastDynamiteModule initialization well past cold-start and
+        // initial navigation/recents transitions so Dynamite APK loading and AssetManager2
+        // reloads never stall the main thread. Opening the Cast sheet calls
+        // ensureSessionListenerRegistered() immediately on demand.
         castSessionSetupJob?.cancel()
         castSessionSetupJob = scope?.launch {
             com.saurav.pixelmusic.presentation.screens.LaunchGate.awaitIntro()
-            delay(6_000L)
-            val listener = castSessionManagerListener ?: return@launch
-            val manager = sessionManager ?: return@launch
-            if (!isSessionListenerRegistered) {
-                manager.addSessionManagerListener(listener, CastSession::class.java)
-                isSessionListenerRegistered = true
-            }
+            delay(20_000L)
+            ensureSessionListenerRegistered()
+        }
+    }
 
-            // Sync initial state if session exists
-            val currentSession = manager.currentCastSession
-            castStateHolder.setCastSession(currentSession)
-            castStateHolder.setRemotePlaybackActive(currentSession != null)
+    fun ensureSessionListenerRegistered() {
+        if (isSessionListenerRegistered) return
+        val listener = castSessionManagerListener ?: return
+        val manager = sessionManager ?: return
+        castSessionSetupJob?.cancel()
+        if (!isSessionListenerRegistered) {
+            manager.addSessionManagerListener(listener, CastSession::class.java)
+            isSessionListenerRegistered = true
+        }
 
-            if (currentSession != null) {
-                val callback = remoteMediaClientCallback
-                val progressListener = remoteProgressListener
-                if (callback != null) {
-                    currentSession.remoteMediaClient?.registerCallback(callback)
-                }
-                if (progressListener != null) {
-                    currentSession.remoteMediaClient?.addProgressListener(progressListener, 1000)
-                }
-                startRemoteProgressObserver()
-                playbackStateHolder.startProgressUpdates()
-                currentSession.remoteMediaClient?.requestStatus()
+        // Sync initial state if session exists
+        val currentSession = manager.currentCastSession
+        castStateHolder.setCastSession(currentSession)
+        castStateHolder.setRemotePlaybackActive(currentSession != null)
+
+        if (currentSession != null) {
+            castStateHolder.setCastPlayer(CastPlayer(currentSession, context.contentResolver))
+            val callback = remoteMediaClientCallback
+            val progressListener = remoteProgressListener
+            if (callback != null) {
+                currentSession.remoteMediaClient?.registerCallback(callback)
             }
+            if (progressListener != null) {
+                currentSession.remoteMediaClient?.addProgressListener(progressListener, 1000)
+            }
+            startRemoteProgressObserver()
+            playbackStateHolder.startProgressUpdates()
+            currentSession.remoteMediaClient?.requestStatus()
         }
     }
 

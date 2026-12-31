@@ -319,10 +319,12 @@ fun HomeScreen(
             com.saurav.pixelmusic.data.cache.YtmHistoryCache.save(context, ytHistory)
             if (ytHistory.isNotEmpty()) {
                 ytmHomeHistorySongs = com.saurav.pixelmusic.data.cache.YtmHistoryCache.peekAsRecentlyPlayed()
+                com.saurav.pixelmusic.presentation.screens.LaunchGate.awaitIntro()
+                delay(3_000L)
                 com.saurav.pixelmusic.data.image.ThumbnailPrefetcher.prefetch(
                     context = context,
                     urls = ytHistory.map { it.albumArtUriString },
-                    maxCount = 20
+                    maxCount = 8
                 )
             }
         }

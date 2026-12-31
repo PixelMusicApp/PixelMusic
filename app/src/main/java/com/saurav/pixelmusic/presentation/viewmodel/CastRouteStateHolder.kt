@@ -56,6 +56,7 @@ class CastRouteStateHolder @Inject constructor(
         }
 
         if (isCastRoute) {
+            castTransferStateHolder.ensureSessionListenerRegistered()
             castTransferStateHolder.primeHttpServerStart()
         }
 
