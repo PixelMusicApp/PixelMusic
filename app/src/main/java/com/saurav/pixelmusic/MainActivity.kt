@@ -1555,7 +1555,7 @@ class MainActivity : ComponentActivity() {
                                         navBarStyle = navBarStyle,
                                         compactMode = navBarCompactMode,
                                         bottomBarPadding = if (navBarStyle == NavBarStyle.FULL_WIDTH) systemNavBarInset else bottomBarPadding,
-                                        particleRevealProgress = navParticleRevealProgress * particleOverlayExternalAlpha,
+                                        particleRevealProgressProvider = { navParticleRevealProgress * particleOverlayExternalAlpha },
                                         onSearchIconDoubleTap = onSearchIconDoubleTap,
                                         modifier = Modifier.fillMaxSize()
                                     )

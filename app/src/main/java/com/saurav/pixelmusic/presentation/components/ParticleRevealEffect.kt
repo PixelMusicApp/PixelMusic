@@ -246,34 +246,27 @@ float posMod(float x, float m) {
   return x - m * floor(x / m);
 }
 
-float2 hash22(float2 p) {
-  float3 p3 = fract(float3(p.xyx) * float3(0.1031, 0.1030, 0.0973));
+float hash12(float2 p) {
+  float3 p3 = fract(float3(p.xyx) * 0.1031);
   p3 += dot(p3, p3.yzx + 33.33);
-  float2 h = fract((p3.xx + p3.yz) * p3.zy);
-  float angle = h.x * 6.28318530718;
-  return float2(cos(angle), sin(angle));
+  return fract((p3.x + p3.y) * p3.z);
 }
 
-float gradNoise(float2 p) {
+float valueNoise(float2 p) {
   float2 i = floor(p);
   float2 f = fract(p);
-  float2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
-  float a = dot(hash22(i + float2(0.0, 0.0)), f - float2(0.0, 0.0));
-  float b = dot(hash22(i + float2(1.0, 0.0)), f - float2(1.0, 0.0));
-  float c = dot(hash22(i + float2(0.0, 1.0)), f - float2(0.0, 1.0));
-  float d = dot(hash22(i + float2(1.0, 1.0)), f - float2(1.0, 1.0));
+  float2 u = f * f * (3.0 - 2.0 * f);
+  float a = hash12(i);
+  float b = hash12(i + float2(1.0, 0.0));
+  float c = hash12(i + float2(0.0, 1.0));
+  float d = hash12(i + float2(1.0, 1.0));
   return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
 }
 
 float veilFbm(float2 p) {
-  float n = 0.0;
-  float a = 0.58;
-  for (int o = 0; o < 2; o++) {
-    n += a * (gradNoise(p) * 0.5 + 0.5);
-    p = p * 2.07 + float2(17.1, 31.7);
-    a *= 0.42;
-  }
-  return n;
+  float n0 = valueNoise(p);
+  float n1 = valueNoise(p * 2.03 + float2(17.1, 31.7));
+  return n0 * 0.65 + n1 * 0.35;
 }
 
 float sdRoundedBox(float2 p, float2 b, float r) {
@@ -348,32 +341,27 @@ float4 evalFieldAtUv(float2 uv) {
     float2 q = p / halfBox;
     float w0 = evalSingleWave(0, q, dNorm, halfBox, halfSize, radius, driftT);
     float w1 = evalSingleWave(1, q, dNorm, halfBox, halfSize, radius, driftT);
-    float w2 = evalSingleWave(2, q, dNorm, halfBox, halfSize, radius, driftT);
-    float shadeAmt = clamp((w0 + w1 + w2) / 1.15, 0.0, 1.0);
+    float shadeAmt = clamp((w0 + w1) / 1.12, 0.0, 1.0);
     float cIn = clamp(iCreating, 0.0, 1.0);
     float restPerim = lvSmoothstep(-0.68, 0.02, dNorm);
-    float2 cloudWarp = float2(
-      veilFbm(q * 1.12 + float2(driftT * 0.28, -driftT * 0.21) + float2(2.4, 5.1)) - 0.5,
-      veilFbm(q * 1.26 + float2(-driftT * 0.22, driftT * 0.26) + float2(8.7, 1.9)) - 0.5
-    );
-    float wispFbm = veilFbm((q + cloudWarp * 0.56) * 1.65 + float2(-driftT * 0.19, -driftT * 0.24) + float2(4.3, 7.6));
-    float fineWisp = veilFbm((q - cloudWarp * 0.36) * 2.85 + float2(driftT * 0.31, driftT * 0.18) + float2(11.2, 3.4));
+    float nA = valueNoise(q * 1.2 + float2(driftT * 0.26, -driftT * 0.20) + float2(2.4, 5.1));
+    float nB = valueNoise(q * 1.5 + float2(-driftT * 0.20, driftT * 0.24) + float2(8.7, 1.9));
+    float2 cloudWarp = float2(nA - 0.5, nB - 0.5);
+    float wispFbm = 0.6 * nA + 0.4 * nB;
     float rWarped = max(
       0.0,
-      length(q * float2(1.05, 0.94) + cloudWarp * 0.68)
-        - (wispFbm - 0.5) * 0.34
-        - (fineWisp - 0.5) * 0.18
+      length(q * float2(1.05, 0.94) + cloudWarp * 0.62) - (wispFbm - 0.5) * 0.42
     );
     float wallClear = 1.0 - lvSmoothstep(-0.44, -0.02, dNorm + (wispFbm - 0.5) * 0.18);
     float tapCloud = 0.78 * exp(-1.65 * rWarped * rWarped) * (0.54 + 0.46 * wispFbm) * wallClear;
     float radialRamp = mix(restPerim, tapCloud, cIn);
-    float perimField = radialRamp * (0.64 + 0.36 * veilFbm(q * 1.32 + float2(driftT * 0.22, -driftT * 0.19)));
+    float perimField = radialRamp * (0.64 + 0.36 * nB);
     float edgeVignette = mix(1.0, exp(-1.55 * rWarped * rWarped) * wallClear, cIn);
     float haloWeight = clamp(max(0.3864, cIn * 0.94), 0.0, 1.0);
     shadeAmt = clamp(mix(shadeAmt * edgeVignette, max(shadeAmt * 0.68 * edgeVignette, perimField), haloWeight), 0.0, 1.0);
     float twoTone = isDark > 0.5 ? 0.94 : 0.96;
     float toneField = clamp(
-      0.5 + 0.44 * q.x - 0.34 * q.y + 0.28 * (veilFbm(q * 0.95 + float2(driftT * 0.16, -driftT * 0.14)) - 0.5),
+      0.5 + 0.44 * q.x - 0.34 * q.y + 0.28 * (nA - 0.5),
       0.0, 1.0
     );
     // Listening/react color shift: primary -> secondary/tertiary smoothly with iCreating & veil FBM
@@ -486,49 +474,22 @@ float4 evalFieldAtUv(float2 uv) {
   }
 }
 
-float2 turbulenceNoise2D(float2 p) {
-  float3 p1 = float3(p.x * 3.6 + 12.34, p.y * 4.0 + 56.78, (p.x + p.y) * 2.4 + 91.23);
-  float3 sinK = float3(-0.76960588, 0.20385969, 0.95559414);
-  float3 cosK = float3(0.63851921, -0.97900012, -0.29468600);
-  float3 s1 = sin(p1);
-  float3 c1 = cos(p1);
-  float3 s2 = s1 * cosK + c1 * sinK;
-  float3 c2 = c1 * cosK - s1 * sinK;
-  float2 val = float2(dot(s1, float3(1.0)), dot(s2, float3(1.0)));
-  float3 s1_2 = 2.0 * s1 * c1;
-  float3 s2_2 = 2.0 * s2 * c2;
-  val += 0.5 * float2(dot(s1_2, float3(1.0)), dot(s2_2, float3(1.0)));
-  float3 c1_2 = 1.0 - 2.0 * s1 * s1;
-  float3 c2_2 = 1.0 - 2.0 * s2 * s2;
-  val += 0.25 * float2(dot(2.0 * s1_2 * c1_2, float3(1.0)), dot(2.0 * s2_2 * c2_2, float3(1.0)));
-  return val * 0.57142857;
+float2 fastTurbulence2D(float2 p) {
+  float a = sin(p.x * 3.6 + 12.34) + cos(p.y * 4.0 + 56.78);
+  float b = cos((p.x + p.y) * 2.4 + 91.23) + sin(p.x * 2.1 - p.y * 2.7);
+  return float2(a, b) * 0.5;
 }
 
-float fbm3D(float3 p) {
-  float3 q = p;
-  q += 0.35 * sin(q.yzx * 1.4 + float3(0.0, 2.1, 4.2));
-  q += 0.25 * cos(q.zxy * 2.3 + float3(1.5, 3.7, 0.8));
-  float val = 0.0;
-  float amp = 0.5;
-  float3 dir1 = float3(0.81, 0.43, -0.39);
-  float3 dir2 = float3(-0.42, 0.77, 0.48);
-  float3 dir3 = float3(0.41, -0.47, 0.78);
-  float3x3 m3 = float3x3(0.00, 0.80, 0.60, -0.80, 0.36, -0.48, -0.60, -0.48, 0.64);
-  for (int i = 0; i < 3; i++) {
-    float d1 = dot(q, dir1);
-    float d2 = dot(q, dir2);
-    float d3 = dot(q, dir3);
-    float wave = sin(d1) * cos(d2) + sin(d2) * cos(d3) + sin(d3) * cos(d1);
-    wave += 0.3 * sin(d1 * 1.3 - d2 * 1.7 + d3 * 1.1);
-    val += amp * wave;
-    q = m3 * q * 1.97 + float3(1.71, 2.93, 4.17);
-    amp *= 0.5;
-  }
-  return val * 0.55;
+float fastSizeWave3D(float3 p) {
+  float d1 = dot(p, float3(0.81, 0.43, -0.39));
+  float d2 = dot(p, float3(-0.42, 0.77, 0.48));
+  float d3 = dot(p, float3(0.41, -0.47, 0.78));
+  return (sin(d1) * cos(d2) + sin(d2) * cos(d3) + sin(d3) * cos(d1)) * 0.38;
 }
 
-float evalHoneycombChannel(
+float3 evalHoneycombRGB(
     float2 samplePixel,
+    float2 rgbShiftVec,
     float localLuma,
     float spacing,
     float invSpacing,
@@ -542,10 +503,15 @@ float evalHoneycombChannel(
     float2 accTurb,
     float3 visWaveDir
 ) {
+  float dotLumaMatte = smoothstep(lMin, lMax, localLuma);
+  if (dotLumaMatte <= 0.0001) { return float3(0.0); }
+
   float cA = -0.70710678;
   float sA = -0.70710678;
-  float2 warpedP = samplePixel + warpFullVec * localLuma;
-  float2 pUnrot = float2(cA * warpedP.x + sA * warpedP.y, -sA * warpedP.x + cA * warpedP.y);
+  float2 warpedG = samplePixel + warpFullVec * localLuma;
+  float2 warpedR = warpedG - rgbShiftVec;
+  float2 warpedB = warpedG + rgbShiftVec;
+  float2 pUnrot = float2(cA * warpedG.x + sA * warpedG.y, -sA * warpedG.x + cA * warpedG.y);
   float centerRowF = floor(pUnrot.y * invSpacing + 0.5);
   float uvMult = (iMode > 1.5 ? 0.013 : 0.009) * 10.0;
   float waveFreq = (iMode > 1.5 ? 0.00115 : 0.0008) * 100.0;
@@ -553,13 +519,13 @@ float evalHoneycombChannel(
   float sizeMax = 1.0 + 0.85 * noiseFactor;
   float minStableRadius = 0.08;
   float aaWidth = 0.12;
-  float dotLumaMatte = smoothstep(lMin, lMax, localLuma);
-  if (dotLumaMatte <= 0.0001) { return 0.0; }
   float maxDotRadius = max(minStableRadius, rawRadiusBase * sizeMax);
   float maxOuterRadius = max(maxDotRadius * 1.1, maxDotRadius * innerFeatherCircle + aaWidth);
   float maxOuterRadiusSq = maxOuterRadius * maxOuterRadius;
-  float maxBound = maxOuterRadius + dispForceHalf;
-  float accum = 0.0;
+  float shiftPad = length(rgbShiftVec);
+  float maxBound = maxOuterRadius + dispForceHalf + shiftPad;
+  float3 accum = float3(0.0);
+
   for (int dr = -1; dr <= 1; dr++) {
     float row = centerRowF + float(dr);
     float isEven = 1.0 - fract(row * 0.5) * 2.0;
@@ -569,29 +535,45 @@ float evalHoneycombChannel(
       float col = centerColF + float(dc);
       float2 localPos = float2(col * spacing + offsetHex, row * spacing);
       float2 gridCenter = float2(cA * localPos.x - sA * localPos.y, sA * localPos.x + cA * localPos.y);
-      if (abs(warpedP.x - gridCenter.x) > maxBound || abs(warpedP.y - gridCenter.y) > maxBound) {
+      if (abs(warpedG.x - gridCenter.x) > maxBound || abs(warpedG.y - gridCenter.y) > maxBound) {
         continue;
       }
-      float2 rawN = turbulenceNoise2D(gridCenter * uvMult + accTurb);
+      float2 rawN = fastTurbulence2D(gridCenter * uvMult + accTurb);
       float2 smN = smoothstep(0.0, 0.74, clamp(rawN * 0.5 + 0.5, 0.0, 1.0));
       float2 displacedCenter = gridCenter + (smN * 2.0 - 1.0) * dispForceHalf;
-      float2 diff = warpedP - displacedCenter;
-      float distSq = dot(diff, diff);
-      if (distSq >= maxOuterRadiusSq) { continue; }
+
+      float2 diffR = warpedR - displacedCenter;
+      float2 diffG = warpedG - displacedCenter;
+      float2 diffB = warpedB - displacedCenter;
+      float distSqR = dot(diffR, diffR);
+      float distSqG = dot(diffG, diffG);
+      float distSqB = dot(diffB, diffB);
+      if (min(distSqR, min(distSqG, distSqB)) >= maxOuterRadiusSq) { continue; }
+
       float noiseMod = 1.0;
       if (noiseFactor > 0.0001) {
-        float n3 = fbm3D(float3(displacedCenter * waveFreq, 0.0) + visWaveDir);
+        float n3 = fastSizeWave3D(float3(displacedCenter * waveFreq, 0.0) + visWaveDir);
         float powN3 = pow(clamp(n3 * 0.5 + 0.5, 0.0001, 1.0), iNoise3DContrast);
         noiseMod = mix(1.0, mix(sizeMin, sizeMax, powN3), min(1.0, noiseFactor));
       }
       float rawRadius = rawRadiusBase * noiseMod;
       float dotRadius = max(minStableRadius, rawRadius);
       float outerRadius = max(dotRadius * 1.1, dotRadius * innerFeatherCircle + aaWidth);
-      if (distSq < outerRadius * outerRadius) {
-        float innerRadius = dotRadius * innerFeatherCircle;
-        float subpixelFade = smoothstep(0.0, minStableRadius, rawRadius);
-        float cov = lvSmoothstep(outerRadius, innerRadius, sqrt(distSq)) * subpixelFade;
-        accum += cov * dotLumaMatte * (1.0 - accum);
+      float outerSq = outerRadius * outerRadius;
+      float innerRadius = dotRadius * innerFeatherCircle;
+      float subpixelFade = smoothstep(0.0, minStableRadius, rawRadius) * dotLumaMatte;
+
+      if (distSqR < outerSq) {
+        float covR = lvSmoothstep(outerRadius, innerRadius, sqrt(distSqR)) * subpixelFade;
+        accum.r += covR * (1.0 - accum.r);
+      }
+      if (distSqG < outerSq) {
+        float covG = lvSmoothstep(outerRadius, innerRadius, sqrt(distSqG)) * subpixelFade;
+        accum.g += covG * (1.0 - accum.g);
+      }
+      if (distSqB < outerSq) {
+        float covB = lvSmoothstep(outerRadius, innerRadius, sqrt(distSqB)) * subpixelFade;
+        accum.b += covB * (1.0 - accum.b);
       }
     }
   }
@@ -604,13 +586,19 @@ half4 main(float2 fragCoord) {
   float isNull = iMode > 1.5 ? 1.0 : 0.0;
 
   // Stage 1/4 Iris expand & contract + edge-dense perimeter & bottom pill veil warp:
-  // smoothstep(iReveal * 1.45, iReveal * 1.45 - 0.38, irisDist)
+  // Fast bounding-box early-out skips ~45% of screen center pixels in 4 ALU ops.
   float overlayMask = 1.0;
   float bottomPillZone = 0.0;
   if (isNull > 0.5) {
+    if (uv.y > 0.13 && uv.y < 0.49 && uv.x > 0.25 && uv.x < 0.75) {
+      return half4(0.0);
+    }
     float irisDist = length((uv - float2(0.5, 0.46)) * float2(1.4, 1.6));
     float irisMask = lvSmoothstep(iReveal * 1.45, iReveal * 1.45 - 0.38, irisDist);
-    float veilWarp = (veilFbm(uv * 3.4 + float2(iTime * iVeilSpeed * 0.45, -iTime * iVeilSpeed * 0.35)) - 0.5) * 0.14;
+    if (irisMask <= 0.002) {
+      return half4(0.0);
+    }
+    float veilWarp = (valueNoise(uv * 3.4 + float2(iTime * iVeilSpeed * 0.45, -iTime * iVeilSpeed * 0.35)) - 0.5) * 0.14;
     float sideEdge = 1.0 - smoothstep(0.0, 0.20, min(uv.x, 1.0 - uv.x) + veilWarp * 0.35);
     float topEdge = 1.0 - smoothstep(0.0, 0.09, uv.y + veilWarp * 0.25);
     float bottomBand = smoothstep(0.58 + veilWarp, 0.96, uv.y);
@@ -654,13 +642,10 @@ half4 main(float2 fragCoord) {
     float2 accTurb = isNull > 0.5 ? iTime * float2(0.15, 0.15) : iTime * float2(0.102, 0.102);
     float3 visWaveDir =
       isNull > 0.5 ? iTime * float3(0.2765, 0.259, 0.35) : iTime * float3(0.1896, 0.1776, 0.24);
-    float wR = evalHoneycombChannel(basePixel - rgbShiftVec, localLuma, iDotSpacing, invSpacing, dispForce * 0.5, innerFeatherCircle, rawRadiusBase, visWaveAffect, lMin, lMax, warpFullVec, accTurb, visWaveDir);
-    float wG = evalHoneycombChannel(basePixel, localLuma, iDotSpacing, invSpacing, dispForce * 0.5, innerFeatherCircle, rawRadiusBase, visWaveAffect, lMin, lMax, warpFullVec, accTurb, visWaveDir);
-    float wB = evalHoneycombChannel(basePixel + rgbShiftVec, localLuma, iDotSpacing, invSpacing, dispForce * 0.5, innerFeatherCircle, rawRadiusBase, visWaveAffect, lMin, lMax, warpFullVec, accTurb, visWaveDir);
-    float3 pWeights = float3(wR, wG, wB);
-    pAvg = (wR + wG + wB) * 0.3333333;
+    float3 pWeights = evalHoneycombRGB(basePixel, rgbShiftVec, localLuma, iDotSpacing, invSpacing, dispForce * 0.5, innerFeatherCircle, rawRadiusBase, visWaveAffect, lMin, lMax, warpFullVec, accTurb, visWaveDir);
+    pAvg = (pWeights.r + pWeights.g + pWeights.b) * 0.3333333;
     float3 effectiveWeights = mix(float3(pAvg), pWeights, clamp(iRgbOpacity, 0.0, 1.0));
-    float3 pChroma = float3(wR - pAvg, wG - pAvg, wB - pAvg) * iRgbOpacity;
+    float3 pChroma = (pWeights - float3(pAvg)) * iRgbOpacity;
     float prismBoost = clamp(particleBoost, 0.25, 2.0);
     float3 effectiveBgRGB = waveSample.rgb;
     float bgLum = dot(effectiveBgRGB, float3(0.299, 0.587, 0.114));
@@ -712,7 +697,8 @@ fun ParticleRevealOverlay(
     mode: ParticleRevealMode = ParticleRevealMode.NULL_CARD,
     seedColor: Color = MaterialTheme.colorScheme.primary,
     creating: Boolean = true,
-    vanishDurationMs: Int = 2200,
+    stayDurationMs: Long = 1100L,
+    vanishDurationMs: Int = 1150,
     externalAlpha: Float = 1f,
     onProgressChanged: (Float) -> Unit = {},
     onFinished: () -> Unit = {},
@@ -781,7 +767,7 @@ fun ParticleRevealOverlay(
             return@LaunchedEffect
         }
 
-        // Stage 1: Appear (0–800ms) — iris expands 0->1, opacity fades in
+        // Stage 1: Appear (0–550ms) — iris expands 0->1, opacity fades in
         revealAnim.snapTo(0.0f)
         creatingAnim.snapTo(0.0f)
         overlayAlpha.snapTo(0.0f)
@@ -789,31 +775,30 @@ fun ParticleRevealOverlay(
             launch {
                 overlayAlpha.animateTo(
                     targetValue = 1.0f,
-                    animationSpec = tween(durationMillis = 450, easing = ParticleRevealAppearEasing)
+                    animationSpec = tween(durationMillis = 360, easing = ParticleRevealAppearEasing)
                 )
             }
             launch {
                 revealAnim.animateTo(
                     targetValue = 1.0f,
-                    animationSpec = tween(durationMillis = 800, easing = ParticleRevealAppearEasing)
+                    animationSpec = tween(durationMillis = 550, easing = ParticleRevealAppearEasing)
                 )
             }
             if (creating) {
                 launch {
-                    delay(200L)
+                    delay(120L)
                     creatingAnim.animateTo(
                         targetValue = 1.0f,
-                        animationSpec = tween(durationMillis = 1400, easing = ParticleCreatingEasing)
+                        animationSpec = tween(durationMillis = 850, easing = ParticleCreatingEasing)
                     )
                 }
             }
         }
 
-        // Stage 2: Stay / React (~0.8s–3.4095s REF_DUR)
-        val stayMs = (PARTICLE_REVEAL_REF_DUR_MS - 800).coerceAtLeast(800).toLong()
-        delay(stayMs)
+        // Stage 2: Stay / React
+        delay(stayDurationMs.coerceAtLeast(350L))
 
-        // Stage 3: Vanish — slow, smooth dissolve: iReveal contracts gently, dots dissolve into veil, pill solidifies
+        // Stage 3: Vanish — smooth dissolve: iReveal contracts, dots dissolve, pill solidifies
         coroutineScope {
             launch {
                 creatingAnim.animateTo(
@@ -830,7 +815,7 @@ fun ParticleRevealOverlay(
             launch {
                 overlayAlpha.animateTo(
                     targetValue = 0.0f,
-                    animationSpec = tween(durationMillis = vanishDurationMs + 350, easing = ParticleVanishFadeEasing)
+                    animationSpec = tween(durationMillis = vanishDurationMs + 200, easing = ParticleVanishFadeEasing)
                 )
             }
         }
@@ -842,15 +827,19 @@ fun ParticleRevealOverlay(
 
     LaunchedEffect(isRunning, reduceMotion, timeSpeed) {
         if (!isRunning || reduceMotion) return@LaunchedEffect
-        var lastNanos = 0L
+        var lastStepNanos = 0L
         while (isRunning) {
             withFrameNanos { frameNanos ->
-                if (lastNanos != 0L) {
-                    val dt = ((frameNanos - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
-                    shaderTime += dt * timeSpeed
+                // Pace shader uniform updates to ~60fps on 120Hz displays to avoid
+                // saturating Skia OpenGL command queues during app cold start.
+                if (lastStepNanos == 0L || (frameNanos - lastStepNanos) >= 15_000_000L) {
+                    if (lastStepNanos != 0L) {
+                        val dt = ((frameNanos - lastStepNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
+                        shaderTime += dt * timeSpeed
+                    }
+                    lastStepNanos = frameNanos
+                    onProgressChanged((revealAnim.value * 0.45f + overlayAlpha.value * 0.55f).coerceIn(0f, 1f))
                 }
-                lastNanos = frameNanos
-                onProgressChanged((revealAnim.value * 0.45f + overlayAlpha.value * 0.55f).coerceIn(0f, 1f))
             }
         }
     }
