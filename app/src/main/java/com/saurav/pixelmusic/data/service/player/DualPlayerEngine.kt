@@ -1217,8 +1217,11 @@ class DualPlayerEngine @Inject constructor(
                 offloadPref && !crossfadePref && !transitionActive && !shapesSound && !sessionOffloadDisabled && !shouldDisableAudioOffloadByDefault()
             }.collect { effectiveEnabled ->
                 if (audioOffloadEnabled != effectiveEnabled) {
-                    audioOffloadEnabled = effectiveEnabled
-                    rebuildPlayersPreservingMasterState("Effective audio offload changed to $effectiveEnabled")
+                    com.saurav.pixelmusic.presentation.screens.LaunchGate.awaitIntro()
+                    if (audioOffloadEnabled != effectiveEnabled) {
+                        audioOffloadEnabled = effectiveEnabled
+                        rebuildPlayersPreservingMasterState("Effective audio offload changed to $effectiveEnabled")
+                    }
                 }
             }
         }

@@ -150,6 +150,7 @@ class LyricsStateHolder @Inject constructor(
 
         loadingJob = scope?.launch {
             try {
+                com.saurav.pixelmusic.presentation.screens.LaunchGate.awaitIntro()
                 loadCallback?.onLoadingStarted(targetSongId)
 
                 val fetchedLyrics = try {

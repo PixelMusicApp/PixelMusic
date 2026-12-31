@@ -233,10 +233,12 @@ class CastTransferStateHolder @Inject constructor(
             }
         }
         
-        // Defer CastContext / CastDynamiteModule initialization past cold-start first frames
+        // Defer CastContext / CastDynamiteModule initialization well past cold-start first frames
+        // so Dynamite APK loading and AssetManager2 reloads do not stall the main thread.
         castSessionSetupJob?.cancel()
         castSessionSetupJob = scope?.launch {
-            delay(2_000L)
+            com.saurav.pixelmusic.presentation.screens.LaunchGate.awaitIntro()
+            delay(6_000L)
             val listener = castSessionManagerListener ?: return@launch
             val manager = sessionManager ?: return@launch
             if (!isSessionListenerRegistered) {

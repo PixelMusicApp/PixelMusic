@@ -447,7 +447,8 @@ class MusicService : MediaLibraryService() {
         audioPassController.start()
         controller.initialize()
         serviceScope.launch {
-            delay(2_000L)
+            com.saurav.pixelmusic.presentation.screens.LaunchGate.awaitIntro()
+            delay(6_000L)
             initializeCastWearSync()
         }
         registerHeadsetReconnectMonitor()
@@ -468,6 +469,9 @@ class MusicService : MediaLibraryService() {
             userPreferencesRepository.hiFiModeEnabledFlow
                 .distinctUntilChanged()
                 .collect { enabled ->
+                    if (enabled != engine.hiFiModeEnabled) {
+                        com.saurav.pixelmusic.presentation.screens.LaunchGate.awaitIntro()
+                    }
                     engine.setHiFiMode(enabled)
                 }
         }

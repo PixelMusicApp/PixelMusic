@@ -260,36 +260,51 @@ class YtmEditionHooks @Inject constructor(
         // so cold-start UI composition & splash animation get full CPU priority.
         startupScope.launch(Dispatchers.IO) {
             runCatching { InnerTubeXPlayer.initialize(app) }
-            kotlinx.coroutines.delay(400L)
-            runCatching {
-                val qpSongs = com.saurav.pixelmusic.data.cache.QuickPicksCache.hydrate(app)
-                if (qpSongs.isNotEmpty()) {
+            // Hydrate lightweight disk caches immediately so UI lists appear without waiting,
+            // but defer heavy Coil thumbnail prefetches and BrowseScreenCache prewarm until
+            // after the splash intro settles so startup avoids an 80MB+ GC pause.
+            val qpUrls = runCatching {
+                com.saurav.pixelmusic.data.cache.QuickPicksCache.hydrate(app).map { it.albumArtUriString }
+            }.getOrDefault(emptyList())
+            val historyUrls = runCatching {
+                com.saurav.pixelmusic.data.cache.YtmHistoryCache.hydrate(app).map { it.albumArtUriString }
+            }.getOrDefault(emptyList())
+            val exploreArtUrls = runCatching {
+                com.saurav.pixelmusic.data.cache.ExploreScreenCache.hydrate(app)
+            }.getOrDefault(emptyList())
+
+            com.saurav.pixelmusic.presentation.screens.LaunchGate.awaitIntro()
+            kotlinx.coroutines.delay(1_200L)
+
+            if (qpUrls.isNotEmpty()) {
+                runCatching {
                     thumbnailPrefetcher.prefetchUrls(
-                        qpSongs.map { it.albumArtUriString },
-                        maxCount = 12,
+                        qpUrls,
+                        maxCount = 8,
                         bucket = com.saurav.pixelmusic.utils.ThumbnailUrlUtils.ArtworkBucket.LIST_COMPACT
                     )
                 }
+                kotlinx.coroutines.delay(250L)
             }
-            runCatching {
-                val historySongs = com.saurav.pixelmusic.data.cache.YtmHistoryCache.hydrate(app)
-                if (historySongs.isNotEmpty()) {
+            if (historyUrls.isNotEmpty()) {
+                runCatching {
                     thumbnailPrefetcher.prefetchUrls(
-                        historySongs.map { it.albumArtUriString },
-                        maxCount = 12,
+                        historyUrls,
+                        maxCount = 8,
                         bucket = com.saurav.pixelmusic.utils.ThumbnailUrlUtils.ArtworkBucket.CARD_SQUARE
                     )
                 }
+                kotlinx.coroutines.delay(250L)
             }
-            runCatching {
-                val exploreArtUrls = com.saurav.pixelmusic.data.cache.ExploreScreenCache.hydrate(app)
-                if (exploreArtUrls.isNotEmpty()) {
+            if (exploreArtUrls.isNotEmpty()) {
+                runCatching {
                     thumbnailPrefetcher.prefetchUrls(
                         exploreArtUrls,
-                        maxCount = 10,
+                        maxCount = 6,
                         bucket = com.saurav.pixelmusic.utils.ThumbnailUrlUtils.ArtworkBucket.CARD_SQUARE
                     )
                 }
+                kotlinx.coroutines.delay(250L)
             }
             runCatching {
                 com.saurav.pixelmusic.data.cache.BrowseScreenCache.prewarm(app, thumbnailPrefetcher)
@@ -396,10 +411,11 @@ class YtmEditionHooks @Inject constructor(
                 if (lbUrl.isNotBlank()) ListenBrainz.serverUrl = lbUrl
             }
         }
-        // Defer WebView/BotGuard prewarming past initial cold-start rendering so libwebviewchromium
-        // does not contend with first-frame composition.
+        // Defer WebView/BotGuard prewarming well past initial cold-start rendering and first scroll
+        // so libwebviewchromium + AddRemoveAppImageSpace GC never stalls startup.
         startupScope.launch(Dispatchers.IO) {
-            kotlinx.coroutines.delay(3_500L)
+            com.saurav.pixelmusic.presentation.screens.LaunchGate.awaitIntro()
+            kotlinx.coroutines.delay(8_000L)
             runCatching { InnerTubeXPlayer.prewarm() }
             runCatching {
                 val addonOn = userPreferencesRepository.addonSourcesEnabledFlow.first()
