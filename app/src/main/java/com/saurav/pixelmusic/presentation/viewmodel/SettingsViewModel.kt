@@ -85,7 +85,7 @@ data class SettingsUiState(
     val uiProgressiveBlurEnabled: Boolean = true,
     val uiBlurQuality: com.saurav.pixelmusic.ui.blur.BlurQuality = com.saurav.pixelmusic.ui.blur.DefaultBlurQuality,
     val uiBlurStrengthPx: Float = com.saurav.pixelmusic.ui.motion.DefaultUiBlurStrengthPx,
-    val uiAnimationSpeed: Float = 1f,
+    val uiAnimationSpeed: Float = com.saurav.pixelmusic.ui.motion.DefaultUiAnimationSpeed,
     val uiMotionCurves: String = "",
     val playerThemePreference: String = ThemePreference.ALBUM_ART,
     val colorPalette: String = "DYNAMIC",
@@ -1606,7 +1606,10 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun setUiAnimationSpeed(speed: Float) {
-        val clamped = speed.coerceIn(0.25f, 3f)
+        val clamped = speed.coerceIn(
+            com.saurav.pixelmusic.ui.motion.MinUiAnimationSpeed,
+            com.saurav.pixelmusic.ui.motion.MaxUiAnimationSpeed
+        )
         com.saurav.pixelmusic.ui.motion.AppMotion.speed = clamped
         com.saurav.pixelmusic.utils.AppAnimationManager.setAnimationSpeed(clamped)
         viewModelScope.launch { themePreferencesRepository.setUiAnimationSpeed(clamped) }

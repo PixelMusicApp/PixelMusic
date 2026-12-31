@@ -8,8 +8,12 @@ import androidx.compose.ui.MotionDurationScale
 import com.saurav.pixelmusic.ui.blur.BlurQuality
 import com.saurav.pixelmusic.ui.blur.DefaultBlurQuality
 import com.saurav.pixelmusic.utils.AppAnimationManager
+import java.util.Locale
 
-val AnimationSpeeds = listOf(0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f, 2.5f, 3f)
+const val MinUiAnimationSpeed = 0.25f
+const val DefaultUiAnimationSpeed = 0.75f
+const val MaxUiAnimationSpeed = 2.0f
+val AnimationSpeeds = listOf(0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
 
 const val DefaultUiBlurStrengthPx = 25f
 const val MinUiBlurStrengthPx = 10f
@@ -19,7 +23,7 @@ object AppMotion {
     val enabled: Boolean
         get() = !AppAnimationManager.isAnimationsRemoved
 
-    var speed by mutableFloatStateOf(1f)
+    var speed by mutableFloatStateOf(DefaultUiAnimationSpeed)
 
     val durationScale: MotionDurationScale
         get() = AppAnimationManager
@@ -33,6 +37,8 @@ object AppLookConfig {
 }
 
 fun animationSpeedLabel(speed: Float): String {
-    val text = if (speed % 1f == 0f) speed.toInt().toString() else speed.toString().trimEnd('0')
-    return "${text}x"
+    val formatted = String.format(Locale.US, "%.2f", speed)
+        .trimEnd('0')
+        .trimEnd('.')
+    return "${formatted}x"
 }

@@ -9,8 +9,11 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.saurav.pixelmusic.ui.blur.BlurQuality
 import com.saurav.pixelmusic.ui.blur.DefaultBlurQuality
+import com.saurav.pixelmusic.ui.motion.DefaultUiAnimationSpeed
 import com.saurav.pixelmusic.ui.motion.DefaultUiBlurStrengthPx
+import com.saurav.pixelmusic.ui.motion.MaxUiAnimationSpeed
 import com.saurav.pixelmusic.ui.motion.MaxUiBlurStrengthPx
+import com.saurav.pixelmusic.ui.motion.MinUiAnimationSpeed
 import com.saurav.pixelmusic.ui.motion.MinUiBlurStrengthPx
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -135,7 +138,8 @@ class ThemePreferencesRepository @Inject constructor(
     }
 
     val uiAnimationSpeedFlow: Flow<Float> = dataStore.data.map { preferences ->
-        (preferences[Keys.UI_ANIMATION_SPEED] ?: 1f).coerceIn(0.25f, 3f)
+        (preferences[Keys.UI_ANIMATION_SPEED] ?: DefaultUiAnimationSpeed)
+            .coerceIn(MinUiAnimationSpeed, MaxUiAnimationSpeed)
     }
 
     val uiMotionCurvesFlow: Flow<String> = dataStore.data.map { preferences ->
@@ -166,7 +170,7 @@ class ThemePreferencesRepository @Inject constructor(
     }
 
     suspend fun setUiAnimationSpeed(speed: Float) = dataStore.edit { preferences ->
-        preferences[Keys.UI_ANIMATION_SPEED] = speed.coerceIn(0.25f, 3f)
+        preferences[Keys.UI_ANIMATION_SPEED] = speed.coerceIn(MinUiAnimationSpeed, MaxUiAnimationSpeed)
     }
 
     suspend fun setUiMotionCurves(encoded: String) = dataStore.edit { preferences ->

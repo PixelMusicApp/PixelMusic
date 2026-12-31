@@ -85,8 +85,11 @@ import com.saurav.pixelmusic.ui.blur.BlurQuality
 import com.saurav.pixelmusic.ui.blur.DefaultBlurQuality
 import com.saurav.pixelmusic.ui.liquidglass.LiquidGlassSwitch
 import com.saurav.pixelmusic.ui.motion.AnimationSpeeds
+import com.saurav.pixelmusic.ui.motion.DefaultUiAnimationSpeed
 import com.saurav.pixelmusic.ui.motion.DefaultUiBlurStrengthPx
+import com.saurav.pixelmusic.ui.motion.MaxUiAnimationSpeed
 import com.saurav.pixelmusic.ui.motion.MaxUiBlurStrengthPx
+import com.saurav.pixelmusic.ui.motion.MinUiAnimationSpeed
 import com.saurav.pixelmusic.ui.motion.MinUiBlurStrengthPx
 import com.saurav.pixelmusic.ui.motion.MotionCurves
 import com.saurav.pixelmusic.ui.motion.MotionGroup
@@ -420,10 +423,8 @@ private fun MotionSettingsSheetContent(
     onOpenCurves: () -> Unit,
 ) {
     val haptic = LocalHapticFeedback.current
-    val stops = AnimationSpeeds
-    val selectedIndex = remember(animationSpeed) {
-        stops.indices.minByOrNull { abs(stops[it] - animationSpeed) } ?: stops.indexOf(1f).coerceAtLeast(0)
-    }
+    val presets = AnimationSpeeds
+    var lastQuarterTick by remember { mutableIntStateOf((animationSpeed * 4f).roundToInt()) }
 
     Column(
         modifier = Modifier
@@ -458,9 +459,9 @@ private fun MotionSettingsSheetContent(
             FilledTonalIconButton(
                 onClick = {
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onAnimationSpeedChange(1f)
+                    onAnimationSpeedChange(DefaultUiAnimationSpeed)
                 },
-                enabled = animationsEnabled && abs(animationSpeed - 1f) >= 0.01f,
+                enabled = animationsEnabled && abs(animationSpeed - DefaultUiAnimationSpeed) >= 0.01f,
                 colors = IconButtonDefaults.filledTonalIconButtonColors(
                     containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                     contentColor = MaterialTheme.colorScheme.onSurface,
@@ -528,17 +529,20 @@ private fun MotionSettingsSheetContent(
                 }
 
                 Slider(
-                    value = selectedIndex.toFloat(),
+                    value = animationSpeed.coerceIn(MinUiAnimationSpeed, MaxUiAnimationSpeed),
                     onValueChange = { raw ->
-                        val idx = raw.roundToInt().coerceIn(0, stops.lastIndex)
-                        val next = stops[idx]
-                        if (next != animationSpeed) {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onAnimationSpeedChange(next)
+                        val snapped = ((raw * 20f).roundToInt() / 20f)
+                            .coerceIn(MinUiAnimationSpeed, MaxUiAnimationSpeed)
+                        if (abs(snapped - animationSpeed) >= 0.005f) {
+                            val quarterTick = (snapped * 4f).roundToInt()
+                            if (quarterTick != lastQuarterTick) {
+                                lastQuarterTick = quarterTick
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            }
+                            onAnimationSpeedChange(snapped)
                         }
                     },
-                    valueRange = 0f..stops.lastIndex.toFloat(),
-                    steps = (stops.size - 2).coerceAtLeast(0),
+                    valueRange = MinUiAnimationSpeed..MaxUiAnimationSpeed,
                     enabled = animationsEnabled,
                     colors = SliderDefaults.colors(
                         thumbColor = MaterialTheme.colorScheme.primary,
@@ -557,7 +561,7 @@ private fun MotionSettingsSheetContent(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Text(
-                        text = "3x (faster)",
+                        text = "2x (faster)",
                         style = SmallLabelStyle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -569,7 +573,7 @@ private fun MotionSettingsSheetContent(
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    stops.forEach { stop ->
+                    presets.forEach { stop ->
                         val selected = abs(stop - animationSpeed) < 0.01f
                         val bgColor by animateColorAsState(
                             targetValue = if (selected) {
@@ -1180,7 +1184,7 @@ private fun PmMotionLiveMockup(
             } else {
                 travel.snapTo(target)
             }
-            delay((650f / animationSpeed.coerceIn(0.25f, 3f)).roundToInt().toLong().coerceIn(220L, 1600L))
+            delay((650f / animationSpeed.coerceIn(MinUiAnimationSpeed, MaxUiAnimationSpeed)).roundToInt().toLong().coerceIn(220L, 1600L))
             target = 1f - target
         }
     }

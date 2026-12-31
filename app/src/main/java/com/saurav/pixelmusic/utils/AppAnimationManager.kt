@@ -75,7 +75,7 @@ object AppAnimationManager : MotionDurationScale {
     private var systemAnimatorScale: Float = 1f
 
     @Volatile
-    private var animationSpeedMultiplier: Float = 1f
+    private var animationSpeedMultiplier: Float = 0.75f
 
     private var effectiveScaleFactor by mutableFloatStateOf(1f)
     var isAnimationsRemoved by mutableStateOf(false)
@@ -129,7 +129,7 @@ object AppAnimationManager : MotionDurationScale {
     }
 
     fun setAnimationSpeed(speed: Float) {
-        animationSpeedMultiplier = speed.coerceIn(0.25f, 3f)
+        animationSpeedMultiplier = speed.coerceIn(0.25f, 2.0f)
         recomputeScale()
     }
 
