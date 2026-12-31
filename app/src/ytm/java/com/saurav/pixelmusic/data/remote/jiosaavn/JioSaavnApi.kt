@@ -46,6 +46,7 @@ object JioSaavnApi {
         val id: String = "",
         val title: String = "",
         val subtitle: String = "",
+        val image: String = "",
         @SerialName("more_info") val moreInfo: SaavnMoreInfo? = null
     )
 
@@ -62,7 +63,8 @@ object JioSaavnApi {
         val artists: String,
         val durationSec: Long,
         val encryptedMediaUrl: String,
-        val has320kbps: Boolean = true
+        val has320kbps: Boolean = true,
+        val imageUrl: String = ""
     )
 
     /**
@@ -100,13 +102,18 @@ object JioSaavnApi {
                 parsed.results.mapNotNull { raw ->
                     val info = raw.moreInfo ?: return@mapNotNull null
                     if (info.encryptedMediaUrl.isBlank()) return@mapNotNull null
+                    val highResImage = raw.image
+                        .replace("http://", "https://")
+                        .replace("150x150", "500x500")
+                        .replace("50x50", "500x500")
                     SaavnTrack(
                         id = raw.id,
                         title = htmlUnescape(raw.title),
                         artists = htmlUnescape(raw.subtitle),
                         durationSec = info.duration.toLongOrNull() ?: 0L,
                         encryptedMediaUrl = info.encryptedMediaUrl,
-                        has320kbps = !info.has320kbps.equals("false", ignoreCase = true)
+                        has320kbps = !info.has320kbps.equals("false", ignoreCase = true),
+                        imageUrl = highResImage
                     )
                 }
             }

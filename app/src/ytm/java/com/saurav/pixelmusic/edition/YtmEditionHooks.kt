@@ -3186,6 +3186,179 @@ class YtmEditionHooks @Inject constructor(
         // Handled by YouTubePlayReporter after 30s of accumulated playing time via onServicePlayerStateChanged
     }
 
+    private val exactCoverArtCache = android.util.LruCache<String, String>(250)
+
+    override suspend fun resolveExactCoverArtUrl(
+        title: String,
+        artist: String,
+        youtubeId: String?,
+        currentArtUrl: String?
+    ): String? = withContext(Dispatchers.IO) {
+        val cleanTitle = JioSaavnHelper.cleanSearchTitle(title)
+        val cleanArtist = JioSaavnHelper.cleanSearchArtist(artist)
+        if (cleanTitle.isBlank()) return@withContext null
+
+        val cacheKey = "${youtubeId.orEmpty()}|${cleanTitle.lowercase()}|${cleanArtist.lowercase()}"
+        exactCoverArtCache.get(cacheKey)?.let { return@withContext it }
+
+        val query = listOf(cleanTitle, cleanArtist).filter { it.isNotBlank() }.joinToString(" ")
+
+        // 1. Prefer official square album art from YouTube Music (lh3.googleusercontent.com WebP)
+        val ytmCover = runCatching {
+            val songs = YouTube.search(query, YouTube.SearchFilter.FILTER_SONG).getOrNull()
+                ?.items
+                ?.filterIsInstance<SongItem>()
+                ?.map { it.toNativeSong() }
+                .orEmpty()
+            val bestMatch = songs.firstOrNull { !youtubeId.isNullOrBlank() && it.youtubeId == youtubeId }
+                ?: songs.firstOrNull { candidate ->
+                    val art = candidate.albumArtUriString.orEmpty()
+                    (art.contains("googleusercontent.com", ignoreCase = true) || art.contains("ggpht.com", ignoreCase = true)) &&
+                        candidate.title.contains(cleanTitle, ignoreCase = true)
+                }
+                ?: songs.firstOrNull { candidate ->
+                    val art = candidate.albumArtUriString.orEmpty()
+                    art.contains("googleusercontent.com", ignoreCase = true) || art.contains("ggpht.com", ignoreCase = true)
+                }
+            val rawThumb = bestMatch?.albumArtUriString?.takeIf {
+                it.contains("googleusercontent.com", ignoreCase = true) || it.contains("ggpht.com", ignoreCase = true)
+            }
+            rawThumb?.let {
+                com.saurav.pixelmusic.utils.ThumbnailUrlUtils.optimizeArtworkUrl(
+                    url = it,
+                    bucket = com.saurav.pixelmusic.utils.ThumbnailUrlUtils.ArtworkBucket.FULL_SQUARE,
+                    preferWebp = true
+                ) ?: it
+            }
+        }.getOrNull()
+
+        if (!ytmCover.isNullOrBlank()) {
+            exactCoverArtCache.put(cacheKey, ytmCover)
+            return@withContext ytmCover
+        }
+
+        // 2. Fallback to JioSaavn 500x500 official square cover art
+        val saavnCover = runCatching {
+            JioSaavnHelper.searchExactTrack(
+                youtubeId = youtubeId.orEmpty(),
+                title = cleanTitle,
+                artist = cleanArtist,
+                durationMs = 0L,
+                preferKbps = 320,
+                bypassCache = false
+            )?.coverArtUrl
+        }.getOrNull()
+
+        if (!saavnCover.isNullOrBlank()) {
+            exactCoverArtCache.put(cacheKey, saavnCover)
+            return@withContext saavnCover
+        }
+
+        null
+    }
+
+    override suspend fun resolveStreamFromProvider(
+        context: Context,
+        song: Song,
+        mediaId: String,
+        providerKey: String
+    ): EditionHooks.ResolvedStreamProviderResult? = withContext(Dispatchers.IO) {
+        val originalYtId = song.youtubeId?.takeIf { it.isNotBlank() }
+            ?: mediaId.removePrefix("youtube_").takeIf { it.isNotBlank() && mediaId.startsWith("youtube_") }
+            ?: ""
+        val cleanTitle = JioSaavnHelper.cleanSearchTitle(song.title)
+        val cleanArtist = JioSaavnHelper.cleanSearchArtist(song.artist)
+        val query = listOf(cleanTitle, cleanArtist).filter { it.isNotBlank() }.joinToString(" ")
+
+        if (originalYtId.isNotBlank()) {
+            invalidateYoutubeStreamCache(originalYtId)
+            JioSaavnHelper.evictCache(originalYtId)
+        }
+
+        when (providerKey.lowercase()) {
+            "youtube_music" -> {
+                // Search YTMusic Songs for the exact official track & square WebP cover art
+                val ytmSong = if (query.isNotBlank()) {
+                    runCatching {
+                        val candidates = YouTube.search(query, YouTube.SearchFilter.FILTER_SONG).getOrNull()
+                            ?.items
+                            ?.filterIsInstance<SongItem>()
+                            ?.map { it.toNativeSong() }
+                            .orEmpty()
+                        candidates.firstOrNull { originalYtId.isNotBlank() && it.youtubeId == originalYtId }
+                            ?: candidates.firstOrNull { it.title.equals(cleanTitle, ignoreCase = true) }
+                            ?: candidates.firstOrNull()
+                    }.getOrNull()
+                } else null
+
+                val targetYtId = ytmSong?.youtubeId?.takeIf { it.isNotBlank() } ?: originalYtId
+                if (targetYtId.isBlank()) return@withContext null
+
+                val resolved = runCatching {
+                    YoutubeHelper.getDirectYoutubeStreamOnly(
+                        context = context,
+                        youtubeId = targetYtId,
+                        title = cleanTitle.ifBlank { song.title },
+                        artist = cleanArtist.ifBlank { song.artist },
+                        durationMs = song.duration
+                    )
+                }.getOrNull() ?: if (targetYtId != originalYtId && originalYtId.isNotBlank()) {
+                    runCatching {
+                        YoutubeHelper.getDirectYoutubeStreamOnly(
+                            context = context,
+                            youtubeId = originalYtId,
+                            title = cleanTitle.ifBlank { song.title },
+                            artist = cleanArtist.ifBlank { song.artist },
+                            durationMs = song.duration
+                        )
+                    }.getOrNull()
+                } else null
+
+                resolved ?: return@withContext null
+
+                val ytmCover = ytmSong?.albumArtUriString?.takeIf { it.isNotBlank() }?.let { thumb ->
+                    com.saurav.pixelmusic.utils.ThumbnailUrlUtils.optimizeArtworkUrl(
+                        url = thumb,
+                        bucket = com.saurav.pixelmusic.utils.ThumbnailUrlUtils.ArtworkBucket.FULL_SQUARE,
+                        preferWebp = true
+                    ) ?: thumb
+                } ?: resolveExactCoverArtUrl(song.title, song.artist, targetYtId, song.albumArtUriString)
+
+                EditionHooks.ResolvedStreamProviderResult(
+                    streamUrl = resolved.first,
+                    providerLabel = "YouTube Music",
+                    coverArtUrl = ytmCover,
+                    mimeType = resolved.second,
+                    bitrateBps = resolved.third
+                )
+            }
+
+            "jiosaavn" -> {
+                val match = JioSaavnHelper.searchExactTrack(
+                    youtubeId = originalYtId,
+                    title = song.title,
+                    artist = song.artist,
+                    durationMs = song.duration,
+                    preferKbps = 320,
+                    bypassCache = true
+                ) ?: return@withContext null
+
+                val bestCover = resolveExactCoverArtUrl(song.title, song.artist, originalYtId, song.albumArtUriString)
+                    ?: match.coverArtUrl
+
+                EditionHooks.ResolvedStreamProviderResult(
+                    streamUrl = match.streamUrl,
+                    providerLabel = "JioSaavn",
+                    coverArtUrl = bestCover,
+                    mimeType = "audio/mp4",
+                    bitrateBps = match.bitrateKbps * 1000
+                )
+            }
+
+            else -> null
+        }
+    }
+
     override suspend fun resolvePlayerErrorFallbackUrl(
         context: Context,
         song: Song,

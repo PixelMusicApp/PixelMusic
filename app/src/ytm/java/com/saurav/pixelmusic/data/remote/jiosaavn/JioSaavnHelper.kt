@@ -11,14 +11,26 @@ import kotlinx.coroutines.withContext
  */
 object JioSaavnHelper {
 
-    /** Cache of youtubeId -> decrypted JioSaavn stream url + 320kbps availability (avoids repeat searches). */
+    data class SaavnResolvedMatch(
+        val streamUrl: String,
+        val coverArtUrl: String?,
+        val bitrateKbps: Int
+    )
+
+    /** Cache of youtubeId -> decrypted JioSaavn stream url + 320kbps availability + cover art (avoids repeat searches). */
     private data class CachedSaavnUrl(
         val decryptedUrl: String,
         val has320kbps: Boolean,
+        val coverArtUrl: String?,
         val cachedAt: Long
     )
     private val urlCache = LruCache<String, CachedSaavnUrl>(200)
     private const val SAAVN_URL_EXPIRY_MS = 2 * 60 * 60 * 1000L // 2 hours
+
+    private val VERSION_MODIFIERS = listOf(
+        "remix", "lofi", "lo fi", "slowed", "reverb", "cover",
+        "karaoke", "instrumental", "unplugged", "live", "mashup", "8d", "sped up"
+    )
 
     /** Set to false to disable the fallback (e.g. from settings). */
     @Volatile
@@ -34,33 +46,97 @@ object JioSaavnHelper {
         artist: String,
         durationMs: Long,
         preferKbps: Int = 160
-    ): String? = withContext(Dispatchers.IO) {
+    ): String? = searchExactTrack(
+        youtubeId = youtubeId,
+        title = title,
+        artist = artist,
+        durationMs = durationMs,
+        preferKbps = preferKbps,
+        bypassCache = false
+    )?.streamUrl
+
+    /**
+     * Searches JioSaavn for an exact track match, returning stream URL, 500x500 cover art, and bitrate.
+     */
+    suspend fun searchExactTrack(
+        youtubeId: String,
+        title: String,
+        artist: String,
+        durationMs: Long,
+        preferKbps: Int = 320,
+        bypassCache: Boolean = false
+    ): SaavnResolvedMatch? = withContext(Dispatchers.IO) {
         if (!enabled) return@withContext null
-        if (title.isBlank()) return@withContext null
-        val cacheKey = youtubeId.ifBlank { "${title.trim()}_${artist.trim()}" }
-        urlCache.get(cacheKey)?.let { cached ->
-            if (System.currentTimeMillis() - cached.cachedAt < SAAVN_URL_EXPIRY_MS) {
-                val targetKbps = if (preferKbps >= 320 && !cached.has320kbps) 160 else preferKbps
-                return@withContext JioSaavnCrypto.withBitrate(cached.decryptedUrl, targetKbps)
-            } else {
-                urlCache.remove(cacheKey)
+        val cleanTitle = cleanSearchTitle(title)
+        val cleanArtist = cleanSearchArtist(artist)
+        if (cleanTitle.isBlank()) return@withContext null
+
+        val cacheKey = youtubeId.ifBlank { "${cleanTitle}_${cleanArtist}" }
+        if (bypassCache) {
+            urlCache.remove(cacheKey)
+        } else {
+            urlCache.get(cacheKey)?.let { cached ->
+                if (System.currentTimeMillis() - cached.cachedAt < SAAVN_URL_EXPIRY_MS) {
+                    val targetKbps = if (preferKbps >= 320 && !cached.has320kbps) 160 else preferKbps
+                    return@withContext SaavnResolvedMatch(
+                        streamUrl = JioSaavnCrypto.withBitrate(cached.decryptedUrl, targetKbps),
+                        coverArtUrl = cached.coverArtUrl,
+                        bitrateKbps = targetKbps
+                    )
+                } else {
+                    urlCache.remove(cacheKey)
+                }
             }
         }
 
-        val query = listOf(title, artist).filter { it.isNotBlank() }.joinToString(" ")
+        val query = listOf(cleanTitle, cleanArtist).filter { it.isNotBlank() }.joinToString(" ")
         val candidates = JioSaavnApi.searchSongs(query, 10)
         if (candidates.isEmpty()) return@withContext null
 
-        val best = pickBestMatch(candidates, title, artist, durationMs) ?: return@withContext null
+        val best = pickBestMatch(candidates, cleanTitle, cleanArtist, durationMs) ?: return@withContext null
         val decrypted = JioSaavnCrypto.decryptMediaUrl(best.encryptedMediaUrl) ?: return@withContext null
         if (!decrypted.startsWith("https://")) return@withContext null
 
-        urlCache.put(cacheKey, CachedSaavnUrl(decrypted, best.has320kbps, System.currentTimeMillis()))
+        val coverUrl = best.imageUrl.takeIf { it.startsWith("https://") }
+        urlCache.put(cacheKey, CachedSaavnUrl(decrypted, best.has320kbps, coverUrl, System.currentTimeMillis()))
         val targetKbps = if (preferKbps >= 320 && !best.has320kbps) 160 else preferKbps
-        JioSaavnCrypto.withBitrate(decrypted, targetKbps)
+        SaavnResolvedMatch(
+            streamUrl = JioSaavnCrypto.withBitrate(decrypted, targetKbps),
+            coverArtUrl = coverUrl,
+            bitrateKbps = targetKbps
+        )
+    }
+
+    fun evictCache(youtubeId: String) {
+        if (youtubeId.isNotBlank()) {
+            urlCache.remove(youtubeId)
+        }
     }
 
     fun clearCache() = urlCache.evictAll()
+
+    fun cleanSearchTitle(raw: String): String = raw
+        .replace(Regex("""\([^)]*(?:official|video|audio|lyric|lyrics|full\s+song|hd|4k|mv|music\s+video|film\s+version|from\s+[^)]*)[^)]*\)""", RegexOption.IGNORE_CASE), " ")
+        .replace(Regex("""\[[^\]]*]"""), " ")
+        .replace(Regex("""\|.*$"""), " ")
+        .replace(Regex("""\s+"""), " ")
+        .trim()
+        .ifBlank { raw.trim() }
+
+    fun cleanSearchArtist(raw: String): String {
+        val cleaned = raw
+            .replace(Regex("""\s*-\s*Topic$""", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("""\b\d+(?:\.\d+)?[KMB]?\s+views\b""", RegexOption.IGNORE_CASE), "")
+            .split(",", "•", "·", "|")
+            .firstOrNull()
+            ?.trim()
+            .orEmpty()
+        return if (cleaned.equals("Unknown Artist", ignoreCase = true) || cleaned.equals("<unknown>", ignoreCase = true)) {
+            ""
+        } else {
+            cleaned
+        }
+    }
 
     /** Parses "m:ss", "h:mm:ss" or millis strings to milliseconds. */
     fun parseDurationToMs(durationStr: String): Long {
@@ -88,7 +164,7 @@ object JioSaavnHelper {
         durationMs: Long
     ): JioSaavnApi.SaavnTrack? {
         var best: JioSaavnApi.SaavnTrack? = null
-        var bestScore = 0.55 // minimum confidence threshold
+        var bestScore = 0.68 // stricter confidence threshold to avoid wrong-song mismatches
         for (c in candidates) {
             val score = scoreCandidate(c, title, artist, durationMs)
             if (score > bestScore) {
@@ -106,6 +182,7 @@ object JioSaavnHelper {
         durationMs: Long
     ): Double {
         val titleScore = textSimilarity(c.title, title)
+        if (titleScore < 0.45) return 0.0
         val artistScore = if (artist.isBlank()) 0.5 else artistOverlap(c.artists, artist)
         val durationScore = if (durationMs <= 0 || c.durationSec <= 0) {
             0.5 // unknown duration: neutral
@@ -114,11 +191,17 @@ object JioSaavnHelper {
             when {
                 diffSec <= 3 -> 1.0
                 diffSec <= 8 -> 0.8
-                diffSec <= 15 -> 0.5
+                diffSec <= 15 -> 0.45
                 else -> 0.0
             }
         }
-        return titleScore * 0.55 + artistScore * 0.25 + durationScore * 0.20
+        val normQuery = normalize(title)
+        val normCandidate = normalize(c.title)
+        val versionPenalty = if (VERSION_MODIFIERS.any { mod ->
+                normCandidate.contains(mod) && !normQuery.contains(mod)
+            }
+        ) 0.30 else 0.0
+        return (titleScore * 0.55 + artistScore * 0.25 + durationScore * 0.20 - versionPenalty).coerceAtLeast(0.0)
     }
 
     private fun normalize(s: String): String =

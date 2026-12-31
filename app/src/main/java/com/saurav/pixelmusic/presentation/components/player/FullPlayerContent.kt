@@ -374,6 +374,7 @@ fun FullPlayerContent(
     val activeDecoderInfo by playerViewModel.activeDecoderInfo.collectAsStateWithLifecycle()
     val activeAudioSessionId by playerViewModel.activeAudioSessionId.collectAsStateWithLifecycle()
     val losslessUpgradeState by playerViewModel.losslessUpgradeState.collectAsStateWithLifecycle()
+    val isSwitchingStreamProvider by playerViewModel.isSwitchingStreamProvider.collectAsStateWithLifecycle()
     val audioQualityDetails = remember(
         song.id,
         song.mimeType,
@@ -385,6 +386,7 @@ fun FullPlayerContent(
         activeDecoderInfo,
         activeAudioSessionId,
         losslessUpgradeState,
+        isSwitchingStreamProvider,
         fullPlayerSlice.selectedRouteName,
         fullPlayerSlice.bluetoothName,
         fullPlayerSlice.isBluetoothEnabled,
@@ -469,6 +471,14 @@ fun FullPlayerContent(
             losslessSearchSource = if (upgradeForCurrent) losslessUpgradeState.sourceName else null,
             losslessSearchFormat = if (upgradeForCurrent) losslessUpgradeState.formatLabel else null,
             isPlaying = playerState.isPlaying,
+            canSwitchProvider = !com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION && (
+                song.youtubeId != null ||
+                    song.id.startsWith("youtube_") ||
+                    provider == "JioSaavn" ||
+                    provider == "YouTube Music"
+                ),
+            isSwitchingProvider = isSwitchingStreamProvider,
+            onSwitchProvider = { providerKey -> playerViewModel.switchStreamProvider(providerKey) },
         )
     }
     val showPlayerFileInfo = fullPlayerSlice.showPlayerFileInfo

@@ -122,6 +122,9 @@ data class AudioQualityDetails(
     val losslessSearchSource: String? = null,
     val losslessSearchFormat: String? = null,
     val isPlaying: Boolean = true,
+    val canSwitchProvider: Boolean = false,
+    val isSwitchingProvider: Boolean = false,
+    val onSwitchProvider: ((String) -> Unit)? = null,
 )
 
 val LocalAudioQualityDetails = staticCompositionLocalOf<AudioQualityDetails?> { null }
@@ -727,6 +730,129 @@ private fun AudioQualityDetailsSheet(
                         isPlaying = details?.isPlaying ?: true,
                         isLossless = isLossless,
                     )
+                }
+            }
+
+            if (details?.canSwitchProvider == true && details.onSwitchProvider != null) {
+                val activeProvider = details.providerName.orEmpty()
+                val isOnJioSaavn = activeProvider.equals("JioSaavn", ignoreCase = true)
+                val isOnYouTube = activeProvider.equals("YouTube Music", ignoreCase = true)
+                val isSwitching = details.isSwitchingProvider
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(22.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Text(
+                                    text = "Wrong stream? Change provider",
+                                    style = MaterialTheme.typography.titleSmall.copy(
+                                        fontFamily = GoogleSansRounded,
+                                        fontWeight = FontWeight.SemiBold,
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    text = if (isSwitching) {
+                                        "Searching exact match and reloading stream…"
+                                    } else {
+                                        "Re-search this track on YouTube Music or JioSaavn"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            if (isSwitching) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Surface(
+                                onClick = { details.onSwitchProvider.invoke("youtube_music") },
+                                enabled = !isSwitching,
+                                shape = RoundedCornerShape(16.dp),
+                                color = if (isOnYouTube) {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainerHighest
+                                },
+                                contentColor = if (isOnYouTube) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(42.dp),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = if (isOnYouTube) "YouTube Music · Active" else "YouTube Music",
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontFamily = GoogleSansRounded,
+                                            fontWeight = FontWeight.SemiBold,
+                                        ),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(horizontal = 8.dp),
+                                    )
+                                }
+                            }
+                            Surface(
+                                onClick = { details.onSwitchProvider.invoke("jiosaavn") },
+                                enabled = !isSwitching,
+                                shape = RoundedCornerShape(16.dp),
+                                color = if (isOnJioSaavn) {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainerHighest
+                                },
+                                contentColor = if (isOnJioSaavn) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(42.dp),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = if (isOnJioSaavn) "JioSaavn · Active" else "JioSaavn",
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontFamily = GoogleSansRounded,
+                                            fontWeight = FontWeight.SemiBold,
+                                        ),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(horizontal = 8.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
 

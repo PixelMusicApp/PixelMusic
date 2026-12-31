@@ -1760,6 +1760,11 @@ class PlayerViewModel @Inject constructor(
     private val _playbackAudioMetadata = MutableStateFlow(PlaybackAudioMetadata())
     val playbackAudioMetadata: StateFlow<PlaybackAudioMetadata> = _playbackAudioMetadata.asStateFlow()
 
+    private val _isSwitchingStreamProvider = MutableStateFlow(false)
+    val isSwitchingStreamProvider: StateFlow<Boolean> = _isSwitchingStreamProvider.asStateFlow()
+
+    private var coverArtUpgradeJob: Job? = null
+
     val favoriteSongIds: StateFlow<Set<String>> = musicRepository
         .getFavoriteSongIdsFlow()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
@@ -3864,6 +3869,131 @@ class PlayerViewModel @Inject constructor(
         return resolvedSong?.let { normalizeArtworkForResolvedSong(it, mediaItem) }
     }
 
+    private fun maybeUpgradeCurrentSongCoverArt(song: Song) {
+        val isOnline = song.youtubeId != null ||
+            song.id.startsWith("youtube_") ||
+            song.path.startsWith("http", ignoreCase = true)
+        if (!isOnline || song.title.isBlank()) return
+        val art = song.albumArtUriString.orEmpty()
+        // Already has an official square cover from Google/YTMusic or JioSaavn CDN
+        if (art.contains("googleusercontent.com", ignoreCase = true) ||
+            art.contains("ggpht.com", ignoreCase = true) ||
+            art.contains("saavncdn.com", ignoreCase = true)
+        ) {
+            return
+        }
+        coverArtUpgradeJob?.cancel()
+        coverArtUpgradeJob = viewModelScope.launch(Dispatchers.IO) {
+            val exactCover = runCatching {
+                editionHooks.resolveExactCoverArtUrl(
+                    title = song.title,
+                    artist = song.artist,
+                    youtubeId = song.youtubeId ?: song.id.removePrefix("youtube_").takeIf { song.id.startsWith("youtube_") },
+                    currentArtUrl = song.albumArtUriString
+                )
+            }.getOrNull() ?: return@launch
+
+            if (exactCover == song.albumArtUriString) return@launch
+            withContext(Dispatchers.Main.immediate) {
+                val activeSong = playbackStateHolder.stablePlayerState.value.currentSong
+                if (activeSong?.id == song.id) {
+                    val updatedSong = activeSong.copy(albumArtUriString = exactCover)
+                    playbackStateHolder.updateStablePlayerState { it.copy(currentSong = updatedSong) }
+                    if (updatedSong.id.startsWith("youtube_") || updatedSong.youtubeId != null) {
+                        viewModelScope.launch(Dispatchers.IO) {
+                            runCatching { saveYoutubeSongsToDb(listOf(updatedSong)) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fun switchStreamProvider(providerKey: String) {
+        if (_isSwitchingStreamProvider.value) return
+        val playerCtrl = mediaController ?: return
+        val currentItem = playerCtrl.currentMediaItem ?: return
+        val currentSong = playbackStateHolder.stablePlayerState.value.currentSong ?: return
+        val targetLabel = if (providerKey.equals("jiosaavn", ignoreCase = true)) "JioSaavn" else "YouTube Music"
+
+        viewModelScope.launch {
+            _isSwitchingStreamProvider.value = true
+            sendToast("Searching exact track on $targetLabel…")
+            try {
+                val resolved = editionHooks.resolveStreamFromProvider(
+                    context = context,
+                    song = currentSong,
+                    mediaId = currentItem.mediaId,
+                    providerKey = providerKey
+                )
+                if (resolved == null) {
+                    sendToast("Exact match not found on $targetLabel")
+                    return@launch
+                }
+
+                val activeItem = playerCtrl.currentMediaItem
+                if (activeItem == null || activeItem.mediaId != currentItem.mediaId) {
+                    return@launch
+                }
+
+                val pos = playerCtrl.currentPosition.coerceAtLeast(0L)
+                val wasPlaying = playerCtrl.playWhenReady || playerCtrl.isPlaying
+                val updatedMetadata = if (!resolved.coverArtUrl.isNullOrBlank()) {
+                    activeItem.mediaMetadata.buildUpon()
+                        .setArtworkUri(android.net.Uri.parse(resolved.coverArtUrl))
+                        .build()
+                } else {
+                    activeItem.mediaMetadata
+                }
+                val newItem = activeItem.buildUpon()
+                    .setUri(resolved.streamUrl)
+                    .setMediaMetadata(updatedMetadata)
+                    .build()
+
+                val idx = playerCtrl.currentMediaItemIndex
+                if (idx >= 0 && idx < playerCtrl.mediaItemCount) {
+                    playerCtrl.replaceMediaItem(idx, newItem)
+                    playerCtrl.seekTo(idx, pos)
+                } else {
+                    playerCtrl.setMediaItem(newItem, pos)
+                }
+                playerCtrl.prepare()
+                if (wasPlaying) {
+                    playerCtrl.play()
+                }
+
+                _playbackAudioMetadata.update { meta ->
+                    meta.copy(
+                        mediaId = activeItem.mediaId,
+                        mimeType = resolved.mimeType ?: meta.mimeType,
+                        bitrate = resolved.bitrateBps ?: meta.bitrate,
+                        addonFormat = null,
+                        addonBitDepth = null,
+                        addonSampleRate = null,
+                        addonSourceName = resolved.providerLabel
+                    )
+                }
+
+                if (!resolved.coverArtUrl.isNullOrBlank()) {
+                    val updatedSong = currentSong.copy(albumArtUriString = resolved.coverArtUrl)
+                    playbackStateHolder.updateStablePlayerState { it.copy(currentSong = updatedSong) }
+                    if (updatedSong.id.startsWith("youtube_") || updatedSong.youtubeId != null) {
+                        viewModelScope.launch(Dispatchers.IO) {
+                            runCatching { saveYoutubeSongsToDb(listOf(updatedSong)) }
+                        }
+                    }
+                }
+
+                sendToast("Switched stream to ${resolved.providerLabel}")
+            } catch (t: Throwable) {
+                Timber.w(t, "Failed switching stream provider to %s", providerKey)
+                sendToast("Could not switch to $targetLabel")
+            } finally {
+                _isSwitchingStreamProvider.value = false
+            }
+        }
+    }
+
     private fun normalizeArtworkForResolvedSong(song: Song, mediaItem: MediaItem): Song {
         val metadataArtwork =
             mediaItem.mediaMetadata.artworkUri?.toString()?.takeIf { it.isNotBlank() }
@@ -3874,7 +4004,7 @@ class PlayerViewModel @Inject constructor(
         val rawArtwork = metadataArtwork ?: song.albumArtUriString?.takeIf { it.isNotBlank() } ?: run {
             val ytId = song.youtubeId?.takeIf { it.isNotBlank() }
                 ?: if (song.contentUriString.startsWith("youtube://")) song.contentUriString.removePrefix("youtube://") else null
-            if (!ytId.isNullOrBlank()) "https://i.ytimg.com/vi/$ytId/maxresdefault.jpg" else null
+            if (!ytId.isNullOrBlank()) "https://i.ytimg.com/vi_webp/$ytId/maxresdefault.webp" else null
         }
 
         val optimizedArtwork = rawArtwork?.let {
@@ -4477,6 +4607,9 @@ class PlayerViewModel @Inject constructor(
                                 isLoadingLyrics = shouldLoadLyricsNow,
                                 playWhenReady = playerCtrl.playWhenReady
                             )
+                        }
+                        if (song != null) {
+                            maybeUpgradeCurrentSongCoverArt(song)
                         }
                         val transitionPosition = syncPlaybackPositionFromPlayer(
                             transitionedItem.mediaId,

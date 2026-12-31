@@ -204,6 +204,28 @@ interface EditionHooks {
         candidate: LosslessUpgradeCandidate
     ) {}
 
+    data class ResolvedStreamProviderResult(
+        val streamUrl: String,
+        val providerLabel: String,
+        val coverArtUrl: String? = null,
+        val mimeType: String? = null,
+        val bitrateBps: Int? = null
+    )
+
+    suspend fun resolveExactCoverArtUrl(
+        title: String,
+        artist: String,
+        youtubeId: String? = null,
+        currentArtUrl: String? = null
+    ): String? = null
+
+    suspend fun resolveStreamFromProvider(
+        context: Context,
+        song: Song,
+        mediaId: String,
+        providerKey: String
+    ): ResolvedStreamProviderResult? = null
+
     suspend fun resolveJioSaavnFallbackUrl(
         youtubeId: String,
         title: String,

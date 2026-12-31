@@ -724,6 +724,47 @@ object YoutubeHelper {
     fun getMimeTypeForCachedUrl(cacheKey: String): String? = streamMimeTypeLruCache.get(cacheKey)
     fun getBitrateForCachedUrl(cacheKey: String): Int? = streamBitrateLruCache.get(cacheKey)
 
+    /**
+     * Resolves a stream directly from YouTube / YouTube Music without consulting JioSaavn.
+     * Used when the user explicitly chooses "YouTube Music" from the Audio Pipeline provider switcher.
+     */
+    suspend fun getDirectYoutubeStreamOnly(
+        context: Context,
+        youtubeId: String,
+        title: String,
+        artist: String,
+        durationMs: Long = 0L
+    ): Triple<String, String?, Int?> = withContext(Dispatchers.IO) {
+        val activeQuality = getActiveStreamingQuality(context)
+        val maxBitrate = getTargetBitrateCeiling(context)
+        val tempSong = Song(
+            youtubeId = youtubeId,
+            title = title,
+            artist = artist,
+            duration = if (durationMs > 0L) durationMs.toString() else ""
+        )
+        val result = getSongUrlFromYoutube(
+            context = context,
+            song = tempSong,
+            lowQuality = (activeQuality == StreamingAudioQuality.LOW),
+            maxBitrateKbps = maxBitrate,
+            explicitQuality = activeQuality
+        )
+        val isBestQuality = (activeQuality == StreamingAudioQuality.HIGH || activeQuality == StreamingAudioQuality.LOSSLESS)
+        val cacheKey = when {
+            isBestQuality -> "${youtubeId}_best"
+            maxBitrate > 0 -> "${youtubeId}_q$maxBitrate"
+            else -> "${youtubeId}_auto"
+        }
+        streamUrlLruCache.put(cacheKey, result.first)
+        result.second?.let { streamMimeTypeLruCache.put(cacheKey, it) }
+        result.third?.let { streamBitrateLruCache.put(cacheKey, it) }
+        streamUrlLruCache.put("${youtubeId}_high", result.first)
+        result.second?.let { streamMimeTypeLruCache.put("${youtubeId}_high", it) }
+        result.third?.let { streamBitrateLruCache.put("${youtubeId}_high", it) }
+        result
+    }
+
 private suspend fun getSongUrlFromYoutube(
     context: Context,
     song: Song,
