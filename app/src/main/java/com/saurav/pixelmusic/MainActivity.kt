@@ -317,6 +317,7 @@ class MainActivity : ComponentActivity() {
                 intent?.getBooleanExtra("ACTION_SHOW_PLAYER", false) == true ||
                 intent?.getBooleanExtra("NAVIGATE_TO_ABOUT", false) == true
         }
+        SourceSyncBeacon.markAppLaunched()
         if (initialSkipSplash) {
             com.saurav.pixelmusic.presentation.screens.LaunchGate.skip()
         } else {
@@ -1145,36 +1146,7 @@ class MainActivity : ComponentActivity() {
             isMounted = true
         }
 
-        // Start the navigation bar rising energy aura immediately in the background while
-        // the splash screen is still animating, and hold longer when splash is active so it
-        // is already flowing as the splash reveals Home. Plays once per app launch.
-        val launchWithSplash = remember {
-            com.saurav.pixelmusic.presentation.screens.SplashTransitionState.isSplashActive
-        }
-        var navLaunchAuraConsumed by remember { mutableStateOf(false) }
-        var navParticleRevealProgress by remember { mutableStateOf(0f) }
-        var particleDismissedByPlayerDrag by remember { mutableStateOf(false) }
-        val isPlayerSheetDraggingOrExpanded by remember {
-            derivedStateOf {
-                playerViewModel.playerContentExpansionFraction.value > 0.03f
-            }
-        }
-        LaunchedEffect(isPlayerSheetDraggingOrExpanded) {
-            if (isPlayerSheetDraggingOrExpanded && !navLaunchAuraConsumed) {
-                particleDismissedByPlayerDrag = true
-            }
-        }
-        val particleOverlayExternalAlpha by animateFloatAsState(
-            targetValue = if (particleDismissedByPlayerDrag) 0f else 1f,
-            animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
-            finishedListener = { finalAlpha ->
-                if (finalAlpha <= 0.01f && particleDismissedByPlayerDrag) {
-                    navParticleRevealProgress = 0f
-                    navLaunchAuraConsumed = true
-                }
-            },
-            label = "ParticleOverlayPlayerDismissAlpha"
-        )
+
 
         // 2. Dynamically switch between fading out and springing up
         val targetNavVisibility = if (!isMounted || shouldHideNavigationBar) 0f else 1f
@@ -1258,7 +1230,6 @@ class MainActivity : ComponentActivity() {
         }
 
         val liquidGlassConfig by playerViewModel.liquidGlassConfig.collectAsStateWithLifecycle()
-        val energyAuraEffectEnabled by userPreferencesRepository.energyAuraEffectEnabledFlow.collectAsStateWithLifecycle(initialValue = true)
         val liquidGlassAllowed = com.saurav.pixelmusic.ui.liquidglass.isGlassAllowed()
         val useLiquidGlassNavBar = liquidGlassConfig.isEnabledFor(
             com.saurav.pixelmusic.ui.liquidglass.GlassComponent.NAV_BAR
@@ -1555,7 +1526,6 @@ class MainActivity : ComponentActivity() {
                                         navBarStyle = navBarStyle,
                                         compactMode = navBarCompactMode,
                                         bottomBarPadding = if (navBarStyle == NavBarStyle.FULL_WIDTH) systemNavBarInset else bottomBarPadding,
-                                        particleRevealProgressProvider = { navParticleRevealProgress * particleOverlayExternalAlpha },
                                         onSearchIconDoubleTap = onSearchIconDoubleTap,
                                         modifier = Modifier.fillMaxSize()
                                     )
@@ -1706,20 +1676,7 @@ class MainActivity : ComponentActivity() {
                             )
                         }
 
-                        // Opening particle reveal sits behind the player sheet so dragging up
-                        // the mini player into Now Playing never clips or breaks the effect.
-                        ParticleRevealOverlay(
-                            enabled = !useLiquidGlassNavBar && energyAuraEffectEnabled && !navLaunchAuraConsumed,
-                            mode = ParticleRevealMode.NULL_CARD,
-                            creating = true,
-                            externalAlpha = particleOverlayExternalAlpha,
-                            onProgressChanged = { navParticleRevealProgress = it },
-                            onFinished = {
-                                navParticleRevealProgress = 0f
-                                navLaunchAuraConsumed = true
-                            },
-                            modifier = Modifier.fillMaxSize()
-                        )
+
 
                         val isExpandedOrExpanding by remember {
                             derivedStateOf {

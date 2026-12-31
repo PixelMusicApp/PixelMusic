@@ -2,6 +2,7 @@ package com.saurav.pixelmusic.presentation.components
 
 import android.graphics.Paint
 import android.os.Build
+import android.os.SystemClock
 import androidx.annotation.RequiresApi
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
@@ -83,10 +84,19 @@ data class SourceSyncEvent(
  * harsh white blowout, or edge artifacts.
  */
 object SourceSyncBeacon {
+    private const val STARTUP_SUPPRESS_WINDOW_MS = 15_000L
+
     @Volatile
     var isEnabled: Boolean = true
 
+    @Volatile
+    private var appLaunchElapsedMs: Long = SystemClock.elapsedRealtime()
+
     private val idCounter = AtomicLong(1L)
+
+    fun markAppLaunched() {
+        appLaunchElapsedMs = SystemClock.elapsedRealtime()
+    }
     private val hostIdCounter = AtomicLong(1L)
     private val _currentEvent = MutableStateFlow<SourceSyncEvent?>(null)
     val currentEvent: StateFlow<SourceSyncEvent?> = _currentEvent.asStateFlow()
@@ -139,6 +149,7 @@ object SourceSyncBeacon {
         force: Boolean = false
     ) {
         if (!AndroidVersionCompat.supportsSourceSyncAnimation || !isEnabled) return
+        if (!force && (SystemClock.elapsedRealtime() - appLaunchElapsedMs) < STARTUP_SUPPRESS_WINDOW_MS) return
         val cleanTitle = title.trim()
         if (cleanTitle.isEmpty()) return
         val cleanSubtitle = subtitle?.trim()?.takeIf { it.isNotEmpty() }
