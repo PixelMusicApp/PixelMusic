@@ -2243,9 +2243,10 @@ fun Modifier.energyAuraTopEdgeReaction(
         val drawPadTop = outerPx * 1.35f
         val drawPadX = outerPx * 0.65f
 
-        if (supportsAgsl && auraShader != null) {
+        val activeShader = auraShader
+        if (supportsAgsl && activeShader != null) {
             updateEnergyAuraPillPaint(
-                shader = auraShader,
+                shader = activeShader,
                 paint = auraPaint,
                 width = size.width,
                 height = size.height,
@@ -2367,9 +2368,10 @@ fun Modifier.energyAuraLeftEdgeReaction(
         val drawPadOuter = outerPx * 1.35f
         val drawPadY = outerPx * 0.65f
 
-        if (supportsAgsl && auraShader != null) {
+        val activeShader = auraShader
+        if (supportsAgsl && activeShader != null) {
             updateEnergyAuraPillPaint(
-                shader = auraShader,
+                shader = activeShader,
                 paint = auraPaint,
                 width = size.height,
                 height = size.width,
