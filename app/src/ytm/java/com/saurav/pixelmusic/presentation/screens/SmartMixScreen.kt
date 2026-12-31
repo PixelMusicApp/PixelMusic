@@ -1,5 +1,8 @@
 package com.saurav.pixelmusic.presentation.screens
 
+import com.saurav.pixelmusic.ui.blur.glassRoot
+import com.saurav.pixelmusic.ui.blur.rememberGlassState
+
 import com.saurav.pixelmusic.ui.blur.ProgressiveHeaderBackdrop
 
 import com.saurav.pixelmusic.presentation.components.PixelToast as Toast
@@ -126,12 +129,14 @@ fun SmartMixScreen(
         )
     }
 
+    val glassState = rememberGlassState()
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         topBar = {
             Box {
                 ProgressiveHeaderBackdrop(
                     scrimColor = MaterialTheme.colorScheme.surface,
+                    glassState = glassState,
                     modifier = Modifier.matchParentSize()
                 )
                 TopAppBar(
@@ -158,6 +163,7 @@ fun SmartMixScreen(
     ) { innerPadding ->
         Box(
             modifier = Modifier
+                .glassRoot(glassState)
                 .fillMaxSize()
                 .background(backgroundBrush)
                 .padding(innerPadding)

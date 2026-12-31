@@ -76,6 +76,8 @@ import androidx.navigation.NavController
 import com.saurav.pixelmusic.R
 import com.saurav.pixelmusic.data.preferences.UserPreferencesRepository
 import com.saurav.pixelmusic.presentation.components.CollapsibleCommonTopBar
+import com.saurav.pixelmusic.ui.blur.glassRoot
+import com.saurav.pixelmusic.ui.blur.rememberGlassState
 import com.saurav.pixelmusic.presentation.components.ExpressiveTopBarContent
 import com.saurav.pixelmusic.presentation.viewmodel.ArtistSettingsViewModel
 import kotlinx.coroutines.launch
@@ -155,6 +157,7 @@ fun DelimiterConfigScreen(
         }
     }
 
+    val glassState = rememberGlassState()
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -166,6 +169,7 @@ fun DelimiterConfigScreen(
         LazyColumn(
             state = lazyListState,
             modifier = Modifier
+                .glassRoot(glassState)
                 .fillMaxSize()
                 .scrollMotionBlur(lazyListState),
             contentPadding = PaddingValues(top = currentTopBarHeightDp + 8.dp, start = 16.dp, end = 16.dp, bottom = 100.dp),
@@ -360,6 +364,7 @@ fun DelimiterConfigScreen(
             title = stringResource(R.string.path_delimiters_toolbar_title),
             collapseFraction = collapseFraction,
             headerHeight = currentTopBarHeightDp,
+            glassState = glassState,
             onBackClick = { navController.popBackStack() },
             actions = {
                 Box(

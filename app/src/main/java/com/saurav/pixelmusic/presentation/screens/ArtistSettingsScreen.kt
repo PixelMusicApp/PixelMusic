@@ -85,6 +85,8 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.navigation.NavController
 import com.saurav.pixelmusic.R
 import com.saurav.pixelmusic.presentation.components.CollapsibleCommonTopBar
+import com.saurav.pixelmusic.ui.blur.glassRoot
+import com.saurav.pixelmusic.ui.blur.rememberGlassState
 import com.saurav.pixelmusic.presentation.components.ExpressiveTopBarContent
 import com.saurav.pixelmusic.presentation.viewmodel.ArtistSettingsViewModel
 import kotlinx.coroutines.launch
@@ -156,6 +158,7 @@ fun ArtistSettingsScreen(
         }
     }
 
+    val glassState = rememberGlassState()
     Box(
         modifier = Modifier
             .nestedScroll(nestedScrollConnection)
@@ -166,6 +169,7 @@ fun ArtistSettingsScreen(
         LazyColumn(
             state = lazyListState,
             modifier = Modifier
+                .glassRoot(glassState)
                 .fillMaxSize()
                 .scrollMotionBlur(lazyListState),
             contentPadding = PaddingValues(top = currentTopBarHeightDp + 8.dp, bottom = 100.dp)
@@ -331,6 +335,7 @@ fun ArtistSettingsScreen(
             title = stringResource(R.string.setcat_artists_title),
             collapseFraction = collapseFraction,
             headerHeight = currentTopBarHeightDp,
+            glassState = glassState,
             onBackClick = { navController.popBackStack() },
             expandedTitleStartPadding = 20.dp
         )

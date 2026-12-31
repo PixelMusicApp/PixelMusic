@@ -73,6 +73,8 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.navigation.NavController
 import com.saurav.pixelmusic.presentation.components.CollapsibleCommonTopBar
+import com.saurav.pixelmusic.ui.blur.glassRoot
+import com.saurav.pixelmusic.ui.blur.rememberGlassState
 import com.saurav.pixelmusic.presentation.viewmodel.ArtistSettingsViewModel
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -151,6 +153,7 @@ fun WordDelimiterConfigScreen(
         }
     }
 
+    val glassState = rememberGlassState()
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -162,6 +165,7 @@ fun WordDelimiterConfigScreen(
         LazyColumn(
             state = lazyListState,
             modifier = Modifier
+                .glassRoot(glassState)
                 .fillMaxSize()
                 .scrollMotionBlur(lazyListState),
             contentPadding = PaddingValues(top = currentTopBarHeightDp + 8.dp, start = 16.dp, end = 16.dp, bottom = 100.dp),
@@ -357,6 +361,7 @@ fun WordDelimiterConfigScreen(
             title = stringResource(R.string.word_delimiters_screen_title),
             collapseFraction = collapseFraction,
             headerHeight = currentTopBarHeightDp,
+            glassState = glassState,
             onBackClick = { navController.popBackStack() },
             actions = {
                 Box(

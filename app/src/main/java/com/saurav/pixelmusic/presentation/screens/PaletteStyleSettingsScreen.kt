@@ -1,5 +1,9 @@
 package com.saurav.pixelmusic.presentation.screens
 
+import com.saurav.pixelmusic.ui.blur.GlassState
+import com.saurav.pixelmusic.ui.blur.glassRoot
+import com.saurav.pixelmusic.ui.blur.rememberGlassState
+
 import com.saurav.pixelmusic.ui.blur.ProgressiveHeaderBackdrop
 
 import androidx.compose.animation.core.animateDpAsState
@@ -166,6 +170,7 @@ fun PaletteStyleSettingsScreen(
     val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val contentBottomPadding = bottomInset + if (isMiniPlayerVisible) MiniPlayerHeight + 12.dp else 16.dp
 
+    val glassState = rememberGlassState()
     Scaffold(
         containerColor = previewScheme.background,
         topBar = {
@@ -178,18 +183,20 @@ fun PaletteStyleSettingsScreen(
                         accuracyLevel = pendingAccuracy
                     )
                 },
-                applyEnabled = hasPendingChanges
+                applyEnabled = hasPendingChanges,
+                glassState = glassState,
             )
         }
     ) { innerPadding ->
         Column(
             modifier = Modifier
+                .glassRoot(glassState)
                 .fillMaxSize()
-                .padding(innerPadding)
-                .padding(horizontal = 16.dp)
-                .verticalScroll(rememberScrollState()),
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            Spacer(modifier = Modifier.height(innerPadding.calculateTopPadding()))
             MiniFullPlayerSkeletonPreview(
                 scheme = previewScheme,
                 modifier = Modifier
@@ -281,11 +288,13 @@ private fun PaletteStyleHeader(
     scheme: ColorScheme,
     onBackClick: () -> Unit,
     onApplyClick: () -> Unit,
-    applyEnabled: Boolean
+    applyEnabled: Boolean,
+    glassState: GlassState? = null,
 ) {
     Box(modifier = Modifier.fillMaxWidth()) {
         ProgressiveHeaderBackdrop(
             scrimColor = scheme.background,
+            glassState = glassState,
             modifier = Modifier.matchParentSize()
         )
         Row(

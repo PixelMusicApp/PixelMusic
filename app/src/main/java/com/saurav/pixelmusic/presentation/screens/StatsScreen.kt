@@ -2,6 +2,10 @@
 
 package com.saurav.pixelmusic.presentation.screens
 
+import com.saurav.pixelmusic.ui.blur.ProgressiveHeaderBackdrop
+import com.saurav.pixelmusic.ui.blur.glassRoot
+import com.saurav.pixelmusic.ui.blur.rememberGlassState
+
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -315,6 +319,7 @@ fun StatsScreen(
             )
         }
     ) {
+        val glassState = rememberGlassState()
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -331,6 +336,7 @@ fun StatsScreen(
                 LazyColumn(
                     state = lazyListState,
                     modifier = Modifier
+                        .glassRoot(glassState)
                         .fillMaxSize()
                         .scrollMotionBlur(lazyListState = lazyListState),
                     contentPadding = PaddingValues(
@@ -470,18 +476,24 @@ fun StatsScreen(
                 val backgroundColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = solidAlpha)
 
                 val headerShape = RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp)
-                Column(
-                    modifier = Modifier
-                        .clip(headerShape)
-                        .background(backgroundColor, headerShape)
-                        .padding(bottom = 12.dp)
-                ) {
+                Box(modifier = Modifier.clip(headerShape)) {
+                    ProgressiveHeaderBackdrop(
+                        alpha = solidAlpha,
+                        scrimColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        glassState = glassState,
+                        modifier = Modifier.matchParentSize(),
+                    )
+                    Column(
+                        modifier = Modifier
+                            .padding(bottom = 12.dp)
+                    ) {
                     CollapsibleCommonTopBar(
                         title = stringResource(R.string.presentation_batch_g_stats_title),
                         collapseFraction = collapseFraction,
                         headerHeight = currentTopBarHeightDp,
                         onBackClick = { navController.popBackStack() },
                         containerColor = Color.Transparent,
+                        glassState = glassState,
                         actions = {
                             FilledIconButton(
                                 modifier = Modifier
@@ -508,6 +520,7 @@ fun StatsScreen(
                         indicatorSpacing = tabIndicatorExtraSpacing,
                         showIndicator = showRangeTabIndicator,
                     )
+                    }
                 }
             }
         }

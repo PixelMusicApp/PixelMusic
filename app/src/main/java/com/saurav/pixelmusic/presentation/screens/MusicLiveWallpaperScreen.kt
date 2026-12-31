@@ -129,6 +129,8 @@ import com.saurav.pixelmusic.data.service.wallpaper.WallpaperMorphingComposeShap
 import com.saurav.pixelmusic.data.service.wallpaper.WallpaperSmoothMorphEasing
 import com.saurav.pixelmusic.data.service.wallpaper.verticalCenterFraction
 import com.saurav.pixelmusic.presentation.components.CollapsibleCommonTopBar
+import com.saurav.pixelmusic.ui.blur.glassRoot
+import com.saurav.pixelmusic.ui.blur.rememberGlassState
 import com.saurav.pixelmusic.presentation.components.MiniPlayerHeight
 import com.saurav.pixelmusic.presentation.viewmodel.PlayerViewModel
 import com.saurav.pixelmusic.presentation.viewmodel.SettingsViewModel
@@ -385,6 +387,7 @@ fun MusicLiveWallpaperScreen(
         }
     }
 
+    val glassState = rememberGlassState()
     Box(
         modifier = Modifier
             .nestedScroll(nestedScrollConnection)
@@ -396,6 +399,7 @@ fun MusicLiveWallpaperScreen(
             state = lazyListState,
             contentPadding = PaddingValues(top = currentTopBarHeightDp + 8.dp),
             modifier = Modifier
+                .glassRoot(glassState)
                 .fillMaxSize()
                 .scrollMotionBlur(
                     lazyListState = lazyListState,
@@ -1091,6 +1095,7 @@ fun MusicLiveWallpaperScreen(
             title = "Music Live Wallpaper",
             collapseFraction = collapseFraction,
             headerHeight = currentTopBarHeightDp,
+            glassState = glassState,
             onBackClick = onNavigationIconClick
         )
     }

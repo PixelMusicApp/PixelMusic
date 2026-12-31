@@ -1,5 +1,8 @@
 package com.saurav.pixelmusic.presentation.screens
 
+import com.saurav.pixelmusic.ui.blur.glassRoot
+import com.saurav.pixelmusic.ui.blur.rememberGlassState
+
 import androidx.compose.ui.graphics.Color
 import com.saurav.pixelmusic.ui.blur.ProgressiveHeaderBackdrop
 
@@ -76,12 +79,14 @@ fun MashupScreen(
     val mashupUiState by mashupViewModel.uiState.collectAsStateWithLifecycle()
     val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden)
     val scope = rememberCoroutineScope()
+    val glassState = rememberGlassState()
 
     Scaffold(
         topBar = {
             Box {
                 ProgressiveHeaderBackdrop(
                     scrimColor = MaterialTheme.colorScheme.surface,
+                    glassState = glassState,
                     modifier = Modifier.matchParentSize()
                 )
                 TopAppBar(
@@ -98,15 +103,15 @@ fun MashupScreen(
         Box(modifier = Modifier.fillMaxSize()) {
             Column(
                 modifier = Modifier
+                    .glassRoot(glassState)
                     .fillMaxSize()
-                    .padding(paddingValues)
-                    .padding(horizontal = 16.dp)
                     .scrollMotionBlur(scrollState = mashupScrollState)
-                    .verticalScroll(mashupScrollState),
+                    .verticalScroll(mashupScrollState)
+                    .padding(horizontal = 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(paddingValues.calculateTopPadding() + 8.dp))
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(16.dp)

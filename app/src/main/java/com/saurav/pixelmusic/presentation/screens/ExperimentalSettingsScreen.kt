@@ -1,5 +1,8 @@
 package com.saurav.pixelmusic.presentation.screens
 
+import com.saurav.pixelmusic.ui.blur.glassRoot
+import com.saurav.pixelmusic.ui.blur.rememberGlassState
+
 import androidx.annotation.OptIn
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
@@ -122,6 +125,7 @@ fun ExperimentalSettingsScreen(
         }
     }
 
+    val glassState = rememberGlassState()
     Box(
         modifier = Modifier
             .nestedScroll(nestedScrollConnection)
@@ -133,6 +137,7 @@ fun ExperimentalSettingsScreen(
             state = lazyListState,
             contentPadding = PaddingValues(top = currentTopBarHeightDp + 8.dp),
             modifier = Modifier
+                .glassRoot(glassState)
                 .fillMaxSize()
                 .scrollMotionBlur(
                     lazyListState = lazyListState,
@@ -188,7 +193,8 @@ fun ExperimentalSettingsScreen(
             title = stringResource(R.string.presentation_batch_f_exp_screen_title),
             collapseFraction = collapseFraction,
             headerHeight = currentTopBarHeightDp,
-            onBackClick = onNavigationIconClick
+            onBackClick = onNavigationIconClick,
+            glassState = glassState,
         )
     }
 }

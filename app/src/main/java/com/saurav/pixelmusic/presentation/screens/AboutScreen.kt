@@ -1,5 +1,8 @@
 package com.saurav.pixelmusic.presentation.screens
 
+import com.saurav.pixelmusic.ui.blur.glassRoot
+import com.saurav.pixelmusic.ui.blur.rememberGlassState
+
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -249,6 +252,7 @@ fun AboutScreen(
         }
     }
 
+    val glassState = rememberGlassState()
     Box(
         modifier = Modifier
             .nestedScroll(nestedScrollConnection)
@@ -269,6 +273,7 @@ fun AboutScreen(
                         .calculateBottomPadding() + 12.dp,
             ),
             modifier = Modifier
+                .glassRoot(glassState)
                 .fillMaxSize()
                 .scrollMotionBlur(lazyListState),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -306,6 +311,7 @@ fun AboutScreen(
             title = stringResource(R.string.screen_about),
             collapseFraction = collapseFraction,
             headerHeight = currentTopBarHeightDp,
+            glassState = glassState,
             onBackClick = onNavigationIconClick,
             expandedTitleStartPadding = 20.dp,
             collapsedTitleStartPadding = 68.dp

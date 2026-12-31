@@ -7,6 +7,8 @@ import com.saurav.pixelmusic.presentation.components.expressiveGroupedCardShape
 import com.saurav.pixelmusic.presentation.components.expressiveTapColorWave
 
 import com.saurav.pixelmusic.ui.blur.ProgressiveHeaderBackdrop
+import com.saurav.pixelmusic.ui.blur.glassRoot
+import com.saurav.pixelmusic.ui.blur.rememberGlassState
 
 import com.saurav.pixelmusic.presentation.navigation.navigateSafely
 import com.saurav.pixelmusic.presentation.navigation.navigateSafelyReplacing
@@ -735,13 +737,17 @@ fun LibraryScreen(
         if (dm) 0.22f else 0.30f
     )
 
+    val glassState = rememberGlassState()
     Scaffold(
         modifier = Modifier.background(brush = gradientBrush),
         topBar = {
             Box {
-                Column(
-                    modifier = Modifier.background(headerContainerColor)
-                ) {
+                ProgressiveHeaderBackdrop(
+                    scrimColor = headerContainerColor,
+                    glassState = glassState,
+                    modifier = Modifier.matchParentSize(),
+                )
+                Column {
                     TopAppBar(
                     title = {
                         if (isCompactNavigation) {
@@ -959,6 +965,7 @@ fun LibraryScreen(
 
         Box(
             modifier = Modifier
+                .glassRoot(glassState)
                 .padding(top = innerScaffoldPadding.calculateTopPadding())
                 .fillMaxSize()
         ) {

@@ -3,6 +3,9 @@
 
 package com.saurav.pixelmusic.presentation.screens
 
+import com.saurav.pixelmusic.ui.blur.glassRoot
+import com.saurav.pixelmusic.ui.blur.rememberGlassState
+
 import android.content.Context
 import android.content.Intent
 import com.saurav.pixelmusic.presentation.components.PixelToast as Toast
@@ -182,12 +185,14 @@ fun AccountsScreen(
         }
     }
 
+    val glassState = rememberGlassState()
     Box(modifier = Modifier.nestedScroll(nestedScrollConnection).fillMaxSize()) {
         val currentTopBarHeightDp = with(density) { topBarHeight.value.toDp() }
 
         LazyColumn(
             state = lazyListState,
             modifier = Modifier
+                .glassRoot(glassState)
                 .fillMaxSize()
                 .scrollMotionBlur(lazyListState),
             contentPadding = PaddingValues(
@@ -301,19 +306,15 @@ fun AccountsScreen(
             }
         }
 
-        Surface(
-            color = MaterialTheme.colorScheme.background,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            CollapsibleCommonTopBar(
-                title = stringResource(R.string.settings_accounts_row_title),
-                collapseFraction = collapseFraction,
-                headerHeight = currentTopBarHeightDp,
-                onBackClick = onBackClick,
-                expandedTitleStartPadding = 20.dp,
-                collapsedTitleStartPadding = 68.dp
-            )
-        }
+        CollapsibleCommonTopBar(
+            title = stringResource(R.string.settings_accounts_row_title),
+            collapseFraction = collapseFraction,
+            headerHeight = currentTopBarHeightDp,
+            onBackClick = onBackClick,
+            expandedTitleStartPadding = 20.dp,
+            collapsedTitleStartPadding = 68.dp,
+            glassState = glassState,
+        )
         if (showTokenDialog) {
             val authViewModel: AuthViewModel = hiltViewModel()
             val fullToken by authViewModel.getFullTokenString().collectAsStateWithLifecycle(initialValue = "")

@@ -1,5 +1,8 @@
 package com.saurav.pixelmusic.presentation.screens
 
+import com.saurav.pixelmusic.ui.blur.glassRoot
+import com.saurav.pixelmusic.ui.blur.rememberGlassState
+
 import com.saurav.pixelmusic.presentation.components.expressiveTapColorWave
 
 import com.saurav.pixelmusic.ui.blur.ProgressiveHeaderBackdrop
@@ -313,6 +316,7 @@ fun SearchScreen(
         }
     }
 
+    val glassState = rememberGlassState()
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -325,6 +329,7 @@ fun SearchScreen(
             Box(modifier = Modifier.fillMaxWidth()) {
                 ProgressiveHeaderBackdrop(
                     scrimColor = colorScheme.surface,
+                    glassState = glassState,
                     modifier = Modifier.matchParentSize()
                 )
                 Row(
@@ -481,6 +486,7 @@ fun SearchScreen(
             // ── Body: Browse Mode vs Active Search Results ──────────────────────
             val showGenreBrowse by remember(searchQuery) { derivedStateOf { searchQuery.isBlank() } }
             AnimatedContent(
+                modifier = Modifier.glassRoot(glassState),
                 targetState = showGenreBrowse,
                 transitionSpec = {
                     val switchingToGenre = targetState

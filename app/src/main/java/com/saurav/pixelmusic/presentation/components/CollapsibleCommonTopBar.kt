@@ -29,6 +29,7 @@ import androidx.compose.ui.res.stringResource
 import com.saurav.pixelmusic.R
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
+import com.saurav.pixelmusic.ui.blur.GlassState
 import com.saurav.pixelmusic.ui.blur.LocalScreenGlassState
 import com.saurav.pixelmusic.ui.blur.ProgressiveHeaderBackdrop
 
@@ -61,6 +62,7 @@ fun CollapsibleCommonTopBar(
     titleMinWidthAxis: Float = 78f,
     syncStatusBarWithContainer: Boolean = true,
     supportingContent: (@Composable () -> Unit)? = null,
+    glassState: GlassState? = LocalScreenGlassState.current,
     actions: @Composable RowScope.() -> Unit = {}
 ) {
     // Logic from GenreDetailScreen:
@@ -83,7 +85,7 @@ fun CollapsibleCommonTopBar(
         ProgressiveHeaderBackdrop(
             alpha = solidAlpha,
             scrimColor = scrimBase,
-            glassState = LocalScreenGlassState.current,
+            glassState = glassState,
             modifier = Modifier.fillMaxSize(),
         )
         Box(
