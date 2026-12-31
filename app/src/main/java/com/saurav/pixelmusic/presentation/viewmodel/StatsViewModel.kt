@@ -9,6 +9,7 @@ import com.saurav.pixelmusic.data.repository.MusicRepository
 import com.saurav.pixelmusic.data.stats.PlaybackStatsRepository
 import com.saurav.pixelmusic.data.stats.PlaybackStatsRepository.PlaybackStatsSummary
 import com.saurav.pixelmusic.data.stats.StatsTimeRange
+import com.saurav.pixelmusic.data.wrapped.WrappedCadence
 import com.saurav.pixelmusic.data.wrapped.WrappedEditionBadge
 import com.saurav.pixelmusic.data.wrapped.WrappedPeriod
 import com.saurav.pixelmusic.data.wrapped.WrappedSettings
@@ -103,18 +104,26 @@ class StatsViewModel @Inject constructor(
                     val songs = loadSongs()
                     val monthlyPeriods = playbackStatsRepository.listWrappedPeriods(WrappedCadence.MONTHLY)
                     val yearlyPeriods = playbackStatsRepository.listWrappedPeriods(WrappedCadence.YEARLY)
-                    val readyMonthly = monthlyPeriods
-                        .filterNot { it.isInProgress }
-                        .asSequence()
-                        .map { playbackStatsRepository.loadWrappedTeaser(it, songs) }
-                        .firstOrNull { it.isReady }
-                    val readyYearly = if (readyMonthly == null) {
-                        yearlyPeriods
-                            .filterNot { it.isInProgress }
-                            .asSequence()
-                            .map { playbackStatsRepository.loadWrappedTeaser(it, songs) }
-                            .firstOrNull { it.isReady }
-                    } else null
+                    var readyMonthly: WrappedTeaser? = null
+                    for (period in monthlyPeriods) {
+                        if (period.isInProgress) continue
+                        val candidate = playbackStatsRepository.loadWrappedTeaser(period, songs)
+                        if (candidate.isReady) {
+                            readyMonthly = candidate
+                            break
+                        }
+                    }
+                    var readyYearly: WrappedTeaser? = null
+                    if (readyMonthly == null) {
+                        for (period in yearlyPeriods) {
+                            if (period.isInProgress) continue
+                            val candidate = playbackStatsRepository.loadWrappedTeaser(period, songs)
+                            if (candidate.isReady) {
+                                readyYearly = candidate
+                                break
+                            }
+                        }
+                    }
                     val teaser = readyMonthly
                         ?: readyYearly
                         ?: playbackStatsRepository.loadWrappedTeaser(
