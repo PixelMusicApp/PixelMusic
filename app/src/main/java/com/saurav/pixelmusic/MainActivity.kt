@@ -1316,13 +1316,14 @@ class MainActivity : ComponentActivity() {
                         .graphicsLayer {
                             val p = com.saurav.pixelmusic.presentation.components.BottomSheetSceneController.livePresence.coerceIn(0f, 1f)
                             val zoomScale = 1f - 0.08f * p
-                            val step = (p * com.saurav.pixelmusic.presentation.components.BottomSheetBackdropMaxStep + 0.5f)
-                                .toInt()
-                                .coerceIn(0, com.saurav.pixelmusic.presentation.components.BottomSheetBackdropMaxStep)
                             scaleX = zoomScale
                             scaleY = zoomScale
-                            shape = com.saurav.pixelmusic.presentation.components.BottomSheetBackdropShapes[step]
-                            clip = p > 0f
+                            if (p > 0f) {
+                                shape = com.saurav.pixelmusic.presentation.components.BottomSheetBackdropShape
+                                clip = true
+                            } else {
+                                clip = false
+                            }
                             // Keep Auto compositing to avoid allocating a full-screen offscreen FBO on RenderThread
                             // during Dialog window focus/surface transitions.
                             compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Auto

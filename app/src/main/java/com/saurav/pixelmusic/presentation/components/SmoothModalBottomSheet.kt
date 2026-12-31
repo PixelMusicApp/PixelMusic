@@ -226,6 +226,8 @@ val SmoothBottomSheetCloseSpec: FiniteAnimationSpec<Float> = tween(
  */
 const val BottomSheetBackdropMaxStep: Int = 28
 
+val BottomSheetBackdropShape: RoundedCornerShape = RoundedCornerShape(28.dp)
+
 val BottomSheetBackdropShapes: Array<RoundedCornerShape> =
     Array(BottomSheetBackdropMaxStep + 1) { step ->
         RoundedCornerShape(step.dp)
@@ -269,7 +271,9 @@ object BottomSheetSceneController {
         for (v in activeSheetPresence.values) {
             if (v > maxVal) maxVal = v
         }
-        livePresence = maxVal
+        if (maxVal == 0f || maxVal == 1f || abs(maxVal - livePresence) >= 0.002f) {
+            livePresence = maxVal
+        }
     }
 }
 
@@ -328,15 +332,15 @@ fun SmoothModalBottomSheet(
     val sheetCurve = MotionCurves[MotionGroup.SHEETS]
     val openSpring = remember(slowAndSmooth, sheetCurve) {
         MotionGroup.SHEETS.motionSpring(
-            dampingRatio = if (slowAndSmooth) 0.94f else 0.88f,
-            stiffness = if (slowAndSmooth) 240f else 380f,
+            dampingRatio = if (slowAndSmooth) 0.96f else 0.92f,
+            stiffness = if (slowAndSmooth) 190f else 250f,
             visibilityThreshold = 0.0005f,
         )
     }
     val closeSpring = remember(slowAndSmooth, sheetCurve) {
         MotionGroup.SHEETS.motionSpring(
             dampingRatio = 1.0f,
-            stiffness = if (slowAndSmooth) 320f else 480f,
+            stiffness = if (slowAndSmooth) 240f else 320f,
             visibilityThreshold = 0.0005f,
         )
     }
@@ -350,6 +354,7 @@ fun SmoothModalBottomSheet(
         var isDismissing by remember { mutableStateOf(false) }
 
         LaunchedEffect(Unit) {
+            withFrameNanos { }
             withFrameNanos { }
             if (!isDismissing) {
                 if (!AppMotion.enabled) {
@@ -557,7 +562,7 @@ fun SmoothModalBottomSheet(
                                         Modifier.frostedSheetGlass(
                                             shape = landscapeSheetShape,
                                             containerColor = containerColor,
-                                            frozen = { false },
+                                            frozen = { offset.isRunning || isDismissing },
                                         )
                                     } else {
                                         Modifier
@@ -611,10 +616,11 @@ fun SmoothModalBottomSheet(
         }
     }
 
-    // Hold entrance until the sheet is measured and drawn once off-screen so it rises cleanly
-    // from below the viewport without a first-frame pop.
+    // Hold entrance until the sheet is measured and drawn off-screen across two settled frames
+    // so the Dialog window creation / first-compose stall never eats the start of the spring.
     LaunchedEffect(Unit) {
         snapshotFlow { sheetHeightPx }.first { it > 0f }
+        withFrameNanos { }
         withFrameNanos { }
         if (!isDismissing) {
             if (!AppMotion.enabled) {
@@ -919,7 +925,7 @@ fun SmoothModalBottomSheet(
                                 .frostedSheetGlass(
                                     shape = wavyPortraitShape,
                                     containerColor = containerColor,
-                                    frozen = { false },
+                                    frozen = { offset.isRunning || isDismissing },
                                 )
                                 .padding(top = 8.dp)
                         ) {
