@@ -168,6 +168,8 @@ object GlassBackdropRegistry {
 class GlassState {
     var renderNode by mutableStateOf<Any?>(null)
     var rootPosition by mutableStateOf(Offset.Zero)
+    @Volatile
+    internal var isRecording: Boolean = false
 
     init {
         GlassBackdropRegistry.register(this)
@@ -234,9 +236,11 @@ fun Modifier.glassRoot(state: GlassState, isActive: () -> Boolean = { true }): M
             ) {
                 val nativeCanvas = glassNodeBeginRecording(node)
                 drawContext.canvas = androidx.compose.ui.graphics.Canvas(nativeCanvas)
+                state.isRecording = true
                 try {
                     drawContent()
                 } finally {
+                    state.isRecording = false
                     drawContext.canvas = target
                     glassNodeEndRecording(node)
                 }
@@ -726,7 +730,7 @@ fun GlassPillBackground(
         if (foundationColor != null) {
             drawRect(color = foundationColor, size = fullSize)
         }
-        if (blurEnabled && radius() > 0.5f) {
+        if (blurEnabled && !state.isRecording && radius() > 0.5f) {
             val node = state.renderNode
             if (node != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && glassNodeHasContent(node)) {
                 val relX = position.x - state.rootPosition.x
@@ -766,11 +770,19 @@ fun ProgressiveGlassBackground(
         return
     }
     if (!progressiveEnabled) {
+        val softEdgeMask = remember(direction) {
+            if (direction == BlurDirection.TopToBottom) {
+                Brush.verticalGradient(0f to Color.Transparent, 0.14f to Color.Black, 1f to Color.Black)
+            } else {
+                Brush.verticalGradient(0f to Color.Black, 0.86f to Color.Black, 1f to Color.Transparent)
+            }
+        }
         GlassPillBackground(
             state = state,
             blurRadius = maxBlurRadius,
             tint = tint,
             foundationColor = foundationColor,
+            mask = softEdgeMask,
             modifier = modifier,
         )
         return
@@ -781,15 +793,27 @@ fun ProgressiveGlassBackground(
         BlurQuality.MEDIUM -> steps.coerceAtMost(3)
         BlurQuality.HIGH -> steps
     }
-    val smooth = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-        quality == BlurQuality.HIGH
+    // Use continuous AGSL variable blur for all qualities on Android 13+ so Medium/Low never
+    // show stepped horizontal seam lines across the header edge.
+    val smooth = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
     if (smooth) {
-        val fade = 1f / steps.coerceAtLeast(1)
-        val mask = remember(direction, fade) {
+        val mask = remember(direction) {
             if (direction == BlurDirection.TopToBottom) {
-                Brush.verticalGradient(0f to Color.Transparent, fade to Color.Black, 1f to Color.Black)
+                Brush.verticalGradient(
+                    0.00f to Color.Transparent,
+                    0.12f to Color.Black.copy(alpha = 0.22f),
+                    0.34f to Color.Black.copy(alpha = 0.68f),
+                    0.65f to Color.Black,
+                    1.00f to Color.Black,
+                )
             } else {
-                Brush.verticalGradient(0f to Color.Black, (1f - fade) to Color.Black, 1f to Color.Transparent)
+                Brush.verticalGradient(
+                    0.00f to Color.Black,
+                    0.35f to Color.Black,
+                    0.66f to Color.Black.copy(alpha = 0.68f),
+                    0.88f to Color.Black.copy(alpha = 0.22f),
+                    1.00f to Color.Transparent,
+                )
             }
         }
         Box(modifier = modifier) {
@@ -884,33 +908,27 @@ fun ProgressiveHeaderBackdrop(
                     val gradient = if (hasLiveGlass) {
                         if (!progressiveEnabled) {
                             Brush.verticalGradient(
-                                0f to scrimColor.copy(alpha = 0.48f * scrimFactor),
-                                1f to scrimColor.copy(alpha = 0.42f * scrimFactor),
+                                0.00f to scrimColor.copy(alpha = 0.48f * scrimFactor),
+                                0.82f to scrimColor.copy(alpha = 0.36f * scrimFactor),
+                                1.00f to Color.Transparent,
                             )
                         } else {
                             Brush.verticalGradient(
-                                0f to scrimColor.copy(alpha = 0.62f * scrimFactor),
-                                0.50f to scrimColor.copy(alpha = 0.28f * scrimFactor),
-                                1f to Color.Transparent,
+                                0.00f to scrimColor.copy(alpha = 0.56f * scrimFactor),
+                                0.42f to scrimColor.copy(alpha = 0.24f * scrimFactor),
+                                0.78f to scrimColor.copy(alpha = 0.06f * scrimFactor),
+                                1.00f to Color.Transparent,
                             )
                         }
                     } else {
                         Brush.verticalGradient(
-                            0f to scrimColor.copy(alpha = 0.96f * scrimFactor),
-                            0.55f to scrimColor.copy(alpha = 0.72f * scrimFactor),
-                            1f to Color.Transparent,
+                            0.00f to scrimColor.copy(alpha = 0.96f * scrimFactor),
+                            0.55f to scrimColor.copy(alpha = 0.68f * scrimFactor),
+                            1.00f to Color.Transparent,
                         )
                     }
                     onDrawBehind {
                         drawRect(brush = gradient)
-                        if (hasLiveGlass && !progressiveEnabled) {
-                            val line = 1.dp.toPx()
-                            drawRect(
-                                color = Color.White.copy(alpha = 0.14f),
-                                topLeft = Offset(0f, size.height - line),
-                                size = Size(size.width, line),
-                            )
-                        }
                     }
                 }
         )
@@ -934,7 +952,6 @@ fun ProgressiveStatusBarHeaderBackdrop(
         maxBlurRadius = maxBlurRadius,
         modifier = modifier
             .fillMaxWidth()
-            .height(statusBarHeight + extraHeight)
-            .clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp)),
+            .height(statusBarHeight + extraHeight),
     )
 }

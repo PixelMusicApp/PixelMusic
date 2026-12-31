@@ -214,10 +214,10 @@ object CrashHandler : Thread.UncaughtExceptionHandler {
 
             val traceText = runCatching {
                 val stream = crashExit.traceInputStream ?: return@runCatching ""
-                if (crashExit.reason == ApplicationExitInfo.REASON_ANR) {
-                    extractRelevantAnrTrace(stream)
-                } else {
-                    stream.bufferedReader().use { reader ->
+                when (crashExit.reason) {
+                    ApplicationExitInfo.REASON_ANR -> extractRelevantAnrTrace(stream)
+                    ApplicationExitInfo.REASON_CRASH_NATIVE -> extractNativeTombstoneSummary(stream)
+                    else -> stream.bufferedReader().use { reader ->
                         val buffer = CharArray(MAX_TRACE_CHARS)
                         val read = reader.read(buffer)
                         if (read > 0) String(buffer, 0, read) else ""
@@ -246,6 +246,92 @@ object CrashHandler : Thread.UncaughtExceptionHandler {
      * Parses an ANR trace stream and prioritizes the header, main thread, RenderThread/HWUI
      * threads, and any blocked or app-code threads so RenderThread is never truncated out.
      */
+    /**
+     * Android 12+ [ApplicationExitInfo.REASON_CRASH_NATIVE] trace streams contain a binary
+     * Protobuf tombstone (not UTF-8 text). Reading raw bytes as text produces garbled/CJK
+     * characters. This extracts clean, readable ASCII signal, abort, thread, and frame lines
+     * when the stream is binary, or returns plain text as-is when already textual.
+     */
+    private fun extractNativeTombstoneSummary(stream: InputStream): String {
+        val raw = stream.use { input ->
+            val out = java.io.ByteArrayOutputStream()
+            val buf = ByteArray(8192)
+            var total = 0
+            val maxBytes = 256 * 1024
+            while (total < maxBytes) {
+                val n = input.read(buf, 0, minOf(buf.size, maxBytes - total))
+                if (n <= 0) break
+                out.write(buf, 0, n)
+                total += n
+            }
+            out.toByteArray()
+        }
+        if (raw.isEmpty()) return ""
+
+        // Check if the stream is already plain UTF-8 text (few control/non-ASCII bytes).
+        val sampleLen = minOf(raw.size, 512)
+        var nonPrintable = 0
+        for (i in 0 until sampleLen) {
+            val b = raw[i].toInt() and 0xFF
+            val ok = b == 0x09 || b == 0x0A || b == 0x0D || (b in 0x20..0x7E)
+            if (!ok) nonPrintable++
+        }
+        if (nonPrintable < sampleLen / 10) {
+            return String(raw, Charsets.UTF_8).take(MAX_TRACE_CHARS)
+        }
+
+        // Binary protobuf tombstone: extract printable ASCII tokens cleanly.
+        val tokens = ArrayList<String>(256)
+        val current = StringBuilder()
+        for (byte in raw) {
+            val c = byte.toInt() and 0xFF
+            if (c in 0x20..0x7E) {
+                current.append(c.toChar())
+            } else {
+                if (current.length >= 4) {
+                    tokens.add(current.toString().trim())
+                }
+                current.setLength(0)
+            }
+        }
+        if (current.length >= 4) {
+            tokens.add(current.toString().trim())
+        }
+
+        val sb = StringBuilder()
+        sb.appendLine("Native tombstone summary (parsed from binary protobuf):")
+        var count = 0
+        val seen = HashSet<String>()
+        for (token in tokens) {
+            if (token.isBlank()) continue
+            val interesting =
+                token.startsWith("SIG") ||
+                    token.startsWith("SEGV_") ||
+                    token.startsWith("SI_") ||
+                    token.contains("stack", ignoreCase = true) ||
+                    token.contains("abort", ignoreCase = true) ||
+                    token.contains("pixelmusic", ignoreCase = true) ||
+                    token.contains("RenderThread", ignoreCase = true) ||
+                    token.contains("hwui", ignoreCase = true) ||
+                    token.contains("skia", ignoreCase = true) ||
+                    token.contains(".so") ||
+                    token.contains(".oat") ||
+                    token.contains(".odex") ||
+                    token.contains("::") ||
+                    token.startsWith("android.") ||
+                    token.startsWith("com.saurav.")
+            if (!interesting) continue
+            // Skip pure hex build-id strings
+            if (token.length == 32 && token.all { it in '0'..'9' || it in 'a'..'f' }) continue
+            if (seen.add(token)) {
+                sb.appendLine("  $token")
+                count++
+                if (count >= 120 || sb.length >= MAX_TRACE_CHARS - 128) break
+            }
+        }
+        return sb.toString().trimEnd().take(MAX_TRACE_CHARS)
+    }
+
     private fun extractRelevantAnrTrace(stream: InputStream): String {
         val header = StringBuilder()
         val priorityBlocks = mutableListOf<String>()

@@ -403,13 +403,14 @@ fun PodcastsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .background(colorScheme.background)
-                .glassRoot(podcastsGlassState)
         ) {
             PullToRefreshBox(
                 isRefreshing = isRefreshing,
                 onRefresh = { loadPodcasts(refresh = true) },
                 state = pullRefreshState,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .glassRoot(podcastsGlassState),
                 indicator = {
                     PullToRefreshDefaults.LoadingIndicator(
                         state = pullRefreshState,
