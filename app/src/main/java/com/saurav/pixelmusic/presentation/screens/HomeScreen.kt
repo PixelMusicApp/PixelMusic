@@ -701,6 +701,7 @@ fun HomeScreen(
                     isRefreshing = true
                     homePlaceholderRefreshGeneration++
                     playerViewModel.editionHooks.refreshQuickPicks()
+                    playerViewModel.editionHooks.refreshHomeNewReleases()
                     playerViewModel.forceUpdateDailyMix()
                     scope.launch {
                         fetchYtmHomeHistory(force = true)

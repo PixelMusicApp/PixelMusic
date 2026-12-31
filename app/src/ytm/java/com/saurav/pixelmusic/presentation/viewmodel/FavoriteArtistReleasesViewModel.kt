@@ -5,8 +5,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.saurav.pixelmusic.data.cache.BrowseScreenCache
 import com.saurav.pixelmusic.data.database.MusicDao
+import com.saurav.pixelmusic.edition.EditionHooks
+import com.saurav.pixelmusic.edition.YtmEditionHooks
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.util.Calendar
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -32,7 +36,20 @@ import javax.inject.Inject
 class FavoriteArtistReleasesViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val musicDao: MusicDao,
+    private val editionHooks: EditionHooks,
 ) : ViewModel() {
+
+    companion object {
+        private val fetchInFlight = AtomicBoolean(false)
+
+        @Volatile
+        private var lastAutoCheckedDayKey: Int = -1
+
+        private fun currentLocalDayKey(): Int {
+            val cal = Calendar.getInstance()
+            return cal.get(Calendar.YEAR) * 1000 + cal.get(Calendar.DAY_OF_YEAR)
+        }
+    }
 
     private val initialSnapshot = BrowseScreenCache.peekHomeNewReleases()
 
@@ -46,15 +63,26 @@ class FavoriteArtistReleasesViewModel @Inject constructor(
     val isPersonalized: StateFlow<Boolean> = _isPersonalized.asStateFlow()
 
     init {
-        if (initialSnapshot == null) {
+        if (initialSnapshot != null && initialSnapshot.releases.isNotEmpty()) {
+            maybeAutoRefreshIfNewDay(initialSnapshot)
+        } else {
             hydrateFromDiskOrLoadInitial()
+        }
+
+        (editionHooks as? YtmEditionHooks)?.let { ytmHooks ->
+            viewModelScope.launch {
+                ytmHooks.homeNewReleasesRefreshRequests.collect {
+                    refresh()
+                }
+            }
         }
     }
 
     /**
-     * Hydrates previously persisted releases from disk without triggering a network request.
-     * Network fetch only runs automatically on a cold empty cache; subsequent updates happen
-     * exclusively on manual refresh.
+     * Hydrates persisted releases from durable disk storage immediately.
+     * - If already refreshed today: zero network calls, zero spinner, zero blank cards.
+     * - If cached from a previous day: shows cached releases immediately and refreshes once silently in background.
+     * - If cache is completely empty (first launch): fetches once.
      */
     private fun hydrateFromDiskOrLoadInitial() {
         viewModelScope.launch {
@@ -62,22 +90,41 @@ class FavoriteArtistReleasesViewModel @Inject constructor(
             if (cached != null && cached.releases.isNotEmpty()) {
                 _releases.value = cached.releases
                 _isPersonalized.value = cached.isPersonalized
+                maybeAutoRefreshIfNewDay(cached)
             } else {
-                loadReleases(forceRefresh = true)
+                val todayKey = currentLocalDayKey()
+                if (lastAutoCheckedDayKey != todayKey) {
+                    lastAutoCheckedDayKey = todayKey
+                    loadReleases(forceRefresh = true, showSpinner = true)
+                }
             }
         }
     }
 
-    fun refresh() {
-        loadReleases(forceRefresh = true)
+    private fun maybeAutoRefreshIfNewDay(snapshot: BrowseScreenCache.HomeNewReleasesSnapshot) {
+        val todayKey = currentLocalDayKey()
+        if (lastAutoCheckedDayKey == todayKey) return
+        if (!BrowseScreenCache.isHomeNewReleasesStale(snapshot)) {
+            lastAutoCheckedDayKey = todayKey
+            return
+        }
+        lastAutoCheckedDayKey = todayKey
+        // Keep existing cached cards visible while refreshing once for the new day
+        loadReleases(forceRefresh = true, showSpinner = false)
     }
 
-    fun loadReleases(forceRefresh: Boolean = false) {
+    fun refresh() {
+        loadReleases(forceRefresh = true, showSpinner = true)
+    }
+
+    fun loadReleases(forceRefresh: Boolean = false, showSpinner: Boolean = true) {
         if (!forceRefresh && _releases.value.isNotEmpty()) return
-        if (_isLoading.value) return
+        if (!fetchInFlight.compareAndSet(false, true)) return
 
         viewModelScope.launch {
-            _isLoading.value = true
+            if (showSpinner) {
+                _isLoading.value = true
+            }
             try {
                 val (localBrowseIds, fallbackArtistNames) = withContext(Dispatchers.IO) {
                     val favJson = runCatching { musicDao.getFavoriteSongsArtistsJson() }.getOrDefault(emptyList())
@@ -228,6 +275,7 @@ class FavoriteArtistReleasesViewModel @Inject constructor(
             } catch (e: Exception) {
                 Timber.e(e, "Error loading New Releases")
             } finally {
+                fetchInFlight.set(false)
                 _isLoading.value = false
             }
         }

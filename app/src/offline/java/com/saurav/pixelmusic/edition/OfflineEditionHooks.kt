@@ -403,6 +403,8 @@ class OfflineEditionHooks @Inject constructor() : EditionHooks {
 
     override fun refreshQuickPicks() = Unit
 
+    override fun refreshHomeNewReleases() = Unit
+
     override fun savePixelJamDisplayName(name: String) = Unit
 
     override suspend fun likeYoutubeVideoResult(youtubeId: String, isFavorite: Boolean): Boolean = false

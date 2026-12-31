@@ -25,6 +25,7 @@ import timber.log.Timber
 import com.saurav.pixelmusic.data.image.ThumbnailPrefetcher
 import java.io.File
 import java.lang.reflect.Type
+import java.util.Calendar
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
@@ -55,8 +56,11 @@ object BrowseScreenCache {
     data class HomeNewReleasesSnapshot(
         val releases: List<YTItem>,
         val isPersonalized: Boolean,
+        val savedAtMs: Long = 0L,
     )
     private val moodDetailMemory = ConcurrentHashMap<String, List<MoodSectionData>>()
+
+    private const val HOME_NEW_RELEASES_STABLE_KEY = "home_new_releases_snapshot"
 
     private fun regionAuthKey(): String {
         val gl = YouTube.locale.gl?.uppercase(Locale.US)?.takeIf { it.isNotBlank() } ?: "AUTO"
@@ -66,7 +70,6 @@ object BrowseScreenCache {
 
     fun clearRegionMemory() {
         newReleasesMemory.clear()
-        homeNewReleasesMemory.clear()
         moodsAndGenresMemory.clear()
         moodDetailMemory.clear()
     }
@@ -76,6 +79,26 @@ object BrowseScreenCache {
         if (!dir.exists()) dir.mkdirs()
         val safeName = key.replace(Regex("[^a-zA-Z0-9._-]"), "_").take(120)
         return File(dir, "$safeName.json")
+    }
+
+    private fun persistentCacheFile(context: Context, key: String): File {
+        val dir = File(context.filesDir, CACHE_DIR_NAME)
+        if (!dir.exists()) dir.mkdirs()
+        val safeName = key.replace(Regex("[^a-zA-Z0-9._-]"), "_").take(120)
+        return File(dir, "$safeName.json")
+    }
+
+    fun isHomeNewReleasesStale(
+        snapshot: HomeNewReleasesSnapshot,
+        nowMs: Long = System.currentTimeMillis(),
+    ): Boolean {
+        val savedAt = snapshot.savedAtMs
+        if (savedAt <= 0L) return true
+        if (nowMs < savedAt) return false
+        val savedCal = Calendar.getInstance().apply { timeInMillis = savedAt }
+        val nowCal = Calendar.getInstance().apply { timeInMillis = nowMs }
+        return savedCal.get(Calendar.YEAR) != nowCal.get(Calendar.YEAR) ||
+            savedCal.get(Calendar.DAY_OF_YEAR) != nowCal.get(Calendar.DAY_OF_YEAR)
     }
 
     // ---- Podcasts ----
@@ -179,28 +202,51 @@ object BrowseScreenCache {
         }
     }
 
-    // ---- Home New Releases (Manual-refresh persistent cache) ----
+    // ---- Home New Releases (Daily + manual-refresh durable cache) ----
 
-    private fun homeNewReleasesKey(): String = "home_new_releases_${regionAuthKey()}"
-
-    fun peekHomeNewReleases(): HomeNewReleasesSnapshot? = homeNewReleasesMemory[homeNewReleasesKey()]
+    fun peekHomeNewReleases(): HomeNewReleasesSnapshot? =
+        homeNewReleasesMemory[HOME_NEW_RELEASES_STABLE_KEY]
 
     suspend fun getHomeNewReleases(context: Context): HomeNewReleasesSnapshot? {
-        val key = homeNewReleasesKey()
-        homeNewReleasesMemory[key]?.let { return it }
+        homeNewReleasesMemory[HOME_NEW_RELEASES_STABLE_KEY]?.let { return it }
         return withContext(Dispatchers.IO) {
             try {
-                val file = cacheFile(context, key)
-                if (!file.exists()) return@withContext null
-                val root = JsonParser.parseString(file.readText()).asJsonObject
+                val durableFile = persistentCacheFile(context, HOME_NEW_RELEASES_STABLE_KEY)
+                val sourceFile = when {
+                    durableFile.exists() -> durableFile
+                    else -> {
+                        val legacyDir = File(context.cacheDir, CACHE_DIR_NAME)
+                        legacyDir.listFiles { f ->
+                            f.isFile && f.name.startsWith("home_new_releases_") && f.name.endsWith(".json")
+                        }?.maxByOrNull { it.lastModified() }
+                    }
+                } ?: return@withContext null
+
+                val root = JsonParser.parseString(sourceFile.readText()).asJsonObject
                 val listType = object : TypeToken<List<YTItem>>() {}.type
                 val items: List<YTItem> = gson.fromJson(root.get("releases"), listType) ?: emptyList()
                 val personalized = root.get("isPersonalized")?.asBoolean ?: false
+                val savedAtMs = root.get("savedAtMs")?.takeIf { it.isJsonPrimitive }?.asLong
+                    ?: sourceFile.lastModified().takeIf { it > 0L }
+                    ?: 0L
                 if (items.isEmpty()) return@withContext null
-                HomeNewReleasesSnapshot(
+                val snapshot = HomeNewReleasesSnapshot(
                     releases = items,
                     isPersonalized = personalized,
-                ).also { homeNewReleasesMemory[key] = it }
+                    savedAtMs = savedAtMs,
+                )
+                homeNewReleasesMemory[HOME_NEW_RELEASES_STABLE_KEY] = snapshot
+                if (sourceFile != durableFile) {
+                    runCatching {
+                        val migrated = JsonObject().apply {
+                            add("releases", gson.toJsonTree(items, listType))
+                            addProperty("isPersonalized", personalized)
+                            addProperty("savedAtMs", savedAtMs)
+                        }
+                        durableFile.writeText(gson.toJson(migrated))
+                    }
+                }
+                snapshot
             } catch (e: Exception) {
                 Timber.w(e, "Failed to read home new releases cache")
                 null
@@ -212,18 +258,23 @@ object BrowseScreenCache {
         context: Context,
         releases: List<YTItem>,
         isPersonalized: Boolean,
+        savedAtMs: Long = System.currentTimeMillis(),
     ) {
-        val key = homeNewReleasesKey()
-        val snapshot = HomeNewReleasesSnapshot(releases = releases, isPersonalized = isPersonalized)
-        homeNewReleasesMemory[key] = snapshot
+        val snapshot = HomeNewReleasesSnapshot(
+            releases = releases,
+            isPersonalized = isPersonalized,
+            savedAtMs = savedAtMs,
+        )
+        homeNewReleasesMemory[HOME_NEW_RELEASES_STABLE_KEY] = snapshot
         withContext(Dispatchers.IO) {
             try {
                 val listType = object : TypeToken<List<YTItem>>() {}.type
                 val root = JsonObject().apply {
                     add("releases", gson.toJsonTree(releases, listType))
                     addProperty("isPersonalized", isPersonalized)
+                    addProperty("savedAtMs", savedAtMs)
                 }
-                cacheFile(context, key).writeText(gson.toJson(root))
+                persistentCacheFile(context, HOME_NEW_RELEASES_STABLE_KEY).writeText(gson.toJson(root))
             } catch (e: Exception) {
                 Timber.w(e, "Failed to write home new releases cache")
             }

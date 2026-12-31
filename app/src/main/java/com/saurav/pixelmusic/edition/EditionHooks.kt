@@ -608,6 +608,8 @@ interface EditionHooks {
 
     fun refreshQuickPicks()
 
+    fun refreshHomeNewReleases() {}
+
     fun savePixelJamDisplayName(name: String)
 
     suspend fun likeYoutubeVideoResult(youtubeId: String, isFavorite: Boolean): Boolean

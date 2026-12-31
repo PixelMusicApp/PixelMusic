@@ -193,6 +193,9 @@ class YtmEditionHooks @Inject constructor(
     private val _quickPicksRefreshRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val quickPicksRefreshRequests = _quickPicksRefreshRequests.asSharedFlow()
 
+    private val _homeNewReleasesRefreshRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val homeNewReleasesRefreshRequests = _homeNewReleasesRefreshRequests.asSharedFlow()
+
     private val _showPixelJamSheet = MutableStateFlow(false)
     override val showPixelJamSheet: StateFlow<Boolean> = _showPixelJamSheet.asStateFlow()
 
@@ -3548,6 +3551,10 @@ class YtmEditionHooks @Inject constructor(
 
     override fun refreshQuickPicks() {
         _quickPicksRefreshRequests.tryEmit(Unit)
+    }
+
+    override fun refreshHomeNewReleases() {
+        _homeNewReleasesRefreshRequests.tryEmit(Unit)
     }
 
     override fun savePixelJamDisplayName(name: String) {
