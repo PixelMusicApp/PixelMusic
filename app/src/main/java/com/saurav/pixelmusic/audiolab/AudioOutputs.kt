@@ -13,9 +13,14 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import androidx.annotation.RequiresApi
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import dagger.hilt.android.qualifiers.ApplicationContext
 import timber.log.Timber
 import javax.inject.Inject
@@ -49,6 +54,8 @@ class AudioOutputs @Inject constructor(
 
     private val audioManager = context.getSystemService(AudioManager::class.java)
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var routeRefreshJob: Job? = null
 
     private val _devices = MutableStateFlow<List<Device>>(emptyList())
     val devices: StateFlow<List<Device>> = _devices.asStateFlow()
@@ -138,19 +145,21 @@ class AudioOutputs @Inject constructor(
         routeChanged()
     }
 
-    fun preferredDevice(): AudioDeviceInfo? {
-        val outputs = outputs()
+    fun preferredDevice(): AudioDeviceInfo? = preferredDevice(outputs())
+
+    private fun preferredDevice(outputs: List<AudioDeviceInfo>): AudioDeviceInfo? {
         chosenId?.let { id -> outputs.firstOrNull { it.id == id }?.let { return it } }
         if (preferUsb || passthrough) outputs.firstOrNull { kindOf(it.type) == Kind.USB }?.let { return it }
         return null
     }
 
-    fun activeDevice(): AudioDeviceInfo? {
-        preferredDevice()?.let { return it }
+    fun activeDevice(): AudioDeviceInfo? = activeDevice(outputs())
+
+    private fun activeDevice(outputs: List<AudioDeviceInfo>): AudioDeviceInfo? {
+        preferredDevice(outputs)?.let { return it }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             runCatching { audioManager.getAudioDevicesForAttributes(MediaAttributes).firstOrNull() }.getOrNull()?.let { return it }
         }
-        val outputs = outputs()
         return outputs.firstOrNull { kindOf(it.type) == Kind.BLUETOOTH }
             ?: outputs.firstOrNull { kindOf(it.type) == Kind.WIRED }
             ?: outputs.firstOrNull { kindOf(it.type) == Kind.USB }
@@ -185,33 +194,33 @@ class AudioOutputs @Inject constructor(
     }
 
     private fun routeChanged() {
-        if (Looper.myLooper() != Looper.getMainLooper()) {
-            mainHandler.post { routeChanged() }
-            return
+        routeRefreshJob?.cancel()
+        routeRefreshJob = scope.launch {
+            val currentOutputs = outputs()
+            val preferred = preferredDevice(currentOutputs)
+            val active = activeDevice(currentOutputs)
+            _activeInfo.value = active
+            val activeKind = active?.let { kindOf(it.type) }
+            fixedOutputRate = systemMixerRate.takeIf { resampler && (activeKind == Kind.PHONE || activeKind == Kind.WIRED) }
+            _devices.value = currentOutputs
+                .mapNotNull { info -> kindOf(info.type)?.let { info to it } }
+                .map { (info, kind) ->
+                    Device(
+                        id = info.id,
+                        type = info.type,
+                        name = if (kind == Kind.PHONE || kind == Kind.WIRED) "" else info.productName?.toString()?.trim().orEmpty(),
+                        kind = kind,
+                        isActive = info.id == active?.id,
+                        isChosen = info.id == chosenId,
+                        maxSampleRate = info.sampleRates.maxOrNull(),
+                        bitDepths = info.encodings.toList().mapNotNull(::bitDepthOf).distinct().sorted(),
+                    )
+                }
+                .groupBy { it.name to it.kind }
+                .map { (_, same) -> same.minBy { preferenceWithin(it.type) } }
+                .sortedBy { it.kind.ordinal }
+            mainHandler.post { onRouteChanged(preferred) }
         }
-        val preferred = preferredDevice()
-        val active = activeDevice()
-        _activeInfo.value = active
-        val activeKind = active?.let { kindOf(it.type) }
-        fixedOutputRate = systemMixerRate.takeIf { resampler && (activeKind == Kind.PHONE || activeKind == Kind.WIRED) }
-        _devices.value = outputs()
-            .mapNotNull { info -> kindOf(info.type)?.let { info to it } }
-            .map { (info, kind) ->
-                Device(
-                    id = info.id,
-                    type = info.type,
-                    name = if (kind == Kind.PHONE || kind == Kind.WIRED) "" else info.productName?.toString()?.trim().orEmpty(),
-                    kind = kind,
-                    isActive = info.id == active?.id,
-                    isChosen = info.id == chosenId,
-                    maxSampleRate = info.sampleRates.maxOrNull(),
-                    bitDepths = info.encodings.toList().mapNotNull(::bitDepthOf).distinct().sorted(),
-                )
-            }
-            .groupBy { it.name to it.kind }
-            .map { (_, same) -> same.minBy { preferenceWithin(it.type) } }
-            .sortedBy { it.kind.ordinal }
-        onRouteChanged(preferred)
     }
 
     private fun outputs(): List<AudioDeviceInfo> =

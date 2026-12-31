@@ -24,12 +24,16 @@ import android.net.wifi.WifiManager
 import android.os.Build
 import androidx.core.content.ContextCompat
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.launch
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -129,6 +133,7 @@ class ConnectivityStateHolder @Inject constructor(
     private var bluetoothStateReceiver: BroadcastReceiver? = null
     private var audioDeviceCallback: android.media.AudioDeviceCallback? = null
 
+    private val initScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var isInitialized = false
     private val discoveredBluetoothAudioDevices = linkedMapOf<String, BluetoothAudioDeviceState>()
 
@@ -223,16 +228,13 @@ class ConnectivityStateHolder @Inject constructor(
         if (isInitialized) return
         isInitialized = true
 
-        // Initial state check
+        // Initial network state check (fast) so metered/online status is immediately ready
         val activeNetwork = connectivityManager.activeNetwork
         val capabilities = connectivityManager.getNetworkCapabilities(activeNetwork)
-        updateWifiRadioState()
         refreshActiveNetworkState()
-        
+
         _isOnline.value = capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true &&
                 capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-
-        updateBluetoothEnabledState()
 
         // Register WiFi network callback
         networkCallback = object : ConnectivityManager.NetworkCallback() {
@@ -273,67 +275,80 @@ class ConnectivityStateHolder @Inject constructor(
             .build()
         connectivityManager.registerNetworkCallback(request, networkCallback!!)
 
-        // Register receivers
-        wifiStateReceiver = object : BroadcastReceiver() {
-            override fun onReceive(context: Context?, intent: Intent?) {
-                if (intent?.action == WifiManager.WIFI_STATE_CHANGED_ACTION) {
-                     updateWifiRadioState()
+        // Offload slower Bluetooth / AudioSystem / BroadcastReceiver Binder IPCs off Application.onCreate main thread
+        initScope.launch {
+            updateWifiRadioState()
+            updateBluetoothEnabledState()
+
+            wifiStateReceiver = object : BroadcastReceiver() {
+                override fun onReceive(context: Context?, intent: Intent?) {
+                    if (intent?.action == WifiManager.WIFI_STATE_CHANGED_ACTION) {
+                        updateWifiRadioState()
+                    }
                 }
             }
-        }
-        context.registerReceiver(wifiStateReceiver, IntentFilter(WifiManager.WIFI_STATE_CHANGED_ACTION))
+            runCatching {
+                context.registerReceiver(wifiStateReceiver, IntentFilter(WifiManager.WIFI_STATE_CHANGED_ACTION))
+            }
 
-        bluetoothStateReceiver = object : BroadcastReceiver() {
-            override fun onReceive(context: Context?, intent: Intent?) {
-                when (intent?.action) {
-                    BluetoothAdapter.ACTION_STATE_CHANGED -> {
-                        updateBluetoothEnabledState()
-                        if (_isBluetoothEnabled.value) {
-                            updateAudioDevices()
-                        } else {
-                            discoveredBluetoothAudioDevices.clear()
-                            _bluetoothAudioDeviceStates.value = emptyList()
-                            _bluetoothAudioDevices.value = emptyList()
-                            updateBluetoothName(emptyList())
+            bluetoothStateReceiver = object : BroadcastReceiver() {
+                override fun onReceive(context: Context?, intent: Intent?) {
+                    when (intent?.action) {
+                        BluetoothAdapter.ACTION_STATE_CHANGED -> {
+                            updateBluetoothEnabledState()
+                            if (_isBluetoothEnabled.value) {
+                                updateAudioDevices()
+                            } else {
+                                discoveredBluetoothAudioDevices.clear()
+                                _bluetoothAudioDeviceStates.value = emptyList()
+                                _bluetoothAudioDevices.value = emptyList()
+                                updateBluetoothName(emptyList())
+                            }
+                        }
+                        BluetoothDevice.ACTION_BOND_STATE_CHANGED,
+                        BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED,
+                        BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED -> updateAudioDevices()
+                        BluetoothDevice.ACTION_FOUND -> {
+                            extractBluetoothDevice(intent)
+                                ?.takeIf { it.isAudioOutputCandidate() }
+                                ?.toBluetoothAudioDeviceState(isConnected = false)
+                                ?.let { deviceState ->
+                                    discoveredBluetoothAudioDevices[deviceState.uniqueKey()] = deviceState
+                                    updateAudioDevices()
+                                }
                         }
                     }
-                    BluetoothDevice.ACTION_BOND_STATE_CHANGED,
-                    BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED,
-                    BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED -> updateAudioDevices()
-                    BluetoothDevice.ACTION_FOUND -> {
-                        extractBluetoothDevice(intent)
-                            ?.takeIf { it.isAudioOutputCandidate() }
-                            ?.toBluetoothAudioDeviceState(isConnected = false)
-                            ?.let { deviceState ->
-                                discoveredBluetoothAudioDevices[deviceState.uniqueKey()] = deviceState
-                                updateAudioDevices()
-                            }
-                    }
                 }
             }
-        }
-        context.registerReceiver(
-            bluetoothStateReceiver,
-            IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED).apply {
-                addAction(BluetoothDevice.ACTION_BOND_STATE_CHANGED)
-                addAction(BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED)
-                addAction(BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED)
-                addAction(BluetoothDevice.ACTION_FOUND)
-            }
-        )
-
-        // Audio Device Callback
-        audioDeviceCallback = object : android.media.AudioDeviceCallback() {
-            override fun onAudioDevicesAdded(addedDevices: Array<out android.media.AudioDeviceInfo>?) {
-                updateAudioDevices()
+            runCatching {
+                context.registerReceiver(
+                    bluetoothStateReceiver,
+                    IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED).apply {
+                        addAction(BluetoothDevice.ACTION_BOND_STATE_CHANGED)
+                        addAction(BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED)
+                        addAction(BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED)
+                        addAction(BluetoothDevice.ACTION_FOUND)
+                    }
+                )
             }
 
-            override fun onAudioDevicesRemoved(removedDevices: Array<out android.media.AudioDeviceInfo>?) {
-                updateAudioDevices()
+            audioDeviceCallback = object : android.media.AudioDeviceCallback() {
+                override fun onAudioDevicesAdded(addedDevices: Array<out android.media.AudioDeviceInfo>?) {
+                    updateAudioDevices()
+                }
+
+                override fun onAudioDevicesRemoved(removedDevices: Array<out android.media.AudioDeviceInfo>?) {
+                    updateAudioDevices()
+                }
             }
+            runCatching {
+                audioManager.registerAudioDeviceCallback(
+                    audioDeviceCallback,
+                    android.os.Handler(android.os.Looper.getMainLooper())
+                )
+            }
+            updateAudioDevices()
         }
-        audioManager.registerAudioDeviceCallback(audioDeviceCallback, null)
-        updateAudioDevices()
     }
 
     private fun updateWifiRadioState() {

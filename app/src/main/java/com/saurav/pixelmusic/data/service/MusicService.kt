@@ -2960,6 +2960,15 @@ class MusicService : MediaLibraryService() {
     }
 
     private suspend fun processWidgetUpdateInternal() {
+        if (lastWidgetPlayerInfo == null) {
+            val isActivelyPlaying = withContext(Dispatchers.Main) {
+                engine.masterPlayer.isPlaying || engine.masterPlayer.playWhenReady
+            }
+            if (!isActivelyPlaying) {
+                com.saurav.pixelmusic.presentation.screens.LaunchGate.awaitIntro()
+                delay(3_000L)
+            }
+        }
         val playerInfo = buildPlayerInfo()
         com.saurav.pixelmusic.data.service.wallpaper.MusicLiveWallpaperStateHolder.updateFromPlayerInfo(playerInfo)
         val oldInfo = lastWidgetPlayerInfo

@@ -1221,11 +1221,11 @@ class DualPlayerEngine @Inject constructor(
                     if (audioOffloadEnabled != effectiveEnabled) {
                         audioOffloadEnabled = effectiveEnabled
                         if (::playerA.isInitialized &&
-                            playerA.playbackState == Player.STATE_IDLE &&
+                            !playerA.isPlaying &&
                             !playerA.playWhenReady
                         ) {
                             setPlayerAudioOffload(playerA, effectiveEnabled)
-                            Timber.tag("DualPlayerEngine").d("Updated idle playerA audio offload in-place to %b", effectiveEnabled)
+                            Timber.tag("DualPlayerEngine").d("Updated paused/idle playerA audio offload in-place to %b", effectiveEnabled)
                         } else {
                             rebuildPlayersPreservingMasterState("Effective audio offload changed to $effectiveEnabled")
                         }

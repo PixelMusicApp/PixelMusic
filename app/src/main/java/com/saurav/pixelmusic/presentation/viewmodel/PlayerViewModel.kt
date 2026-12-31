@@ -2748,7 +2748,11 @@ class PlayerViewModel @Inject constructor(
                 )
             }
             val currentState = playbackStateHolder.stablePlayerState.value
-            if (currentState.currentSong != null && currentState.lyrics == null && !currentState.isLoadingLyrics) {
+            if (currentState.currentSong != null &&
+                currentState.lyrics == null &&
+                !currentState.isLoadingLyrics &&
+                (currentState.isPlaying || currentState.playWhenReady || _sheetState.value == PlayerSheetState.EXPANDED)
+            ) {
                 loadLyricsForCurrentSong()
             }
             startProgressUpdates()
@@ -2858,6 +2862,7 @@ class PlayerViewModel @Inject constructor(
 
         Trace.beginSection("PlayerViewModel.resetAndLoadInitialData")
         try {
+            _isInitialDataLoaded.value = true
             Log.d("PlayerViewModel", "resetAndLoadInitialData called by $caller")
             loadInitialLibraryDataParallel()
             // STOP AUTO-REFRESH: Prevent network usage when the library initially loads
@@ -6658,8 +6663,21 @@ private fun preCacheLyricsForSongs(songs: List<Song>, sourcePref: LyricsSourcePr
 
     // Deliberately launching in viewModelScope (not a track-scoped scope) so
     // that skipping the current track does not abort the fetch for upcoming
-    // tracks. Fetch upcoming songs in parallel so B, C (and D) are ready quickly.
+    // tracks. Defer past cold-start intro and skip while paused so startup frames
+    // are never saturated by background lyrics network requests.
     viewModelScope.launch(Dispatchers.IO) {
+        try {
+            com.saurav.pixelmusic.presentation.screens.LaunchGate.awaitIntro()
+            kotlinx.coroutines.delay(3_500L)
+            val state = playbackStateHolder.stablePlayerState.value
+            if (!state.isPlaying && !state.playWhenReady) {
+                preCachedLyricsIds.removeAll(keys.toSet())
+                return@launch
+            }
+        } catch (e: CancellationException) {
+            preCachedLyricsIds.removeAll(keys.toSet())
+            throw e
+        }
         kotlinx.coroutines.coroutineScope {
             toFetch.forEach { song ->
                 val key = "${song.id}|${sourcePref.name}"

@@ -53,6 +53,11 @@ class WidgetLyricsTicker(
             return
         }
 
+        if (!isPlaying) {
+            tickJob?.cancel()
+            return
+        }
+
         if (mediaId != songId) {
             reset()
             songId = mediaId
