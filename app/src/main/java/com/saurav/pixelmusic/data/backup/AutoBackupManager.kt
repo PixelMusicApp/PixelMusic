@@ -9,6 +9,9 @@ import android.os.Build
 import android.os.Environment
 import android.provider.DocumentsContract
 import android.provider.MediaStore
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.ProcessLifecycleOwner
 import com.saurav.pixelmusic.data.backup.format.BackupReader
 import com.saurav.pixelmusic.data.backup.model.BackupSection
 import com.saurav.pixelmusic.data.preferences.UserPreferencesRepository
@@ -26,6 +29,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -79,8 +83,10 @@ class AutoBackupManager @Inject constructor(
         const val BACKUP_SUBDIR = "PixelMusic"
         const val DEFAULT_LOCATION_LABEL = "Hidden storage (.PixelMusic)"
         private const val SETTINGS_DEBOUNCE_MS = 30_000L
-        private const val STATS_DEBOUNCE_MS = 60_000L
+        private const val STATS_DEBOUNCE_MS = 2L * 60L * 1000L
         private const val MIN_AUTO_BACKUP_INTERVAL_MS = 2L * 60L * 1000L
+        private const val MIN_STATS_AUTO_BACKUP_INTERVAL_MS = 25L * 60L * 1000L
+        private const val MIN_BACKGROUND_FLUSH_INTERVAL_MS = 2L * 60L * 1000L
         private const val STARTUP_INITIAL_CHECK_DELAY_MS = 4_500L
 
         /**
@@ -140,6 +146,7 @@ class AutoBackupManager @Inject constructor(
 
     private val isObserving = AtomicBoolean(false)
     private val isRestoreInProgress = AtomicBoolean(false)
+    private val hasPendingStatsBackup = AtomicBoolean(false)
     private val writeMutex = Mutex()
     private val _isRunning = MutableStateFlow(false)
     private var appScope: CoroutineScope? = null
@@ -198,10 +205,12 @@ class AutoBackupManager @Inject constructor(
                 }
         }
 
-        // Watch Listening Stats & PixelWrapped history updates so listening data is persisted to auto-backup
+        // Watch Listening Stats & PixelWrapped history updates with a calm 25-minute cooldown
+        // and silent writes so active listening sessions don't spam disk I/O or sync banners.
         scope.launch(Dispatchers.IO) {
             playbackStatsRepository.refreshFlow
                 .drop(1)
+                .onEach { hasPendingStatsBackup.set(true) }
                 .debounce(STATS_DEBOUNCE_MS)
                 .collect {
                     if (shouldRunAutomaticBackup()) {
@@ -209,11 +218,30 @@ class AutoBackupManager @Inject constructor(
                             userPreferencesRepository.autoBackupLastTimeMsFlow.first()
                         }.getOrDefault(0L)
                         val elapsed = System.currentTimeMillis() - lastTime
-                        if (lastTime == 0L || elapsed >= MIN_AUTO_BACKUP_INTERVAL_MS) {
-                            runAutoBackupNow()
+                        if (lastTime == 0L || elapsed >= MIN_STATS_AUTO_BACKUP_INTERVAL_MS) {
+                            runAutoBackupNow(emitBeacon = false)
                         }
                     }
                 }
+        }
+
+        // Flush any unsaved listening stats quietly once when the app moves to the background
+        scope.launch(Dispatchers.Main.immediate) {
+            ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
+                override fun onStop(owner: LifecycleOwner) {
+                    if (!hasPendingStatsBackup.get()) return
+                    scope.launch(Dispatchers.IO) {
+                        if (!hasPendingStatsBackup.get() || !shouldRunAutomaticBackup()) return@launch
+                        val lastTime = runCatching {
+                            userPreferencesRepository.autoBackupLastTimeMsFlow.first()
+                        }.getOrDefault(0L)
+                        val elapsed = System.currentTimeMillis() - lastTime
+                        if (lastTime == 0L || elapsed >= MIN_BACKGROUND_FLUSH_INTERVAL_MS) {
+                            runAutoBackupNow(emitBeacon = false)
+                        }
+                    }
+                }
+            })
         }
 
         // Ensure an initial persistent backup exists soon after app start once setup is complete
@@ -260,7 +288,7 @@ class AutoBackupManager @Inject constructor(
     /**
      * Writes a fresh crash-safe snapshot of all backup sections to the persistent auto-backup file.
      */
-    suspend fun runAutoBackupNow(): Result<Unit> = withContext(Dispatchers.IO) {
+    suspend fun runAutoBackupNow(emitBeacon: Boolean = true): Result<Unit> = withContext(Dispatchers.IO) {
         if (isRestoreInProgress.get()) {
             return@withContext Result.failure(IllegalStateException("Restore is currently in progress"))
         }
@@ -284,16 +312,19 @@ class AutoBackupManager @Inject constructor(
                 writeTempFileToPersistentDestination(tempFile).getOrThrow()
 
                 val now = System.currentTimeMillis()
+                hasPendingStatsBackup.set(false)
                 userPreferencesRepository.recordAutoBackupResult(
                     timestampMs = now,
                     sizeBytes = sizeBytes,
                     error = null
                 )
-                SourceSyncBeacon.emit(
-                    source = SyncSourceType.BACKUP,
-                    title = "Backup updated",
-                    isUpload = true
-                )
+                if (emitBeacon) {
+                    SourceSyncBeacon.emit(
+                        source = SyncSourceType.BACKUP,
+                        title = "Backup updated",
+                        isUpload = true
+                    )
+                }
                 Timber.tag(TAG).i("Auto-backup updated successfully (%d bytes)", sizeBytes)
                 Result.success(Unit)
             } catch (e: Throwable) {
