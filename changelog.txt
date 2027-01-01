@@ -1,8 +1,16 @@
 **What's New in PixelMusic**
 
-* ✨ **New Energy Shader & Live Audio Pipeline:** Added the new AGSL **EnergyShader** across AI generation pills, AI cards, and the live **Audio Pipeline** sheet, complete with animated signal flow, one-by-one node morphing, and lossless-aware accents.
-* 🎧 **Built-in Tidal & Qobuz Lossless Sources:** Added built-in **Tidal** and **Qobuz** FLAC / Hi-Res providers with signed sessions, automatic fallback and retries, improved silent & manual session verification, and moved **Lossless Add-on Sources** into **Playback** settings right below Streaming quality.
-* 🌌 **Resonance 7.1.2 Spatial Audio:** Added a new **Resonance 7.1.2** virtual surround spatial audio mode and preset in Audio Lab.
-* 📝 **Instant Upcoming Lyrics:** Automatically pre-fetches and caches lyrics in parallel for the next 2–3 songs in your queue (2 on mobile data, 3 on Wi-Fi) so lyrics appear immediately as tracks switch.
-* 📻 **YouTube Music Radio & Auto-Queue Fixed:** Fixed HTTP 400 errors on YouTube Music radio/mix recommendations for signed-in accounts (stopping downloaded songs from flooding the auto-queue and fixing failed-radio toasts), and serialized auto-queue refills.
-* 🎚️ **Playback, Hi-Fi & Device Stability:** Disabled audio offload by default on Samsung devices with standard decoder preference over `c2.sec.*`, fixed stale or unresponsive media notifications after player swaps, fixed an infinite engine rebuild loop from mismatched Hi-Fi / 32-bit float settings, and resolved a crash when toggling the Hi-Fi resampler mid-playback.
+• Added PixelWrapped with monthly and yearly recaps, Discovery & Obsession slides, and share, save, and export options.
+• Added Reactive Energy Aura, Particle Reveal navigation transitions, Borealis tap effects across controls, and progressive glass blur.
+• Added Collage style with 11 customizable layouts.
+• Added Navigation Bar Style options, including the new Docked Bar style.
+• Added redesigned home screen widgets with 10 expressive layouts and a new Widget Library gallery.
+• Added Queue History and Customize Home options, plus an improved Home New Releases section.
+• Added live previews in Settings along with Animation Speed, Animation Curves, and Blur quality controls.
+• Improved the queue, shuffle, auto-queue, and radio engine, plus smoother lossless playback switching.
+• Improved album artwork quality, image loading, and caching.
+• Improved startup speed, scrolling performance, and bottom sheet animations.
+• Improved crash and ANR detection, and fixed Explore and Music Recognition crashes.
+• Fixed radio drift, Quick Picks seeding, and silent lossless upgrades after seeking.
+• Fixed widget corners and progress bars, Settings preview glitches, and bottom sheet lag and clipping.
+• Many under-the-hood fixes and improvements.
