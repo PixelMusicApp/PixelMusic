@@ -179,16 +179,75 @@ fun ExpressiveHeroCollageHeader(
             .fillMaxWidth()
             .then(
                 if (isLandscapeFullHeight) {
-                    Modifier
-                        .fillMaxHeight()
-                        .clipToBounds()
+                    Modifier.fillMaxHeight()
                 } else {
-                    Modifier
-                        .height(headerHeight)
-                        .clipToBounds()
+                    Modifier.height(headerHeight)
                 }
             )
     ) {
+        // Backdrop layer (ambient gradient + artwork) alpha-masked to transparent via DstIn
+        // so it melts invisibly into any screen background with zero bottom-edge hairline.
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(bottom = if (isLandscapeFullHeight) 0.dp else 4.dp)
+                .clipToBounds()
+                .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                .drawWithContent {
+                    drawContent()
+                    if (isLandscapeFullHeight) {
+                        drawRect(
+                            brush = Brush.verticalGradient(
+                                colorStops = arrayOf(
+                                    0.0f to Color.Black,
+                                    0.50f to Color.Black,
+                                    0.74f to Color.Black.copy(alpha = 0.44f),
+                                    0.90f to Color.Black.copy(alpha = 0.16f),
+                                    1.0f to Color.Black.copy(alpha = 0.10f)
+                                )
+                            ),
+                            blendMode = BlendMode.DstIn
+                        )
+                        drawRect(
+                            brush = Brush.horizontalGradient(
+                                colorStops = arrayOf(
+                                    0.0f to Color.Black,
+                                    0.62f to Color.Black,
+                                    0.86f to Color.Black.copy(alpha = 0.12f),
+                                    0.95f to Color.Transparent,
+                                    1.0f to Color.Transparent
+                                )
+                            ),
+                            blendMode = BlendMode.DstIn
+                        )
+                    } else {
+                        drawRect(
+                            brush = Brush.verticalGradient(
+                                colorStops = if (actionsContent != null) {
+                                    arrayOf(
+                                        0.0f to Color.Black,
+                                        0.38f to Color.Black,
+                                        0.58f to Color.Black.copy(alpha = 0.56f),
+                                        0.76f to Color.Black.copy(alpha = 0.16f),
+                                        0.90f to Color.Transparent,
+                                        1.0f to Color.Transparent
+                                    )
+                                } else {
+                                    arrayOf(
+                                        0.0f to Color.Black,
+                                        0.46f to Color.Black,
+                                        0.68f to Color.Black.copy(alpha = 0.52f),
+                                        0.84f to Color.Black.copy(alpha = 0.14f),
+                                        0.92f to Color.Transparent,
+                                        1.0f to Color.Transparent
+                                    )
+                                }
+                            ),
+                            blendMode = BlendMode.DstIn
+                        )
+                    }
+                }
+        ) {
         // Subtle fallback ambient gradient
         Box(
             modifier = Modifier
@@ -198,7 +257,7 @@ fun ExpressiveHeroCollageHeader(
                         colors = listOf(
                             primaryGlow.copy(alpha = 0.24f),
                             surfaceColor.copy(alpha = 0.5f),
-                            surfaceColor
+                            Color.Transparent
                         )
                     )
                 )
@@ -299,66 +358,6 @@ fun ExpressiveHeroCollageHeader(
             }
         }
 
-        // Bottom-only legibility melt (no top scrim so the full hero album art stays crisp at the top)
-        if (isLandscapeFullHeight) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            colorStops = arrayOf(
-                                0.0f to Color.Transparent,
-                                0.50f to Color.Transparent,
-                                0.74f to surfaceColor.copy(alpha = 0.56f),
-                                0.90f to surfaceColor.copy(alpha = 0.84f),
-                                1.0f to surfaceColor.copy(alpha = 0.90f)
-                            )
-                        )
-                    )
-            )
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.horizontalGradient(
-                            colorStops = arrayOf(
-                                0.0f to Color.Transparent,
-                                0.62f to Color.Transparent,
-                                0.86f to surfaceColor.copy(alpha = 0.88f),
-                                0.96f to surfaceColor,
-                                1.0f to surfaceColor
-                            )
-                        )
-                    )
-            )
-        } else {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            colorStops = if (actionsContent != null) {
-                                arrayOf(
-                                    0.0f to Color.Transparent,
-                                    0.38f to Color.Transparent,
-                                    0.58f to surfaceColor.copy(alpha = 0.44f),
-                                    0.78f to surfaceColor.copy(alpha = 0.86f),
-                                    0.93f to surfaceColor,
-                                    1.0f to surfaceColor
-                                )
-                            } else {
-                                arrayOf(
-                                    0.0f to Color.Transparent,
-                                    0.46f to Color.Transparent,
-                                    0.68f to surfaceColor.copy(alpha = 0.48f),
-                                    0.84f to surfaceColor.copy(alpha = 0.88f),
-                                    0.94f to surfaceColor,
-                                    1.0f to surfaceColor
-                                )
-                            }
-                        )
-                    )
-            )
         }
 
         // Centered Title + Subtitle + optional floating action buttons anchored over the hero art
