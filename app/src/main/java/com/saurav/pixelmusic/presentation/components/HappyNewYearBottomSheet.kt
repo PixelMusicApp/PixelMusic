@@ -837,6 +837,288 @@ private fun DrawScope.drawFireworkCycle(
     }
 }
 
+/**
+ * Expressive year-rollover animation inside the centerpiece M3E Cookie12Sided badge:
+ * the outgoing digit (e.g. "6") trembles with cute falling Canvas teardrops and slides
+ * sadly out while the incoming digit (e.g. "7") morphs/bounces joyfully in with tiny
+ * celebratory sparkles.
+ */
+@Composable
+private fun AnimatedYearRolloverText(
+    currentYear: Int,
+    textColor: Color,
+    sparkleColor: Color,
+    animationsRemoved: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val currentStr = remember(currentYear) { currentYear.toString() }
+    val prevStr = remember(currentYear) { (currentYear - 1).toString() }
+    val prefix = remember(currentStr, prevStr) {
+        if (currentStr.length == prevStr.length && currentStr.length > 1) {
+            currentStr.dropLast(1)
+        } else {
+            ""
+        }
+    }
+    val outgoingDigit = remember(prevStr, prefix) {
+        if (prefix.isNotEmpty()) prevStr.last().toString() else prevStr
+    }
+    val incomingDigit = remember(currentStr, prefix) {
+        if (prefix.isNotEmpty()) currentStr.last().toString() else currentStr
+    }
+
+    var elapsedSec by remember { mutableFloatStateOf(0f) }
+
+    LaunchedEffect(animationsRemoved) {
+        if (animationsRemoved) return@LaunchedEffect
+        var lastNanos = 0L
+        while (true) {
+            withFrameNanos { frameNanos ->
+                if (lastNanos != 0L) {
+                    val dt = ((frameNanos - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
+                    elapsedSec += dt
+                }
+                lastNanos = frameNanos
+            }
+        }
+    }
+
+    // 6.4s calm storytelling cycle:
+    // 0.00..0.28: outgoing digit ("6") trembles and cries teardrops
+    // 0.28..0.54: "6" cries & slides sadly downward/out while "7" morphs & bounces joyfully in
+    // 0.54..0.92: "2027" rests proudly with subtle landing sparkles
+    // 0.92..1.00: gentle crossfade back to "6" for the next cycle
+    val cycleSec = 6.4f
+    val phase = if (animationsRemoved) 0.72f else (elapsedSec % cycleSec) / cycleSec
+
+    // Outgoing digit ("6") motion
+    val cryTrembleX = when {
+        animationsRemoved -> 0f
+        phase < 0.28f -> sin(elapsedSec * 24f) * 1.15f
+        phase < 0.44f -> sin(elapsedSec * 28f) * 0.9f
+        else -> 0f
+    }
+    val outExitT = ((phase - 0.26f) / 0.20f).coerceIn(0f, 1f)
+    val outExitEase = outExitT * outExitT
+    val outAlpha = when {
+        animationsRemoved -> 0f
+        phase < 0.26f -> 1f
+        phase < 0.46f -> (1f - outExitEase).coerceIn(0f, 1f)
+        phase >= 0.92f -> ((phase - 0.92f) / 0.08f).coerceIn(0f, 1f)
+        else -> 0f
+    }
+    val outOffsetYDp = when {
+        phase < 0.26f -> sin(elapsedSec * 6f) * 1.2f
+        phase < 0.46f -> outExitEase * 30f
+        phase >= 0.92f -> (1f - ((phase - 0.92f) / 0.08f).coerceIn(0f, 1f)) * -10f
+        else -> 30f
+    }
+    val outRotation = when {
+        phase < 0.26f -> -5f + sin(elapsedSec * 7f) * 2.5f
+        phase < 0.46f -> -5f - outExitEase * 18f
+        else -> -5f
+    }
+    val outScaleX = if (phase in 0.26f..0.46f) 1f - outExitEase * 0.22f else 1f
+    val outScaleY = if (phase in 0.26f..0.46f) 1f + outExitEase * 0.14f else 1f
+
+    // Incoming digit ("7") morphing bounce-in motion
+    val inEnterT = ((phase - 0.34f) / 0.20f).coerceIn(0f, 1f)
+    val inEaseOut = 1f - (1f - inEnterT) * (1f - inEnterT) * (1f - inEnterT)
+    val inBounce = if (inEnterT in 0.45f..1f) {
+        val bt = ((inEnterT - 0.45f) / 0.55f).coerceIn(0f, 1f)
+        sin(bt * PI.toFloat()) * 0.11f
+    } else {
+        0f
+    }
+    val inAlpha = when {
+        animationsRemoved -> 1f
+        phase < 0.34f -> 0f
+        phase < 0.44f -> ((phase - 0.34f) / 0.10f).coerceIn(0f, 1f)
+        phase < 0.92f -> 1f
+        else -> (1f - (phase - 0.92f) / 0.08f).coerceIn(0f, 1f)
+    }
+    val inOffsetYDp = when {
+        animationsRemoved -> 0f
+        phase < 0.34f -> -28f
+        phase < 0.54f -> -28f * (1f - inEaseOut)
+        else -> 0f
+    }
+    val inRotation = when {
+        animationsRemoved -> 0f
+        phase < 0.54f -> 14f * (1f - inEaseOut)
+        else -> 0f
+    }
+    val inScaleX = if (animationsRemoved) 1f else (0.72f + 0.28f * inEaseOut + inBounce)
+    val inScaleY = if (animationsRemoved) 1f else (1.18f - 0.18f * inEaseOut - inBounce * 0.65f)
+
+    // Teardrop progress (active while "6" is crying & sliding out: phase 0.02..0.44)
+    val tearsVisible = !animationsRemoved && phase in 0.02f..0.44f
+    val tear1Progress = ((elapsedSec * 1.45f) % 1f)
+    val tear2Progress = (((elapsedSec * 1.45f) + 0.5f) % 1f)
+
+    // Celebratory landing sparkles when "7" arrives (phase 0.48..0.68)
+    val sparkleT = ((phase - 0.48f) / 0.20f).coerceIn(0f, 1f)
+    val sparklesVisible = !animationsRemoved && phase in 0.48f..0.68f
+
+    val digitStyle = MaterialTheme.typography.headlineLarge.copy(
+        fontSize = 36.sp,
+        lineHeight = 40.sp,
+        fontFeatureSettings = "tnum"
+    )
+
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center
+    ) {
+        if (prefix.isNotEmpty()) {
+            Text(
+                text = prefix,
+                fontFamily = GoogleSansRounded,
+                style = digitStyle,
+                fontWeight = FontWeight.ExtraBold,
+                color = textColor
+            )
+        }
+
+        // Morphing digit stage for "6" (crying/exiting) -> "7" (arriving)
+        Box(
+            modifier = Modifier
+                .width(26.dp)
+                .height(66.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            // Outgoing crying digit ("6")
+            if (outAlpha > 0.01f) {
+                Text(
+                    text = outgoingDigit,
+                    fontFamily = GoogleSansRounded,
+                    style = digitStyle,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = textColor,
+                    modifier = Modifier.graphicsLayer {
+                        alpha = outAlpha
+                        translationX = cryTrembleX.dp.toPx()
+                        translationY = outOffsetYDp.dp.toPx()
+                        rotationZ = outRotation
+                        scaleX = outScaleX
+                        scaleY = outScaleY
+                    }
+                )
+            }
+
+            // Incoming joyful digit ("7")
+            if (inAlpha > 0.01f) {
+                Text(
+                    text = incomingDigit,
+                    fontFamily = GoogleSansRounded,
+                    style = digitStyle,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = textColor,
+                    modifier = Modifier.graphicsLayer {
+                        alpha = inAlpha
+                        translationY = inOffsetYDp.dp.toPx()
+                        rotationZ = inRotation
+                        scaleX = inScaleX
+                        scaleY = inScaleY
+                    }
+                )
+            }
+
+            // Cute animated Canvas teardrops falling from "6" + landing sparkles for "7"
+            if (tearsVisible || sparklesVisible) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val cx = size.width * 0.5f
+                    val cy = size.height * 0.5f
+
+                    if (tearsVisible) {
+                        val tearsEnvelope = when {
+                            phase < 0.06f -> ((phase - 0.02f) / 0.04f).coerceIn(0f, 1f)
+                            phase > 0.36f -> (1f - (phase - 0.36f) / 0.08f).coerceIn(0f, 1f)
+                            else -> 1f
+                        }
+                        val tearColor = Color(0xFF38BDF8)
+
+                        drawTeardrop(
+                            origin = Offset(cx - 5.dp.toPx(), cy - 1.dp.toPx() + outOffsetYDp.dp.toPx() * 0.5f),
+                            progress = tear1Progress,
+                            fallDistancePx = 22.dp.toPx(),
+                            driftXPx = -4.5.dp.toPx(),
+                            radiusPx = 2.6.dp.toPx(),
+                            color = tearColor,
+                            envelope = tearsEnvelope
+                        )
+                        drawTeardrop(
+                            origin = Offset(cx + 6.dp.toPx(), cy + 2.dp.toPx() + outOffsetYDp.dp.toPx() * 0.5f),
+                            progress = tear2Progress,
+                            fallDistancePx = 20.dp.toPx(),
+                            driftXPx = 5.dp.toPx(),
+                            radiusPx = 2.3.dp.toPx(),
+                            color = tearColor,
+                            envelope = tearsEnvelope
+                        )
+                    }
+
+                    if (sparklesVisible) {
+                        val spFade = sin(sparkleT * PI.toFloat()).coerceIn(0f, 1f)
+                        val spDist = (8.dp.toPx() + 14.dp.toPx() * sparkleT)
+                        val angles = floatArrayOf(-0.85f, -2.25f, 0.75f, 2.35f)
+                        for (a in angles) {
+                            val pt = Offset(
+                                cx + cos(a) * spDist,
+                                cy + sin(a) * spDist
+                            )
+                            drawCircle(
+                                color = sparkleColor.copy(alpha = spFade * 0.9f),
+                                radius = (2.4.dp.toPx() * (1f - sparkleT * 0.45f)).coerceAtLeast(0.8f),
+                                center = pt
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun DrawScope.drawTeardrop(
+    origin: Offset,
+    progress: Float,
+    fallDistancePx: Float,
+    driftXPx: Float,
+    radiusPx: Float,
+    color: Color,
+    envelope: Float
+) {
+    val dropAlpha = sin(progress * PI.toFloat()).coerceIn(0f, 1f) * envelope * 0.92f
+    if (dropAlpha <= 0.02f) return
+
+    val x = origin.x + driftXPx * progress
+    val y = origin.y + fallDistancePx * (progress * progress * 0.75f + progress * 0.25f)
+    val r = radiusPx * (0.85f + 0.25f * sin(progress * PI.toFloat()))
+
+    val dropPath = Path().apply {
+        moveTo(x, y - r * 1.85f)
+        cubicTo(
+            x + r * 1.25f, y - r * 0.2f,
+            x + r * 1.15f, y + r * 1.05f,
+            x, y + r * 1.05f
+        )
+        cubicTo(
+            x - r * 1.15f, y + r * 1.05f,
+            x - r * 1.25f, y - r * 0.2f,
+            x, y - r * 1.85f
+        )
+        close()
+    }
+    drawPath(path = dropPath, color = color.copy(alpha = dropAlpha))
+    drawCircle(
+        color = Color.White.copy(alpha = dropAlpha * 0.65f),
+        radius = r * 0.28f,
+        center = Offset(x - r * 0.26f, y + r * 0.12f)
+    )
+}
+
 @Composable
 fun HappyNewYearBottomSheet(
     onDismiss: () -> Unit,
@@ -1082,16 +1364,11 @@ fun HappyNewYearBottomSheet(
                                 },
                             contentAlignment = Alignment.Center
                         ) {
-                            Text(
-                                text = "$currentYear",
-                                fontFamily = GoogleSansRounded,
-                                style = MaterialTheme.typography.headlineLarge.copy(
-                                    fontSize = 36.sp,
-                                    lineHeight = 40.sp,
-                                    fontFeatureSettings = "tnum"
-                                ),
-                                fontWeight = FontWeight.ExtraBold,
-                                color = colorScheme.onPrimaryContainer
+                            AnimatedYearRolloverText(
+                                currentYear = currentYear,
+                                textColor = colorScheme.onPrimaryContainer,
+                                sparkleColor = colorScheme.tertiary,
+                                animationsRemoved = animationsRemoved
                             )
                         }
                     }
