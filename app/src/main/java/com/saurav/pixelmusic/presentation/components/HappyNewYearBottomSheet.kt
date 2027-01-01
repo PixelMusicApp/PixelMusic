@@ -63,6 +63,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -72,7 +73,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -599,526 +599,6 @@ private fun AnimatedSnowman(
     }
 }
 
-/**
- * Festive Compose Canvas fireworks show rendered in the dimmed sky area above the bottom sheet.
- * A central rocket rises to its peak and bursts into radial sparks while revealing "2026",
- * accompanied by two softer offset accent bursts.
- */
-@Composable
-private fun NewYearFireworksSky(
-    animationsRemoved: Boolean,
-    primaryColor: Color,
-    tertiaryColor: Color,
-    modifier: Modifier = Modifier
-) {
-    var elapsedSec by remember { mutableFloatStateOf(0f) }
-
-    LaunchedEffect(animationsRemoved) {
-        if (animationsRemoved) {
-            elapsedSec = 1.9f
-            return@LaunchedEffect
-        }
-        var lastNanos = 0L
-        while (true) {
-            withFrameNanos { frameNanos ->
-                if (lastNanos != 0L) {
-                    val dt = ((frameNanos - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
-                    elapsedSec += dt
-                }
-                lastNanos = frameNanos
-            }
-        }
-    }
-
-    val cycleDuration = 4.6f
-    val mainPhase = if (animationsRemoved) 0.48f else (elapsedSec % cycleDuration) / cycleDuration
-    val leftPhase = if (animationsRemoved) 0.55f else ((elapsedSec + 1.45f) % cycleDuration) / cycleDuration
-    val rightPhase = if (animationsRemoved) 0.62f else ((elapsedSec + 2.85f) % cycleDuration) / cycleDuration
-
-    // Compute "2026" reveal alpha & scale synced to the main firework's peak burst (phase 0.28..0.82)
-    val burstProgress = ((mainPhase - 0.28f) / 0.54f).coerceIn(0f, 1f)
-    val revealAlpha = when {
-        mainPhase < 0.28f -> 0f
-        mainPhase < 0.36f -> ((mainPhase - 0.28f) / 0.08f).coerceIn(0f, 1f)
-        mainPhase < 0.72f -> 1f
-        mainPhase < 0.88f -> (1f - (mainPhase - 0.72f) / 0.16f).coerceIn(0f, 1f)
-        else -> 0f
-    }
-    val revealScale = if (mainPhase < 0.28f) {
-        0.45f
-    } else {
-        val pop = ((mainPhase - 0.28f) / 0.14f).coerceIn(0f, 1f)
-        val easedPop = 1f - (1f - pop) * (1f - pop) * (1f - pop)
-        0.48f + 0.56f * easedPop + 0.04f * burstProgress
-    }
-
-    val goldColor = Color(0xFFFFD54F)
-    val warmWhite = Color(0xFFFFF8E1)
-    val coralColor = Color(0xFFFF8A65)
-    val skySparkColor = Color(0xFF80D8FF)
-
-    Box(
-        modifier = modifier,
-        contentAlignment = Alignment.Center
-    ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val w = size.width
-            val h = size.height
-            if (w <= 1f || h <= 1f) return@Canvas
-
-            // Main center 2026 firework
-            drawFireworkCycle(
-                phase = mainPhase,
-                peakCenter = Offset(w * 0.50f, h * 0.44f),
-                launchStartY = h * 0.98f,
-                maxRadius = minOf(w, h) * 0.44f,
-                rayCount = 26,
-                colors = listOf(goldColor, warmWhite, coralColor, primaryColor, tertiaryColor),
-                seedOffset = 0.0f
-            )
-
-            // Left ambient accent firework
-            drawFireworkCycle(
-                phase = leftPhase,
-                peakCenter = Offset(w * 0.20f, h * 0.36f),
-                launchStartY = h * 0.96f,
-                maxRadius = minOf(w, h) * 0.27f,
-                rayCount = 16,
-                colors = listOf(skySparkColor, warmWhite, tertiaryColor, goldColor),
-                seedOffset = 1.7f
-            )
-
-            // Right ambient accent firework
-            drawFireworkCycle(
-                phase = rightPhase,
-                peakCenter = Offset(w * 0.81f, h * 0.38f),
-                launchStartY = h * 0.96f,
-                maxRadius = minOf(w, h) * 0.26f,
-                rayCount = 16,
-                colors = listOf(coralColor, goldColor, warmWhite, primaryColor),
-                seedOffset = 3.1f
-            )
-        }
-
-        // Luminous "2026" revealed right inside the main firework's peak burst
-        if (revealAlpha > 0.01f) {
-            Box(
-                modifier = Modifier
-                    .offset(y = (-10).dp)
-                    .graphicsLayer {
-                        alpha = revealAlpha
-                        scaleX = revealScale
-                        scaleY = revealScale
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = "2026",
-                    fontFamily = GoogleSansRounded,
-                    style = MaterialTheme.typography.displayMedium.copy(
-                        fontSize = 46.sp,
-                        lineHeight = 50.sp,
-                        letterSpacing = 2.sp,
-                        fontFeatureSettings = "tnum"
-                    ),
-                    fontWeight = FontWeight.ExtraBold,
-                    color = warmWhite
-                )
-            }
-        }
-    }
-}
-
-private fun DrawScope.drawFireworkCycle(
-    phase: Float,
-    peakCenter: Offset,
-    launchStartY: Float,
-    maxRadius: Float,
-    rayCount: Int,
-    colors: List<Color>,
-    seedOffset: Float
-) {
-    val launchEnd = 0.28f
-    val burstEnd = 0.88f
-
-    if (phase < launchEnd) {
-        // 1. Rising rocket trail smoothly decelerating toward peak
-        val t = (phase / launchEnd).coerceIn(0f, 1f)
-        val eased = 1f - (1f - t) * (1f - t)
-        val headY = launchStartY + (peakCenter.y - launchStartY) * eased
-        val tailY = (headY + (launchStartY - peakCenter.y) * 0.22f * (1f - t * 0.45f)).coerceAtMost(launchStartY)
-        val x = peakCenter.x + sin(t * PI.toFloat() * 2f + seedOffset) * 3.dp.toPx()
-
-        drawLine(
-            brush = Brush.verticalGradient(
-                colors = listOf(colors.first().copy(alpha = 0.95f), Color.Transparent),
-                startY = headY,
-                endY = tailY
-            ),
-            start = Offset(x, headY),
-            end = Offset(x, tailY),
-            strokeWidth = 2.8.dp.toPx(),
-            cap = StrokeCap.Round
-        )
-        drawCircle(
-            color = Color.White.copy(alpha = 0.95f),
-            radius = 3.2.dp.toPx(),
-            center = Offset(x, headY)
-        )
-        drawCircle(
-            color = colors.first().copy(alpha = 0.35f),
-            radius = 8.dp.toPx(),
-            center = Offset(x, headY)
-        )
-    } else if (phase < burstEnd) {
-        // 2. Peak burst: soft radial flash + expanding sparkling rays with gentle gravity droop
-        val t = ((phase - launchEnd) / (burstEnd - launchEnd)).coerceIn(0f, 1f)
-        val easeOut = 1f - (1f - t) * (1f - t) * (1f - t)
-        val fade = when {
-            t < 0.14f -> (t / 0.14f).coerceIn(0f, 1f)
-            t > 0.62f -> (1f - (t - 0.62f) / 0.38f).coerceIn(0f, 1f)
-            else -> 1f
-        }
-
-        // Soft glowing core halo at peak
-        val haloAlpha = ((1f - t * 1.35f).coerceIn(0f, 1f)) * 0.36f
-        if (haloAlpha > 0.01f) {
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        colors.first().copy(alpha = haloAlpha),
-                        colors.last().copy(alpha = haloAlpha * 0.45f),
-                        Color.Transparent
-                    ),
-                    center = peakCenter,
-                    radius = maxRadius * (0.45f + 0.55f * easeOut)
-                ),
-                radius = maxRadius * (0.45f + 0.55f * easeOut),
-                center = peakCenter
-            )
-        }
-
-        val gravityDrop = t * t * maxRadius * 0.30f
-        for (i in 0 until rayCount) {
-            val angle = (i.toFloat() / rayCount) * (2.0 * PI) + seedOffset
-            val ringFactor = if (i % 2 == 0) 1.0f else 0.66f
-            val dist = maxRadius * easeOut * ringFactor
-            val trailStartDist = (dist - maxRadius * 0.22f * (1f - t * 0.6f)).coerceAtLeast(0f)
-
-            val cosA = cos(angle).toFloat()
-            val sinA = sin(angle).toFloat()
-
-            val startPt = Offset(
-                peakCenter.x + cosA * trailStartDist,
-                peakCenter.y + sinA * trailStartDist + gravityDrop * 0.55f
-            )
-            val endPt = Offset(
-                peakCenter.x + cosA * dist,
-                peakCenter.y + sinA * dist + gravityDrop
-            )
-
-            val sparkColor = colors[i % colors.size]
-            val twinkle = 0.72f + 0.28f * sin(t * 22f + i * 1.9f)
-            val alpha = (fade * twinkle).coerceIn(0f, 1f)
-
-            drawLine(
-                color = sparkColor.copy(alpha = alpha * 0.78f),
-                start = startPt,
-                end = endPt,
-                strokeWidth = (2.1.dp.toPx() * (1f - t * 0.35f)).coerceAtLeast(1f),
-                cap = StrokeCap.Round
-            )
-            drawCircle(
-                color = Color.White.copy(alpha = alpha * 0.92f),
-                radius = (2.4.dp.toPx() * (1f - t * 0.4f)).coerceAtLeast(1.1f),
-                center = endPt
-            )
-        }
-    }
-}
-
-/**
- * Expressive year-rollover animation inside the centerpiece M3E Cookie12Sided badge:
- * the outgoing digit (e.g. "6") trembles with cute falling Canvas teardrops and slides
- * sadly out while the incoming digit (e.g. "7") morphs/bounces joyfully in with tiny
- * celebratory sparkles.
- */
-@Composable
-private fun AnimatedYearRolloverText(
-    currentYear: Int,
-    textColor: Color,
-    sparkleColor: Color,
-    animationsRemoved: Boolean,
-    modifier: Modifier = Modifier
-) {
-    val currentStr = remember(currentYear) { currentYear.toString() }
-    val prevStr = remember(currentYear) { (currentYear - 1).toString() }
-    val prefix = remember(currentStr, prevStr) {
-        if (currentStr.length == prevStr.length && currentStr.length > 1) {
-            currentStr.dropLast(1)
-        } else {
-            ""
-        }
-    }
-    val outgoingDigit = remember(prevStr, prefix) {
-        if (prefix.isNotEmpty()) prevStr.last().toString() else prevStr
-    }
-    val incomingDigit = remember(currentStr, prefix) {
-        if (prefix.isNotEmpty()) currentStr.last().toString() else currentStr
-    }
-
-    var elapsedSec by remember { mutableFloatStateOf(0f) }
-
-    LaunchedEffect(animationsRemoved) {
-        if (animationsRemoved) return@LaunchedEffect
-        var lastNanos = 0L
-        while (true) {
-            withFrameNanos { frameNanos ->
-                if (lastNanos != 0L) {
-                    val dt = ((frameNanos - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
-                    elapsedSec += dt
-                }
-                lastNanos = frameNanos
-            }
-        }
-    }
-
-    // 6.4s calm storytelling cycle:
-    // 0.00..0.28: outgoing digit ("6") trembles and cries teardrops
-    // 0.28..0.54: "6" cries & slides sadly downward/out while "7" morphs & bounces joyfully in
-    // 0.54..0.92: "2027" rests proudly with subtle landing sparkles
-    // 0.92..1.00: gentle crossfade back to "6" for the next cycle
-    val cycleSec = 6.4f
-    val phase = if (animationsRemoved) 0.72f else (elapsedSec % cycleSec) / cycleSec
-
-    // Outgoing digit ("6") motion
-    val cryTrembleX = when {
-        animationsRemoved -> 0f
-        phase < 0.28f -> sin(elapsedSec * 24f) * 1.15f
-        phase < 0.44f -> sin(elapsedSec * 28f) * 0.9f
-        else -> 0f
-    }
-    val outExitT = ((phase - 0.26f) / 0.20f).coerceIn(0f, 1f)
-    val outExitEase = outExitT * outExitT
-    val outAlpha = when {
-        animationsRemoved -> 0f
-        phase < 0.26f -> 1f
-        phase < 0.46f -> (1f - outExitEase).coerceIn(0f, 1f)
-        phase >= 0.92f -> ((phase - 0.92f) / 0.08f).coerceIn(0f, 1f)
-        else -> 0f
-    }
-    val outOffsetYDp = when {
-        phase < 0.26f -> sin(elapsedSec * 6f) * 1.2f
-        phase < 0.46f -> outExitEase * 30f
-        phase >= 0.92f -> (1f - ((phase - 0.92f) / 0.08f).coerceIn(0f, 1f)) * -10f
-        else -> 30f
-    }
-    val outRotation = when {
-        phase < 0.26f -> -5f + sin(elapsedSec * 7f) * 2.5f
-        phase < 0.46f -> -5f - outExitEase * 18f
-        else -> -5f
-    }
-    val outScaleX = if (phase in 0.26f..0.46f) 1f - outExitEase * 0.22f else 1f
-    val outScaleY = if (phase in 0.26f..0.46f) 1f + outExitEase * 0.14f else 1f
-
-    // Incoming digit ("7") morphing bounce-in motion
-    val inEnterT = ((phase - 0.34f) / 0.20f).coerceIn(0f, 1f)
-    val inEaseOut = 1f - (1f - inEnterT) * (1f - inEnterT) * (1f - inEnterT)
-    val inBounce = if (inEnterT in 0.45f..1f) {
-        val bt = ((inEnterT - 0.45f) / 0.55f).coerceIn(0f, 1f)
-        sin(bt * PI.toFloat()) * 0.11f
-    } else {
-        0f
-    }
-    val inAlpha = when {
-        animationsRemoved -> 1f
-        phase < 0.34f -> 0f
-        phase < 0.44f -> ((phase - 0.34f) / 0.10f).coerceIn(0f, 1f)
-        phase < 0.92f -> 1f
-        else -> (1f - (phase - 0.92f) / 0.08f).coerceIn(0f, 1f)
-    }
-    val inOffsetYDp = when {
-        animationsRemoved -> 0f
-        phase < 0.34f -> -28f
-        phase < 0.54f -> -28f * (1f - inEaseOut)
-        else -> 0f
-    }
-    val inRotation = when {
-        animationsRemoved -> 0f
-        phase < 0.54f -> 14f * (1f - inEaseOut)
-        else -> 0f
-    }
-    val inScaleX = if (animationsRemoved) 1f else (0.72f + 0.28f * inEaseOut + inBounce)
-    val inScaleY = if (animationsRemoved) 1f else (1.18f - 0.18f * inEaseOut - inBounce * 0.65f)
-
-    // Teardrop progress (active while "6" is crying & sliding out: phase 0.02..0.44)
-    val tearsVisible = !animationsRemoved && phase in 0.02f..0.44f
-    val tear1Progress = ((elapsedSec * 1.45f) % 1f)
-    val tear2Progress = (((elapsedSec * 1.45f) + 0.5f) % 1f)
-
-    // Celebratory landing sparkles when "7" arrives (phase 0.48..0.68)
-    val sparkleT = ((phase - 0.48f) / 0.20f).coerceIn(0f, 1f)
-    val sparklesVisible = !animationsRemoved && phase in 0.48f..0.68f
-
-    val digitStyle = MaterialTheme.typography.headlineLarge.copy(
-        fontSize = 36.sp,
-        lineHeight = 40.sp,
-        fontFeatureSettings = "tnum"
-    )
-
-    Row(
-        modifier = modifier,
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center
-    ) {
-        if (prefix.isNotEmpty()) {
-            Text(
-                text = prefix,
-                fontFamily = GoogleSansRounded,
-                style = digitStyle,
-                fontWeight = FontWeight.ExtraBold,
-                color = textColor
-            )
-        }
-
-        // Morphing digit stage for "6" (crying/exiting) -> "7" (arriving)
-        Box(
-            modifier = Modifier
-                .width(26.dp)
-                .height(66.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            // Outgoing crying digit ("6")
-            if (outAlpha > 0.01f) {
-                Text(
-                    text = outgoingDigit,
-                    fontFamily = GoogleSansRounded,
-                    style = digitStyle,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = textColor,
-                    modifier = Modifier.graphicsLayer {
-                        alpha = outAlpha
-                        translationX = cryTrembleX.dp.toPx()
-                        translationY = outOffsetYDp.dp.toPx()
-                        rotationZ = outRotation
-                        scaleX = outScaleX
-                        scaleY = outScaleY
-                    }
-                )
-            }
-
-            // Incoming joyful digit ("7")
-            if (inAlpha > 0.01f) {
-                Text(
-                    text = incomingDigit,
-                    fontFamily = GoogleSansRounded,
-                    style = digitStyle,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = textColor,
-                    modifier = Modifier.graphicsLayer {
-                        alpha = inAlpha
-                        translationY = inOffsetYDp.dp.toPx()
-                        rotationZ = inRotation
-                        scaleX = inScaleX
-                        scaleY = inScaleY
-                    }
-                )
-            }
-
-            // Cute animated Canvas teardrops falling from "6" + landing sparkles for "7"
-            if (tearsVisible || sparklesVisible) {
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val cx = size.width * 0.5f
-                    val cy = size.height * 0.5f
-
-                    if (tearsVisible) {
-                        val tearsEnvelope = when {
-                            phase < 0.06f -> ((phase - 0.02f) / 0.04f).coerceIn(0f, 1f)
-                            phase > 0.36f -> (1f - (phase - 0.36f) / 0.08f).coerceIn(0f, 1f)
-                            else -> 1f
-                        }
-                        val tearColor = Color(0xFF38BDF8)
-
-                        drawTeardrop(
-                            origin = Offset(cx - 5.dp.toPx(), cy - 1.dp.toPx() + outOffsetYDp.dp.toPx() * 0.5f),
-                            progress = tear1Progress,
-                            fallDistancePx = 22.dp.toPx(),
-                            driftXPx = -4.5.dp.toPx(),
-                            radiusPx = 2.6.dp.toPx(),
-                            color = tearColor,
-                            envelope = tearsEnvelope
-                        )
-                        drawTeardrop(
-                            origin = Offset(cx + 6.dp.toPx(), cy + 2.dp.toPx() + outOffsetYDp.dp.toPx() * 0.5f),
-                            progress = tear2Progress,
-                            fallDistancePx = 20.dp.toPx(),
-                            driftXPx = 5.dp.toPx(),
-                            radiusPx = 2.3.dp.toPx(),
-                            color = tearColor,
-                            envelope = tearsEnvelope
-                        )
-                    }
-
-                    if (sparklesVisible) {
-                        val spFade = sin(sparkleT * PI.toFloat()).coerceIn(0f, 1f)
-                        val spDist = (8.dp.toPx() + 14.dp.toPx() * sparkleT)
-                        val angles = floatArrayOf(-0.85f, -2.25f, 0.75f, 2.35f)
-                        for (a in angles) {
-                            val pt = Offset(
-                                cx + cos(a) * spDist,
-                                cy + sin(a) * spDist
-                            )
-                            drawCircle(
-                                color = sparkleColor.copy(alpha = spFade * 0.9f),
-                                radius = (2.4.dp.toPx() * (1f - sparkleT * 0.45f)).coerceAtLeast(0.8f),
-                                center = pt
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-private fun DrawScope.drawTeardrop(
-    origin: Offset,
-    progress: Float,
-    fallDistancePx: Float,
-    driftXPx: Float,
-    radiusPx: Float,
-    color: Color,
-    envelope: Float
-) {
-    val dropAlpha = sin(progress * PI.toFloat()).coerceIn(0f, 1f) * envelope * 0.92f
-    if (dropAlpha <= 0.02f) return
-
-    val x = origin.x + driftXPx * progress
-    val y = origin.y + fallDistancePx * (progress * progress * 0.75f + progress * 0.25f)
-    val r = radiusPx * (0.85f + 0.25f * sin(progress * PI.toFloat()))
-
-    val dropPath = Path().apply {
-        moveTo(x, y - r * 1.85f)
-        cubicTo(
-            x + r * 1.25f, y - r * 0.2f,
-            x + r * 1.15f, y + r * 1.05f,
-            x, y + r * 1.05f
-        )
-        cubicTo(
-            x - r * 1.15f, y + r * 1.05f,
-            x - r * 1.25f, y - r * 0.2f,
-            x, y - r * 1.85f
-        )
-        close()
-    }
-    drawPath(path = dropPath, color = color.copy(alpha = dropAlpha))
-    drawCircle(
-        color = Color.White.copy(alpha = dropAlpha * 0.65f),
-        radius = r * 0.28f,
-        center = Offset(x - r * 0.26f, y + r * 0.12f)
-    )
-}
-
 @Composable
 fun HappyNewYearBottomSheet(
     onDismiss: () -> Unit,
@@ -1129,6 +609,9 @@ fun HappyNewYearBottomSheet(
     val isDark = colorScheme.surface.luminance() < 0.5f
     val animationsRemoved = AppAnimationManager.isAnimationsRemoved
     val haptic = LocalHapticFeedback.current
+
+    // Tapping the Snowman smoothly reveals/toggles one continuous Borealis aurora across the sheet.
+    var snowmanBorealisActive by remember { mutableStateOf(false) }
 
     // Pure GPU-composited entrance progress (0f -> 1f) so the sheet's measured height
     // never changes mid-open or mid-close (zero layout jumps or stuttering).
@@ -1202,19 +685,20 @@ fun HappyNewYearBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = colorScheme.surfaceContainerLow,
         slowAndSmooth = true,
-        showEnergyAura = true,
-        topPreviewContent = {
-            NewYearFireworksSky(
-                animationsRemoved = animationsRemoved,
-                primaryColor = colorScheme.primary,
-                tertiaryColor = colorScheme.tertiary,
-                modifier = Modifier.fillMaxSize()
-            )
-        }
+        showEnergyAura = true
     ) {
         val smoothDismiss = LocalSmoothDismiss.current
 
-        Box(modifier = Modifier.fillMaxWidth()) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .borealisContinuousGlow(
+                    active = snowmanBorealisActive,
+                    intensity = 0.90f,
+                    waveTint = colorScheme.primary,
+                    revealDurationMillis = 1050
+                )
+        ) {
             // Falling crystalline snowflakes across the entire sheet backdrop
             FallingSnowflakesCanvas(
                 snowflakeColor = snowflakeTint,
@@ -1265,7 +749,7 @@ fun HappyNewYearBottomSheet(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                // 2. Centerpiece M3E Cookie12Sided + EnergyShaderStage + Waving Snowman Hero
+                // 2. Centerpiece M3E Cookie12Sided + EnergyShaderStage + Interactive Snowman Hero
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1346,7 +830,7 @@ fun HappyNewYearBottomSheet(
                                 .background(colorScheme.primaryContainer.copy(alpha = 0.42f))
                         )
 
-                        // Tappable centerpiece M3E Cookie12Sided badge (gentle one-wave-at-a-time Borealis)
+                        // Centerpiece M3E Cookie12Sided badge
                         Box(
                             modifier = Modifier
                                 .size(124.dp)
@@ -1364,16 +848,31 @@ fun HappyNewYearBottomSheet(
                                 },
                             contentAlignment = Alignment.Center
                         ) {
-                            AnimatedYearRolloverText(
-                                currentYear = currentYear,
-                                textColor = colorScheme.onPrimaryContainer,
-                                sparkleColor = colorScheme.tertiary,
-                                animationsRemoved = animationsRemoved
+                            Text(
+                                text = "$currentYear",
+                                fontFamily = GoogleSansRounded,
+                                style = MaterialTheme.typography.headlineLarge.copy(
+                                    fontSize = 36.sp,
+                                    lineHeight = 40.sp,
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                fontWeight = FontWeight.ExtraBold,
+                                color = colorScheme.onPrimaryContainer
                             )
                         }
                     }
 
-                    // Cozy animated waving Snowman nestled beside the 2027 emblem
+                    // Tapping the cozy Snowman smoothly reveals/toggles one continuous Borealis aurora
+                    val snowmanInteraction = remember { MutableInteractionSource() }
+                    val snowmanPressed by snowmanInteraction.collectIsPressedAsState()
+                    val snowmanScale by animateFloatAsState(
+                        targetValue = if (snowmanPressed) 0.92f else 1f,
+                        animationSpec = spring(
+                            dampingRatio = 0.62f,
+                            stiffness = Spring.StiffnessMediumLow
+                        ),
+                        label = "snowman_tap_scale"
+                    )
                     AnimatedSnowman(
                         scarfColor = colorScheme.tertiary,
                         hatColor = if (isDark) Color(0xFF1F242D) else colorScheme.onSurface,
@@ -1385,6 +884,17 @@ fun HappyNewYearBottomSheet(
                             .align(Alignment.BottomEnd)
                             .offset(x = (-10).dp, y = (-6).dp)
                             .size(width = 74.dp, height = 88.dp)
+                            .graphicsLayer {
+                                scaleX = snowmanScale
+                                scaleY = snowmanScale
+                            }
+                            .clickable(
+                                interactionSource = snowmanInteraction,
+                                indication = null
+                            ) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                snowmanBorealisActive = !snowmanBorealisActive
+                            }
                     )
                 }
 
@@ -1450,7 +960,7 @@ fun HappyNewYearBottomSheet(
 
                 Spacer(modifier = Modifier.height(22.dp))
 
-                // 5. Primary Energy+Borealis CTA & Turn Off Button
+                // 5. Primary CTA with constant living Borealis wave & Turn Off Button
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1505,8 +1015,9 @@ fun HappyNewYearBottomSheet(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .clip(CircleShape)
-                                .borealisTapOnInteract(
-                                    durationMillis = 1950,
+                                .borealisContinuousGlow(
+                                    active = true,
+                                    intensity = 0.95f,
                                     waveTint = colorScheme.onPrimary
                                 )
                         ) {

@@ -6,6 +6,7 @@ import android.os.Build
 import androidx.annotation.RequiresApi
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -21,6 +22,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.geometry.Offset
@@ -454,6 +456,199 @@ fun Modifier.borealisTapContainer(
                     intensity = intensity,
                     palette = palette,
                     surfaceTintArgb = tintArgb
+                )
+            } else {
+                renderEffect = null
+            }
+        }
+    }
+}
+
+private const val BOREALIS_CONTINUOUS_AGSL = """
+uniform shader content;
+uniform float2 uResolution;
+uniform float uTime;
+uniform float uReveal;
+uniform float uIntensity;
+layout(color) uniform half4 uBase0;
+layout(color) uniform half4 uBase1;
+layout(color) uniform half4 uBase2;
+layout(color) uniform half4 uEdge0;
+layout(color) uniform half4 uEdge1;
+
+float hash21(float2 p) {
+    p = fract(p * float2(127.1, 311.7));
+    p += dot(p, p + 34.53);
+    return fract(p.x * p.y);
+}
+
+float smoothNoise(float2 p) {
+    float2 i = floor(p);
+    float2 f = fract(p);
+    float2 u = f * f * (3.0 - 2.0 * f);
+    float a = hash21(i);
+    float b = hash21(i + float2(1.0, 0.0));
+    float c = hash21(i + float2(0.0, 1.0));
+    float d = hash21(i + float2(1.0, 1.0));
+    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+
+float borealisDither(float2 pixel) {
+    return fract(sin(dot(pixel, float2(12.9898, 78.233))) * 43758.5453) - 0.5;
+}
+
+float3 borealisGradient(float3 c1, float3 c2, float3 c3, float x) {
+    float3 g = mix(c1, c2, smoothstep(0.0, 0.48, x));
+    return mix(g, c3, smoothstep(0.48, 1.0, x));
+}
+
+half4 main(float2 fragCoord) {
+    half4 base = content.eval(fragCoord);
+    float reveal = clamp(uReveal, 0.0, 1.0);
+    if (base.a < 0.001 || reveal < 0.001) {
+        return base;
+    }
+
+    float2 res = max(uResolution, float2(1.0));
+    float2 uv = fragCoord / res;
+
+    // One continuous, lazily drifting Borealis aurora curtain
+    float t = uTime;
+    float n1 = smoothNoise(uv * float2(2.6, 2.1) + float2(t * 0.24, -t * 0.14));
+    float n2 = smoothNoise(uv * float2(4.8, 3.6) - float2(t * 0.18, t * 0.20));
+    float auroraNoise = n1 * 0.65 + n2 * 0.35;
+
+    // Traveling silky Borealis wave band sitting gently across the surface
+    float wavePhase = uv.x * 3.1 - t * 0.62 + (auroraNoise - 0.5) * 1.9;
+    float waveBand = pow(sin(wavePhase) * 0.5 + 0.5, 1.55);
+    float secondaryBand = pow(sin(uv.x * 1.8 + uv.y * 1.6 - t * 0.38 + auroraNoise * 1.5) * 0.5 + 0.5, 1.7);
+    float combinedWave = clamp(waveBand * 0.68 + secondaryBand * 0.32, 0.0, 1.0);
+
+    float edgePx = min(
+        min(fragCoord.x, res.x - fragCoord.x),
+        min(fragCoord.y, res.y - fragCoord.y)
+    );
+    float minDim = max(min(res.x, res.y), 1.0);
+    float rimMask = smoothstep(minDim * 0.28, 0.0, edgePx);
+    float edgeBoost = 1.0 + 0.34 * rimMask;
+
+    float gradX = clamp(uv.x * 0.68 + auroraNoise * 0.42 + sin(t * 0.30) * 0.12, 0.0, 1.0);
+    float3 coreRgb = borealisGradient(float3(uBase0.rgb), float3(uBase1.rgb), float3(uBase2.rgb), gradX);
+    float ribbon = sin(uv.x * 5.2 - t * 0.85 + auroraNoise * 2.4) * 0.5 + 0.5;
+    float3 edgeRgb = mix(float3(uEdge0.rgb), float3(uEdge1.rgb), ribbon);
+    float3 auroraRgb = mix(coreRgb, edgeRgb, clamp(combinedWave * 0.50 + rimMask * 0.42, 0.0, 0.82));
+
+    float strength = clamp((0.22 + combinedWave * 0.48) * edgeBoost * uIntensity * reveal, 0.0, 1.0);
+    float dither = borealisDither(fragCoord) / 255.0;
+
+    half safeAlpha = max(base.a, half(0.001));
+    float3 unpremul = clamp(float3(base.rgb / safeAlpha), 0.0, 1.0);
+    float lum = dot(unpremul, float3(0.299, 0.587, 0.114));
+    float isLightSurface = smoothstep(0.56, 0.84, lum);
+
+    // Dark & vivid surfaces (e.g. primary pill buttons): luminous Borealis screen blend + rim sheen
+    float3 screenBlend = 1.0 - (1.0 - unpremul) * (1.0 - auroraRgb * clamp(strength * 0.72, 0.0, 0.80));
+    float3 darkSurfaceRgb = clamp(screenBlend + edgeRgb * (rimMask * combinedWave * 0.22 * uIntensity * reveal), 0.0, 1.0);
+
+    // Light surfaces (e.g. bottom sheet): soft chromatic Borealis aurora veil preserving legibility
+    float lightMix = clamp(strength * 0.34 + rimMask * combinedWave * 0.14 * uIntensity * reveal, 0.0, 0.46);
+    float3 lightSurfaceRgb = mix(unpremul, auroraRgb, lightMix);
+
+    float3 finalRgb = clamp(mix(darkSurfaceRgb, lightSurfaceRgb, isLightSurface) + dither, 0.0, 1.0);
+    return half4(half3(finalRgb) * base.a, base.a);
+}
+"""
+
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+private fun createBorealisContinuousShader(): Any? =
+    runCatching { RuntimeShader(BOREALIS_CONTINUOUS_AGSL) }.getOrNull()
+
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+private fun buildBorealisContinuousRenderEffect(
+    shader: Any,
+    width: Float,
+    height: Float,
+    timeSec: Float,
+    reveal: Float,
+    intensity: Float,
+    palette: BorealisTapPalette
+): RenderEffect {
+    val runtimeShader = shader as RuntimeShader
+    runtimeShader.setFloatUniform("uResolution", width, height)
+    runtimeShader.setFloatUniform("uTime", timeSec)
+    runtimeShader.setFloatUniform("uReveal", reveal)
+    runtimeShader.setFloatUniform("uIntensity", intensity)
+    runtimeShader.setColorUniform("uBase0", palette.base0.toArgb())
+    runtimeShader.setColorUniform("uBase1", palette.base1.toArgb())
+    runtimeShader.setColorUniform("uBase2", palette.base2.toArgb())
+    runtimeShader.setColorUniform("uEdge0", palette.edge0.toArgb())
+    runtimeShader.setColorUniform("uEdge1", palette.edge1.toArgb())
+    return AndroidRenderEffect
+        .createRuntimeShaderEffect(runtimeShader, "content")
+        .asComposeRenderEffect()
+}
+
+private val BorealisContinuousRevealEasing = CubicBezierEasing(0.22f, 1.0f, 0.36f, 1.0f)
+
+/**
+ * Renders one continuous, smoothly undulating Google Borealis AGSL aurora wave sitting
+ * on a pill button or container. Smoothly fades in/out via [active] with zero bursts or
+ * restarts; clears `renderEffect` to `null` when fully inactive for zero idle GPU overhead.
+ */
+fun Modifier.borealisContinuousGlow(
+    active: Boolean = true,
+    intensity: Float = 0.92f,
+    waveTint: Color = Color.Unspecified,
+    revealDurationMillis: Int = 900
+): Modifier {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+        return this
+    }
+    return composed {
+        if (AppAnimationManager.isAnimationsRemoved) {
+            return@composed this
+        }
+
+        val scheme = MaterialTheme.colorScheme
+        val isDark = scheme.surface.luminance() < 0.5f
+        val palette = remember(scheme, isDark, waveTint) {
+            buildBorealisTapPalette(scheme, isDark, waveTint)
+        }
+        val shader = remember { createBorealisContinuousShader() } ?: return@composed this
+        val reveal by animateFloatAsState(
+            targetValue = if (active) 1f else 0f,
+            animationSpec = tween(
+                durationMillis = revealDurationMillis,
+                easing = BorealisContinuousRevealEasing
+            ),
+            label = "borealis_continuous_reveal"
+        )
+        var timeSec by remember { mutableFloatStateOf(0f) }
+
+        LaunchedEffect(active || reveal > 0.001f) {
+            if (!active && reveal <= 0.001f) return@LaunchedEffect
+            var lastNanos = 0L
+            while (true) {
+                withFrameNanos { frameNanos ->
+                    if (lastNanos != 0L) {
+                        val dt = ((frameNanos - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
+                        timeSec = (timeSec + dt) % 600f
+                    }
+                    lastNanos = frameNanos
+                }
+            }
+        }
+
+        this.graphicsLayer {
+            if (reveal > 0.001f && size.width > 1f && size.height > 1f) {
+                renderEffect = buildBorealisContinuousRenderEffect(
+                    shader = shader,
+                    width = size.width,
+                    height = size.height,
+                    timeSec = timeSec,
+                    reveal = reveal,
+                    intensity = intensity,
+                    palette = palette
                 )
             } else {
                 renderEffect = null
