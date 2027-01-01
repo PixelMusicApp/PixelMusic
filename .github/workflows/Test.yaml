@@ -127,6 +127,7 @@ jobs:
 
             "$APKSIGNER" sign \
               --min-sdk-version 29 \
+              --rotation-min-sdk-version 29 \
               --v1-signing-enabled false \
               --v2-signing-enabled false \
               --v3-signing-enabled true \
