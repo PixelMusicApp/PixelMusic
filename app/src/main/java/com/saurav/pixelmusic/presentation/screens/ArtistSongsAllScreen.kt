@@ -218,6 +218,7 @@ fun ArtistSongsAllScreen(
                                 subtitle = subtitle,
                                 songs = uiState.popularSongsAll,
                                 artworkUriOverride = uiState.effectiveImageUrl,
+                                lockToSingleArtwork = true,
                                 isLandscapeFullHeight = true,
                                 bottomContentPadding = MiniPlayerHeight + systemNavBarInset + 20.dp,
                                 modifier = Modifier
@@ -259,6 +260,7 @@ fun ArtistSongsAllScreen(
                                         subtitle = subtitle,
                                         songs = uiState.popularSongsAll,
                                         artworkUriOverride = uiState.effectiveImageUrl,
+                                        lockToSingleArtwork = true,
                                         headerHeight = 300.dp,
                                         parallaxOffset = parallaxOffset,
                                         collageAlpha = collageAlpha

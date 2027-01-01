@@ -140,7 +140,6 @@ fun ArtistDetailScreen(
     val selectedSongForInfo by playerViewModel.selectedSongForInfo.collectAsStateWithLifecycle()
     var showPlaylistBottomSheet by remember { mutableStateOf(false) }
     var playlistSheetSongs by remember { mutableStateOf<List<Song>>(emptyList()) }
-    var showImageMenu by remember { mutableStateOf(false) }
     var expandBio by remember { mutableStateOf(false) }
 
     val multiSelectionState = playerViewModel.multiSelectionStateHolder
@@ -153,12 +152,6 @@ fun ArtistDetailScreen(
     val bottomBarHeightDp = resolveNavBarOccupiedHeight(systemNavBarInset, navBarCompactMode)
 
     val baseColorScheme = MaterialTheme.colorScheme
-
-    val imagePickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
-    ) { uri ->
-        uri?.let { viewModel.setCustomImage(it) }
-    }
 
     LaunchedEffect(Unit) {
         playerViewModel.collapsePlayerSheet()
@@ -259,6 +252,7 @@ fun ArtistDetailScreen(
                                 subtitle = artistSubtitle,
                                 songs = songs,
                                 artworkUriOverride = uiState.effectiveImageUrl,
+                                lockToSingleArtwork = true,
                                 isLandscapeFullHeight = true,
                                 bottomContentPadding = MiniPlayerHeight + systemNavBarInset + 20.dp,
                                 modifier = Modifier
@@ -300,6 +294,7 @@ fun ArtistDetailScreen(
                                         subtitle = artistSubtitle,
                                         songs = songs,
                                         artworkUriOverride = uiState.effectiveImageUrl,
+                                        lockToSingleArtwork = true,
                                         headerHeight = 420.dp,
                                         parallaxOffset = parallaxOffset,
                                         collageAlpha = collageAlpha,
@@ -610,60 +605,6 @@ fun ArtistDetailScreen(
                     imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                     contentDescription = stringResource(R.string.auth_cd_back)
                 )
-            }
-
-            if (uiState.artist != null) {
-                val hasCustomImage = !uiState.artist?.customImageUri.isNullOrBlank()
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .statusBarsPadding()
-                        .padding(end = 14.dp, top = 8.dp)
-                ) {
-                    FilledTonalIconButton(
-                        onClick = { showImageMenu = true },
-                        colors = IconButtonDefaults.filledTonalIconButtonColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.82f),
-                            contentColor = MaterialTheme.colorScheme.onSurface
-                        ),
-                        modifier = Modifier.size(42.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Edit,
-                            contentDescription = "Edit artist photo",
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                    DropdownMenu(
-                        expanded = showImageMenu,
-                        onDismissRequest = { showImageMenu = false },
-                        shape = RoundedCornerShape(16.dp),
-                        containerColor = MaterialTheme.colorScheme.surfaceContainer
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text("Change Artist Photo") },
-                            leadingIcon = {
-                                Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
-                            },
-                            onClick = {
-                                showImageMenu = false
-                                imagePickerLauncher.launch("image/*")
-                            }
-                        )
-                        if (hasCustomImage) {
-                            DropdownMenuItem(
-                                text = { Text("Reset to Default Photo") },
-                                leadingIcon = {
-                                    Icon(Icons.Rounded.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
-                                },
-                                onClick = {
-                                    showImageMenu = false
-                                    viewModel.clearCustomImage()
-                                }
-                            )
-                        }
-                    }
-                }
             }
         }
     }

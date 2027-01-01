@@ -315,7 +315,7 @@ fun StatsScreen(
                 isRefreshing = isPullRefreshAnimating,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .padding(top = currentTopBarHeightDp + tabsHeight + tabIndicatorExtraSpacing + 4.dp)
+                    .padding(top = currentTopBarHeightDp + 4.dp)
             )
         }
     ) {
@@ -340,11 +340,21 @@ fun StatsScreen(
                         .fillMaxSize()
                         .scrollMotionBlur(lazyListState = lazyListState),
                     contentPadding = PaddingValues(
-                        top = currentTopBarHeightDp + tabsHeight + tabIndicatorExtraSpacing + tabContentSpacing + 0.dp,
+                        top = currentTopBarHeightDp + 6.dp,
                         bottom = MiniPlayerHeight + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 16.dp
                     ),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                    item(key = "range_tabs", contentType = "tabs") {
+                        RangeTabsHeader(
+                            ranges = uiState.availableRanges,
+                            selected = uiState.selectedRange,
+                            onRangeSelected = statsViewModel::onRangeSelected,
+                            indicatorSpacing = tabIndicatorExtraSpacing,
+                            showIndicator = showRangeTabIndicator,
+                            modifier = Modifier.padding(bottom = 2.dp)
+                        )
+                    }
                     val showStatsWrappedCard = when (wrappedSettings.statsCardMode) {
                         com.saurav.pixelmusic.data.wrapped.WrappedStatsCardMode.ALWAYS -> true
                         com.saurav.pixelmusic.data.wrapped.WrappedStatsCardMode.WHEN_READY -> wrappedTeaser?.isReady == true
@@ -483,10 +493,6 @@ fun StatsScreen(
                         glassState = glassState,
                         modifier = Modifier.matchParentSize(),
                     )
-                    Column(
-                        modifier = Modifier
-                            .padding(bottom = 12.dp)
-                    ) {
                     CollapsibleCommonTopBar(
                         title = stringResource(R.string.presentation_batch_g_stats_title),
                         collapseFraction = collapseFraction,
@@ -512,15 +518,6 @@ fun StatsScreen(
                             }
                         }
                     )
-
-                    RangeTabsHeader(
-                        ranges = uiState.availableRanges,
-                        selected = uiState.selectedRange,
-                        onRangeSelected = statsViewModel::onRangeSelected,
-                        indicatorSpacing = tabIndicatorExtraSpacing,
-                        showIndicator = showRangeTabIndicator,
-                    )
-                    }
                 }
             }
         }

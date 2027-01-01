@@ -143,17 +143,24 @@ fun ExpressiveHeroCollageHeader(
     isLandscapeFullHeight: Boolean = false,
     bottomContentPadding: Dp = 18.dp,
     artworkUriOverride: String? = null,
+    lockToSingleArtwork: Boolean = false,
     trailingAction: (@Composable () -> Unit)? = null,
     actionsContent: (@Composable () -> Unit)? = null
 ) {
-    val heroArtUrls = remember(artworkUriOverride, songs) {
-        buildList {
-            artworkUriOverride?.takeIf { it.isNotBlank() }?.let { add(it) }
-            for (song in songs) {
-                val art = song.albumArtUriString?.takeIf { it.isNotBlank() } ?: continue
-                if (art !in this) {
-                    add(art)
-                    if (size >= 12) break
+    val heroArtUrls = remember(artworkUriOverride, songs, lockToSingleArtwork) {
+        if (lockToSingleArtwork) {
+            val single = artworkUriOverride?.takeIf { it.isNotBlank() }
+                ?: songs.firstNotNullOfOrNull { it.albumArtUriString?.takeIf { uri -> uri.isNotBlank() } }
+            if (single != null) listOf(single) else emptyList()
+        } else {
+            buildList {
+                artworkUriOverride?.takeIf { it.isNotBlank() }?.let { add(it) }
+                for (song in songs) {
+                    val art = song.albumArtUriString?.takeIf { it.isNotBlank() } ?: continue
+                    if (art !in this) {
+                        add(art)
+                        if (size >= 12) break
+                    }
                 }
             }
         }
@@ -167,10 +174,6 @@ fun ExpressiveHeroCollageHeader(
     val isHeroActive = lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
     val blurSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
-    val portraitHeroShape = remember {
-        RoundedCornerShape(bottomStart = 32.dp, bottomEnd = 32.dp)
-    }
-
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -182,7 +185,7 @@ fun ExpressiveHeroCollageHeader(
                 } else {
                     Modifier
                         .height(headerHeight)
-                        .clip(portraitHeroShape)
+                        .clipToBounds()
                 }
             )
     ) {
@@ -338,19 +341,19 @@ fun ExpressiveHeroCollageHeader(
                                 arrayOf(
                                     0.0f to Color.Transparent,
                                     0.38f to Color.Transparent,
-                                    0.58f to surfaceColor.copy(alpha = 0.42f),
-                                    0.78f to surfaceColor.copy(alpha = 0.82f),
-                                    0.94f to surfaceColor.copy(alpha = 0.95f),
-                                    1.0f to surfaceColor.copy(alpha = 0.98f)
+                                    0.58f to surfaceColor.copy(alpha = 0.44f),
+                                    0.78f to surfaceColor.copy(alpha = 0.86f),
+                                    0.93f to surfaceColor,
+                                    1.0f to surfaceColor
                                 )
                             } else {
                                 arrayOf(
                                     0.0f to Color.Transparent,
                                     0.46f to Color.Transparent,
-                                    0.68f to surfaceColor.copy(alpha = 0.45f),
-                                    0.85f to surfaceColor.copy(alpha = 0.86f),
-                                    0.96f to surfaceColor.copy(alpha = 0.96f),
-                                    1.0f to surfaceColor.copy(alpha = 0.98f)
+                                    0.68f to surfaceColor.copy(alpha = 0.48f),
+                                    0.84f to surfaceColor.copy(alpha = 0.88f),
+                                    0.94f to surfaceColor,
+                                    1.0f to surfaceColor
                                 )
                             }
                         )

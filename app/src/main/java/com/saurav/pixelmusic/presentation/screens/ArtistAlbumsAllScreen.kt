@@ -202,6 +202,7 @@ fun ArtistAlbumsAllScreen(
                                 subtitle = subtitle,
                                 songs = uiState.songs,
                                 artworkUriOverride = heroArt,
+                                lockToSingleArtwork = true,
                                 isLandscapeFullHeight = true,
                                 bottomContentPadding = MiniPlayerHeight + systemNavBarInset + 20.dp,
                                 modifier = Modifier
@@ -243,6 +244,7 @@ fun ArtistAlbumsAllScreen(
                                         subtitle = subtitle,
                                         songs = uiState.songs,
                                         artworkUriOverride = heroArt,
+                                        lockToSingleArtwork = true,
                                         headerHeight = 300.dp,
                                         parallaxOffset = parallaxOffset,
                                         collageAlpha = collageAlpha
