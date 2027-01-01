@@ -37,7 +37,7 @@ import com.saurav.pixelmusic.utils.AppAnimationManager
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
-private val BorealisTapWaveEasing = CubicBezierEasing(0.22f, 0.84f, 0.34f, 1.0f)
+private val BorealisTapWaveEasing = CubicBezierEasing(0.28f, 0.72f, 0.36f, 1.0f)
 
 private data class BorealisTapPalette(
     val base0: Color,
@@ -145,8 +145,8 @@ half4 main(float2 fragCoord) {
     }
 
     float p = clamp(uProgress, 0.0, 1.0);
-    float envIn = smoothstep(0.0, 0.10, p);
-    float envOut = 1.0 - smoothstep(0.55, 1.0, p);
+    float envIn = smoothstep(0.0, 0.18, p);
+    float envOut = 1.0 - smoothstep(0.45, 1.0, p);
     float env = envIn * envOut;
     if (env < 0.001) {
         return base;
@@ -189,16 +189,16 @@ half4 main(float2 fragCoord) {
     );
     float minDim = max(min(res.x, res.y), 1.0);
     float rimMask = smoothstep(minDim * 0.24, 0.0, edgePx);
-    float edgeBoost = 1.0 + 0.52 * rimMask;
+    float edgeBoost = 1.0 + 0.36 * rimMask;
 
     // 3-color Borealis core + iridescent aurora ribbon edge
     float gradX = clamp(uv.x * 0.72 + auroraNoise * 0.42 - p * 0.18, 0.0, 1.0);
     float3 coreRgb = borealisGradient(float3(uBase0.rgb), float3(uBase1.rgb), float3(uBase2.rgb), gradX);
     float ribbon = sin(uv.x * 6.5 + flowT * 1.55 + auroraNoise * 2.6) * 0.5 + 0.5;
     float3 edgeRgb = mix(float3(uEdge0.rgb), float3(uEdge1.rgb), ribbon);
-    float3 auroraRgb = mix(coreRgb, edgeRgb, clamp(coreCrest * 0.65 + rimMask * 0.45, 0.0, 0.85));
+    float3 auroraRgb = mix(coreRgb, edgeRgb, clamp(coreCrest * 0.58 + rimMask * 0.40, 0.0, 0.80));
 
-    float strength = clamp((waveBand * 0.62 + coreCrest * 0.34) * edgeBoost * uIntensity, 0.0, 1.0);
+    float strength = clamp((waveBand * 0.54 + coreCrest * 0.24) * edgeBoost * uIntensity, 0.0, 1.0);
     float dither = borealisDither(fragCoord) / 255.0;
 
     // On transparent container regions (e.g. MiniPlayer pill body), render soft flowing Borealis wash
@@ -340,6 +340,10 @@ fun Modifier.borealisTapOnInteract(
                         requireUnconsumed = false,
                         pass = PointerEventPass.Initial
                     )
+                    // Never cut off or burst over an in-flight wave: only one smooth wave at a time.
+                    if (activeJob?.isActive == true || (progress.value > 0.001f && progress.value < 0.999f)) {
+                        continue
+                    }
                     val w = size.width.toFloat().coerceAtLeast(1f)
                     val h = size.height.toFloat().coerceAtLeast(1f)
                     touchOriginNorm = Offset(
@@ -347,9 +351,8 @@ fun Modifier.borealisTapOnInteract(
                         (down.position.y / h).coerceIn(0f, 1f)
                     )
                     timeSeed = (timeSeed + 2.37f) % 60f
-                    activeJob?.cancel()
                     activeJob = coroutineScope.launch {
-                        progress.snapTo(0.015f)
+                        progress.snapTo(0f)
                         progress.animateTo(
                             targetValue = 1f,
                             animationSpec = tween(
@@ -413,18 +416,27 @@ fun Modifier.borealisTapContainer(
         var timeSeed by remember { mutableFloatStateOf(1.64f) }
         val tintArgb = if (surfaceWaveTint != Color.Unspecified) surfaceWaveTint.toArgb() else null
 
+        val coroutineScope = rememberCoroutineScope()
+        var activeJob by remember { mutableStateOf<Job?>(null) }
+
         LaunchedEffect(controller.triggerCount) {
             if (controller.triggerCount == 0) return@LaunchedEffect
+            // Only one smooth wave at a time: never break or restart an in-flight container wave.
+            if (activeJob?.isActive == true || (progress.value > 0.001f && progress.value < 0.999f)) {
+                return@LaunchedEffect
+            }
             timeSeed = (timeSeed + 2.37f) % 60f
-            progress.snapTo(0.015f)
-            progress.animateTo(
-                targetValue = 1f,
-                animationSpec = tween(
-                    durationMillis = durationMillis,
-                    easing = BorealisTapWaveEasing
+            activeJob = coroutineScope.launch {
+                progress.snapTo(0f)
+                progress.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(
+                        durationMillis = durationMillis,
+                        easing = BorealisTapWaveEasing
+                    )
                 )
-            )
-            progress.snapTo(0f)
+                progress.snapTo(0f)
+            }
         }
 
         this.graphicsLayer {
