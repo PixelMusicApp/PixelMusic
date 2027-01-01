@@ -178,7 +178,9 @@ class ExploreViewModel @Inject constructor(
     private fun ensureDailyMoodAndTrendingLoaded(forceRefresh: Boolean) {
         val activeMood = _uiState.value.selectedMood ?: "Feel good"
         val moodEntry = moodCache[activeMood]
-        val hasCachedMood = moodEntry != null && moodEntry.sections.isNotEmpty()
+        val hasCachedMood = moodEntry != null &&
+            moodEntry.sections.isNotEmpty() &&
+            !isStalePodcastChannelCache(activeMood, moodEntry.sections)
         if (forceRefresh || !hasCachedMood) {
             loadMoodInternal(
                 mood = activeMood,
@@ -1031,10 +1033,16 @@ class ExploreViewModel @Inject constructor(
      * Pill tap: show cached sections immediately without hitting the network.
      * Only fetch from network if this mood has never been cached yet; user can swipe down to refresh.
      */
+    private fun isStalePodcastChannelCache(mood: String, sections: List<HomePage.Section>): Boolean {
+        if (!mood.equals("Podcasts", ignoreCase = true)) return false
+        val first = sections.firstOrNull() ?: return false
+        return first.items.isNotEmpty() && first.items.all { it is ArtistItem }
+    }
+
     fun setSelectedMood(mood: String?) {
         val targetMood = mood ?: "Feel good"
         val cached = moodCache[targetMood]?.sections.orEmpty()
-        if (cached.isNotEmpty()) {
+        if (cached.isNotEmpty() && !isStalePodcastChannelCache(targetMood, cached)) {
             _uiState.update { it.copy(selectedMood = targetMood, moodSections = cached, isMoodLoading = false) }
             return
         }
@@ -1063,18 +1071,18 @@ class ExploreViewModel @Inject constructor(
                                 if (page.savedEpisodes.isNotEmpty()) {
                                     add(HomePage.Section("Episodes for Later", "From your YouTube Music Account", null, null, page.savedEpisodes))
                                 }
-                                if (page.channels.isNotEmpty()) {
-                                    add(HomePage.Section("Podcast Channels", null, null, null, page.channels))
-                                }
                                 page.browseSections.forEach { sec ->
-                                    if (sec.items.isNotEmpty()) {
+                                    // Exclude bare ArtistItem podcast channels: they aren't music artists,
+                                    // so they stall SimilarArtistsCarousel on empty song skeletons and open a blank ArtistDetailScreen.
+                                    val playableItems = sec.items.filter { it !is ArtistItem }
+                                    if (playableItems.isNotEmpty()) {
                                         add(
                                             HomePage.Section(
                                                 title = sec.title ?: "Podcasts",
                                                 label = null,
                                                 thumbnail = null,
                                                 endpoint = null,
-                                                items = sec.items
+                                                items = playableItems
                                             )
                                         )
                                     }
