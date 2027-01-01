@@ -342,7 +342,7 @@ fun Modifier.borealisTapOnInteract(
                     )
                     // Never cut off or burst over an in-flight wave: only one smooth wave at a time.
                     if (activeJob?.isActive == true || (progress.value > 0.001f && progress.value < 0.999f)) {
-                        continue
+                        return@awaitEachGesture
                     }
                     val w = size.width.toFloat().coerceAtLeast(1f)
                     val h = size.height.toFloat().coerceAtLeast(1f)
