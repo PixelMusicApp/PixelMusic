@@ -176,10 +176,17 @@ private fun NotificationTopSheet(
         uiState.newItems + uiState.earlierItems
     }
 
+    val topSheetContext = androidx.compose.ui.platform.LocalContext.current
+    var showNewYearCard by remember(visible) {
+        mutableStateOf(HappyNewYearSheetPrefs.shouldShowInAppNotification(topSheetContext))
+    }
+    val newYearNumber = remember { java.util.Calendar.getInstance().get(java.util.Calendar.YEAR) }
+
     val quota = uiState.muzoQuota
     val showQuotaCard = quota != null && quota.remainingToday <= 5
     val activeCount = transfers.size +
         allFeedItems.size +
+        (if (showNewYearCard) 1 else 0) +
         (if (uiState.hasNewerAppUpdate) 1 else 0) +
         (if (showQuotaCard) 1 else 0)
 
@@ -191,6 +198,7 @@ private fun NotificationTopSheet(
         activeCount,
         transfers.size,
         allFeedItems.size,
+        showNewYearCard,
         uiState.hasNewerAppUpdate,
         showQuotaCard,
         statusBarTop,
@@ -206,6 +214,7 @@ private fun NotificationTopSheet(
                 transfers.size == 1 -> 154.dp
                 else -> 146.dp
             }
+            val newYearSpace = if (showNewYearCard) 90.dp else 0.dp
             val updateSpace = if (uiState.hasNewerAppUpdate) 84.dp else 0.dp
             val quotaSpace = if (showQuotaCard) 84.dp else 0.dp
             val feedSpace = when {
@@ -213,7 +222,7 @@ private fun NotificationTopSheet(
                 allFeedItems.size == 1 -> 96.dp
                 else -> 114.dp
             }
-            (headerSpace + transferSpace + updateSpace + quotaSpace + feedSpace + bottomSpace)
+            (headerSpace + transferSpace + newYearSpace + updateSpace + quotaSpace + feedSpace + bottomSpace)
                 .coerceIn(268.dp, halfHeightDp)
         }
     }
@@ -253,6 +262,7 @@ private fun NotificationTopSheet(
         val visibleCardEstimate =
             (if (transferExpanded) transfers.size else if (transfers.isNotEmpty()) 1 else 0) +
                 (if (feedExpanded) allFeedItems.size else if (allFeedItems.isNotEmpty()) 1 else 0) +
+                (if (showNewYearCard) 1 else 0) +
                 (if (uiState.hasNewerAppUpdate) 1 else 0) +
                 (if (showQuotaCard) 1 else 0)
 
@@ -761,6 +771,42 @@ private fun NotificationTopSheet(
                                                 cardContent()
                                             }
                                         }
+                                    }
+                                }
+                            }
+                        }
+
+                        // 1b. Seasonal Happy New Year Notification Card (active for 12 days)
+                        if (showNewYearCard) {
+                            item(key = "top_sheet_happy_new_year") {
+                                Box(
+                                    modifier = Modifier
+                                        .animateItem(fadeInSpec = tween(240))
+                                        .stackScrollEffect(
+                                            listState = listState,
+                                            itemKey = "top_sheet_happy_new_year",
+                                            stackZoneHeightPx = stackZonePx,
+                                            effectWeight = scrollEffectWeight
+                                        )
+                                        .padding(bottom = 6.dp)
+                                ) {
+                                    SwipeDismissNotificationWrapper(
+                                        itemId = "top_sheet_happy_new_year",
+                                        onDismiss = {
+                                            HappyNewYearSheetPrefs.dismissInAppNotification(topSheetContext)
+                                            showNewYearCard = false
+                                        }
+                                    ) {
+                                        TopSheetAlertCard(
+                                            title = "Happy New Year, $newYearNumber! ❄️",
+                                            subtitle = "A fresh chapter & soundtrack — tap to open your greeting",
+                                            actionLabel = "Open",
+                                            isWarning = false,
+                                            onClick = {
+                                                closeSheet()
+                                                HappyNewYearSheetController.requestOpen()
+                                            }
+                                        )
                                     }
                                 }
                             }

@@ -2,7 +2,17 @@
 
 package com.saurav.pixelmusic.presentation.components
 
+import android.Manifest
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -81,6 +91,9 @@ import com.saurav.pixelmusic.R
 import com.saurav.pixelmusic.ui.theme.GoogleSansRounded
 import com.saurav.pixelmusic.utils.AppAnimationManager
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
 import java.util.Calendar
@@ -90,27 +103,180 @@ import kotlin.math.sin
 import kotlin.random.Random
 
 /**
- * Lightweight persistence for the Happy New Year greeting bottom sheet.
- * Once the user taps the turn-off button, the sheet stays disabled across app restarts.
+ * Lightweight persistence & 12-day active window for the Happy New Year greeting
+ * bottom sheet, Android system notification, and in-app notification panel card.
  */
 object HappyNewYearSheetPrefs {
     private const val PREFS_NAME = "pixelmusic_seasonal_prefs"
     private const val KEY_DISABLED = "happy_new_year_sheet_disabled"
+    private const val KEY_FIRST_SEEN_YEAR = "happy_new_year_first_seen_year"
+    private const val KEY_FIRST_SEEN_MS = "happy_new_year_first_seen_ms"
+    private const val KEY_IN_APP_DISMISSED_YEAR = "happy_new_year_in_app_dismissed_year"
+    private const val KEY_ANDROID_NOTIF_POSTED_YEAR = "happy_new_year_android_notif_posted_year"
+
+    /** Keep the New Year greeting & notifications active for 12 days from activation. */
+    const val WINDOW_DURATION_MS: Long = 12L * 24L * 60L * 60L * 1000L
+
+    private fun prefs(context: Context) =
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    private fun currentYear(): Int = Calendar.getInstance().get(Calendar.YEAR)
+
+    private fun ensureWindowStartMs(context: Context): Long {
+        val p = prefs(context)
+        val year = currentYear()
+        val savedYear = p.getInt(KEY_FIRST_SEEN_YEAR, -1)
+        val savedStart = p.getLong(KEY_FIRST_SEEN_MS, 0L)
+        if (savedYear == year && savedStart > 0L) {
+            return savedStart
+        }
+        val now = System.currentTimeMillis()
+        p.edit()
+            .putInt(KEY_FIRST_SEEN_YEAR, year)
+            .putLong(KEY_FIRST_SEEN_MS, now)
+            .apply()
+        return now
+    }
+
+    fun remainingWindowMs(context: Context): Long {
+        val startMs = ensureWindowStartMs(context)
+        val elapsed = (System.currentTimeMillis() - startMs).coerceAtLeast(0L)
+        return (WINDOW_DURATION_MS - elapsed).coerceAtLeast(0L)
+    }
+
+    fun isWithinGreetingWindow(context: Context): Boolean = remainingWindowMs(context) > 0L
 
     fun isDisabled(context: Context): Boolean =
-        context.applicationContext
-            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getBoolean(KEY_DISABLED, false)
+        prefs(context).getBoolean(KEY_DISABLED, false)
 
     fun setDisabled(context: Context, disabled: Boolean) {
-        context.applicationContext
-            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
+        prefs(context).edit()
             .putBoolean(KEY_DISABLED, disabled)
             .apply()
     }
 
-    fun shouldShow(context: Context): Boolean = !isDisabled(context)
+    fun shouldShow(context: Context): Boolean =
+        !isDisabled(context) && isWithinGreetingWindow(context)
+
+    fun shouldShowInAppNotification(context: Context): Boolean {
+        if (!isWithinGreetingWindow(context) || isDisabled(context)) return false
+        return prefs(context).getInt(KEY_IN_APP_DISMISSED_YEAR, -1) != currentYear()
+    }
+
+    fun dismissInAppNotification(context: Context) {
+        prefs(context).edit()
+            .putInt(KEY_IN_APP_DISMISSED_YEAR, currentYear())
+            .apply()
+    }
+
+    fun hasPostedAndroidNotificationThisYear(context: Context): Boolean =
+        prefs(context).getInt(KEY_ANDROID_NOTIF_POSTED_YEAR, -1) == currentYear()
+
+    fun markAndroidNotificationPosted(context: Context) {
+        prefs(context).edit()
+            .putInt(KEY_ANDROID_NOTIF_POSTED_YEAR, currentYear())
+            .apply()
+    }
+}
+
+/**
+ * Process-wide controller allowing both the Android notification intent and the
+ * in-app NotificationTopSheet card to open [HappyNewYearBottomSheet] on demand.
+ */
+object HappyNewYearSheetController {
+    private val _openRequests = MutableStateFlow(0)
+    val openRequests: StateFlow<Int> = _openRequests.asStateFlow()
+
+    fun requestOpen() {
+        _openRequests.value += 1
+    }
+}
+
+/**
+ * Posts and manages the proper Android system notification for the Happy New Year greeting.
+ * Tapping the notification opens PixelMusic directly into [HappyNewYearBottomSheet], and the
+ * notification automatically expires after the 12-day greeting window.
+ */
+object HappyNewYearNotificationManager {
+    const val ACTION_OPEN_NEW_YEAR_SHEET = "com.saurav.pixelmusic.ACTION_OPEN_NEW_YEAR_SHEET"
+    private const val CHANNEL_ID = "pixelmusic_seasonal_greetings"
+    private const val NOTIFICATION_ID = 202701
+
+    private fun ensureChannel(context: Context) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+            val channel = NotificationChannel(
+                CHANNEL_ID,
+                "Seasonal Greetings",
+                NotificationManager.IMPORTANCE_DEFAULT
+            ).apply {
+                description = "Special seasonal greetings and celebrations from PixelMusic"
+            }
+            nm.createNotificationChannel(channel)
+        }
+    }
+
+    fun postIfEligible(context: Context) {
+        val appContext = context.applicationContext
+        if (!HappyNewYearSheetPrefs.isWithinGreetingWindow(appContext) ||
+            HappyNewYearSheetPrefs.isDisabled(appContext)
+        ) {
+            cancel(appContext)
+            return
+        }
+        if (HappyNewYearSheetPrefs.hasPostedAndroidNotificationThisYear(appContext)) {
+            return
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                appContext,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) return
+        }
+
+        ensureChannel(appContext)
+        val year = Calendar.getInstance().get(Calendar.YEAR)
+        val remainingMs = HappyNewYearSheetPrefs.remainingWindowMs(appContext)
+        if (remainingMs <= 0L) return
+
+        val launchIntent = Intent(appContext, com.saurav.pixelmusic.MainActivity::class.java).apply {
+            action = ACTION_OPEN_NEW_YEAR_SHEET
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            appContext,
+            NOTIFICATION_ID,
+            launchIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val shortText = "A fresh chapter, a brand new soundtrack — tap to open your greeting."
+        val bigText = "Here's to a year of late-night discoveries, timeless favorites, and the songs that turn ordinary moments into memories. Tap to open your PixelMusic $year greeting."
+
+        val notification = NotificationCompat.Builder(appContext, CHANNEL_ID)
+            .setSmallIcon(R.drawable.pixelmusic_base_monochrome)
+            .setContentTitle("Happy New Year, $year! ❄️")
+            .setContentText(shortText)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(bigText))
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setCategory(NotificationCompat.CATEGORY_EVENT)
+            .setAutoCancel(true)
+            .setTimeoutAfter(remainingMs)
+            .setContentIntent(pendingIntent)
+            .build()
+
+        runCatching {
+            NotificationManagerCompat.from(appContext).notify(NOTIFICATION_ID, notification)
+            HappyNewYearSheetPrefs.markAndroidNotificationPosted(appContext)
+        }
+    }
+
+    fun cancel(context: Context) {
+        runCatching {
+            NotificationManagerCompat.from(context.applicationContext).cancel(NOTIFICATION_ID)
+        }
+    }
 }
 
 private val NewYearSlowEaseOut = CubicBezierEasing(0.22f, 1.0f, 0.36f, 1.0f)

@@ -312,6 +312,7 @@ class MainActivity : ComponentActivity() {
                 action == MainActivityIntentContract.ACTION_OPEN_PLAYLIST ||
                 action == MainActivityIntentContract.ACTION_OPEN_AI_PLAYLIST_SHEET ||
                 action == "com.saurav.pixelmusic.ACTION_PLAY_SONG" ||
+                action == com.saurav.pixelmusic.presentation.components.HappyNewYearNotificationManager.ACTION_OPEN_NEW_YEAR_SHEET ||
                 action == "OPEN_UPDATE_SHEET" ||
                 intent?.getBooleanExtra("OPEN_UPDATE_SHEET", false) == true ||
                 intent?.getBooleanExtra("ACTION_SHOW_PLAYER", false) == true ||
@@ -627,6 +628,13 @@ class MainActivity : ComponentActivity() {
 
                 var hasEvaluatedNewYearSheet by remember { mutableStateOf(false) }
                 var showHappyNewYearSheet by remember { mutableStateOf(false) }
+                val newYearOpenRequests by com.saurav.pixelmusic.presentation.components.HappyNewYearSheetController.openRequests.collectAsStateWithLifecycle()
+
+                LaunchedEffect(newYearOpenRequests) {
+                    if (newYearOpenRequests > 0) {
+                        showHappyNewYearSheet = true
+                    }
+                }
 
                 LaunchedEffect(showSplashScreen, showSetupScreen, showYoutubeLoginGate) {
                     if (!showSplashScreen &&
@@ -635,6 +643,9 @@ class MainActivity : ComponentActivity() {
                         !hasEvaluatedNewYearSheet
                     ) {
                         hasEvaluatedNewYearSheet = true
+                        com.saurav.pixelmusic.presentation.components.HappyNewYearNotificationManager.postIfEligible(
+                            this@MainActivity
+                        )
                         if (com.saurav.pixelmusic.presentation.components.HappyNewYearSheetPrefs.shouldShow(this@MainActivity)) {
                             kotlinx.coroutines.delay(450L)
                             showHappyNewYearSheet = true
@@ -649,6 +660,9 @@ class MainActivity : ComponentActivity() {
                             com.saurav.pixelmusic.presentation.components.HappyNewYearSheetPrefs.setDisabled(
                                 this@MainActivity,
                                 true
+                            )
+                            com.saurav.pixelmusic.presentation.components.HappyNewYearNotificationManager.cancel(
+                                this@MainActivity
                             )
                             showHappyNewYearSheet = false
                         }
@@ -712,6 +726,11 @@ class MainActivity : ComponentActivity() {
 
             intent.action == com.saurav.pixelmusic.data.notifications.FlacTransferNotificationManager.ACTION_OPEN_NOTIFICATIONS -> {
                 com.saurav.pixelmusic.data.notifications.NotificationSheetController.open()
+                intent.action = null
+            }
+
+            intent.action == com.saurav.pixelmusic.presentation.components.HappyNewYearNotificationManager.ACTION_OPEN_NEW_YEAR_SHEET -> {
+                com.saurav.pixelmusic.presentation.components.HappyNewYearSheetController.requestOpen()
                 intent.action = null
             }
 
