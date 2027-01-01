@@ -39,12 +39,6 @@ jobs:
           rm -f gradle/gradle-daemon-jvm.properties
           echo "org.gradle.java.installations.auto-download=false" >> gradle.properties
 
-      - name: Create Keystore properties
-        run: |
-          echo "storePassword=${{ secrets.KEYSTORE_PASSWORD }}" > keystore.properties
-          echo "keyAlias=${{ secrets.KEY_ALIAS }}" >> keystore.properties
-          echo "keyPassword=${{ secrets.KEY_PASSWORD }}" >> keystore.properties
-
       - name: Bump & Read Offline Version Info
         run: |
           VERSION_CODE=$(grep "^APP_VERSION_CODE=" gradle.properties | cut -d'=' -f2 | tr -d '\r' | tr -d ' ')
@@ -68,8 +62,66 @@ jobs:
           echo "VERSION_CODE=${VERSION_CODE}" >> $GITHUB_ENV
           echo "VERSION_NAME=${VERSION_NAME}" >> $GITHUB_ENV
 
-      - name: Build Signed Offline Release APK
+      - name: Build Offline Release APK
         run: ./gradlew :app:assembleOfflineRelease -PAPP_VERSION_CODE="${{ env.VERSION_CODE }}" -PAPP_VERSION_NAME="${{ env.VERSION_NAME }}" --no-daemon
+
+      - name: Sign Offline Release APKs (v3 Key Rotation)
+        env:
+          KEYSTORE_V2_BASE64: ${{ secrets.KEYSTORE_V2_BASE64 }}
+          SIGNING_LINEAGE_BASE64: ${{ secrets.SIGNING_LINEAGE_BASE64 }}
+          KEYSTORE_V2_PASSWORD: ${{ secrets.KEYSTORE_V2_PASSWORD }}
+          KEY_V2_ALIAS: ${{ secrets.KEY_V2_ALIAS }}
+          KEY_V2_PASSWORD: ${{ secrets.KEY_V2_PASSWORD }}
+        run: |
+          set -euo pipefail
+          trap 'rm -f pixelmusic-v2.jks signing-lineage' EXIT
+
+          echo "$KEYSTORE_V2_BASE64" | tr -d '\n\r ' | base64 -d > pixelmusic-v2.jks
+          echo "$SIGNING_LINEAGE_BASE64" | tr -d '\n\r ' | base64 -d > signing-lineage
+
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          BUILD_TOOLS_DIR="$(find "$SDK_DIR/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+          APKSIGNER="$BUILD_TOOLS_DIR/apksigner"
+          ZIPALIGN="$BUILD_TOOLS_DIR/zipalign"
+          echo "Using build-tools: $BUILD_TOOLS_DIR"
+
+          SIGNED_COUNT=0
+          for UNSIGNED_APK in app/build/outputs/apk/offline/release/app-offline-*-release-unsigned.apk; do
+            [ -f "$UNSIGNED_APK" ] || continue
+            SIGNED_APK="${UNSIGNED_APK%-unsigned.apk}.apk"
+            INPUT_APK="$UNSIGNED_APK"
+
+            if ! "$ZIPALIGN" -c -p 4 "$UNSIGNED_APK" >/dev/null 2>&1; then
+              ALIGNED_APK="${UNSIGNED_APK%.apk}-aligned.apk"
+              "$ZIPALIGN" -f -p 4 "$UNSIGNED_APK" "$ALIGNED_APK"
+              INPUT_APK="$ALIGNED_APK"
+            fi
+
+            "$APKSIGNER" sign \
+              --min-sdk-version 29 \
+              --rotation-min-sdk-version 29 \
+              --v1-signing-enabled false \
+              --v2-signing-enabled false \
+              --v3-signing-enabled true \
+              --ks pixelmusic-v2.jks \
+              --ks-key-alias "$KEY_V2_ALIAS" \
+              --ks-pass "env:KEYSTORE_V2_PASSWORD" \
+              --key-pass "env:KEY_V2_PASSWORD" \
+              --lineage signing-lineage \
+              --out "$SIGNED_APK" \
+              "$INPUT_APK"
+
+            rm -f "$UNSIGNED_APK" "${UNSIGNED_APK%.apk}-aligned.apk"
+            "$APKSIGNER" verify --min-sdk-version 29 --verbose --print-certs "$SIGNED_APK"
+            SIGNED_COUNT=$((SIGNED_COUNT + 1))
+          done
+
+          if [ "$SIGNED_COUNT" -eq 0 ]; then
+            echo "No unsigned offline release APKs found to sign!" >&2
+            ls -la app/build/outputs/apk/offline/release/ || true
+            exit 1
+          fi
+          echo "Signed $SIGNED_COUNT offline APK(s) with v3 key rotation."
 
       - name: Rename Offline APKs
         run: |
