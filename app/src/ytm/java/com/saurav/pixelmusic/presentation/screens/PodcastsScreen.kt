@@ -1090,6 +1090,7 @@ private fun PodcastEmptyStateCard(
     title: String,
     message: String,
     onRetry: (() -> Unit)? = null,
+    retryLabel: String = "Retry",
     modifier: Modifier = Modifier
 ) {
     Surface(
@@ -1118,9 +1119,13 @@ private fun PodcastEmptyStateCard(
             if (onRetry != null) {
                 Spacer(modifier = Modifier.height(6.dp))
                 FilledTonalButton(onClick = onRetry, shape = CircleShape) {
-                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(
+                        imageVector = if (retryLabel == "Retry") Icons.Rounded.Refresh else Icons.Rounded.Add,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Retry", fontFamily = GoogleSansRounded, fontWeight = FontWeight.SemiBold)
+                    Text(retryLabel, fontFamily = GoogleSansRounded, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
@@ -1131,6 +1136,7 @@ private fun PodcastEmptyStateCard(
 private fun PodcastSectionHeader(
     title: String,
     onSeeAllClick: (() -> Unit)? = null,
+    actionLabel: String = "See all",
     modifier: Modifier = Modifier
 ) {
     Row(
@@ -1165,7 +1171,7 @@ private fun PodcastSectionHeader(
                     modifier = Modifier.padding(start = 12.dp, end = 6.dp, top = 5.dp, bottom = 5.dp)
                 ) {
                     Text(
-                        text = "See all",
+                        text = actionLabel,
                         fontFamily = GoogleSansRounded,
                         fontWeight = FontWeight.SemiBold,
                         style = MaterialTheme.typography.labelMedium,
@@ -1173,7 +1179,7 @@ private fun PodcastSectionHeader(
                     )
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                        contentDescription = "See all $title",
+                        contentDescription = "$actionLabel $title",
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(18.dp)
                     )
