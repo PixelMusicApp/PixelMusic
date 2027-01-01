@@ -625,6 +625,36 @@ class MainActivity : ComponentActivity() {
                     }
                 } // End of Surface
 
+                var hasEvaluatedNewYearSheet by remember { mutableStateOf(false) }
+                var showHappyNewYearSheet by remember { mutableStateOf(false) }
+
+                LaunchedEffect(showSplashScreen, showSetupScreen, showYoutubeLoginGate) {
+                    if (!showSplashScreen &&
+                        showSetupScreen == false &&
+                        showYoutubeLoginGate == false &&
+                        !hasEvaluatedNewYearSheet
+                    ) {
+                        hasEvaluatedNewYearSheet = true
+                        if (com.saurav.pixelmusic.presentation.components.HappyNewYearSheetPrefs.shouldShow(this@MainActivity)) {
+                            kotlinx.coroutines.delay(450L)
+                            showHappyNewYearSheet = true
+                        }
+                    }
+                }
+
+                if (showHappyNewYearSheet) {
+                    com.saurav.pixelmusic.presentation.components.HappyNewYearBottomSheet(
+                        onDismiss = { showHappyNewYearSheet = false },
+                        onTurnOff = {
+                            com.saurav.pixelmusic.presentation.components.HappyNewYearSheetPrefs.setDisabled(
+                                this@MainActivity,
+                                true
+                            )
+                            showHappyNewYearSheet = false
+                        }
+                    )
+                }
+
                 if (showSplashScreen) {
                     com.saurav.pixelmusic.presentation.screens.AnimatedSplashScreen(
                         onExitStarted = {},
