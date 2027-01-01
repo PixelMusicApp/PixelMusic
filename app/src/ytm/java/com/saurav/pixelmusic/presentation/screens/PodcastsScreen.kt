@@ -35,6 +35,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
@@ -63,7 +64,12 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.util.UnstableApi
 import androidx.navigation.NavController
+import com.saurav.pixelmusic.data.podcast.PodcastRssRepository
+import com.saurav.pixelmusic.data.podcast.RssPodcastFeed
 import com.saurav.pixelmusic.data.remote.youtube.toNativeSong
+import com.saurav.pixelmusic.presentation.components.AddRssFeedBottomSheet
+import com.saurav.pixelmusic.presentation.components.RssShowDetailView
+import com.saurav.pixelmusic.presentation.components.RssShowsCarousel
 import com.saurav.pixelmusic.presentation.components.MiniPlayerHeight
 import com.saurav.pixelmusic.presentation.components.ProfileAvatar
 import com.saurav.pixelmusic.presentation.components.SmartImage
@@ -93,6 +99,7 @@ import saurav.shru.pixelmusic.innertube.models.YTItem
 
 private enum class PodcastHubTab(val label: String) {
     ALL("All"),
+    RSS("RSS Feeds"),
     YOUR_LIBRARY("Your Library"),
     CHANNELS("Channels"),
     BROWSE("Browse")
@@ -139,6 +146,10 @@ fun PodcastsScreen(
     var searchedShows by remember { mutableStateOf<List<PlaylistItem>>(emptyList()) }
     var searchedEpisodes by remember { mutableStateOf<List<SongItem>>(emptyList()) }
     var expandedSection by remember { mutableStateOf<ExpandedPodcastSectionState?>(null) }
+    val rssFeeds by PodcastRssRepository.feeds.collectAsStateWithLifecycle()
+    var activeRssFeedUrl by remember { mutableStateOf<String?>(null) }
+    var showAddRssSheet by remember { mutableStateOf(false) }
+    var isRefreshingRssShow by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
 
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -155,8 +166,12 @@ fun PodcastsScreen(
         }
     }
 
-    BackHandler(enabled = expandedSection != null) {
-        expandedSection = null
+    BackHandler(enabled = expandedSection != null || activeRssFeedUrl != null) {
+        if (activeRssFeedUrl != null) {
+            activeRssFeedUrl = null
+        } else {
+            expandedSection = null
+        }
     }
 
     fun openExpandedSection(
@@ -247,6 +262,7 @@ fun PodcastsScreen(
     }
 
     LaunchedEffect(Unit) {
+        launch { PodcastRssRepository.ensureLoaded(context) }
         loadPodcasts(refresh = false)
     }
 
@@ -288,18 +304,26 @@ fun PodcastsScreen(
         lerp(colorScheme.surfaceContainerLowest, colorScheme.primaryContainer, 0.22f).copy(alpha = 0.90f)
     }
 
+    val activeRssFeed = remember(activeRssFeedUrl, rssFeeds) {
+        activeRssFeedUrl?.let { url -> rssFeeds.firstOrNull { it.feedUrl == url } }
+    }
+
     // Smooth directional page navigation between the main Podcasts hub and drill-down views
     AnimatedContent(
-        targetState = expandedSection,
+        targetState = Pair(expandedSection, activeRssFeed),
         transitionSpec = {
-            if (targetState != null && initialState == null) {
+            val enteringDetail = (targetState.first != null || targetState.second != null) &&
+                (initialState.first == null && initialState.second == null)
+            val exitingDetail = (targetState.first == null && targetState.second == null) &&
+                (initialState.first != null || initialState.second != null)
+            if (enteringDetail) {
                 (slideInHorizontally(tween(260, easing = FastOutSlowInEasing)) { it / 3 } +
                     fadeIn(tween(220, easing = FastOutSlowInEasing)))
                     .togetherWith(
                         slideOutHorizontally(tween(240, easing = FastOutSlowInEasing)) { -it / 6 } +
                             fadeOut(tween(180))
                     )
-            } else if (targetState == null && initialState != null) {
+            } else if (exitingDetail) {
                 (slideInHorizontally(tween(260, easing = FastOutSlowInEasing)) { -it / 6 } +
                     fadeIn(tween(220, easing = FastOutSlowInEasing)))
                     .togetherWith(
@@ -310,9 +334,31 @@ fun PodcastsScreen(
                 fadeIn(tween(200)).togetherWith(fadeOut(tween(160)))
             }
         },
-        contentKey = { it?.sectionKey ?: "hub" },
+        contentKey = { (exp, rss) -> rss?.feedUrl ?: exp?.sectionKey ?: "hub" },
         label = "podcasts_navigation"
-    ) { currentExpanded ->
+    ) { (currentExpanded, currentRssFeed) ->
+        if (currentRssFeed != null) {
+            RssShowDetailView(
+                feed = currentRssFeed,
+                playerViewModel = playerViewModel,
+                onBack = { activeRssFeedUrl = null },
+                isRefreshing = isRefreshingRssShow,
+                onRefresh = {
+                    scope.launch {
+                        isRefreshingRssShow = true
+                        PodcastRssRepository.refreshFeed(context, currentRssFeed.feedUrl)
+                        isRefreshingRssShow = false
+                    }
+                },
+                onUnsubscribe = {
+                    scope.launch {
+                        PodcastRssRepository.unsubscribe(context, currentRssFeed.feedUrl)
+                        activeRssFeedUrl = null
+                    }
+                }
+            )
+            return@AnimatedContent
+        }
         if (currentExpanded != null) {
             Scaffold(
                 modifier = Modifier.fillMaxSize(),
@@ -406,7 +452,10 @@ fun PodcastsScreen(
         ) {
             PullToRefreshBox(
                 isRefreshing = isRefreshing,
-                onRefresh = { loadPodcasts(refresh = true) },
+                onRefresh = {
+                    scope.launch { PodcastRssRepository.refreshAll(context) }
+                    loadPodcasts(refresh = true)
+                },
                 state = pullRefreshState,
                 modifier = Modifier
                     .fillMaxSize()
@@ -634,7 +683,41 @@ fun PodcastsScreen(
                                     }
                                 }
                             }
-                        } else if (page != null) {
+                        } else {
+                            val showRss = selectedTab == PodcastHubTab.ALL ||
+                                selectedTab == PodcastHubTab.RSS ||
+                                selectedTab == PodcastHubTab.YOUR_LIBRARY
+
+                            // 0. Subscribed RSS Podcast Feeds (works even without YouTube Music sign-in)
+                            if (showRss && rssFeeds.isNotEmpty()) {
+                                item(key = "rss_feeds_header") {
+                                    PodcastSectionHeader(
+                                        title = "RSS Podcasts",
+                                        actionLabel = "+ Add",
+                                        onSeeAllClick = { showAddRssSheet = true },
+                                        modifier = Modifier.animateItem()
+                                    )
+                                }
+                                item(key = "rss_feeds_carousel") {
+                                    RssShowsCarousel(
+                                        feeds = rssFeeds,
+                                        onShowClick = { feed -> activeRssFeedUrl = feed.feedUrl },
+                                        modifier = Modifier.animateItem()
+                                    )
+                                }
+                            } else if (selectedTab == PodcastHubTab.RSS) {
+                                item(key = "rss_empty_state") {
+                                    PodcastEmptyStateCard(
+                                        title = "No RSS podcasts yet",
+                                        message = "Search any podcast by name, paste an RSS feed URL, or import an OPML file.",
+                                        onRetry = { showAddRssSheet = true },
+                                        retryLabel = "Add RSS Feed",
+                                        modifier = Modifier.animateItem()
+                                    )
+                                }
+                            }
+
+                            if (page != null && selectedTab != PodcastHubTab.RSS) {
                             val showLibrary = selectedTab == PodcastHubTab.ALL || selectedTab == PodcastHubTab.YOUR_LIBRARY
                             val showChannels = selectedTab == PodcastHubTab.CHANNELS
                             val showCategories = selectedTab == PodcastHubTab.ALL || selectedTab == PodcastHubTab.BROWSE
@@ -890,6 +973,7 @@ fun PodcastsScreen(
                                     }
                                 }
                             }
+                            }
                         }
                     }
                 }
@@ -939,28 +1023,64 @@ fun PodcastsScreen(
                     }
                 }
 
-                val avatarName = userProfile.effectiveDisplayName(ytUsername, "Guest")
-                Surface(
-                    onClick = {
-                        if (headerAlpha > 0.05f) {
-                            navController.navigateSafely(Screen.Settings.route)
-                        }
-                    },
-                    shape = CircleShape,
-                    color = headerPillColor,
-                    modifier = Modifier.size(48.dp)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        ProfileAvatar(
-                            avatarSpec = userLocalAvatar,
-                            displayName = avatarName,
-                            size = 40.dp,
-                            cacheKey = userProfile.updatedAt,
-                            fallbackInitial = "G"
-                        )
+                    Surface(
+                        onClick = {
+                            if (headerAlpha > 0.05f) {
+                                showAddRssSheet = true
+                            }
+                        },
+                        shape = CircleShape,
+                        color = headerPillColor,
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Add,
+                                contentDescription = "Add RSS feed",
+                                tint = colorScheme.primary,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
+                    }
+
+                    val avatarName = userProfile.effectiveDisplayName(ytUsername, "Guest")
+                    Surface(
+                        onClick = {
+                            if (headerAlpha > 0.05f) {
+                                navController.navigateSafely(Screen.Settings.route)
+                            }
+                        },
+                        shape = CircleShape,
+                        color = headerPillColor,
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            ProfileAvatar(
+                                avatarSpec = userLocalAvatar,
+                                displayName = avatarName,
+                                size = 40.dp,
+                                cacheKey = userProfile.updatedAt,
+                                fallbackInitial = "G"
+                            )
+                        }
                     }
                 }
             }
+        }
+
+        if (showAddRssSheet) {
+            AddRssFeedBottomSheet(
+                subscribedUrls = remember(rssFeeds) { rssFeeds.map { it.feedUrl }.toSet() },
+                onDismiss = { showAddRssSheet = false },
+                onSubscribed = { feed ->
+                    showAddRssSheet = false
+                    activeRssFeedUrl = feed.feedUrl
+                }
+            )
         }
     }
 }

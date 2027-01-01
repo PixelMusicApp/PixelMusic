@@ -1,0 +1,493 @@
+package com.saurav.pixelmusic.data.podcast
+
+import android.content.Context
+import android.util.Xml
+import androidx.core.text.HtmlCompat
+import com.saurav.pixelmusic.data.model.Song
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import org.json.JSONObject
+import org.xmlpull.v1.XmlPullParser
+import java.io.File
+import java.io.InputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import java.security.MessageDigest
+
+@Serializable
+data class RssPodcastEpisode(
+    val id: String,
+    val title: String,
+    val audioUrl: String,
+    val description: String = "",
+    val pubDate: String = "",
+    val durationMs: Long = 0L,
+    val imageUrl: String? = null
+) {
+    fun toNativeSong(show: RssPodcastFeed): Song {
+        val stableId = "rss_${sha256Short("${show.feedUrl}|$id|$audioUrl")}"
+        return Song.emptySong().copy(
+            id = stableId,
+            title = title.ifBlank { "Untitled Episode" },
+            artist = show.author.ifBlank { show.title },
+            album = show.title,
+            contentUriString = audioUrl,
+            albumArtUriString = imageUrl?.takeIf { it.isNotBlank() } ?: show.artworkUrl,
+            duration = durationMs.coerceAtLeast(0L),
+            genre = "Podcast",
+            mimeType = guessAudioMimeType(audioUrl),
+            youtubeId = null
+        )
+    }
+}
+
+@Serializable
+data class RssPodcastFeed(
+    val feedUrl: String,
+    val title: String,
+    val author: String = "",
+    val description: String = "",
+    val artworkUrl: String? = null,
+    val episodes: List<RssPodcastEpisode> = emptyList(),
+    val lastUpdatedMs: Long = 0L
+)
+
+data class ItunesPodcastResult(
+    val feedUrl: String,
+    val title: String,
+    val author: String,
+    val artworkUrl: String?,
+    val episodeCount: Int,
+    val genre: String
+)
+
+object PodcastRssRepository {
+    private const val STORE_FILE_NAME = "rss_podcast_feeds.json"
+    private const val MAX_EPISODES_PER_FEED = 150
+    private const val USER_AGENT = "PixelMusic/1.0 (Android Podcast Client)"
+
+    private val json = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+    }
+
+    private val _feeds = MutableStateFlow<List<RssPodcastFeed>>(emptyList())
+    val feeds: StateFlow<List<RssPodcastFeed>> = _feeds.asStateFlow()
+
+    @Volatile
+    private var loadedFromDisk = false
+
+    suspend fun ensureLoaded(context: Context): List<RssPodcastFeed> {
+        if (loadedFromDisk) return _feeds.value
+        val loaded = withContext(Dispatchers.IO) { readFromDisk(context) }
+        _feeds.value = loaded
+        loadedFromDisk = true
+        return loaded
+    }
+
+    suspend fun subscribe(context: Context, rawUrl: String): Result<RssPodcastFeed> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val normalizedUrl = normalizeFeedUrl(rawUrl)
+                require(normalizedUrl.startsWith("http://") || normalizedUrl.startsWith("https://")) {
+                    "Enter a valid http:// or https:// RSS feed URL"
+                }
+                val parsed = fetchAndParseFeed(normalizedUrl)
+                require(parsed.episodes.isNotEmpty()) {
+                    "No playable audio episodes found in this RSS feed"
+                }
+                val current = if (loadedFromDisk) _feeds.value else readFromDisk(context)
+                val updated = listOf(parsed) + current.filterNot {
+                    it.feedUrl.equals(parsed.feedUrl, ignoreCase = true)
+                }
+                writeToDisk(context, updated)
+                _feeds.value = updated
+                loadedFromDisk = true
+                parsed
+            }
+        }
+
+    suspend fun unsubscribe(context: Context, feedUrl: String) = withContext(Dispatchers.IO) {
+        val current = if (loadedFromDisk) _feeds.value else readFromDisk(context)
+        val updated = current.filterNot { it.feedUrl.equals(feedUrl, ignoreCase = true) }
+        writeToDisk(context, updated)
+        _feeds.value = updated
+        loadedFromDisk = true
+    }
+
+    suspend fun refreshFeed(context: Context, feedUrl: String): Result<RssPodcastFeed> =
+        subscribe(context, feedUrl)
+
+    suspend fun refreshAll(context: Context) = withContext(Dispatchers.IO) {
+        val current = if (loadedFromDisk) _feeds.value else readFromDisk(context)
+        if (current.isEmpty()) return@withContext
+        val refreshed = current.map { existing ->
+            runCatching { fetchAndParseFeed(existing.feedUrl) }.getOrElse { existing }
+        }
+        writeToDisk(context, refreshed)
+        _feeds.value = refreshed
+        loadedFromDisk = true
+    }
+
+    suspend fun importOpml(context: Context, inputStream: InputStream): Pair<Int, Int> =
+        withContext(Dispatchers.IO) {
+            val urls = parseOpmlFeedUrls(inputStream)
+            var added = 0
+            var failed = 0
+            for (url in urls.take(30)) {
+                val res = subscribe(context, url)
+                if (res.isSuccess) added++ else failed++
+            }
+            added to failed
+        }
+
+    suspend fun searchPodcasts(query: String): List<ItunesPodcastResult> =
+        withContext(Dispatchers.IO) {
+            val q = query.trim()
+            if (q.isBlank()) return@withContext emptyList()
+            runCatching {
+                val encoded = URLEncoder.encode(q, "UTF-8")
+                val url = "https://itunes.apple.com/search?media=podcast&limit=15&term=$encoded"
+                val body = openConnectionFollowingRedirects(url).use { conn ->
+                    conn.inputStream.bufferedReader().use { it.readText() }
+                }
+                val root = JSONObject(body)
+                val arr = root.optJSONArray("results") ?: return@runCatching emptyList()
+                buildList {
+                    for (i in 0 until arr.length()) {
+                        val obj = arr.optJSONObject(i) ?: continue
+                        val feedUrl = obj.optString("feedUrl").trim()
+                        val title = obj.optString("collectionName").trim()
+                        if (feedUrl.isBlank() || title.isBlank()) continue
+                        val artwork = obj.optString("artworkUrl600").trim()
+                            .ifBlank { obj.optString("artworkUrl100").trim() }
+                            .takeIf { it.isNotBlank() }
+                        add(
+                            ItunesPodcastResult(
+                                feedUrl = feedUrl,
+                                title = title,
+                                author = obj.optString("artistName").trim(),
+                                artworkUrl = artwork,
+                                episodeCount = obj.optInt("trackCount", 0),
+                                genre = obj.optString("primaryGenreName").trim()
+                            )
+                        )
+                    }
+                }
+            }.getOrDefault(emptyList())
+        }
+
+    private fun fetchAndParseFeed(feedUrl: String): RssPodcastFeed {
+        return openConnectionFollowingRedirects(feedUrl).use { conn ->
+            val finalUrl = conn.url?.toString()?.takeIf { it.isNotBlank() } ?: feedUrl
+            conn.inputStream.use { stream ->
+                parseRssStream(stream, finalUrl)
+            }
+        }
+    }
+
+    private fun openConnectionFollowingRedirects(rawUrl: String): CloseableHttpConnection {
+        var currentUrl = rawUrl
+        var redirects = 0
+        while (redirects < 5) {
+            val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 15_000
+                readTimeout = 15_000
+                instanceFollowRedirects = true
+                setRequestProperty("User-Agent", USER_AGENT)
+                setRequestProperty("Accept", "application/rss+xml, application/xml, text/xml, */*")
+            }
+            val code = conn.responseCode
+            if (code in 301..308) {
+                val location = conn.getHeaderField("Location")
+                conn.disconnect()
+                if (location.isNullOrBlank()) throw IllegalStateException("Empty redirect location")
+                currentUrl = URL(URL(currentUrl), location).toString()
+                redirects++
+                continue
+            }
+            if (code !in 200..299) {
+                conn.disconnect()
+                throw IllegalStateException("Server returned HTTP $code")
+            }
+            return CloseableHttpConnection(conn)
+        }
+        throw IllegalStateException("Too many redirects")
+    }
+
+    private class CloseableHttpConnection(val conn: HttpURLConnection) : AutoCloseable {
+        val url: URL? get() = conn.url
+        val inputStream: InputStream get() = conn.inputStream
+        override fun close() = conn.disconnect()
+    }
+
+    private fun parseRssStream(stream: InputStream, feedUrl: String): RssPodcastFeed {
+        val parser = Xml.newPullParser().apply {
+            setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false)
+            setInput(stream, null)
+        }
+
+        var channelTitle = ""
+        var channelAuthor = ""
+        var channelDesc = ""
+        var channelArt: String? = null
+        var inItem = false
+        var inChannelImage = false
+
+        var itemTitle = ""
+        var itemGuid = ""
+        var itemAudioUrl = ""
+        var itemDesc = ""
+        var itemPubDate = ""
+        var itemDurationMs = 0L
+        var itemImageUrl: String? = null
+
+        val episodes = mutableListOf<RssPodcastEpisode>()
+
+        var eventType = parser.eventType
+        while (eventType != XmlPullParser.END_DOCUMENT) {
+            when (eventType) {
+                XmlPullParser.START_TAG -> {
+                    val tag = parser.name.orEmpty().lowercase()
+                    when (tag) {
+                        "item", "entry" -> {
+                            inItem = true
+                            itemTitle = ""
+                            itemGuid = ""
+                            itemAudioUrl = ""
+                            itemDesc = ""
+                            itemPubDate = ""
+                            itemDurationMs = 0L
+                            itemImageUrl = null
+                        }
+                        "image" -> if (!inItem) inChannelImage = true
+                        "enclosure" -> if (inItem) {
+                            val url = parser.getAttributeValue(null, "url").orEmpty().trim()
+                            val type = parser.getAttributeValue(null, "type").orEmpty().lowercase()
+                            if (url.isNotBlank() && (type.isBlank() || type.startsWith("audio/") || looksLikeAudioUrl(url))) {
+                                itemAudioUrl = url
+                            }
+                        }
+                        "media:content" -> if (inItem && itemAudioUrl.isBlank()) {
+                            val url = parser.getAttributeValue(null, "url").orEmpty().trim()
+                            val type = parser.getAttributeValue(null, "type").orEmpty().lowercase()
+                            if (url.isNotBlank() && (type.startsWith("audio/") || looksLikeAudioUrl(url))) {
+                                itemAudioUrl = url
+                            }
+                        }
+                        "link" -> if (inItem && itemAudioUrl.isBlank()) {
+                            val rel = parser.getAttributeValue(null, "rel").orEmpty().lowercase()
+                            val href = parser.getAttributeValue(null, "href").orEmpty().trim()
+                            if (rel == "enclosure" && href.isNotBlank()) {
+                                itemAudioUrl = href
+                            }
+                        }
+                        "itunes:image" -> {
+                            val href = parser.getAttributeValue(null, "href").orEmpty().trim()
+                            if (href.isNotBlank()) {
+                                if (inItem) itemImageUrl = href else if (channelArt.isNullOrBlank()) channelArt = href
+                            }
+                        }
+                        "media:thumbnail" -> {
+                            val url = parser.getAttributeValue(null, "url").orEmpty().trim()
+                            if (url.isNotBlank()) {
+                                if (inItem && itemImageUrl.isNullOrBlank()) itemImageUrl = url
+                                else if (!inItem && channelArt.isNullOrBlank()) channelArt = url
+                            }
+                        }
+                        "title" -> {
+                            val text = readTagText(parser)
+                            if (inItem) {
+                                if (itemTitle.isBlank()) itemTitle = text
+                            } else if (!inChannelImage && channelTitle.isBlank()) {
+                                channelTitle = text
+                            }
+                        }
+                        "url" -> if (inChannelImage && channelArt.isNullOrBlank()) {
+                            val text = readTagText(parser)
+                            if (text.isNotBlank()) channelArt = text
+                        }
+                        "guid", "id" -> if (inItem && itemGuid.isBlank()) {
+                            itemGuid = readTagText(parser)
+                        }
+                        "description", "itunes:summary", "summary" -> {
+                            val text = stripHtml(readTagText(parser))
+                            if (inItem) {
+                                if (itemDesc.isBlank()) itemDesc = text
+                            } else if (channelDesc.isBlank()) {
+                                channelDesc = text
+                            }
+                        }
+                        "pubdate", "published", "updated" -> if (inItem && itemPubDate.isBlank()) {
+                            itemPubDate = formatPubDateShort(readTagText(parser))
+                        }
+                        "itunes:duration" -> if (inItem && itemDurationMs <= 0L) {
+                            itemDurationMs = parseDurationMs(readTagText(parser))
+                        }
+                        "itunes:author", "author", "dc:creator" -> if (!inItem && channelAuthor.isBlank()) {
+                            channelAuthor = readTagText(parser)
+                        }
+                    }
+                }
+                XmlPullParser.END_TAG -> {
+                    val tag = parser.name.orEmpty().lowercase()
+                    when (tag) {
+                        "image" -> inChannelImage = false
+                        "item", "entry" -> {
+                            if (inItem && itemAudioUrl.isNotBlank() && episodes.size < MAX_EPISODES_PER_FEED) {
+                                episodes.add(
+                                    RssPodcastEpisode(
+                                        id = itemGuid.ifBlank { itemAudioUrl },
+                                        title = itemTitle.ifBlank { "Episode ${episodes.size + 1}" },
+                                        audioUrl = itemAudioUrl,
+                                        description = itemDesc.take(400),
+                                        pubDate = itemPubDate,
+                                        durationMs = itemDurationMs,
+                                        imageUrl = itemImageUrl
+                                    )
+                                )
+                            }
+                            inItem = false
+                        }
+                    }
+                }
+            }
+            eventType = parser.next()
+        }
+
+        return RssPodcastFeed(
+            feedUrl = feedUrl,
+            title = channelTitle.ifBlank { URL(feedUrl).host.orEmpty().ifBlank { "Podcast Feed" } },
+            author = channelAuthor,
+            description = channelDesc.take(500),
+            artworkUrl = channelArt,
+            episodes = episodes,
+            lastUpdatedMs = System.currentTimeMillis()
+        )
+    }
+
+    private fun parseOpmlFeedUrls(inputStream: InputStream): List<String> {
+        val urls = linkedSetOf<String>()
+        runCatching {
+            val parser = Xml.newPullParser().apply {
+                setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false)
+                setInput(inputStream, null)
+            }
+            var event = parser.eventType
+            while (event != XmlPullParser.END_DOCUMENT) {
+                if (event == XmlPullParser.START_TAG && parser.name.equals("outline", ignoreCase = true)) {
+                    val xmlUrl = parser.getAttributeValue(null, "xmlUrl")
+                        ?: parser.getAttributeValue(null, "xmlurl")
+                    if (!xmlUrl.isNullOrBlank()) {
+                        urls.add(normalizeFeedUrl(xmlUrl))
+                    }
+                }
+                event = parser.next()
+            }
+        }
+        return urls.toList()
+    }
+
+    private fun readTagText(parser: XmlPullParser): String {
+        val sb = StringBuilder()
+        while (parser.next() == XmlPullParser.TEXT || parser.eventType == XmlPullParser.CDSECT) {
+            sb.append(parser.text.orEmpty())
+        }
+        return sb.toString().trim()
+    }
+
+    private fun stripHtml(raw: String): String {
+        if (raw.isBlank()) return ""
+        return runCatching {
+            HtmlCompat.fromHtml(raw, HtmlCompat.FROM_HTML_MODE_LEGACY)
+                .toString()
+                .replace(Regex("\\s+"), " ")
+                .trim()
+        }.getOrElse {
+            raw.replace(Regex("<[^>]*>"), " ").replace(Regex("\\s+"), " ").trim()
+        }
+    }
+
+    private fun parseDurationMs(raw: String): Long {
+        val clean = raw.trim()
+        if (clean.isBlank()) return 0L
+        clean.toLongOrNull()?.let { seconds -> return seconds * 1000L }
+        val parts = clean.split(':').mapNotNull { it.trim().toLongOrNull() }
+        return when (parts.size) {
+            3 -> (parts[0] * 3600L + parts[1] * 60L + parts[2]) * 1000L
+            2 -> (parts[0] * 60L + parts[1]) * 1000L
+            1 -> parts[0] * 1000L
+            else -> 0L
+        }
+    }
+
+    private fun formatPubDateShort(raw: String): String {
+        val clean = raw.trim()
+        if (clean.isBlank()) return ""
+        // Typical RFC-822: "Thu, 01 Jan 2027 08:00:00 +0000" -> "01 Jan 2027"
+        val rfc = Regex("""\b(\d{1,2}\s+[A-Za-z]{3}\s+\d{4})\b""").find(clean)?.groupValues?.getOrNull(1)
+        if (!rfc.isNullOrBlank()) return rfc
+        // Typical ISO-8601: "2027-01-01T08:00:00Z" -> "2027-01-01"
+        val iso = Regex("""^(\d{4}-\d{2}-\d{2})""").find(clean)?.groupValues?.getOrNull(1)
+        if (!iso.isNullOrBlank()) return iso
+        return clean.take(16)
+    }
+
+    private fun normalizeFeedUrl(raw: String): String {
+        val trimmed = raw.trim()
+        return when {
+            trimmed.startsWith("http://", ignoreCase = true) ||
+                trimmed.startsWith("https://", ignoreCase = true) -> trimmed
+            trimmed.contains('.') -> "https://$trimmed"
+            else -> trimmed
+        }
+    }
+
+    private fun looksLikeAudioUrl(url: String): Boolean {
+        val path = url.substringBefore('?').lowercase()
+        return path.endsWith(".mp3") || path.endsWith(".m4a") ||
+            path.endsWith(".aac") || path.endsWith(".ogg") ||
+            path.endsWith(".opus") || path.endsWith(".wav")
+    }
+
+    private fun readFromDisk(context: Context): List<RssPodcastFeed> {
+        val file = File(context.filesDir, STORE_FILE_NAME)
+        if (!file.exists()) return emptyList()
+        return runCatching {
+            json.decodeFromString<List<RssPodcastFeed>>(file.readText())
+        }.getOrDefault(emptyList())
+    }
+
+    private fun writeToDisk(context: Context, feeds: List<RssPodcastFeed>) {
+        val target = File(context.filesDir, STORE_FILE_NAME)
+        val tmp = File(context.filesDir, "$STORE_FILE_NAME.tmp")
+        tmp.writeText(json.encodeToString(feeds))
+        if (!tmp.renameTo(target)) {
+            target.writeText(tmp.readText())
+            tmp.delete()
+        }
+    }
+}
+
+private fun sha256Short(input: String): String {
+    val digest = MessageDigest.getInstance("SHA-256").digest(input.toByteArray())
+    return digest.take(10).joinToString("") { "%02x".format(it) }
+}
+
+private fun guessAudioMimeType(url: String): String {
+    val path = url.substringBefore('?').lowercase()
+    return when {
+        path.endsWith(".m4a") || path.endsWith(".mp4") -> "audio/mp4"
+        path.endsWith(".aac") -> "audio/aac"
+        path.endsWith(".ogg") || path.endsWith(".opus") -> "audio/ogg"
+        path.endsWith(".wav") -> "audio/wav"
+        else -> "audio/mpeg"
+    }
+}
