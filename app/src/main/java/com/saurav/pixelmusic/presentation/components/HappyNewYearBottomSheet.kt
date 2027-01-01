@@ -18,6 +18,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInVertically
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -54,15 +55,24 @@ import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -79,6 +89,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
 import java.util.Calendar
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.random.Random
 
 /**
  * Lightweight persistence for the Happy New Year greeting bottom sheet.
@@ -106,6 +120,323 @@ object HappyNewYearSheetPrefs {
 
 private val NewYearSlowEaseOut = CubicBezierEasing(0.22f, 1.0f, 0.36f, 1.0f)
 
+private data class SnowflakeParticle(
+    val xSeed: Float,
+    val ySeed: Float,
+    val radiusDp: Float,
+    val speedFactor: Float,
+    val swayAmpDp: Float,
+    val swayFreq: Float,
+    val phase: Float,
+    val alpha: Float,
+    val rotSpeedDeg: Float,
+    val isCrystal: Boolean
+)
+
+/**
+ * Native Compose Canvas falling snowflake animation inspired by lightweight HTML5 canvas snow
+ * (layered crystalline 6-branch flakes + soft distant snow dots with sinusoidal wind sway).
+ */
+@Composable
+private fun FallingSnowflakesCanvas(
+    snowflakeColor: Color,
+    animationsRemoved: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val particles = remember {
+        val rng = Random(2027)
+        List(30) { index ->
+            val depth = rng.nextFloat() // 0f = far/small, 1f = near/larger
+            SnowflakeParticle(
+                xSeed = rng.nextFloat(),
+                ySeed = rng.nextFloat(),
+                radiusDp = 2.2f + depth * 5.2f,
+                speedFactor = 0.032f + depth * 0.048f,
+                swayAmpDp = 8f + depth * 18f,
+                swayFreq = 0.55f + rng.nextFloat() * 0.75f,
+                phase = rng.nextFloat() * (2f * PI.toFloat()),
+                alpha = 0.24f + depth * 0.46f,
+                rotSpeedDeg = (if (index % 2 == 0) 1f else -1f) * (10f + rng.nextFloat() * 22f),
+                isCrystal = depth > 0.42f
+            )
+        }
+    }
+
+    var elapsedSec by remember { mutableFloatStateOf(0f) }
+
+    LaunchedEffect(animationsRemoved) {
+        if (animationsRemoved) return@LaunchedEffect
+        var lastNanos = 0L
+        while (true) {
+            withFrameNanos { frameNanos ->
+                if (lastNanos != 0L) {
+                    val dt = ((frameNanos - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
+                    elapsedSec += dt
+                }
+                lastNanos = frameNanos
+            }
+        }
+    }
+
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        if (w <= 1f || h <= 1f) return@Canvas
+
+        val t = elapsedSec
+        for (p in particles) {
+            val yNorm = (p.ySeed + t * p.speedFactor) % 1.08f - 0.04f
+            val yPx = yNorm * h
+            val swayPx = sin(t * p.swayFreq + p.phase) * p.swayAmpDp.dp.toPx()
+            val xPx = ((p.xSeed * w + swayPx) % w + w) % w
+            val rPx = p.radiusDp.dp.toPx()
+            val edgeFade = when {
+                yNorm < 0.08f -> ((yNorm + 0.04f) / 0.12f).coerceIn(0f, 1f)
+                yNorm > 0.86f -> ((1.04f - yNorm) / 0.18f).coerceIn(0f, 1f)
+                else -> 1f
+            }
+            val color = snowflakeColor.copy(alpha = (p.alpha * edgeFade).coerceIn(0f, 1f))
+            if (color.alpha <= 0.01f) continue
+
+            if (p.isCrystal) {
+                drawCrystalSnowflake(
+                    center = Offset(xPx, yPx),
+                    radius = rPx,
+                    rotationDeg = (p.phase * 57.3f) + t * p.rotSpeedDeg,
+                    color = color
+                )
+            } else {
+                drawCircle(
+                    color = color,
+                    radius = rPx * 0.62f,
+                    center = Offset(xPx, yPx)
+                )
+            }
+        }
+    }
+}
+
+private fun DrawScope.drawCrystalSnowflake(
+    center: Offset,
+    radius: Float,
+    rotationDeg: Float,
+    color: Color
+) {
+    val strokeW = (radius * 0.18f).coerceAtLeast(1.1f)
+    rotate(degrees = rotationDeg, pivot = center) {
+        for (arm in 0 until 6) {
+            val angleRad = arm * (PI / 3.0)
+            val cosA = cos(angleRad).toFloat()
+            val sinA = sin(angleRad).toFloat()
+            val tip = Offset(center.x + cosA * radius, center.y + sinA * radius)
+            drawLine(
+                color = color,
+                start = center,
+                end = tip,
+                strokeWidth = strokeW,
+                cap = StrokeCap.Round
+            )
+            // Delicate crystal V-twigs along each arm
+            val branchOrigin = Offset(center.x + cosA * (radius * 0.58f), center.y + sinA * (radius * 0.58f))
+            val branchLen = radius * 0.34f
+            for (side in -1..1 step 2) {
+                val bAngle = angleRad + side * (PI / 4.2)
+                val bEnd = Offset(
+                    branchOrigin.x + cos(bAngle).toFloat() * branchLen,
+                    branchOrigin.y + sin(bAngle).toFloat() * branchLen
+                )
+                drawLine(
+                    color = color,
+                    start = branchOrigin,
+                    end = bEnd,
+                    strokeWidth = strokeW * 0.8f,
+                    cap = StrokeCap.Round
+                )
+            }
+        }
+        drawCircle(color = color, radius = strokeW * 0.9f, center = center)
+    }
+}
+
+/**
+ * Cozy animated M3E Snowman with gentle tilt, waving twig arm, scarf, carrot nose, and top hat.
+ */
+@Composable
+private fun AnimatedSnowman(
+    scarfColor: Color,
+    hatColor: Color,
+    hatBandColor: Color,
+    snowColor: Color,
+    snowOutlineColor: Color,
+    animationsRemoved: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val infiniteTransition = rememberInfiniteTransition(label = "snowman_motion")
+    val swayDeg by infiniteTransition.animateFloat(
+        initialValue = -3.5f,
+        targetValue = 3.5f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 3200, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "snowman_sway"
+    )
+    val waveDeg by infiniteTransition.animateFloat(
+        initialValue = -16f,
+        targetValue = 18f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1550, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "snowman_wave"
+    )
+
+    val actualSway = if (animationsRemoved) 0f else swayDeg
+    val actualWave = if (animationsRemoved) 0f else waveDeg
+
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val pivotBottom = Offset(w * 0.5f, h * 0.94f)
+
+        // Soft snow ground shadow
+        drawOval(
+            color = snowOutlineColor.copy(alpha = 0.22f),
+            topLeft = Offset(w * 0.16f, h * 0.86f),
+            size = Size(w * 0.68f, h * 0.11f)
+        )
+
+        rotate(degrees = actualSway, pivot = pivotBottom) {
+            val bodyCenter = Offset(w * 0.5f, h * 0.70f)
+            val bodyRadius = w * 0.28f
+            val headCenter = Offset(w * 0.5f, h * 0.39f)
+            val headRadius = w * 0.19f
+            val twigColor = Color(0xFF6D4C41)
+
+            // Left twig arm
+            val leftShoulder = Offset(bodyCenter.x - bodyRadius * 0.82f, bodyCenter.y - bodyRadius * 0.25f)
+            val leftHand = Offset(w * 0.08f, h * 0.49f)
+            drawLine(
+                color = twigColor,
+                start = leftShoulder,
+                end = leftHand,
+                strokeWidth = w * 0.036f,
+                cap = StrokeCap.Round
+            )
+            drawLine(
+                color = twigColor,
+                start = Offset(w * 0.15f, h * 0.53f),
+                end = Offset(w * 0.10f, h * 0.43f),
+                strokeWidth = w * 0.024f,
+                cap = StrokeCap.Round
+            )
+
+            // Right waving twig arm
+            val rightShoulder = Offset(bodyCenter.x + bodyRadius * 0.82f, bodyCenter.y - bodyRadius * 0.25f)
+            rotate(degrees = actualWave, pivot = rightShoulder) {
+                val rightHand = Offset(w * 0.91f, h * 0.44f)
+                drawLine(
+                    color = twigColor,
+                    start = rightShoulder,
+                    end = rightHand,
+                    strokeWidth = w * 0.036f,
+                    cap = StrokeCap.Round
+                )
+                drawLine(
+                    color = twigColor,
+                    start = Offset(w * 0.84f, h * 0.49f),
+                    end = Offset(w * 0.88f, h * 0.38f),
+                    strokeWidth = w * 0.024f,
+                    cap = StrokeCap.Round
+                )
+            }
+
+            // Lower snowball body
+            drawCircle(color = snowColor, radius = bodyRadius, center = bodyCenter)
+            drawCircle(
+                color = snowOutlineColor.copy(alpha = 0.32f),
+                radius = bodyRadius,
+                center = bodyCenter,
+                style = Stroke(width = w * 0.024f)
+            )
+
+            // Coal buttons
+            val buttonColor = hatColor.copy(alpha = 0.88f)
+            drawCircle(color = buttonColor, radius = w * 0.028f, center = Offset(bodyCenter.x, bodyCenter.y - bodyRadius * 0.20f))
+            drawCircle(color = buttonColor, radius = w * 0.028f, center = Offset(bodyCenter.x, bodyCenter.y + bodyRadius * 0.24f))
+
+            // Head snowball
+            drawCircle(color = snowColor, radius = headRadius, center = headCenter)
+            drawCircle(
+                color = snowOutlineColor.copy(alpha = 0.32f),
+                radius = headRadius,
+                center = headCenter,
+                style = Stroke(width = w * 0.024f)
+            )
+
+            // Cozy scarf around neck
+            val neckY = headCenter.y + headRadius * 0.78f
+            drawRoundRect(
+                color = scarfColor,
+                topLeft = Offset(headCenter.x - headRadius * 0.92f, neckY - h * 0.028f),
+                size = Size(headRadius * 1.84f, h * 0.072f),
+                cornerRadius = CornerRadius(h * 0.036f, h * 0.036f)
+            )
+            // Scarf fluttering tail
+            drawRoundRect(
+                color = scarfColor,
+                topLeft = Offset(headCenter.x + headRadius * 0.35f, neckY + h * 0.015f),
+                size = Size(w * 0.095f, h * 0.16f),
+                cornerRadius = CornerRadius(w * 0.04f, w * 0.04f)
+            )
+
+            // Cheerful eyes
+            val eyeY = headCenter.y - headRadius * 0.16f
+            drawCircle(color = buttonColor, radius = w * 0.023f, center = Offset(headCenter.x - headRadius * 0.34f, eyeY))
+            drawCircle(color = buttonColor, radius = w * 0.023f, center = Offset(headCenter.x + headRadius * 0.34f, eyeY))
+
+            // Rosy cheeks
+            val blushColor = Color(0xFFFF8A80).copy(alpha = 0.45f)
+            drawCircle(color = blushColor, radius = w * 0.032f, center = Offset(headCenter.x - headRadius * 0.56f, headCenter.y + headRadius * 0.12f))
+            drawCircle(color = blushColor, radius = w * 0.032f, center = Offset(headCenter.x + headRadius * 0.56f, headCenter.y + headRadius * 0.12f))
+
+            // Carrot nose
+            val carrotPath = Path().apply {
+                moveTo(headCenter.x, headCenter.y - headRadius * 0.02f)
+                lineTo(headCenter.x + headRadius * 0.62f, headCenter.y + headRadius * 0.12f)
+                lineTo(headCenter.x, headCenter.y + headRadius * 0.22f)
+                close()
+            }
+            drawPath(path = carrotPath, color = Color(0xFFFF8A3D))
+
+            // Tiny cozy top hat tilted slightly
+            rotate(degrees = -7f, pivot = Offset(headCenter.x, headCenter.y - headRadius)) {
+                val brimY = headCenter.y - headRadius * 0.92f
+                // Hat crown
+                drawRoundRect(
+                    color = hatColor,
+                    topLeft = Offset(headCenter.x - headRadius * 0.56f, brimY - h * 0.15f),
+                    size = Size(headRadius * 1.12f, h * 0.165f),
+                    cornerRadius = CornerRadius(w * 0.04f, w * 0.04f)
+                )
+                // Hat ribbon band
+                drawRect(
+                    color = hatBandColor,
+                    topLeft = Offset(headCenter.x - headRadius * 0.56f, brimY - h * 0.045f),
+                    size = Size(headRadius * 1.12f, h * 0.042f)
+                )
+                // Hat brim
+                drawRoundRect(
+                    color = hatColor,
+                    topLeft = Offset(headCenter.x - headRadius * 0.88f, brimY - h * 0.015f),
+                    size = Size(headRadius * 1.76f, h * 0.045f),
+                    cornerRadius = CornerRadius(h * 0.022f, h * 0.022f)
+                )
+            }
+        }
+    }
+}
+
 @Composable
 fun HappyNewYearBottomSheet(
     onDismiss: () -> Unit,
@@ -118,11 +449,6 @@ fun HappyNewYearBottomSheet(
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val borealisController = rememberBorealisTapController()
-
-    val sheetState = rememberBottomSheetState(
-        initialValue = SheetValue.Hidden,
-        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)
-    )
 
     var showPill by remember { mutableStateOf(animationsRemoved) }
     var showEmblem by remember { mutableStateOf(animationsRemoved) }
@@ -143,7 +469,7 @@ fun HappyNewYearBottomSheet(
         showPill = true
         delay(140L)
         showEmblem = true
-        delay(140L)
+        delay(150L)
         borealisController.trigger(Offset(0.5f, 0.24f))
         showTitle = true
         delay(160L)
@@ -188,10 +514,10 @@ fun HappyNewYearBottomSheet(
 
     val energyAuraActive = isEnergyAuraActive()
     val useEnergyPill = energyAuraActive && canRenderEnergyPillShader()
+    val snowflakeTint = if (isDark) Color.White else colorScheme.primary
 
     SmoothModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = sheetState,
         containerColor = colorScheme.surfaceContainerLow,
         slowAndSmooth = true,
         showEnergyAura = true
@@ -206,6 +532,13 @@ fun HappyNewYearBottomSheet(
                     surfaceWaveTint = colorScheme.primary
                 )
         ) {
+            // Falling crystalline snowflakes across the entire sheet backdrop
+            FallingSnowflakesCanvas(
+                snowflakeColor = snowflakeTint,
+                animationsRemoved = animationsRemoved,
+                modifier = Modifier.matchParentSize()
+            )
+
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -249,9 +582,9 @@ fun HappyNewYearBottomSheet(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(10.dp))
 
-                // 2. Centerpiece M3E Cookie12Sided + EnergyShaderStage Hero
+                // 2. Centerpiece M3E Cookie12Sided + EnergyShaderStage + Waving Snowman Hero
                 AnimatedVisibility(
                     visible = showEmblem,
                     enter = fadeIn(tween(750, easing = NewYearSlowEaseOut)) +
@@ -265,93 +598,95 @@ fun HappyNewYearBottomSheet(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(190.dp)
-                            .graphicsLayer {
-                                translationY = if (animationsRemoved) 0f else emblemFloatY
-                            },
+                            .fillMaxWidth()
+                            .height(198.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        // Morphing AGSL EnergyShader aura behind the year cookie
-                        EnergyShaderStage(
-                            isGenerating = false,
-                            modifier = Modifier.size(188.dp)
-                        )
-
-                        // Floating M3E Cookie4Sided accent (top-left)
+                        // Main floating 2027 EnergyShader + Cookie12Sided emblem
                         Box(
                             modifier = Modifier
-                                .align(Alignment.TopStart)
-                                .offset(x = 12.dp, y = 14.dp)
-                                .size(30.dp)
+                                .size(190.dp)
                                 .graphicsLayer {
-                                    rotationZ = if (animationsRemoved) 0f else accentRotation
-                                }
-                                .clip(cookie4Shape)
-                                .background(colorScheme.tertiaryContainer.copy(alpha = 0.92f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.rounded_auto_awesome_24),
-                                contentDescription = null,
-                                tint = colorScheme.onTertiaryContainer,
-                                modifier = Modifier.size(15.dp)
-                            )
-                        }
-
-                        // Floating M3E Cookie9Sided accent (bottom-right)
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.BottomEnd)
-                                .offset(x = (-10).dp, y = (-14).dp)
-                                .size(34.dp)
-                                .graphicsLayer {
-                                    rotationZ = if (animationsRemoved) 0f else -accentRotation * 0.7f
-                                }
-                                .clip(cookie9Shape)
-                                .background(colorScheme.secondaryContainer.copy(alpha = 0.94f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.rounded_music_note_24),
-                                contentDescription = null,
-                                tint = colorScheme.onSecondaryContainer,
-                                modifier = Modifier.size(17.dp)
-                            )
-                        }
-
-                        // Soft rotating outer M3E Cookie12Sided halo
-                        Box(
-                            modifier = Modifier
-                                .size(144.dp)
-                                .graphicsLayer {
-                                    rotationZ = if (animationsRemoved) 0f else haloRotation
-                                }
-                                .clip(cookie12Shape)
-                                .background(colorScheme.primaryContainer.copy(alpha = 0.42f))
-                        )
-
-                        // Tappable centerpiece M3E Cookie12Sided badge
-                        Box(
-                            modifier = Modifier
-                                .size(124.dp)
-                                .clip(cookie12Shape)
-                                .borealisTapOnInteract(
-                                    durationMillis = 1950,
-                                    waveTint = colorScheme.onPrimaryContainer
-                                )
-                                .background(colorScheme.primaryContainer)
-                                .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null
-                                ) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    borealisController.trigger(Offset(0.5f, 0.28f))
+                                    translationY = if (animationsRemoved) 0f else emblemFloatY
                                 },
                             contentAlignment = Alignment.Center
                         ) {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center
+                            EnergyShaderStage(
+                                isGenerating = false,
+                                modifier = Modifier.size(188.dp)
+                            )
+
+                            // Floating M3E Cookie4Sided sparkle accent (top-left)
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopStart)
+                                    .offset(x = 12.dp, y = 12.dp)
+                                    .size(30.dp)
+                                    .graphicsLayer {
+                                        rotationZ = if (animationsRemoved) 0f else accentRotation
+                                    }
+                                    .clip(cookie4Shape)
+                                    .background(colorScheme.tertiaryContainer.copy(alpha = 0.92f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.rounded_auto_awesome_24),
+                                    contentDescription = null,
+                                    tint = colorScheme.onTertiaryContainer,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
+
+                            // Floating M3E Cookie9Sided music accent (top-right)
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .offset(x = (-10).dp, y = 20.dp)
+                                    .size(34.dp)
+                                    .graphicsLayer {
+                                        rotationZ = if (animationsRemoved) 0f else -accentRotation * 0.7f
+                                    }
+                                    .clip(cookie9Shape)
+                                    .background(colorScheme.secondaryContainer.copy(alpha = 0.94f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.rounded_music_note_24),
+                                    contentDescription = null,
+                                    tint = colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.size(17.dp)
+                                )
+                            }
+
+                            // Soft rotating outer M3E Cookie12Sided halo
+                            Box(
+                                modifier = Modifier
+                                    .size(144.dp)
+                                    .graphicsLayer {
+                                        rotationZ = if (animationsRemoved) 0f else haloRotation
+                                    }
+                                    .clip(cookie12Shape)
+                                    .background(colorScheme.primaryContainer.copy(alpha = 0.42f))
+                            )
+
+                            // Tappable centerpiece M3E Cookie12Sided badge
+                            Box(
+                                modifier = Modifier
+                                    .size(124.dp)
+                                    .clip(cookie12Shape)
+                                    .borealisTapOnInteract(
+                                        durationMillis = 1950,
+                                        waveTint = colorScheme.onPrimaryContainer
+                                    )
+                                    .background(colorScheme.primaryContainer)
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null
+                                    ) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        borealisController.trigger(Offset(0.5f, 0.28f))
+                                    },
+                                contentAlignment = Alignment.Center
                             ) {
                                 Text(
                                     text = "$currentYear",
@@ -366,10 +701,31 @@ fun HappyNewYearBottomSheet(
                                 )
                             }
                         }
+
+                        // Cozy animated waving Snowman nestled beside the 2027 emblem
+                        AnimatedSnowman(
+                            scarfColor = colorScheme.tertiary,
+                            hatColor = if (isDark) Color(0xFF1F242D) else colorScheme.onSurface,
+                            hatBandColor = colorScheme.primary,
+                            snowColor = if (isDark) Color(0xFFF3F6FB) else Color.White,
+                            snowOutlineColor = colorScheme.outlineVariant,
+                            animationsRemoved = animationsRemoved,
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .offset(x = (-10).dp, y = (-6).dp)
+                                .size(width = 74.dp, height = 88.dp)
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null
+                                ) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    borealisController.trigger(Offset(0.82f, 0.34f))
+                                }
+                        )
                     }
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(8.dp))
 
                 // 3. Expressive Headline
                 AnimatedVisibility(
