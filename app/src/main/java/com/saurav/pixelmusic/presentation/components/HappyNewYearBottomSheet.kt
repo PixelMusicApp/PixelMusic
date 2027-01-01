@@ -72,6 +72,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -598,6 +599,244 @@ private fun AnimatedSnowman(
     }
 }
 
+/**
+ * Festive Compose Canvas fireworks show rendered in the dimmed sky area above the bottom sheet.
+ * A central rocket rises to its peak and bursts into radial sparks while revealing "2026",
+ * accompanied by two softer offset accent bursts.
+ */
+@Composable
+private fun NewYearFireworksSky(
+    animationsRemoved: Boolean,
+    primaryColor: Color,
+    tertiaryColor: Color,
+    modifier: Modifier = Modifier
+) {
+    var elapsedSec by remember { mutableFloatStateOf(0f) }
+
+    LaunchedEffect(animationsRemoved) {
+        if (animationsRemoved) {
+            elapsedSec = 1.9f
+            return@LaunchedEffect
+        }
+        var lastNanos = 0L
+        while (true) {
+            withFrameNanos { frameNanos ->
+                if (lastNanos != 0L) {
+                    val dt = ((frameNanos - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
+                    elapsedSec += dt
+                }
+                lastNanos = frameNanos
+            }
+        }
+    }
+
+    val cycleDuration = 4.6f
+    val mainPhase = if (animationsRemoved) 0.48f else (elapsedSec % cycleDuration) / cycleDuration
+    val leftPhase = if (animationsRemoved) 0.55f else ((elapsedSec + 1.45f) % cycleDuration) / cycleDuration
+    val rightPhase = if (animationsRemoved) 0.62f else ((elapsedSec + 2.85f) % cycleDuration) / cycleDuration
+
+    // Compute "2026" reveal alpha & scale synced to the main firework's peak burst (phase 0.28..0.82)
+    val burstProgress = ((mainPhase - 0.28f) / 0.54f).coerceIn(0f, 1f)
+    val revealAlpha = when {
+        mainPhase < 0.28f -> 0f
+        mainPhase < 0.36f -> ((mainPhase - 0.28f) / 0.08f).coerceIn(0f, 1f)
+        mainPhase < 0.72f -> 1f
+        mainPhase < 0.88f -> (1f - (mainPhase - 0.72f) / 0.16f).coerceIn(0f, 1f)
+        else -> 0f
+    }
+    val revealScale = if (mainPhase < 0.28f) {
+        0.45f
+    } else {
+        val pop = ((mainPhase - 0.28f) / 0.14f).coerceIn(0f, 1f)
+        val easedPop = 1f - (1f - pop) * (1f - pop) * (1f - pop)
+        0.48f + 0.56f * easedPop + 0.04f * burstProgress
+    }
+
+    val goldColor = Color(0xFFFFD54F)
+    val warmWhite = Color(0xFFFFF8E1)
+    val coralColor = Color(0xFFFF8A65)
+    val skySparkColor = Color(0xFF80D8FF)
+
+    Box(
+        modifier = modifier,
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            if (w <= 1f || h <= 1f) return@Canvas
+
+            // Main center 2026 firework
+            drawFireworkCycle(
+                phase = mainPhase,
+                peakCenter = Offset(w * 0.50f, h * 0.44f),
+                launchStartY = h * 0.98f,
+                maxRadius = minOf(w, h) * 0.44f,
+                rayCount = 26,
+                colors = listOf(goldColor, warmWhite, coralColor, primaryColor, tertiaryColor),
+                seedOffset = 0.0f
+            )
+
+            // Left ambient accent firework
+            drawFireworkCycle(
+                phase = leftPhase,
+                peakCenter = Offset(w * 0.20f, h * 0.36f),
+                launchStartY = h * 0.96f,
+                maxRadius = minOf(w, h) * 0.27f,
+                rayCount = 16,
+                colors = listOf(skySparkColor, warmWhite, tertiaryColor, goldColor),
+                seedOffset = 1.7f
+            )
+
+            // Right ambient accent firework
+            drawFireworkCycle(
+                phase = rightPhase,
+                peakCenter = Offset(w * 0.81f, h * 0.38f),
+                launchStartY = h * 0.96f,
+                maxRadius = minOf(w, h) * 0.26f,
+                rayCount = 16,
+                colors = listOf(coralColor, goldColor, warmWhite, primaryColor),
+                seedOffset = 3.1f
+            )
+        }
+
+        // Luminous "2026" revealed right inside the main firework's peak burst
+        if (revealAlpha > 0.01f) {
+            Box(
+                modifier = Modifier
+                    .offset(y = (-10).dp)
+                    .graphicsLayer {
+                        alpha = revealAlpha
+                        scaleX = revealScale
+                        scaleY = revealScale
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "2026",
+                    fontFamily = GoogleSansRounded,
+                    style = MaterialTheme.typography.displayMedium.copy(
+                        fontSize = 46.sp,
+                        lineHeight = 50.sp,
+                        letterSpacing = 2.sp,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    fontWeight = FontWeight.ExtraBold,
+                    color = warmWhite
+                )
+            }
+        }
+    }
+}
+
+private fun DrawScope.drawFireworkCycle(
+    phase: Float,
+    peakCenter: Offset,
+    launchStartY: Float,
+    maxRadius: Float,
+    rayCount: Int,
+    colors: List<Color>,
+    seedOffset: Float
+) {
+    val launchEnd = 0.28f
+    val burstEnd = 0.88f
+
+    if (phase < launchEnd) {
+        // 1. Rising rocket trail smoothly decelerating toward peak
+        val t = (phase / launchEnd).coerceIn(0f, 1f)
+        val eased = 1f - (1f - t) * (1f - t)
+        val headY = launchStartY + (peakCenter.y - launchStartY) * eased
+        val tailY = (headY + (launchStartY - peakCenter.y) * 0.22f * (1f - t * 0.45f)).coerceAtMost(launchStartY)
+        val x = peakCenter.x + sin(t * PI.toFloat() * 2f + seedOffset) * 3.dp.toPx()
+
+        drawLine(
+            brush = Brush.verticalGradient(
+                colors = listOf(colors.first().copy(alpha = 0.95f), Color.Transparent),
+                startY = headY,
+                endY = tailY
+            ),
+            start = Offset(x, headY),
+            end = Offset(x, tailY),
+            strokeWidth = 2.8.dp.toPx(),
+            cap = StrokeCap.Round
+        )
+        drawCircle(
+            color = Color.White.copy(alpha = 0.95f),
+            radius = 3.2.dp.toPx(),
+            center = Offset(x, headY)
+        )
+        drawCircle(
+            color = colors.first().copy(alpha = 0.35f),
+            radius = 8.dp.toPx(),
+            center = Offset(x, headY)
+        )
+    } else if (phase < burstEnd) {
+        // 2. Peak burst: soft radial flash + expanding sparkling rays with gentle gravity droop
+        val t = ((phase - launchEnd) / (burstEnd - launchEnd)).coerceIn(0f, 1f)
+        val easeOut = 1f - (1f - t) * (1f - t) * (1f - t)
+        val fade = when {
+            t < 0.14f -> (t / 0.14f).coerceIn(0f, 1f)
+            t > 0.62f -> (1f - (t - 0.62f) / 0.38f).coerceIn(0f, 1f)
+            else -> 1f
+        }
+
+        // Soft glowing core halo at peak
+        val haloAlpha = ((1f - t * 1.35f).coerceIn(0f, 1f)) * 0.36f
+        if (haloAlpha > 0.01f) {
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        colors.first().copy(alpha = haloAlpha),
+                        colors.last().copy(alpha = haloAlpha * 0.45f),
+                        Color.Transparent
+                    ),
+                    center = peakCenter,
+                    radius = maxRadius * (0.45f + 0.55f * easeOut)
+                ),
+                radius = maxRadius * (0.45f + 0.55f * easeOut),
+                center = peakCenter
+            )
+        }
+
+        val gravityDrop = t * t * maxRadius * 0.30f
+        for (i in 0 until rayCount) {
+            val angle = (i.toFloat() / rayCount) * (2.0 * PI) + seedOffset
+            val ringFactor = if (i % 2 == 0) 1.0f else 0.66f
+            val dist = maxRadius * easeOut * ringFactor
+            val trailStartDist = (dist - maxRadius * 0.22f * (1f - t * 0.6f)).coerceAtLeast(0f)
+
+            val cosA = cos(angle).toFloat()
+            val sinA = sin(angle).toFloat()
+
+            val startPt = Offset(
+                peakCenter.x + cosA * trailStartDist,
+                peakCenter.y + sinA * trailStartDist + gravityDrop * 0.55f
+            )
+            val endPt = Offset(
+                peakCenter.x + cosA * dist,
+                peakCenter.y + sinA * dist + gravityDrop
+            )
+
+            val sparkColor = colors[i % colors.size]
+            val twinkle = 0.72f + 0.28f * sin(t * 22f + i * 1.9f)
+            val alpha = (fade * twinkle).coerceIn(0f, 1f)
+
+            drawLine(
+                color = sparkColor.copy(alpha = alpha * 0.78f),
+                start = startPt,
+                end = endPt,
+                strokeWidth = (2.1.dp.toPx() * (1f - t * 0.35f)).coerceAtLeast(1f),
+                cap = StrokeCap.Round
+            )
+            drawCircle(
+                color = Color.White.copy(alpha = alpha * 0.92f),
+                radius = (2.4.dp.toPx() * (1f - t * 0.4f)).coerceAtLeast(1.1f),
+                center = endPt
+            )
+        }
+    }
+}
+
 @Composable
 fun HappyNewYearBottomSheet(
     onDismiss: () -> Unit,
@@ -681,7 +920,15 @@ fun HappyNewYearBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = colorScheme.surfaceContainerLow,
         slowAndSmooth = true,
-        showEnergyAura = true
+        showEnergyAura = true,
+        topPreviewContent = {
+            NewYearFireworksSky(
+                animationsRemoved = animationsRemoved,
+                primaryColor = colorScheme.primary,
+                tertiaryColor = colorScheme.tertiary,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
     ) {
         val smoothDismiss = LocalSmoothDismiss.current
 
@@ -702,34 +949,36 @@ fun HappyNewYearBottomSheet(
                     .navigationBarsPadding(),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                // 1. M3E Brand Pill
-                Surface(
-                    shape = CircleShape,
-                    color = colorScheme.secondaryContainer.copy(alpha = 0.88f),
-                    contentColor = colorScheme.onSecondaryContainer,
-                    modifier = Modifier.graphicsLayer {
-                        val p = pillProgress.value
-                        alpha = p
-                        translationY = (1f - p) * -10.dp.toPx()
-                    }
+                // 1. Clean Top-Left App Icon + "Happy New Year" Header (no pill)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 2.dp, bottom = 2.dp)
+                        .graphicsLayer {
+                            val p = pillProgress.value
+                            alpha = p
+                            translationY = (1f - p) * -10.dp.toPx()
+                        },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Start
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(7.dp)
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.pixelmusic_base_monochrome),
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Text(
-                            text = "PixelMusic • New Year",
-                            fontFamily = GoogleSansRounded,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
+                    Icon(
+                        painter = painterResource(R.drawable.pixelmusic_base_monochrome),
+                        contentDescription = "PixelMusic",
+                        tint = colorScheme.primary,
+                        modifier = Modifier.size(34.dp)
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = "Happy New Year",
+                        fontFamily = GoogleSansRounded,
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontSize = 22.sp,
+                            lineHeight = 26.sp
+                        ),
+                        fontWeight = FontWeight.ExtraBold,
+                        color = colorScheme.onSurface
+                    )
                 }
 
                 Spacer(modifier = Modifier.height(10.dp))
