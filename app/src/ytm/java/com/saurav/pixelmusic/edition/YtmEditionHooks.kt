@@ -3213,16 +3213,71 @@ class YtmEditionHooks @Inject constructor(
                 ?.filterIsInstance<SongItem>()
                 ?.map { it.toNativeSong() }
                 .orEmpty()
-            val bestMatch = songs.firstOrNull { !youtubeId.isNullOrBlank() && it.youtubeId == youtubeId }
-                ?: songs.firstOrNull { candidate ->
-                    val art = candidate.albumArtUriString.orEmpty()
-                    (art.contains("googleusercontent.com", ignoreCase = true) || art.contains("ggpht.com", ignoreCase = true)) &&
-                        candidate.title.contains(cleanTitle, ignoreCase = true)
+            fun hasOfficialArt(candidate: Song): Boolean {
+                val art = candidate.albumArtUriString.orEmpty()
+                return art.contains("googleusercontent.com", ignoreCase = true) ||
+                    art.contains("ggpht.com", ignoreCase = true)
+            }
+
+            fun normalizeText(raw: String): String =
+                raw.lowercase()
+                    .replace(Regex("[^\\p{L}\\p{N}\\s]"), " ")
+                    .replace(Regex("\\s+"), " ")
+                    .trim()
+
+            fun toTokens(normalized: String): Set<String> =
+                normalized.split(' ').filter { it.length >= 2 }.toSet()
+                    .ifEmpty { normalized.split(' ').filter { it.isNotBlank() }.toSet() }
+
+            val normQueryTitle = normalizeText(cleanTitle)
+            val normQueryArtist = normalizeText(cleanArtist)
+            val queryTitleTokens = toTokens(normQueryTitle)
+            val queryArtistTokens = toTokens(normQueryArtist)
+
+            fun artistMatches(candidate: Song): Boolean {
+                if (queryArtistTokens.isEmpty()) return true
+                val candArtistNorm = normalizeText(JioSaavnHelper.cleanSearchArtist(candidate.artist))
+                if (candArtistNorm.isBlank()) return false
+                if (candArtistNorm.contains(normQueryArtist) || (candArtistNorm.length >= 3 && normQueryArtist.contains(candArtistNorm))) {
+                    return true
                 }
-                ?: songs.firstOrNull { candidate ->
-                    val art = candidate.albumArtUriString.orEmpty()
-                    art.contains("googleusercontent.com", ignoreCase = true) || art.contains("ggpht.com", ignoreCase = true)
+                return (queryArtistTokens intersect toTokens(candArtistNorm)).isNotEmpty()
+            }
+
+            val officialCandidates = songs.filter(::hasOfficialArt)
+
+            // 1a. Exact YouTube ID match
+            val bestMatch = officialCandidates.firstOrNull {
+                !youtubeId.isNullOrBlank() && it.youtubeId == youtubeId
+            }
+                // 1b. Normalized title (either direction) + artist match
+                ?: officialCandidates.firstOrNull { candidate ->
+                    val candTitleNorm = normalizeText(JioSaavnHelper.cleanSearchTitle(candidate.title))
+                    val titleDirect = candTitleNorm.isNotBlank() && (
+                        candTitleNorm.contains(normQueryTitle) ||
+                            (candTitleNorm.length >= 3 && normQueryTitle.contains(candTitleNorm))
+                        )
+                    titleDirect && artistMatches(candidate)
                 }
+                // 1c. Verified fuzzy token-overlap fallback (never blind)
+                ?: officialCandidates.mapNotNull { candidate ->
+                    if (queryTitleTokens.isEmpty()) return@mapNotNull null
+                    val candTitleTokens = toTokens(normalizeText(JioSaavnHelper.cleanSearchTitle(candidate.title)))
+                    if (candTitleTokens.isEmpty()) return@mapNotNull null
+                    val common = (queryTitleTokens intersect candTitleTokens).size.toFloat()
+                    if (common <= 0f) return@mapNotNull null
+                    val recall = common / queryTitleTokens.size
+                    val precision = common / candTitleTokens.size
+                    val f1 = (2f * recall * precision) / (recall + precision)
+                    val artistOk = artistMatches(candidate)
+                    val passes = if (queryArtistTokens.isNotEmpty()) {
+                        artistOk && recall >= 0.6f && f1 >= 0.5f
+                    } else {
+                        recall >= 0.75f && f1 >= 0.65f
+                    }
+                    if (!passes) return@mapNotNull null
+                    candidate to (f1 + if (artistOk) 0.25f else 0f)
+                }.maxByOrNull { it.second }?.first
             val rawThumb = bestMatch?.albumArtUriString?.takeIf {
                 it.contains("googleusercontent.com", ignoreCase = true) || it.contains("ggpht.com", ignoreCase = true)
             }
