@@ -1572,7 +1572,7 @@ private fun LyricStageConnectedBottomDock(
                 alpha = a
                 translationY = (1f - a) * slideOffsetPx
             }
-            .borealisTapOnInteract(durationMillis = 1400),
+            .borealisTapOnInteract(durationMillis = 1950),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

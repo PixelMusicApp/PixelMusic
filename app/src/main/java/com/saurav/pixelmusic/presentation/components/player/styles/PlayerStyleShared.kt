@@ -948,7 +948,7 @@ internal fun StyleExpressiveBottomBarWithMenu(
                 .heightIn(min = 66.dp, max = 68.dp)
                 .height(66.dp)
                 .clip(rowShape)
-                .borealisTapOnInteract(durationMillis = 1400)
+                .borealisTapOnInteract(durationMillis = 1950)
                 .background(outerContainerColor, rowShape)
                 .padding(6.dp)
         ) {
@@ -1162,6 +1162,7 @@ private fun ExpressiveDockPillButton(
                 scaleY = pressScale
             }
             .clip(shape)
+            .borealisTapOnInteract(waveTint = iconColor)
             .background(bgColor, shape)
             .expressiveTapColorWave(
                 waveColor = iconColor.copy(alpha = 0.22f),

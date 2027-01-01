@@ -337,7 +337,8 @@ fun SongInfoBottomSheet(
                                             FilledTonalButton(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .heightIn(min = 66.dp),
+                                                    .heightIn(min = 66.dp)
+                                                    .borealisTapOnInteract(),
                                                 elevation = ButtonDefaults.filledTonalButtonElevation(),
                                                 colors = ButtonDefaults.filledTonalButtonColors(
                                                     containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f),
@@ -373,7 +374,8 @@ fun SongInfoBottomSheet(
                                                 MediumExtendedFloatingActionButton(
                                                     modifier = Modifier
                                                         .weight(0.5f)
-                                                        .fillMaxHeight(),
+                                                        .fillMaxHeight()
+                                                        .borealisTapOnInteract(),
                                                     onClick = { smoothDismiss { onPlaySong() } },
                                                     elevation = FloatingActionButtonDefaults.elevation(0.dp),
                                                     shape = playButtonShape,
@@ -391,7 +393,8 @@ fun SongInfoBottomSheet(
                                                 FilledIconButton(
                                                     modifier = Modifier
                                                         .weight(0.25f)
-                                                        .fillMaxHeight(),
+                                                        .fillMaxHeight()
+                                                        .borealisTapOnInteract(waveTint = favoriteButtonContentColor),
                                                     onClick = onToggleFavorite,
                                                     shape = favoriteButtonShape,
                                                     colors = IconButtonDefaults.filledIconButtonColors(
@@ -411,7 +414,8 @@ fun SongInfoBottomSheet(
                                                 FilledTonalIconButton(
                                                     modifier = Modifier
                                                         .weight(0.25f)
-                                                        .fillMaxHeight(),
+                                                        .fillMaxHeight()
+                                                        .borealisTapOnInteract(),
                                                     onClick = {
                                                         try {
                                                             val isYtSong = !com.saurav.pixelmusic.BuildConfig.IS_OFFLINE_EDITION && !song.youtubeId.isNullOrEmpty()
@@ -474,7 +478,8 @@ fun SongInfoBottomSheet(
                                                 FilledTonalButton(
                                                     modifier = Modifier
                                                         .weight(0.6f)
-                                                        .heightIn(min = 66.dp),
+                                                        .heightIn(min = 66.dp)
+                                                        .borealisTapOnInteract(),
                                                     colors = ButtonDefaults.filledTonalButtonColors(
                                                         containerColor = MaterialTheme.colorScheme.tertiaryContainer,
                                                         contentColor = MaterialTheme.colorScheme.onTertiaryContainer
@@ -493,7 +498,8 @@ fun SongInfoBottomSheet(
                                                 FilledTonalButton(
                                                     modifier = Modifier
                                                         .weight(0.4f)
-                                                        .heightIn(min = 66.dp),
+                                                        .heightIn(min = 66.dp)
+                                                        .borealisTapOnInteract(),
                                                     colors = ButtonDefaults.filledTonalButtonColors(
                                                         containerColor = MaterialTheme.colorScheme.tertiary,
                                                         contentColor = MaterialTheme.colorScheme.onTertiary
@@ -523,7 +529,8 @@ fun SongInfoBottomSheet(
                                                 FilledTonalButton(
                                                     modifier = Modifier
                                                         .weight(0.5f)
-                                                        .heightIn(min = 66.dp),
+                                                        .heightIn(min = 66.dp)
+                                                        .borealisTapOnInteract(),
                                                     colors = ButtonDefaults.filledTonalButtonColors(
                                                         containerColor = MaterialTheme.colorScheme.secondaryContainer,
                                                         contentColor = MaterialTheme.colorScheme.onSecondaryContainer
@@ -543,7 +550,8 @@ fun SongInfoBottomSheet(
                                                     FilledTonalButton(
                                                         modifier = Modifier
                                                             .weight(0.5f)
-                                                            .heightIn(min = 66.dp),
+                                                            .heightIn(min = 66.dp)
+                                                            .borealisTapOnInteract(),
                                                         colors = ButtonDefaults.filledTonalButtonColors(
                                                             containerColor = MaterialTheme.colorScheme.errorContainer,
                                                             contentColor = MaterialTheme.colorScheme.onErrorContainer
@@ -578,7 +586,8 @@ fun SongInfoBottomSheet(
                                                     FilledTonalButton(
                                                         modifier = Modifier
                                                             .weight(0.5f)
-                                                            .heightIn(min = 66.dp),
+                                                            .heightIn(min = 66.dp)
+                                                            .borealisTapOnInteract(),
                                                         colors = ButtonDefaults.filledTonalButtonColors(
                                                             containerColor = MaterialTheme.colorScheme.primaryContainer,
                                                             contentColor = MaterialTheme.colorScheme.onPrimaryContainer
@@ -608,7 +617,8 @@ fun SongInfoBottomSheet(
                                             FilledTonalButton(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .heightIn(min = 60.dp),
+                                                    .heightIn(min = 60.dp)
+                                                    .borealisTapOnInteract(),
                                                 colors = ButtonDefaults.filledTonalButtonColors(
                                                     containerColor = MaterialTheme.colorScheme.secondaryContainer,
                                                     contentColor = MaterialTheme.colorScheme.onSecondaryContainer
@@ -629,7 +639,8 @@ fun SongInfoBottomSheet(
                                             FilledTonalButton(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .heightIn(min = 60.dp),
+                                                    .heightIn(min = 60.dp)
+                                                    .borealisTapOnInteract(),
                                                 colors = ButtonDefaults.filledTonalButtonColors(
                                                     containerColor = MaterialTheme.colorScheme.primaryContainer,
                                                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer
@@ -665,7 +676,8 @@ fun SongInfoBottomSheet(
                                                 FilledTonalButton(
                                                     modifier = Modifier
                                                         .weight(0.5f)
-                                                        .heightIn(min = 66.dp),
+                                                        .heightIn(min = 66.dp)
+                                                        .borealisTapOnInteract(),
                                                     colors = ButtonDefaults.filledTonalButtonColors(
                                                         containerColor = if (isInterested) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
                                                         contentColor = if (isInterested) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
@@ -697,7 +709,8 @@ fun SongInfoBottomSheet(
                                                 FilledTonalButton(
                                                     modifier = Modifier
                                                         .weight(0.5f)
-                                                        .heightIn(min = 66.dp),
+                                                        .heightIn(min = 66.dp)
+                                                        .borealisTapOnInteract(),
                                                     colors = ButtonDefaults.filledTonalButtonColors(
                                                         containerColor = if (isNotInterested) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceVariant,
                                                         contentColor = if (isNotInterested) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurfaceVariant

@@ -518,6 +518,10 @@ fun ExpressiveHeroActionButtons(
             modifier = Modifier
                 .weight(primaryWeight.coerceAtLeast(0.5f))
                 .fillMaxHeight()
+                .borealisTapOnInteract(
+                    enabled = primaryEnabled,
+                    waveTint = MaterialTheme.colorScheme.onPrimary
+                )
         ) {
             primaryIcon()
             Spacer(modifier = Modifier.width(8.dp))
@@ -544,6 +548,10 @@ fun ExpressiveHeroActionButtons(
             modifier = Modifier
                 .weight(secondaryWeight.coerceAtLeast(0.5f))
                 .fillMaxHeight()
+                .borealisTapOnInteract(
+                    enabled = secondaryEnabled,
+                    waveTint = secondaryContentColor
+                )
         ) {
             secondaryIcon()
             Spacer(modifier = Modifier.width(8.dp))

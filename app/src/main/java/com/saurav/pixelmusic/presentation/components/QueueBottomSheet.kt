@@ -1268,7 +1268,7 @@ private fun ExpressiveAutoplayButton(
         contentColor = animatedContentColor,
         tonalElevation = 0.dp,
         shadowElevation = 0.dp,
-        modifier = modifier
+        modifier = modifier.borealisTapOnInteract(waveTint = animatedContentColor)
     ) {
         Box(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),

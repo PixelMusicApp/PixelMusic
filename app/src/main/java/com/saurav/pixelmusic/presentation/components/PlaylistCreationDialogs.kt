@@ -3369,6 +3369,7 @@ internal fun ExpressiveChoiceChip(
                 scaleX = scale
                 scaleY = scale
             }
+            .borealisTapOnInteract(waveTint = contentColor)
     ) {
         Box(
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),

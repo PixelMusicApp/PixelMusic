@@ -773,8 +773,7 @@ fun WrappedScreen(
                                         summary = summary,
                                         palette = p,
                                         isSettled = isSettled,
-                                        isOffScreen = isOffScreen,
-                                        onSelectYear = { year -> wrappedViewModel.selectYear(year) }
+                                        isOffScreen = isOffScreen
                                     )
                                     WrappedSlide.MINUTES -> MinutesStorySlide(summary, p, isSettled, isOffScreen)
                                     WrappedSlide.TOP_SONG_3 -> PodiumSongStorySlide(
@@ -1653,7 +1652,7 @@ private fun WrappedEmptyState(
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val emblemShape = MaterialShapes.VerySunny.toShape()
+    val emblemShape = MaterialShapes.Cookie12Sided.toShape()
     Column(
         modifier = modifier.padding(horizontal = 28.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -1904,8 +1903,7 @@ private fun IntroStorySlide(
     summary: WrappedSummary,
     palette: SlidePalette,
     isSettled: Boolean,
-    isOffScreen: Boolean,
-    onSelectYear: (Int) -> Unit
+    isOffScreen: Boolean
 ) {
     val reducedMotion = rememberReducedMotion()
     val visible = rememberSlideRevealState(isSettled, isOffScreen, summary.year)
@@ -1923,7 +1921,7 @@ private fun IntroStorySlide(
         animationSpec = tween(durationMillis = if (reducedMotion) 0 else 680, easing = WrappedEaseOut),
         label = "intro_blob_rot"
     )
-    val badgeShape = MaterialShapes.VerySunny.toShape()
+    val badgeShape = MaterialShapes.Cookie12Sided.toShape()
 
     Column(
         modifier = Modifier
@@ -2003,34 +2001,6 @@ private fun IntroStorySlide(
                     color = palette.onBackground.copy(alpha = 0.84f),
                     textAlign = TextAlign.Center
                 )
-                if (summary.availableYears.size > 1) {
-                    Spacer(modifier = Modifier.height(22.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        summary.availableYears.take(4).forEach { year ->
-                            val selected = year == summary.year
-                            Surface(
-                                shape = CircleShape,
-                                color = if (selected) palette.pillBg else palette.onBackground.copy(alpha = 0.12f),
-                                modifier = Modifier
-                                    .defaultMinSize(minHeight = 44.dp)
-                                    .clip(CircleShape)
-                                    .clickable(enabled = !selected) { onSelectYear(year) }
-                            ) {
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
-                                ) {
-                                    Text(
-                                        text = "$year",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (selected) palette.onPill else palette.onBackground
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
             }
         }
     }

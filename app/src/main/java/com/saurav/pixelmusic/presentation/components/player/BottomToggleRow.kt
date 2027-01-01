@@ -57,7 +57,7 @@ fun BottomToggleRow(
 
     val containerModifier = modifier
         .clip(rowShape)
-        .borealisTapOnInteract(durationMillis = 1400)
+        .borealisTapOnInteract(durationMillis = 1950)
         .background(color = resolvedContainerColor, shape = rowShape)
 
     Box(

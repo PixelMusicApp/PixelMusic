@@ -289,6 +289,7 @@ private fun ToggleSegmentButtonContainer(
                         .background(bgColor)
                 }
             )
+            .borealisTapOnInteract(enabled = enabled)
             .pointerInput(enabled) {
                 if (!enabled) return@pointerInput
                 val pressSpec = spring<Float>(dampingRatio = 0.5f, stiffness = 450f)

@@ -37,7 +37,7 @@ import com.saurav.pixelmusic.utils.AppAnimationManager
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
-private val BorealisTapWaveEasing = CubicBezierEasing(0.14f, 0.92f, 0.28f, 1.0f)
+private val BorealisTapWaveEasing = CubicBezierEasing(0.22f, 0.84f, 0.34f, 1.0f)
 
 private data class BorealisTapPalette(
     val base0: Color,
@@ -145,8 +145,8 @@ half4 main(float2 fragCoord) {
     }
 
     float p = clamp(uProgress, 0.0, 1.0);
-    float envIn = smoothstep(0.0, 0.04, p);
-    float envOut = 1.0 - smoothstep(0.68, 1.0, p);
+    float envIn = smoothstep(0.0, 0.10, p);
+    float envOut = 1.0 - smoothstep(0.55, 1.0, p);
     float env = envIn * envOut;
     if (env < 0.001) {
         return base;
@@ -166,17 +166,17 @@ half4 main(float2 fragCoord) {
 
     // Undulating organic Borealis aurora curtain noise
     float2 uv = fragCoord / res;
-    float flowT = uTime + p * 2.2;
-    float n1 = smoothNoise(uv * float2(3.4, 2.6) + float2(flowT * 0.55, -flowT * 0.35));
-    float n2 = smoothNoise(uv * float2(6.2, 4.8) - float2(flowT * 0.40, flowT * 0.50));
+    float flowT = uTime + p * 1.45;
+    float n1 = smoothNoise(uv * float2(3.0, 2.4) + float2(flowT * 0.42, -flowT * 0.28));
+    float n2 = smoothNoise(uv * float2(5.4, 4.2) - float2(flowT * 0.30, flowT * 0.38));
     float auroraNoise = n1 * 0.65 + n2 * 0.35;
 
     // Soft organic displacement of the expanding Borealis wave front
-    float waveFront = p * 1.42 + (auroraNoise - 0.5) * 0.14;
+    float waveFront = p * 1.38 + (auroraNoise - 0.5) * 0.12;
     float distFromFront = distNorm - waveFront;
-    float sigma = distFromFront >= 0.0 ? 0.24 : 0.38;
+    float sigma = distFromFront >= 0.0 ? 0.30 : 0.48;
     float waveBand = exp(-(distFromFront * distFromFront) / (2.0 * sigma * sigma)) * env;
-    float coreCrest = exp(-(distFromFront * distFromFront) / (2.0 * 0.11 * 0.11)) * env;
+    float coreCrest = exp(-(distFromFront * distFromFront) / (2.0 * 0.16 * 0.16)) * env;
 
     if (waveBand < 0.002) {
         return base;
@@ -194,7 +194,7 @@ half4 main(float2 fragCoord) {
     // 3-color Borealis core + iridescent aurora ribbon edge
     float gradX = clamp(uv.x * 0.72 + auroraNoise * 0.42 - p * 0.18, 0.0, 1.0);
     float3 coreRgb = borealisGradient(float3(uBase0.rgb), float3(uBase1.rgb), float3(uBase2.rgb), gradX);
-    float ribbon = sin(uv.x * 7.5 + flowT * 2.1 + auroraNoise * 3.0) * 0.5 + 0.5;
+    float ribbon = sin(uv.x * 6.5 + flowT * 1.55 + auroraNoise * 2.6) * 0.5 + 0.5;
     float3 edgeRgb = mix(float3(uEdge0.rgb), float3(uEdge1.rgb), ribbon);
     float3 auroraRgb = mix(coreRgb, edgeRgb, clamp(coreCrest * 0.65 + rimMask * 0.45, 0.0, 0.85));
 
@@ -212,12 +212,12 @@ half4 main(float2 fragCoord) {
     // Gentle liquid-gel refraction along the Borealis wave normal
     float2 dir = length(deltaPx) > 0.5 ? normalize(deltaPx) : float2(1.0, 0.0);
     float2 samplePos = clamp(
-        fragCoord + dir * (waveBand * 1.15 * uIntensity),
+        fragCoord + dir * (waveBand * 0.85 * uIntensity),
         float2(0.5),
         max(res - float2(0.5), float2(0.5))
     );
     half4 refracted = content.eval(samplePos);
-    half4 col = mix(base, refracted, half(waveBand * 0.32));
+    half4 col = mix(base, refracted, half(waveBand * 0.26));
 
     half safeAlpha = max(col.a, half(0.001));
     float3 unpremul = clamp(float3(col.rgb / safeAlpha), 0.0, 1.0);
@@ -309,7 +309,7 @@ private fun buildBorealisTapRenderEffect(
  */
 fun Modifier.borealisTapOnInteract(
     enabled: Boolean = true,
-    durationMillis: Int = 1150,
+    durationMillis: Int = 1750,
     intensity: Float = 1f,
     waveTint: Color = Color.Unspecified
 ): Modifier {
@@ -391,7 +391,7 @@ fun Modifier.borealisTapOnInteract(
 fun Modifier.borealisTapContainer(
     controller: BorealisTapController,
     enabled: Boolean = true,
-    durationMillis: Int = 1400,
+    durationMillis: Int = 2050,
     intensity: Float = 1f,
     surfaceWaveTint: Color = Color.Unspecified
 ): Modifier {
