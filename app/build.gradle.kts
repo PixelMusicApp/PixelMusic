@@ -10,14 +10,6 @@ plugins {
     id("kotlin-parcelize")
 }
 
-// Load keystore properties early to avoid unresolved references inside the android block
-val keystoreProperties = Properties().apply {
-    val propFile = rootProject.file("keystore.properties")
-    if (propFile.exists()) {
-        propFile.inputStream().use { load(it) }
-    }
-}
-
 val localProperties = Properties().apply {
     val propFile = rootProject.file("local.properties")
     if (propFile.exists()) {
@@ -186,28 +178,12 @@ android {
         }
     }
 
-    val keystoreExists = rootProject.file("keystore.properties").exists() && rootProject.file("vz-pixelmusic.jks").exists()
-
-    signingConfigs {
-        if (keystoreExists) {
-            create("release") {
-                storeFile = rootProject.file("vz-pixelmusic.jks")
-                storePassword = keystoreProperties.getProperty("storePassword")
-                keyAlias = keystoreProperties.getProperty("keyAlias")
-                keyPassword = keystoreProperties.getProperty("keyPassword")
-            }
-        }
-    }
-
     buildTypes {
         debug {
             applicationIdSuffix = ".debug"
         }
 
         release {
-            if (keystoreExists) {
-                signingConfig = signingConfigs.getByName("release")
-            }
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
