@@ -199,6 +199,6 @@ internal object TtmlLyricsParser {
         val minutes = totalSeconds / 60
         val seconds = totalSeconds % 60
         val hundredths = (timeMs % 1_000) / 10
-        return String.format("%02d:%02d.%02d", minutes, seconds, hundredths)
+        return String.format(java.util.Locale.US, "%02d:%02d.%02d", minutes, seconds, hundredths)
     }
 }

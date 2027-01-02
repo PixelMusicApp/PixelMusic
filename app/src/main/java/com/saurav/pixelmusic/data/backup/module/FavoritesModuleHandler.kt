@@ -89,7 +89,7 @@ class FavoritesModuleHandler @Inject constructor(
             val crossRefsToInsert = mutableListOf<com.saurav.pixelmusic.data.database.SongArtistCrossRef>()
             
             songMetadata.forEach { (songIdStr, entry) ->
-                val isYoutube = entry.sourceType == 4 || entry.youtubeId != null || entry.contentUriString?.startsWith("youtube://") == true
+                val isYoutube = entry.sourceType == com.saurav.pixelmusic.data.database.SourceType.YOUTUBE || entry.sourceType == 4 || entry.youtubeId != null || entry.contentUriString?.startsWith("youtube://") == true
                 if (isYoutube && !currentSongsById.containsKey(songIdStr)) {
                     val songId = songIdStr.toLongOrNull() ?: return@forEach
                     val videoId = entry.youtubeId ?: entry.contentUriString?.substringAfter("youtube://") ?: return@forEach

@@ -49,10 +49,11 @@ class GeminiModelService @Inject constructor(
             try {
                 var connection: java.net.HttpURLConnection? = null
                 try {
-                    val url = "https://generativelanguage.googleapis.com/v1beta/models?key=$apiKey"
+                    val url = "https://generativelanguage.googleapis.com/v1beta/models"
                     connection = java.net.URL(url).openConnection() as java.net.HttpURLConnection
 
                     connection.requestMethod = "GET"
+                    connection.setRequestProperty("x-goog-api-key", apiKey)
                     connection.connectTimeout = 10000
                     connection.readTimeout = 10000
 

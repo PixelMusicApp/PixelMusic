@@ -48,7 +48,7 @@ class BackupWriter @Inject constructor(
             val finalManifest = manifest.copy(modules = modulesInfo)
             val manifestJson = gson.toJson(finalManifest)
 
-            context.contentResolver.openOutputStream(uri)?.use { rawOutput ->
+            context.contentResolver.openOutputStream(uri, "wt")?.use { rawOutput ->
                 // Write PXPL magic bytes first
                 rawOutput.write(BackupFormatDetector.PXPL_MAGIC)
 

@@ -149,10 +149,11 @@ class GeminiAiClient(private val apiKey: String) : AiClient {
         }
 
         val payload = payloadObj.toString()
-        val url = "$BASE_URL/models/$resolvedModel:generateContent?key=$apiKey"
+        val url = "$BASE_URL/models/$resolvedModel:generateContent"
 
         val request = Request.Builder()
             .url(url)
+            .header("x-goog-api-key", apiKey)
             .post(payload.toRequestBody(JSON_MEDIA))
             .build()
 
@@ -208,9 +209,10 @@ class GeminiAiClient(private val apiKey: String) : AiClient {
             val contents = buildJsonArray { add(content) }
             val payloadObj = buildJsonObject { put("contents", contents) }
 
-            val url = "$BASE_URL/models/$resolvedModel:countTokens?key=$apiKey"
+            val url = "$BASE_URL/models/$resolvedModel:countTokens"
             val request = Request.Builder()
                 .url(url)
+                .header("x-goog-api-key", apiKey)
                 .post(payloadObj.toString().toRequestBody(JSON_MEDIA))
                 .build()
 
@@ -237,8 +239,12 @@ class GeminiAiClient(private val apiKey: String) : AiClient {
     override suspend fun getAvailableModels(apiKey: String): List<String> =
         withContext(Dispatchers.IO) {
             val trimmedKey = apiKey.trim()
-            val url = "$BASE_URL/models?key=$trimmedKey&pageSize=100"
-            val request = Request.Builder().url(url).get().build()
+            val url = "$BASE_URL/models?pageSize=100"
+            val request = Request.Builder()
+                .url(url)
+                .header("x-goog-api-key", trimmedKey)
+                .get()
+                .build()
 
             try {
                 httpClient.newCall(request).execute().use { response ->
@@ -274,8 +280,12 @@ class GeminiAiClient(private val apiKey: String) : AiClient {
     override suspend fun validateApiKey(apiKey: String): Boolean =
         withContext(Dispatchers.IO) {
             try {
-                val url = "$BASE_URL/models?key=${apiKey.trim()}"
-                val request = Request.Builder().url(url).get().build()
+                val url = "$BASE_URL/models"
+                val request = Request.Builder()
+                    .url(url)
+                    .header("x-goog-api-key", apiKey.trim())
+                    .get()
+                    .build()
                 httpClient.newCall(request).execute().use { it.isSuccessful }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
