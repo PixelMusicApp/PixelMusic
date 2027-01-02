@@ -1256,14 +1256,26 @@ class MusicService : MediaLibraryService() {
                         pushOptimisticWidgetState { it.copy(isFavorite = optimisticFavorite) }
                         isRestoringForWidgetAction = true
                         serviceScope.launch {
-                            val updatedFavorite = musicRepository.toggleFavoriteStatus(songId)
-                            favoriteSongIds = if (updatedFavorite) {
-                                favoriteSongIds + songId
-                            } else {
-                                favoriteSongIds - songId
+                            try {
+                                val updatedFavorite = musicRepository.toggleFavoriteStatus(songId)
+                                favoriteSongIds = if (updatedFavorite) {
+                                    favoriteSongIds + songId
+                                } else {
+                                    favoriteSongIds - songId
+                                }
+                                mediaSession?.let { refreshMediaSessionUi(it) }
+                                requestWidgetFullUpdate(force = true)
+                            } finally {
+                                val activePlayer = mediaSession?.player
+                                val stillPlaying = activePlayer?.let {
+                                    it.playWhenReady &&
+                                        it.playbackState != Player.STATE_IDLE &&
+                                        it.playbackState != Player.STATE_ENDED
+                                } == true
+                                if (!stillPlaying) {
+                                    stopForeground(STOP_FOREGROUND_REMOVE)
+                                }
                             }
-                            mediaSession?.let { refreshMediaSessionUi(it) }
-                            requestWidgetFullUpdate(force = true)
                         }
                     }
                 }
@@ -1375,6 +1387,9 @@ class MusicService : MediaLibraryService() {
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
+            if (isPlaying) {
+                isPlaybackUnloadInProgress = false
+            }
             val player = mediaSession?.player ?: engine.masterPlayer
             Timber.tag(TAG).d("onIsPlayingChanged: $isPlaying. Duration: ${player.duration}, Seekable: ${player.isCurrentMediaItemSeekable}")
             syncLocalListeningStatsFromPlayer(player)
@@ -1410,6 +1425,9 @@ class MusicService : MediaLibraryService() {
         }
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            if (playWhenReady) {
+                isPlaybackUnloadInProgress = false
+            }
             when {
                 playWhenReady -> clearHeadsetReconnectResume()
                 !resumeOnHeadsetReconnectEnabled -> clearHeadsetReconnectResume()
@@ -1927,12 +1945,10 @@ class MusicService : MediaLibraryService() {
         private var lastNotifiedIsPlaying: Boolean? = null
 
         override fun addListener(listener: Player.Listener) {
-            super.addListener(listener)
             listeners.add(listener)
         }
 
         override fun removeListener(listener: Player.Listener) {
-            super.removeListener(listener)
             listeners.remove(listener)
         }
 
@@ -1998,8 +2014,15 @@ class MusicService : MediaLibraryService() {
         }
 
         override fun getPlaybackState(): Int {
-            val remoteSnapshot = resolveCastRemoteSnapshot()
-            return if (remoteSnapshot != null) Player.STATE_READY else Player.STATE_IDLE
+            val remoteState = observedCastSession?.remoteMediaClient?.playerState
+            return when (remoteState) {
+                com.google.android.gms.cast.MediaStatus.PLAYER_STATE_BUFFERING,
+                com.google.android.gms.cast.MediaStatus.PLAYER_STATE_LOADING -> Player.STATE_BUFFERING
+                com.google.android.gms.cast.MediaStatus.PLAYER_STATE_PLAYING,
+                com.google.android.gms.cast.MediaStatus.PLAYER_STATE_PAUSED -> Player.STATE_READY
+                com.google.android.gms.cast.MediaStatus.PLAYER_STATE_IDLE -> Player.STATE_IDLE
+                else -> if (resolveCastRemoteSnapshot() != null) Player.STATE_READY else Player.STATE_IDLE
+            }
         }
 
         override fun getCurrentPosition(): Long {
@@ -3962,14 +3985,14 @@ class MusicService : MediaLibraryService() {
 
     private fun applyCurrentFirstShuffleOrder() {
         if (isApplyingShuffleOrder) return
-        val player = mediaSession?.player ?: engine.masterPlayer
-        val count = player.mediaItemCount
+        val exoPlayer = engine.masterPlayer
+        val count = exoPlayer.mediaItemCount
         if (count <= 1) return
 
         isApplyingShuffleOrder = true
         try {
             val shuffledIndices = IntArray(count) { it }
-            (player as? androidx.media3.exoplayer.ExoPlayer)?.setShuffleOrder(
+            exoPlayer.setShuffleOrder(
                 androidx.media3.exoplayer.source.ShuffleOrder.DefaultShuffleOrder(shuffledIndices, System.currentTimeMillis())
             )
         } finally {

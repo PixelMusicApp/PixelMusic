@@ -2182,8 +2182,21 @@ class DualPlayerEngine @Inject constructor(
         val currentAbsoluteIndex = resolveCurrentAbsoluteIndex(currentMediaItem, snapshot)
         if (currentAbsoluteIndex == C.INDEX_UNSET) return null
 
+        val timeline = playerA.currentTimeline
+        val useTimelineShuffle = playerA.shuffleModeEnabled &&
+            !activePlayerUsesWindowedQueue &&
+            !timeline.isEmpty &&
+            timeline.windowCount == snapshot.size
         val targetIndex = when {
             !forManualSkip && repeatMode == Player.REPEAT_MODE_ONE -> currentAbsoluteIndex
+            useTimelineShuffle -> {
+                val effectiveRepeat = if (forManualSkip && repeatMode == Player.REPEAT_MODE_ONE) {
+                    Player.REPEAT_MODE_OFF
+                } else {
+                    repeatMode
+                }
+                timeline.getNextWindowIndex(currentAbsoluteIndex, effectiveRepeat, true)
+            }
             currentAbsoluteIndex + 1 < snapshot.size -> currentAbsoluteIndex + 1
             repeatMode == Player.REPEAT_MODE_ALL && snapshot.isNotEmpty() -> 0
             else -> C.INDEX_UNSET
@@ -2209,8 +2222,21 @@ class DualPlayerEngine @Inject constructor(
         val currentAbsoluteIndex = resolveCurrentAbsoluteIndex(currentMediaItem, snapshot)
         if (currentAbsoluteIndex == C.INDEX_UNSET) return null
 
+        val timeline = playerA.currentTimeline
+        val useTimelineShuffle = playerA.shuffleModeEnabled &&
+            !activePlayerUsesWindowedQueue &&
+            !timeline.isEmpty &&
+            timeline.windowCount == snapshot.size
         val targetIndex = when {
             !forManualSkip && repeatMode == Player.REPEAT_MODE_ONE -> currentAbsoluteIndex
+            useTimelineShuffle -> {
+                val effectiveRepeat = if (forManualSkip && repeatMode == Player.REPEAT_MODE_ONE) {
+                    Player.REPEAT_MODE_OFF
+                } else {
+                    repeatMode
+                }
+                timeline.getPreviousWindowIndex(currentAbsoluteIndex, effectiveRepeat, true)
+            }
             currentAbsoluteIndex - 1 >= 0 -> currentAbsoluteIndex - 1
             repeatMode == Player.REPEAT_MODE_ALL && snapshot.isNotEmpty() -> snapshot.size - 1
             else -> C.INDEX_UNSET
