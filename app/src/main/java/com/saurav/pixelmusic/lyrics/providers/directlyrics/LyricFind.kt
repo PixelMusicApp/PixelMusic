@@ -56,10 +56,14 @@ object LyricFind {
             val slug = obj["slug"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
                 ?: return@mapNotNull null
             val artists = buildList {
-                obj["artist"]?.jsonObject?.get("name")?.jsonPrimitive?.contentOrNull?.let(::add)
-                obj["artistName"]?.jsonPrimitive?.contentOrNull?.let(::add)
+                when (val artistEl = obj["artist"]) {
+                    is JsonObject -> (artistEl["name"] as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull?.let(::add)
+                    is kotlinx.serialization.json.JsonPrimitive -> artistEl.contentOrNull?.let(::add)
+                    else -> Unit
+                }
+                (obj["artistName"] as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull?.let(::add)
                 (obj["artists"] as? JsonArray)?.forEach { a ->
-                    (a as? JsonObject)?.get("name")?.jsonPrimitive?.contentOrNull?.let(::add)
+                    (a as? JsonObject)?.get("name")?.let { it as? kotlinx.serialization.json.JsonPrimitive }?.contentOrNull?.let(::add)
                 }
             }
             val durSec = obj["duration"]?.jsonPrimitive?.intOrNull
@@ -78,9 +82,9 @@ object LyricFind {
         val nextDataJson = NextDataRegex.find(html)?.groupValues?.getOrNull(1) ?: return null
         val root = runCatching { LyricsJson.parseToJsonElement(nextDataJson).jsonObject }.getOrNull()
             ?: return null
-        val pageProps = root["props"]?.jsonObject?.get("pageProps")?.jsonObject ?: return null
-        val songData = pageProps["songData"]?.jsonObject
-            ?: pageProps["track"]?.jsonObject
+        val pageProps = (root["props"] as? JsonObject)?.get("pageProps") as? JsonObject ?: return null
+        val songData = (pageProps["songData"] as? JsonObject)
+            ?: (pageProps["track"] as? JsonObject)
             ?: pageProps
 
         val lrcArray = (songData["lrc"] as? JsonArray)
@@ -88,24 +92,24 @@ object LyricFind {
         if (!lrcArray.isNullOrEmpty()) {
             val timedLines = lrcArray.mapNotNull { el ->
                 val obj = el as? JsonObject ?: return@mapNotNull null
-                val text = obj["line"]?.jsonPrimitive?.contentOrNull
-                    ?: obj["text"]?.jsonPrimitive?.contentOrNull
+                val text = (obj["line"] as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull
+                    ?: (obj["text"] as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull
                     ?: return@mapNotNull null
-                val startMs = obj["startMs"]?.jsonPrimitive?.longOrNull
-                    ?: obj["time"]?.jsonPrimitive?.longOrNull
+                val startMs = (obj["startMs"] as? kotlinx.serialization.json.JsonPrimitive)?.longOrNull
+                    ?: (obj["time"] as? kotlinx.serialization.json.JsonPrimitive)?.longOrNull
                     ?: return@mapNotNull null
                 TimedLine(startMs = startMs.coerceAtLeast(0L), text = text.trim())
             }
             if (timedLines.hasLyrics()) return timedLines.toLrc()
         }
 
-        val lrcString = songData["lrc"]?.jsonPrimitive?.contentOrNull
-            ?: songData["syncedLyrics"]?.jsonPrimitive?.contentOrNull
+        val lrcString = (songData["lrc"] as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull
+            ?: (songData["syncedLyrics"] as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull
         if (!lrcString.isNullOrBlank() && parseLrc(lrcString).hasLyrics()) {
             return lrcString.trim()
         }
 
-        return songData["lyrics"]?.jsonPrimitive?.contentOrNull
+        return (songData["lyrics"] as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull
             ?.replace("\r\n", "\n")
             ?.trim()
             ?.takeIf { it.isNotBlank() }

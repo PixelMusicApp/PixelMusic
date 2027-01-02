@@ -63,7 +63,9 @@ class NeteaseAPI(
     }
 
     suspend fun getSongInfo(query: SongInfo, offset: Int = 0): SongInfo? = withContext(Dispatchers.IO) {
-        val search = "${query.songName} ${query.artistName}".trim()
+        val search = listOfNotNull(query.songName, query.artistName)
+            .filter { it.isNotBlank() }
+            .joinToString(" ")
         if (search.isBlank()) throw EmptyQueryException()
 
         val url = (baseURL + "search/pc").toHttpUrlOrNull()?.newBuilder()

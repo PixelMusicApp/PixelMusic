@@ -39,8 +39,11 @@ class AppleAPI(
     private val tokenManager = AppleTokenManager(client)
 
     suspend fun getSongInfo(query: SongInfo, offset: Int = 0): SongInfo? = withContext(Dispatchers.IO) {
-        val search = URLEncoder.encode("${query.songName} ${query.artistName}".trim(), StandardCharsets.UTF_8.toString())
-        if (search.isBlank() || search == "+") throw EmptyQueryException()
+        val rawSearch = listOfNotNull(query.songName, query.artistName)
+            .filter { it.isNotBlank() }
+            .joinToString(" ")
+        if (rawSearch.isBlank()) throw EmptyQueryException()
+        val search = URLEncoder.encode(rawSearch, StandardCharsets.UTF_8.toString())
 
         return@withContext try {
             val token = tokenManager.getToken()
