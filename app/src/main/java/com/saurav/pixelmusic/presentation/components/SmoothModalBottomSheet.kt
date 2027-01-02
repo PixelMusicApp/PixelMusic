@@ -59,6 +59,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.currentCompositionLocalContext
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -72,7 +73,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -366,26 +366,17 @@ private fun SheetWindowOrOverlay(
     }
     val overlayHost = LocalBottomSheetOverlayHost.current
     if (overlayHost != null && !isInsideDialogWindow) {
-        val callerColorScheme = MaterialTheme.colorScheme
-        val callerTypography = MaterialTheme.typography
-        val callerShapes = MaterialTheme.shapes
-        val callerLifecycleOwner = LocalLifecycleOwner.current
+        val callerLocals = currentCompositionLocalContext
         val latestOnBack by rememberUpdatedState(onBack)
         val latestBody by rememberUpdatedState(body)
 
         SideEffect {
             overlayHost.upsert(entryId) {
-                BackHandler(enabled = !isDismissing && shouldDismissOnBackPress) {
-                    latestOnBack()
-                }
-                MaterialTheme(
-                    colorScheme = callerColorScheme,
-                    typography = callerTypography,
-                    shapes = callerShapes,
-                ) {
-                    CompositionLocalProvider(LocalLifecycleOwner provides callerLifecycleOwner) {
-                        latestBody(false)
+                CompositionLocalProvider(callerLocals) {
+                    BackHandler(enabled = !isDismissing && shouldDismissOnBackPress) {
+                        latestOnBack()
                     }
+                    latestBody(false)
                 }
             }
         }
