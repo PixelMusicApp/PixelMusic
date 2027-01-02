@@ -1207,9 +1207,8 @@ class DualPlayerEngine @Inject constructor(
         resolvedUriCache.put("youtube://$cleanId", parsed)
     }
 
-    init {
-        hiFiModeEnabled = readCachedHiFiModeEnabled()
-        syncSystemVolumeFraction()
+    private fun registerVolumeChangeReceiverIfNeeded() {
+        if (volumeReceiverRegistered) return
         runCatching {
             val filter = android.content.IntentFilter("android.media.VOLUME_CHANGED_ACTION")
             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
@@ -1219,6 +1218,12 @@ class DualPlayerEngine @Inject constructor(
             }
             volumeReceiverRegistered = true
         }
+    }
+
+    init {
+        hiFiModeEnabled = readCachedHiFiModeEnabled()
+        syncSystemVolumeFraction()
+        registerVolumeChangeReceiverIfNeeded()
         initialize()
         scope.launch {
             context.dataStore.data.collect { prefs ->
@@ -1323,6 +1328,7 @@ class DualPlayerEngine @Inject constructor(
     fun initialize() {
         if (!isReleased && ::playerA.isInitialized && playerA.applicationLooper.thread.isAlive) return
 
+        registerVolumeChangeReceiverIfNeeded()
         if (::playerA.isInitialized) {
             onPlayerAboutToBeReleasedListener?.invoke(playerA)
             try { playerA.release() } catch (e: Exception) { /* Ignore */ }

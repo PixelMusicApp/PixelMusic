@@ -1734,7 +1734,9 @@ class MusicService : MediaLibraryService() {
             ?.getString(MediaItemBuilder.EXTERNAL_EXTRA_FILE_PATH) ?: return null
         if (filePath.isBlank()) return null
         val cached = replayGainManager.getCachedReplayGain(filePath) ?: return null
-        return replayGainManager.getVolumeMultiplier(cached, useAlbumGain = replayGainUseAlbumGain)
+        val baseVolume = replayGainManager.getVolumeMultiplier(cached, useAlbumGain = replayGainUseAlbumGain)
+        val preampLinear = Math.pow(10.0, replayGainPreampDb.toDouble() / 20.0).toFloat()
+        return (baseVolume * preampLinear).coerceIn(0.05f, 1f)
     }
 
     /**
@@ -3439,18 +3441,17 @@ class MusicService : MediaLibraryService() {
                 val altCanonicalKey = com.saurav.pixelmusic.utils.ThumbnailUrlUtils.getCanonicalArtworkDiskCacheKey(uriString, altQuality)
 
                 val cachedBytes = runCatching {
-                    val loader = applicationContext.imageLoader
-                    loader.diskCache?.openSnapshot(canonicalDiskKey)?.use { snapshot ->
-                        snapshot.data.toFile().readBytes()
-                    } ?: altCanonicalKey?.let { key ->
-                        loader.diskCache?.openSnapshot(key)?.use { snapshot ->
-                            snapshot.data.toFile().readBytes()
+                    val limit = ArtworkTransportSanitizer.WIDGET_CONFIG.sourceBytesLimit
+                    fun readSnapshotCapped(key: String): ByteArray? =
+                        applicationContext.imageLoader.diskCache?.openSnapshot(key)?.use { snapshot ->
+                            snapshot.data.toFile().inputStream().use { input ->
+                                readBytesCapped(input, limit)
+                            }
                         }
-                    } ?: loader.diskCache?.openSnapshot(optimizedUrl)?.use { snapshot ->
-                        snapshot.data.toFile().readBytes()
-                    } ?: loader.diskCache?.openSnapshot(uriString)?.use { snapshot ->
-                        snapshot.data.toFile().readBytes()
-                    }
+                    readSnapshotCapped(canonicalDiskKey)
+                        ?: altCanonicalKey?.let(::readSnapshotCapped)
+                        ?: readSnapshotCapped(optimizedUrl)
+                        ?: readSnapshotCapped(uriString)
                 }.getOrNull()
 
                 if (cachedBytes != null) {
