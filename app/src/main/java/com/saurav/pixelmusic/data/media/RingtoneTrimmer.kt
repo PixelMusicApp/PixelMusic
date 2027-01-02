@@ -340,77 +340,19 @@ object RingtoneTrimmer {
             val encInfo = MediaCodec.BufferInfo()
             var sawInputEos = false
             var sawDecoderEos = false
+            var queuedEncoderEos = false
             var sawEncoderEos = false
             val totalRangeUs = max(1L, endUs - startUs)
             var encodedBasePtsUs = -1L
+            var idleIterations = 0
 
-            while (!sawEncoderEos) {
-                if (!sawInputEos) {
-                    val inIdx = decoder.dequeueInputBuffer(5_000)
-                    if (inIdx >= 0) {
-                        val inBuf = decoder.getInputBuffer(inIdx)
-                        val sampleSize = if (inBuf != null) extractor.readSampleData(inBuf, 0) else -1
-                        val sampleTime = extractor.sampleTime
-                        if (sampleSize < 0 || sampleTime > endUs) {
-                            decoder.queueInputBuffer(inIdx, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
-                            sawInputEos = true
-                        } else {
-                            decoder.queueInputBuffer(inIdx, 0, sampleSize, sampleTime, 0)
-                            extractor.advance()
-                        }
-                    }
-                }
-
-                if (!sawDecoderEos) {
-                    val outIdx = decoder.dequeueOutputBuffer(decInfo, 5_000)
-                    if (outIdx >= 0) {
-                        val outBuf = decoder.getOutputBuffer(outIdx)
-                        val isEos = (decInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0
-                        if (outBuf != null && decInfo.size > 0 && decInfo.presentationTimeUs >= startUs && decInfo.presentationTimeUs <= endUs) {
-                            outBuf.position(decInfo.offset)
-                            outBuf.limit(decInfo.offset + decInfo.size)
-
-                            if (encodedBasePtsUs < 0L) encodedBasePtsUs = decInfo.presentationTimeUs
-                            val relativePtsUs = decInfo.presentationTimeUs - encodedBasePtsUs
-
-                            var remaining = decInfo.size
-                            while (remaining > 0) {
-                                val encInIdx = encoder.dequeueInputBuffer(10_000)
-                                if (encInIdx >= 0) {
-                                    val encInBuf = encoder.getInputBuffer(encInIdx)
-                                    if (encInBuf != null) {
-                                        encInBuf.clear()
-                                        val chunk = min(remaining, encInBuf.remaining())
-                                        val oldLimit = outBuf.limit()
-                                        outBuf.limit(outBuf.position() + chunk)
-                                        encInBuf.put(outBuf)
-                                        outBuf.limit(oldLimit)
-                                        encoder.queueInputBuffer(encInIdx, 0, chunk, relativePtsUs, 0)
-                                        remaining -= chunk
-                                    } else {
-                                        break
-                                    }
-                                }
-                            }
-
-                            val progress = ((decInfo.presentationTimeUs - startUs).toFloat() / totalRangeUs).coerceIn(0f, 0.9f)
-                            onProgress(progress)
-                        }
-                        decoder.releaseOutputBuffer(outIdx, false)
-                        if (isEos) {
-                            sawDecoderEos = true
-                            val encInIdx = encoder.dequeueInputBuffer(10_000)
-                            if (encInIdx >= 0) {
-                                encoder.queueInputBuffer(encInIdx, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
-                            }
-                        }
-                    }
-                }
-
+            fun drainEncoder(): Boolean {
+                var drainedAny = false
                 while (true) {
                     val encOutIdx = encoder.dequeueOutputBuffer(encInfo, 2_000)
                     when {
                         encOutIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                            drainedAny = true
                             if (!muxerStarted) {
                                 muxerTrackIndex = muxer.addTrack(encoder.outputFormat)
                                 muxer.start()
@@ -418,6 +360,7 @@ object RingtoneTrimmer {
                             }
                         }
                         encOutIdx >= 0 -> {
+                            drainedAny = true
                             val encOutBuf = encoder.getOutputBuffer(encOutIdx)
                             if ((encInfo.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0 &&
                                 encInfo.size > 0 &&
@@ -436,6 +379,94 @@ object RingtoneTrimmer {
                         }
                         else -> break
                     }
+                }
+                return drainedAny
+            }
+
+            while (!sawEncoderEos) {
+                var madeProgress = false
+                if (!sawInputEos) {
+                    val inIdx = decoder.dequeueInputBuffer(5_000)
+                    if (inIdx >= 0) {
+                        madeProgress = true
+                        val inBuf = decoder.getInputBuffer(inIdx)
+                        val sampleSize = if (inBuf != null) extractor.readSampleData(inBuf, 0) else -1
+                        val sampleTime = extractor.sampleTime
+                        if (sampleSize < 0 || sampleTime > endUs) {
+                            decoder.queueInputBuffer(inIdx, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                            sawInputEos = true
+                        } else {
+                            decoder.queueInputBuffer(inIdx, 0, sampleSize, sampleTime, 0)
+                            extractor.advance()
+                        }
+                    }
+                }
+
+                if (!sawDecoderEos) {
+                    val outIdx = decoder.dequeueOutputBuffer(decInfo, 5_000)
+                    if (outIdx >= 0) {
+                        madeProgress = true
+                        val outBuf = decoder.getOutputBuffer(outIdx)
+                        val isEos = (decInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0
+                        if (outBuf != null && decInfo.size > 0 && decInfo.presentationTimeUs >= startUs && decInfo.presentationTimeUs <= endUs) {
+                            outBuf.position(decInfo.offset)
+                            outBuf.limit(decInfo.offset + decInfo.size)
+
+                            if (encodedBasePtsUs < 0L) encodedBasePtsUs = decInfo.presentationTimeUs
+                            val relativePtsUs = decInfo.presentationTimeUs - encodedBasePtsUs
+
+                            var remaining = decInfo.size
+                            var feedStalls = 0
+                            while (remaining > 0 && !sawEncoderEos) {
+                                val encInIdx = encoder.dequeueInputBuffer(10_000)
+                                if (encInIdx >= 0) {
+                                    feedStalls = 0
+                                    val encInBuf = encoder.getInputBuffer(encInIdx)
+                                    if (encInBuf != null) {
+                                        encInBuf.clear()
+                                        val chunk = min(remaining, encInBuf.remaining())
+                                        val oldLimit = outBuf.limit()
+                                        outBuf.limit(outBuf.position() + chunk)
+                                        encInBuf.put(outBuf)
+                                        outBuf.limit(oldLimit)
+                                        encoder.queueInputBuffer(encInIdx, 0, chunk, relativePtsUs, 0)
+                                        remaining -= chunk
+                                    } else {
+                                        break
+                                    }
+                                } else {
+                                    // Drain encoder output to free input buffers and prevent deadlock.
+                                    if (!drainEncoder() && ++feedStalls >= 100) break
+                                }
+                            }
+
+                            val progress = ((decInfo.presentationTimeUs - startUs).toFloat() / totalRangeUs).coerceIn(0f, 0.9f)
+                            onProgress(progress)
+                        }
+                        decoder.releaseOutputBuffer(outIdx, false)
+                        if (isEos) {
+                            sawDecoderEos = true
+                        }
+                    }
+                }
+
+                if (sawDecoderEos && !queuedEncoderEos) {
+                    val encInIdx = encoder.dequeueInputBuffer(10_000)
+                    if (encInIdx >= 0) {
+                        encoder.queueInputBuffer(encInIdx, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                        queuedEncoderEos = true
+                        madeProgress = true
+                    }
+                }
+
+                if (drainEncoder()) {
+                    madeProgress = true
+                }
+
+                if (madeProgress) {
+                    idleIterations = 0
+                } else if (++idleIterations >= 500) {
+                    break
                 }
             }
             muxerStarted

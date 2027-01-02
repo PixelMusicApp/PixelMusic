@@ -48,27 +48,30 @@ object AudioMetaUtils {
             }
         }
 
-        // Fallback with MediaExtractor
-        val extractor = MediaExtractor()
-        try {
-            extractor.setDataSource(filePath)
-            for (i in 0 until extractor.trackCount) {
-                val format: MediaFormat = extractor.getTrackFormat(i)
-                val trackMime = format.getString(MediaFormat.KEY_MIME)
-                if (trackMime?.startsWith("audio/") == true) {
-                    mimeType = mimeType ?: trackMime
-                    sampleRate =
-                        sampleRate ?: format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
-                    bitrate = bitrate ?: if (format.containsKey(MediaFormat.KEY_BIT_RATE)) {
-                        format.getInteger(MediaFormat.KEY_BIT_RATE)
-                    } else null
-                    break
+        // Fallback with MediaExtractor only if any metadata field is still missing
+        if (mimeType == null || bitrate == null || sampleRate == null) {
+            val extractor = MediaExtractor()
+            try {
+                extractor.setDataSource(filePath)
+                for (i in 0 until extractor.trackCount) {
+                    val format: MediaFormat = extractor.getTrackFormat(i)
+                    val trackMime = format.getString(MediaFormat.KEY_MIME)
+                    if (trackMime?.startsWith("audio/") == true) {
+                        mimeType = mimeType ?: trackMime
+                        sampleRate = sampleRate ?: if (format.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
+                            format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+                        } else null
+                        bitrate = bitrate ?: if (format.containsKey(MediaFormat.KEY_BIT_RATE)) {
+                            format.getInteger(MediaFormat.KEY_BIT_RATE)
+                        } else null
+                        break
+                    }
                 }
+            } catch (e: Exception) {
+                Log.w("AudioMetaUtils", "Extractor failed for $filePath: ${e.message}")
+            } finally {
+                runCatching { extractor.release() }
             }
-        } catch (e: Exception) {
-            Log.w("AudioMetaUtils", "Extractor failed for $filePath: ${e.message}")
-        } finally {
-            runCatching { extractor.release() }
         }
 
         return AudioMeta(mimeType, bitrate, sampleRate)

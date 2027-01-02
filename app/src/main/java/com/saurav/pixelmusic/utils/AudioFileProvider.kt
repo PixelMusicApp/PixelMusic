@@ -20,13 +20,12 @@ object AudioFileProvider {
     private const val TIMEOUT_US = 1000L
 
     suspend fun getWavFile(context: Context, uri: Uri): Result<File> = withContext(Dispatchers.IO) {
-        runCatching {
-            var extractor: MediaExtractor? = null
-            var decoder: MediaCodec? = null
-            var fileOutputStream: FileOutputStream? = null
-            var tempWavFile: File? = null
+        var extractor: MediaExtractor? = null
+        var decoder: MediaCodec? = null
+        var fileOutputStream: FileOutputStream? = null
+        var tempWavFile: File? = null
 
-            try {
+        try {
                 extractor = MediaExtractor().apply { setDataSource(context, uri, null) }
                 val trackIndex = findAudioTrack(extractor)
                 if (trackIndex == -1) {
@@ -54,7 +53,11 @@ object AudioFileProvider {
                 } else {
                     2
                 }
-                var sampleRate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+                var sampleRate = if (format.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
+                    format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+                } else {
+                    44100
+                }
 
                 while (!isEndOfStream) {
                     currentCoroutineContext().ensureActive()
@@ -124,17 +127,18 @@ object AudioFileProvider {
                 finalHeader.updateHeader(tempWavFile)
 
                 Log.d("AudioFileProvider", "Mono WAV file created at: ${tempWavFile.absolutePath}")
-                tempWavFile
+                Result.success(tempWavFile)
+            } catch (e: CancellationException) {
+                tempWavFile?.takeIf { it.exists() }?.delete()
+                throw e
             } catch (e: Throwable) {
                 tempWavFile?.takeIf { it.exists() }?.delete()
-                if (e is CancellationException) throw e
-                throw e
+                Result.failure(e)
             } finally {
                 runCatching { fileOutputStream?.close() }
                 runCatching { decoder?.stop(); decoder?.release() }
                 runCatching { extractor?.release() }
             }
-        }
     }
 
     private fun findAudioTrack(extractor: MediaExtractor): Int {

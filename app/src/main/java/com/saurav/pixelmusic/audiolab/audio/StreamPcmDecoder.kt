@@ -172,16 +172,24 @@ internal object StreamPcmDecoder {
 
     private fun openDecoder(format: MediaFormat, mime: String, wantFloat: Boolean): MediaCodec {
         val codec = MediaCodec.createDecoderByType(mime)
-        if (wantFloat) {
-            format.setInteger(MediaFormat.KEY_PCM_ENCODING, AudioFormat.ENCODING_PCM_FLOAT)
-            val configured = runCatching { codec.configure(format, null, null, 0) }.isSuccess
-            if (configured) return codec.apply { start() }
-            codec.reset()
-            format.setInteger(MediaFormat.KEY_PCM_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
+        return try {
+            if (wantFloat) {
+                format.setInteger(MediaFormat.KEY_PCM_ENCODING, AudioFormat.ENCODING_PCM_FLOAT)
+                val configured = runCatching { codec.configure(format, null, null, 0) }.isSuccess
+                if (configured) {
+                    codec.start()
+                    return codec
+                }
+                codec.reset()
+                format.setInteger(MediaFormat.KEY_PCM_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
+            }
+            codec.configure(format, null, null, 0)
+            codec.start()
+            codec
+        } catch (t: Throwable) {
+            runCatching { codec.release() }
+            throw t
         }
-        codec.configure(format, null, null, 0)
-        codec.start()
-        return codec
     }
 
     private fun bytesPerSample(encoding: Int): Int? = when (encoding) {
