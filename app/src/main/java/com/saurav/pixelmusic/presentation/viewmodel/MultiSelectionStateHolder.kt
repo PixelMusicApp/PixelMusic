@@ -79,18 +79,17 @@ class MultiSelectionStateHolder @Inject constructor() {
      * @param songs The complete list of songs to select
      */
     fun selectAll(songs: List<Song>) {
-        val currentIds = _selectedSongIds.value
+        val seenIds = _selectedSongIds.value.toMutableSet()
         val currentList = _selectedSongs.value.toMutableList()
         
-        // Add songs that aren't already selected
+        // Add songs that aren't already selected, deduplicating input list too
         songs.forEach { song ->
-            if (!currentIds.contains(song.id)) {
+            if (seenIds.add(song.id)) {
                 currentList.add(song)
             }
         }
         
-        val newIds = currentList.map { it.id }.toSet()
-        updateState(currentList, newIds)
+        updateState(currentList, seenIds)
     }
 
     /**

@@ -73,6 +73,9 @@ class MashupViewModel @Inject constructor(
         val songUri = Uri.parse(song.contentUriString)
         val controller = if (deck == 1) deck1Controller else deck2Controller
         controller.loadSong(songUri)
+        val deckSpeed = if (deck == 1) _uiState.value.deck1.speed else _uiState.value.deck2.speed
+        controller.setSpeed(deckSpeed)
+        updateCrossfaderAndVolumes()
         controller.player?.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 updateDeckState(deck) { it.copy(isPlaying = isPlaying) }

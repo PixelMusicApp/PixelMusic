@@ -181,8 +181,13 @@ class AudioLabViewModel @Inject constructor(
         indexJob?.cancel()
         indexJob = viewModelScope.launch {
             if (_index.value !is AutoEqIndex.Ready) _index.value = AutoEqIndex.Loading
-            _index.value = runCatching { AutoEqIndex.Ready(autoEq.models(refresh)) }
-                .getOrElse { AutoEqIndex.Failed(it.message ?: "Couldn't reach the AutoEq database") }
+            _index.value = try {
+                AutoEqIndex.Ready(autoEq.models(refresh))
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AutoEqIndex.Failed(e.message ?: "Couldn't reach the AutoEq database")
+            }
         }
     }
 
@@ -191,7 +196,7 @@ class AudioLabViewModel @Inject constructor(
         fitJob = viewModelScope.launch {
             _busy.value = entry.path
             _error.value = null
-            runCatching {
+            try {
                 val m = autoEq.measurement(entry)
                 val tuning = AutoEqTuning()
                 val fit = withContext(Dispatchers.Default) { AutoEqFitter.correction(m, tuning) }
@@ -212,8 +217,13 @@ class AudioLabViewModel @Inject constructor(
                         ),
                     )
                 }
-            }.onFailure { _error.value = "Couldn't load ${entry.name}. Check your connection." }
-            _busy.value = null
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _error.value = "Couldn't load ${entry.name}. Check your connection."
+            } finally {
+                if (_busy.value == entry.path) _busy.value = null
+            }
         }
     }
 
@@ -226,18 +236,23 @@ class AudioLabViewModel @Inject constructor(
         fitJob = viewModelScope.launch {
             kotlinx.coroutines.delay(140)
             _busy.value = "fit"
-            val fit = withContext(Dispatchers.Default) { AutoEqFitter.correction(m, tuning) }
-            store.updateEq { s ->
-                val c = s.correction ?: return@updateEq s
-                if (c.path != current.path) s else s.copy(correction = c.copy(tuning = tuning, filters = fit.bands, preamp = fit.preamp))
+            try {
+                val fit = withContext(Dispatchers.Default) { AutoEqFitter.correction(m, tuning) }
+                store.updateEq { s ->
+                    val c = s.correction ?: return@updateEq s
+                    if (c.path != current.path) s else s.copy(correction = c.copy(tuning = tuning, filters = fit.bands, preamp = fit.preamp))
+                }
+            } finally {
+                if (_busy.value == "fit") _busy.value = null
             }
-            _busy.value = null
         }
     }
 
     fun setCorrectionEnabled(on: Boolean) = store.updateEq { it.copy(correctionEnabled = on, enabled = it.enabled || on) }
 
     fun clearCorrection() {
+        fitJob?.cancel()
+        _busy.value = null
         _measurement.value = null
         store.updateEq { it.copy(correction = null) }
     }

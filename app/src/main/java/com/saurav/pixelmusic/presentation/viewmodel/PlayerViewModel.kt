@@ -2921,8 +2921,8 @@ class PlayerViewModel @Inject constructor(
         val playbackContext =
             if (contextSongs.any { it.id == song.id }) contextSongs else listOf(song)
         val castSession = castStateHolder.castSession.value
-        if (castSession != null && castSession.remoteMediaClient != null) {
-            val remoteMediaClient = castSession.remoteMediaClient!!
+        val remoteMediaClient = castSession?.remoteMediaClient
+        if (castSession != null && remoteMediaClient != null) {
             val mediaStatus = remoteMediaClient.mediaStatus
             val desiredQueue = playbackContext
             val lastRemoteQueue = castTransferStateHolder.lastRemoteQueue
@@ -3985,8 +3985,10 @@ class PlayerViewModel @Inject constructor(
                 }
 
                 sendToast("Switched stream to ${resolved.providerLabel}")
-            } catch (t: Throwable) {
-                Timber.w(t, "Failed switching stream provider to %s", providerKey)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.w(e, "Failed switching stream provider to %s", providerKey)
                 sendToast("Could not switch to $targetLabel")
             } finally {
                 _isSwitchingStreamProvider.value = false
@@ -6181,8 +6183,8 @@ class PlayerViewModel @Inject constructor(
     fun playPause() {
         if (blockTransportForGuest()) return
         val castSession = castStateHolder.castSession.value
-        if (castSession != null && castSession.remoteMediaClient != null) {
-            val remoteMediaClient = castSession.remoteMediaClient!!
+        val remoteMediaClient = castSession?.remoteMediaClient
+        if (castSession != null && remoteMediaClient != null) {
             if (remoteMediaClient.isPlaying) {
                 castStateHolder.castPlayer?.pause()
                 playbackStateHolder.updateStablePlayerState {

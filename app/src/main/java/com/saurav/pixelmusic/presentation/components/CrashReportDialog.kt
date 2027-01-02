@@ -167,14 +167,22 @@ fun CrashReportDialog(
 
                     FilledTonalButton(
                         onClick = {
+                            val fullLog = crashLog.getFullLog()
+                            val safeLog = if (fullLog.length > 100_000) {
+                                fullLog.take(100_000) + "\n\n[... truncated for sharing ...]"
+                            } else {
+                                fullLog
+                            }
                             val shareIntent = Intent(Intent.ACTION_SEND).apply {
                                 type = "text/plain"
                                 putExtra(Intent.EXTRA_SUBJECT, context.getString(R.string.crash_report_share_subject))
-                                putExtra(Intent.EXTRA_TEXT, crashLog.getFullLog())
+                                putExtra(Intent.EXTRA_TEXT, safeLog)
                             }
-                            context.startActivity(
-                                Intent.createChooser(shareIntent, context.getString(R.string.crash_report_share_chooser)),
-                            )
+                            runCatching {
+                                context.startActivity(
+                                    Intent.createChooser(shareIntent, context.getString(R.string.crash_report_share_chooser)),
+                                )
+                            }
                         },
                         modifier = Modifier.weight(1f)
                     ) {
