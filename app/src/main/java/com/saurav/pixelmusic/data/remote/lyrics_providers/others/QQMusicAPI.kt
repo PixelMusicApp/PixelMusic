@@ -60,27 +60,28 @@ class QQMusicAPI(
             .build()
 
         try {
-            val response = client.newCall(request).execute()
-            val body = response.body.string()
-            if (!response.isSuccessful || body.isBlank()) return@withContext null
+            client.newCall(request).execute().use { response ->
+                val body = response.body.string()
+                if (!response.isSuccessful || body.isBlank()) return@withContext null
 
-            val result = gson.fromJson(body, QQMusicSearchResponse::class.java)
-            val songList = result.data?.song?.list ?: return@withContext null
-            val song = songList.getOrNull(offset) ?: return@withContext null
+                val result = gson.fromJson(body, QQMusicSearchResponse::class.java)
+                val songList = result.data?.song?.list ?: return@withContext null
+                val song = songList.getOrNull(offset) ?: return@withContext null
 
-            val artists = song.singer?.mapNotNull { it.name } ?: emptyList()
-            val payload = PaxQQPayload(
-                artist = artists,
-                album = song.album?.name,
-                id = song.id,
-                title = song.title
-            )
+                val artists = song.singer?.mapNotNull { it.name } ?: emptyList()
+                val payload = PaxQQPayload(
+                    artist = artists,
+                    album = song.album?.name,
+                    id = song.id,
+                    title = song.title
+                )
 
-            SongInfo(
-                songName = song.title,
-                artistName = artists.joinToString(", "),
-                qqPayload = gson.toJson(payload)
-            )
+                SongInfo(
+                    songName = song.title,
+                    artistName = artists.joinToString(", "),
+                    qqPayload = gson.toJson(payload)
+                )
+            }
         } catch (e: Exception) {
             null
         }
@@ -96,13 +97,14 @@ class QQMusicAPI(
             .build()
 
         try {
-            val response = client.newCall(request).execute()
-            val body = response.body.string()
-            if (!response.isSuccessful || body.isBlank()) return@withContext null
+            client.newCall(request).execute().use { response ->
+                val body = response.body.string()
+                if (!response.isSuccessful || body.isBlank()) return@withContext null
 
-            val parsedJson = runCatching { gson.fromJson(body, PaxLyricsResponse::class.java) }.getOrNull()
-            val lyrics = parsedJson?.lyrics ?: body
-            lyrics.takeIf { it.isNotBlank() && it != "Not Found." }
+                val parsedJson = runCatching { gson.fromJson(body, PaxLyricsResponse::class.java) }.getOrNull()
+                val lyrics = parsedJson?.lyrics ?: body
+                lyrics.takeIf { it.isNotBlank() && it != "Not Found." }
+            }
         } catch (e: Exception) {
             null
         }

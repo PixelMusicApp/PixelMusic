@@ -57,36 +57,37 @@ class AppleAPI(
                 .addHeader("x-apple-renewal", "true")
                 .build()
 
-            val response = client.newCall(request).execute()
-            if (response.code == 401) {
-                tokenManager.clearToken()
-                return@withContext null
+            client.newCall(request).execute().use { response ->
+                if (response.code == 401) {
+                    tokenManager.clearToken()
+                    return@withContext null
+                }
+
+                val body = response.body.string()
+                if (!response.isSuccessful || body.isBlank()) return@withContext null
+
+                val searchResponse = gson.fromJson(body, AppleMusicSearchResponse::class.java)
+                val songs = searchResponse.results?.songs?.data ?: return@withContext null
+
+                if (offset >= songs.size) return@withContext null
+
+                val songId = songs[offset].id
+                val songDetail = searchResponse.resources?.songs?.get(songId) ?: return@withContext null
+                val attributes = songDetail.attributes
+
+                val artworkUrl = attributes.artwork.url
+                    .replace("{w}", "500")
+                    .replace("{h}", "500")
+                    .replace("{f}", "png")
+
+                SongInfo(
+                    songName = attributes.name,
+                    artistName = attributes.artistName,
+                    songLink = attributes.url,
+                    albumCoverLink = artworkUrl,
+                    appleID = songId.toLongOrNull() ?: return@withContext null
+                )
             }
-
-            val body = response.body.string()
-            if (!response.isSuccessful || body.isBlank()) return@withContext null
-
-            val searchResponse = gson.fromJson(body, AppleMusicSearchResponse::class.java)
-            val songs = searchResponse.results?.songs?.data ?: return@withContext null
-
-            if (offset >= songs.size) return@withContext null
-
-            val songId = songs[offset].id
-            val songDetail = searchResponse.resources?.songs?.get(songId) ?: return@withContext null
-            val attributes = songDetail.attributes
-
-            val artworkUrl = attributes.artwork.url
-                .replace("{w}", "500")
-                .replace("{h}", "500")
-                .replace("{f}", "png")
-
-            SongInfo(
-                songName = attributes.name,
-                artistName = attributes.artistName,
-                songLink = attributes.url,
-                albumCoverLink = artworkUrl,
-                appleID = songId.toLongOrNull() ?: return@withContext null
-            )
         } catch (e: Exception) {
             null
         }
@@ -100,15 +101,16 @@ class AppleAPI(
         val request = Request.Builder().url(url).build()
 
         try {
-            val response = client.newCall(request).execute()
-            val body = response.body.string()
+            client.newCall(request).execute().use { response ->
+                val body = response.body.string()
 
-            if (!response.isSuccessful || body.isBlank() || body == "Not Found.") return@withContext null
+                if (!response.isSuccessful || body.isBlank() || body == "Not Found.") return@withContext null
 
-            if (body.contains("<tt") || body.contains("<p")) {
-                convertTtmlToLrc(body)
-            } else {
-                body
+                if (body.contains("<tt") || body.contains("<p")) {
+                    convertTtmlToLrc(body)
+                } else {
+                    body
+                }
             }
         } catch (e: Exception) {
             null

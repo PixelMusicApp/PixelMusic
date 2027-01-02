@@ -40,12 +40,13 @@ class BetterLyricsAPI(
         val request = Request.Builder().url(url).build()
 
         try {
-            val response = client.newCall(request).execute()
-            val body = response.body.string()
-            if (!response.isSuccessful || body.isBlank()) return@withContext null
+            client.newCall(request).execute().use { response ->
+                val body = response.body.string()
+                if (!response.isSuccessful || body.isBlank()) return@withContext null
 
-            val ttml = gson.fromJson(body, BetterLyricsTtmlResponse::class.java).ttml ?: return@withContext null
-            convertTtmlToLrc(ttml)
+                val ttml = gson.fromJson(body, BetterLyricsTtmlResponse::class.java).ttml ?: return@withContext null
+                convertTtmlToLrc(ttml)
+            }
         } catch (e: Exception) {
             null
         }

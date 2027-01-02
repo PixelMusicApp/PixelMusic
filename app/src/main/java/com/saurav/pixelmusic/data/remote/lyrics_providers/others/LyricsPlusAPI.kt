@@ -72,11 +72,12 @@ class LyricsPlusAPI(
 
                 val url = urlBuilder?.build() ?: return@runCatching null
                 val request = Request.Builder().url(url).build()
-                val response = client.newCall(request).execute()
-                val body = response.body.string()
+                client.newCall(request).execute().use { response ->
+                    val body = response.body.string()
 
-                if (!response.isSuccessful || body.isBlank()) null
-                else gson.fromJson(body, LyricsPlusResponse::class.java)
+                    if (!response.isSuccessful || body.isBlank()) null
+                    else gson.fromJson(body, LyricsPlusResponse::class.java)
+                }
             }.getOrNull()
 
             if (!lyrics?.lyrics.isNullOrEmpty()) {

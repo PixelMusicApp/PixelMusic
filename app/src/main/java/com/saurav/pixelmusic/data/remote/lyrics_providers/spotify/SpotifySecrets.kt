@@ -77,8 +77,10 @@ object SpotifySecrets {
 
     private fun fetch(client: OkHttpClient, url: String): List<SecretData> {
         val request = Request.Builder().url(url).build()
-        val response = client.newCall(request).execute()
-        val body = response.body.string().trim()
+        val body = client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) throw java.io.IOException("HTTP ${response.code}")
+            response.body.string().trim()
+        }
 
         return if (body.startsWith("[")) {
             val type = object : TypeToken<List<SecretData>>() {}.type

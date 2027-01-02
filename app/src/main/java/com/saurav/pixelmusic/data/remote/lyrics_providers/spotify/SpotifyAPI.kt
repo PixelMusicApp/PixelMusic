@@ -91,8 +91,7 @@ class SpotifyAPI(
         val request = Request.Builder().url(webPlayerURL + "api/server-time").apply {
             reqHeaders.forEach { (k, v) -> addHeader(k, v) }
         }.build()
-        val response = client.newCall(request).execute()
-        val body = response.body.string()
+        val body = client.newCall(request).execute().use { it.body.string() }
         gson.fromJson(body, ServerTimeResponse::class.java).serverTime * 1000
     }
 
@@ -117,9 +116,8 @@ class SpotifyAPI(
                 reqHeaders.forEach { (k, v) -> addHeader(k, v) }
             }.build()
 
-            val response = client.newCall(request).execute()
-            val body = response.body.string()
-            
+            val body = client.newCall(request).execute().use { it.body.string() }
+
             val json = gson.fromJson(body, WebPlayerTokenResponse::class.java)
             spotifyToken = json.accessToken
             tokenTime = System.currentTimeMillis()
@@ -145,8 +143,7 @@ class SpotifyAPI(
                 addHeader("Authorization", "Bearer $spotifyToken")
             }.build()
 
-        val response = client.newCall(request).execute()
-        val body = response.body.string()
+        val body = client.newCall(request).execute().use { it.body.string() }
 
         val json = gson.fromJson(body, TrackSearchResult::class.java)
         if (json.data.searchV2.tracksV2.items.isEmpty()) throw NoTrackFoundException()
@@ -166,14 +163,15 @@ class SpotifyAPI(
 
         val request = Request.Builder().url(url).build()
         try {
-            val response = client.newCall(request).execute()
-            val body = response.body.string()
-            if (!response.isSuccessful || body.isBlank()) return@withContext null
-            
-            val json = gson.fromJson(body, SyncedLinesResponse::class.java)
-            if (json.lyrics == "Not Found.") return@withContext null
-            
-            json.lyrics
+            client.newCall(request).execute().use { response ->
+                val body = response.body.string()
+                if (!response.isSuccessful || body.isBlank()) return@withContext null
+
+                val json = gson.fromJson(body, SyncedLinesResponse::class.java)
+                if (json.lyrics == "Not Found.") return@withContext null
+
+                json.lyrics
+            }
         } catch (e: Exception) {
             null
         }

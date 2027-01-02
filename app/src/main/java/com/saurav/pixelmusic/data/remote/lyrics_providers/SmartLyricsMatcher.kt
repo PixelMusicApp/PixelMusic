@@ -84,13 +84,13 @@ class SmartLyricsMatcher(private val client: OkHttpClient) {
                 val res = withTimeoutOrNull(config.providerTimeoutMs) {
                     searchProvider(provider, local, candidates, config, log)
                 } ?: emptyList<ScoredHit>().also { log("  [${provider.name}] skipped/timeout") }
-                channel.send(res)
+                channel.trySend(res)
             }
         }
 
         val hits = LinkedHashMap<String, ScoredHit>()
         var best = 0.0
-        repeat(config.providerOrder.size) {
+        for (i in config.providerOrder.indices) {
             val providerHits = channel.receive()
             for (hit in providerHits) {
                 val key = "${hit.provider}|${hit.result.title}|${hit.result.artist}|${hit.result.durationSec}"
@@ -103,8 +103,7 @@ class SmartLyricsMatcher(private val client: OkHttpClient) {
             }
             if (best >= ConfidenceScorer.AUTO_ACCEPT_THRESHOLD) {
                 jobs.forEach { if (!it.isCompleted) it.cancel() }
-                channel.close()
-                return@repeat
+                break
             }
         }
 

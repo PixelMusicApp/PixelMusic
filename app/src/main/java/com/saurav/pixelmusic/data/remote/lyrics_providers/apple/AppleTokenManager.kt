@@ -21,8 +21,7 @@ class AppleTokenManager(private val client: OkHttpClient) {
                     .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
                     .build()
 
-                val mainPageResponse = client.newCall(mainPageRequest).execute()
-                val mainPageBody = mainPageResponse.body.string()
+                val mainPageBody = client.newCall(mainPageRequest).execute().use { it.body.string() }
 
                 val indexJsRegex = Regex("""/assets/index~[^/]+\.js""")
                 val indexJsMatch = indexJsRegex.find(mainPageBody)
@@ -34,8 +33,7 @@ class AppleTokenManager(private val client: OkHttpClient) {
                     .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
                     .build()
 
-                val jsResponse = client.newCall(jsRequest).execute()
-                val jsBody = jsResponse.body.string()
+                val jsBody = client.newCall(jsRequest).execute().use { it.body.string() }
 
                 val tokenRegex = Regex("""eyJh([^"]*)""")
                 val tokenMatch = tokenRegex.find(jsBody)

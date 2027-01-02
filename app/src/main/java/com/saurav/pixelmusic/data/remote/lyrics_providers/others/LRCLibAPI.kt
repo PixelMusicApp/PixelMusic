@@ -29,14 +29,15 @@ class LRCLibAPI(
             .build()
 
         try {
-            val response = client.newCall(request).execute()
-            if (!response.isSuccessful) return@withContext emptyList()
-            
-            val body = response.body.string()
-            if (body.isBlank() || body == "[]") return@withContext emptyList()
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return@withContext emptyList()
 
-            val listType = object : TypeToken<List<LrcLibResponse>>() {}.type
-            gson.fromJson(body, listType)
+                val body = response.body.string()
+                if (body.isBlank() || body == "[]") return@withContext emptyList()
+
+                val listType = object : TypeToken<List<LrcLibResponse>>() {}.type
+                gson.fromJson(body, listType)
+            }
         } catch (e: Exception) {
             emptyList()
         }
@@ -52,22 +53,23 @@ class LRCLibAPI(
             .build()
 
         try {
-            val response = client.newCall(request).execute()
-            if (!response.isSuccessful) return@withContext null
-            
-            val body = response.body.string()
-            if (body.isBlank() || body == "[]") return@withContext null
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return@withContext null
 
-            val listType = object : TypeToken<List<LrcLibResponse>>() {}.type
-            val json: List<LrcLibResponse> = gson.fromJson(body, listType)
+                val body = response.body.string()
+                if (body.isBlank() || body == "[]") return@withContext null
 
-            val song = json.getOrNull(offset) ?: return@withContext null
+                val listType = object : TypeToken<List<LrcLibResponse>>() {}.type
+                val json: List<LrcLibResponse> = gson.fromJson(body, listType)
 
-            SongInfo(
-                songName = song.name,
-                artistName = song.artistName,
-                lrcLibID = song.id
-            )
+                val song = json.getOrNull(offset) ?: return@withContext null
+
+                SongInfo(
+                    songName = song.name,
+                    artistName = song.artistName,
+                    lrcLibID = song.id
+                )
+            }
         } catch (e: Exception) {
             null
         }
@@ -80,14 +82,15 @@ class LRCLibAPI(
             .build()
 
         try {
-            val response = client.newCall(request).execute()
-            if (!response.isSuccessful) return@withContext null
-            
-            val body = response.body.string()
-            if (body.isBlank() || body == "[]") return@withContext null
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return@withContext null
 
-            val json = gson.fromJson(body, LrcLibResponse::class.java)
-            json.syncedLyrics
+                val body = response.body.string()
+                if (body.isBlank() || body == "[]") return@withContext null
+
+                val json = gson.fromJson(body, LrcLibResponse::class.java)
+                json.syncedLyrics
+            }
         } catch (e: Exception) {
             null
         }

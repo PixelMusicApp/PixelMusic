@@ -47,15 +47,16 @@ class NeteaseAPI(
             val requestBuilder = Request.Builder().url(url)
             reqHeaders.forEach { requestBuilder.addHeader(it.key, it.value) }
 
-            val response = client.newCall(requestBuilder.build()).execute()
-            val body = response.body.string()
+            client.newCall(requestBuilder.build()).execute().use { response ->
+                val body = response.body.string()
 
-            if (!response.isSuccessful || body.isBlank() || body == "[]" || body.contains("\"songCount\":0")) {
-                return@withContext emptyList()
+                if (!response.isSuccessful || body.isBlank() || body == "[]" || body.contains("\"songCount\":0")) {
+                    return@withContext emptyList()
+                }
+
+                val parsed = gson.fromJson(body, NeteaseResponse::class.java)
+                parsed.result?.songs ?: emptyList()
             }
-
-            val parsed = gson.fromJson(body, NeteaseResponse::class.java)
-            parsed.result?.songs ?: emptyList()
         } catch (e: Exception) {
             emptyList()
         }
@@ -76,22 +77,23 @@ class NeteaseAPI(
         reqHeaders.forEach { requestBuilder.addHeader(it.key, it.value) }
 
         try {
-            val response = client.newCall(requestBuilder.build()).execute()
-            val body = response.body.string()
+            client.newCall(requestBuilder.build()).execute().use { response ->
+                val body = response.body.string()
 
-            if (!response.isSuccessful || body.isBlank() || body == "[]" || body.contains("\"songCount\":0")) {
-                return@withContext null
+                if (!response.isSuccessful || body.isBlank() || body == "[]" || body.contains("\"songCount\":0")) {
+                    return@withContext null
+                }
+
+                val parsed = gson.fromJson(body, NeteaseResponse::class.java)
+                val song = parsed.result?.songs?.firstOrNull() ?: return@withContext null
+                val artists = song.artists?.joinToString(", ") { it.name } ?: ""
+
+                SongInfo(
+                    songName = song.name,
+                    artistName = artists,
+                    neteaseID = song.id
+                )
             }
-
-            val parsed = gson.fromJson(body, NeteaseResponse::class.java)
-            val song = parsed.result?.songs?.firstOrNull() ?: return@withContext null
-            val artists = song.artists?.joinToString(", ") { it.name } ?: ""
-
-            SongInfo(
-                songName = song.name,
-                artistName = artists,
-                neteaseID = song.id
-            )
         } catch (e: Exception) {
             throw InternalErrorException(Log.getStackTraceString(e))
         }
@@ -109,30 +111,31 @@ class NeteaseAPI(
         reqHeaders.forEach { requestBuilder.addHeader(it.key, it.value) }
 
         try {
-            val response = client.newCall(requestBuilder.build()).execute()
-            val body = response.body.string()
+            client.newCall(requestBuilder.build()).execute().use { response ->
+                val body = response.body.string()
 
-            if (!response.isSuccessful || body.isBlank() || body == "[]") return@withContext null
+                if (!response.isSuccessful || body.isBlank() || body == "[]") return@withContext null
 
-            val json = gson.fromJson(body, NeteaseLyricsResponse::class.java)
-            var lyric = json.lrc?.lyric
+                val json = gson.fromJson(body, NeteaseLyricsResponse::class.java)
+                var lyric = json.lrc?.lyric
 
-            if (lyric.isNullOrEmpty()) return@withContext null
+                if (lyric.isNullOrEmpty()) return@withContext null
 
-            if (includeTranslation) {
-                val tlyric = json.tlyric?.lyric
-                if (!tlyric.isNullOrEmpty()) {
-                    lyric += "\n\n" + tlyric
+                if (includeTranslation) {
+                    val tlyric = json.tlyric?.lyric
+                    if (!tlyric.isNullOrEmpty()) {
+                        lyric += "\n\n" + tlyric
+                    }
                 }
-            }
-            if (includeRomanization) {
-                val romalrc = json.romalrc?.lyric
-                if (!romalrc.isNullOrEmpty()) {
-                    lyric += "\n\n" + romalrc
+                if (includeRomanization) {
+                    val romalrc = json.romalrc?.lyric
+                    if (!romalrc.isNullOrEmpty()) {
+                        lyric += "\n\n" + romalrc
+                    }
                 }
-            }
 
-            lyric
+                lyric
+            }
         } catch (e: Exception) {
             null
         }
