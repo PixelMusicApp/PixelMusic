@@ -13,6 +13,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -24,7 +25,9 @@ import java.io.DataOutputStream
 import java.io.File
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.roundToInt
 
@@ -45,30 +48,36 @@ class CrossmixAnalysisRepository(
 
     // single linux background-priority worker so song starts stay on efficiency cores instead of starving ui
     @Volatile private var quietThreadId = 0
-    private val dispatcher = Executors.newSingleThreadExecutor { runnable ->
-        Thread({
-            quietThreadId = android.os.Process.myTid()
-            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
-            runnable.run()
-        }, "crossmix-analysis").apply { isDaemon = true }
-    }.asCoroutineDispatcher()
+    private val dispatcher = ThreadPoolExecutor(
+        1, 1, 30L, TimeUnit.SECONDS, LinkedBlockingQueue(),
+        { runnable ->
+            Thread({
+                quietThreadId = android.os.Process.myTid()
+                android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
+                runnable.run()
+            }, "crossmix-analysis").apply { isDaemon = true }
+        },
+    ).apply { allowCoreThreadTimeOut(true) }.asCoroutineDispatcher()
     // the transition editor's reads: someone is watching the wave load, so each song gets its own thread out of the background group
-    private val editorDispatcher = Executors.newFixedThreadPool(2) { runnable ->
-        Thread({
-            android.os.Process.setThreadPriority(EditorPriority)
-            runnable.run()
-        }, "mixit-analysis").apply { isDaemon = true }
-    }.asCoroutineDispatcher()
+    private val editorDispatcher = ThreadPoolExecutor(
+        2, 2, 30L, TimeUnit.SECONDS, LinkedBlockingQueue(),
+        { runnable ->
+            Thread({
+                android.os.Process.setThreadPriority(EditorPriority)
+                runnable.run()
+            }, "mixit-analysis").apply { isDaemon = true }
+        },
+    ).apply { allowCoreThreadTimeOut(true) }.asCoroutineDispatcher()
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val editorsWaitingOnQuiet = AtomicInteger(0)
 
     private class Pending(val job: Deferred<TrackAnalysis?>, val forEditor: Boolean, val partial: MutableStateFlow<TrackAnalysis?>)
 
-    // stops the background analysis thread when the service destroys
+    // cancels active analysis jobs and drops RAM caches when the service destroys without killing the singleton scope/executors
     fun release() {
-        scope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
-        dispatcher.close()
-        editorDispatcher.close()
+        scope.coroutineContext.cancelChildren()
+        inFlight.clear()
+        failures.clear()
         memory.evictAll()
         bpmCache.evictAll()
     }

@@ -207,6 +207,13 @@ class DualPlayerEngine @Inject constructor(
         get() = losslessUpgradeDirector.upgradeState
 
     private val crossmixProcessors = java.util.WeakHashMap<Player, CrossmixTransitionAudioProcessor>()
+    private val eqProcessors = java.util.Collections.synchronizedMap(
+        java.util.WeakHashMap<Player, com.saurav.pixelmusic.audiolab.audio.CustomEqualizerAudioProcessor>()
+    )
+
+    private fun detachEqualizerProcessor(player: Player) {
+        eqProcessors.remove(player)?.let { equalizerService.removeAudioProcessor(it) }
+    }
 
     @Volatile
     var crossmixMode: CrossmixMode = DefaultTransitionMode
@@ -283,6 +290,7 @@ class DualPlayerEngine @Inject constructor(
                     outgoing.removeAnalyticsListener(masterPlayerListener)
                     onPlayerAboutToBeReleasedListener?.invoke(outgoing)
                     crossmixProcessors.remove(outgoing)
+                    detachEqualizerProcessor(outgoing)
                     runCatching {
                         outgoing.pause()
                         outgoing.stop()
@@ -299,6 +307,7 @@ class DualPlayerEngine @Inject constructor(
 
                 override fun discard(incoming: ExoPlayer) {
                     crossmixProcessors.remove(incoming)
+                    detachEqualizerProcessor(incoming)
                     runCatching {
                         incoming.pause()
                         incoming.stop()
@@ -499,6 +508,7 @@ class DualPlayerEngine @Inject constructor(
                     outgoing.removeAnalyticsListener(masterPlayerListener)
                     onPlayerAboutToBeReleasedListener?.invoke(outgoing)
                     crossmixProcessors.remove(outgoing)
+                    detachEqualizerProcessor(outgoing)
                     runCatching {
                         outgoing.pause()
                         outgoing.stop()
@@ -509,6 +519,7 @@ class DualPlayerEngine @Inject constructor(
 
                 override fun discard(standby: ExoPlayer) {
                     crossmixProcessors.remove(standby)
+                    detachEqualizerProcessor(standby)
                     runCatching {
                         standby.pause()
                         standby.stop()
@@ -643,7 +654,9 @@ class DualPlayerEngine @Inject constructor(
                 requestAudioFocus()
             } else {
                 cancelAudioOffloadFallback()
-                abandonAudioFocus()
+                if (!isFocusLossPause) {
+                    abandonAudioFocus()
+                }
             }
         }
 
@@ -1520,7 +1533,8 @@ class DualPlayerEngine @Inject constructor(
         onPlayerSwappedListeners.forEach { it(nextPlayer) }
 
         onPlayerAboutToBeReleasedListener?.invoke(oldPlayer)
-        equalizerService.release()
+        crossmixProcessors.remove(oldPlayer)
+        detachEqualizerProcessor(oldPlayer)
         runCatching {
             oldPlayer.pause()
             oldPlayer.stop()
@@ -1550,6 +1564,7 @@ class DualPlayerEngine @Inject constructor(
         }
         var precisionSinkRef: com.saurav.pixelmusic.audiolab.audio.PrecisionSink? = null
         var passRouterSinkRef: com.saurav.pixelmusic.audiolab.audio.pass.PassRouterSink? = null
+        var eqProcessorRef: com.saurav.pixelmusic.audiolab.audio.CustomEqualizerAudioProcessor? = null
         val crossmixProcessor = CrossmixTransitionAudioProcessor()
         val renderersFactory = object : DefaultRenderersFactory(context) {
             override fun buildAudioSink(
@@ -1558,6 +1573,7 @@ class DualPlayerEngine @Inject constructor(
                 enableAudioOutputPlaybackParams: Boolean
             ): AudioSink {
                 val eqProcessor = com.saurav.pixelmusic.audiolab.audio.CustomEqualizerAudioProcessor()
+                eqProcessorRef = eqProcessor
                 equalizerService.addAudioProcessor(eqProcessor)
                 val defaultSink = DefaultAudioSink.Builder(context)
                     .setEnableFloatOutput(hiFiModeEnabled)
@@ -1715,6 +1731,7 @@ class DualPlayerEngine @Inject constructor(
                 setWakeMode(C.WAKE_MODE_LOCAL)
                 playWhenReady = false
                 crossmixProcessors[this] = crossmixProcessor
+                eqProcessorRef?.let { eqProcessors[this] = it }
             }
     }
 
@@ -2503,6 +2520,8 @@ private val inFlightResolutions = java.util.concurrent.ConcurrentHashMap<String,
             if (!transitionRunning) {
                 playerB?.let { idlePlayer ->
                     if (idlePlayer.mediaItemCount == 0 && !idlePlayer.playWhenReady) {
+                        crossmixProcessors.remove(idlePlayer)
+                        detachEqualizerProcessor(idlePlayer)
                         runCatching { idlePlayer.release() }
                         playerB = null
                     }
@@ -2515,6 +2534,8 @@ private val inFlightResolutions = java.util.concurrent.ConcurrentHashMap<String,
         playerBIdleReleaseJob?.cancel()
         playerBIdleReleaseJob = null
         playerB?.let { existing ->
+            crossmixProcessors.remove(existing)
+            detachEqualizerProcessor(existing)
             try { existing.release() } catch (_: Exception) { /* Ignore */ }
         }
         playerB = null
@@ -2847,6 +2868,8 @@ private val inFlightResolutions = java.util.concurrent.ConcurrentHashMap<String,
             playerA.removeListener(masterPlayerListener)
             playerA.removeAnalyticsListener(masterPlayerListener)
             onPlayerAboutToBeReleasedListener?.invoke(playerA)
+            crossmixProcessors.remove(playerA)
+            detachEqualizerProcessor(playerA)
             playerA.release()
         }
         releasePlayerBNow()

@@ -237,6 +237,8 @@ internal class LosslessUpgradeDirector(
                 var standby: ExoPlayer? = null
                 var audioProbe: StandbyAudioProbe? = null
                 var tryNextProvider = false
+                var finished = false
+                var promotedTargetVol = 1f
 
                 try {
                     _upgradeState.value = LosslessUpgradeUiState(
@@ -318,6 +320,7 @@ internal class LosslessUpgradeDirector(
                     audioProbe = null
                     isSwapping = true
                     val targetVol = outgoing.volume.coerceIn(0.05f, 1f)
+                    promotedTargetVol = targetVol
                     host.promote(loading, outgoing, youtubeId, candidate)
                     promoted = true
                     _upgradeState.value = LosslessUpgradeUiState(
@@ -334,6 +337,7 @@ internal class LosslessUpgradeDirector(
                     }
                     Log.i(TAG, "Upgraded $youtubeId to ${candidate.formatLabel} (${candidate.sourceName}, drift=${drift}ms, crossfade=$crossfade)")
                     host.finish(outgoing)
+                    finished = true
                     return
                 } finally {
                     isSwapping = false
@@ -344,6 +348,10 @@ internal class LosslessUpgradeDirector(
                             if (candidateKey.isNotBlank()) failedSourceKeys.add(candidateKey)
                             host.onCandidateFailed(youtubeId, candidate)
                         }
+                    } else if (!finished) {
+                        runCatching { standby?.volume = promotedTargetVol }
+                        runCatching { outgoing.volume = 0f }
+                        host.finish(outgoing)
                     }
                 }
             }

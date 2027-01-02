@@ -20,7 +20,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import timber.log.Timber
 import java.lang.ref.WeakReference
-import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.log10
 
@@ -87,7 +89,10 @@ class AudioPass(context: Context, private val outputs: AudioOutputs) {
     @Volatile private var directReleasedAt = 0L
     private val remembered = HashMap<String, Double>()
     @Volatile private var softVolumeDb: Double? = null
-    private val volumeWork = Executors.newSingleThreadExecutor { Thread(it, "AudioPassVolume").apply { isDaemon = true } }
+    private val volumeWork = ThreadPoolExecutor(
+        1, 1, 30L, TimeUnit.SECONDS, LinkedBlockingQueue(),
+        { Thread(it, "AudioPassVolume").apply { isDaemon = true } },
+    ).apply { allowCoreThreadTimeOut(true) }
     private val pendingVolume = AtomicReference<Double?>(null)
     private val volumeListeners = mutableListOf<WeakReference<() -> Unit>>()
 
@@ -99,7 +104,7 @@ class AudioPass(context: Context, private val outputs: AudioOutputs) {
 
     fun release() {
         usb.stop()
-        volumeWork.shutdown()
+        pendingVolume.set(null)
     }
 
     @Synchronized
