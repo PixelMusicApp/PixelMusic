@@ -106,6 +106,8 @@ import com.saurav.pixelmusic.presentation.navigation.navigateSafely
 import com.saurav.pixelmusic.presentation.viewmodel.ActivityViewModel
 import com.saurav.pixelmusic.presentation.viewmodel.PlayerViewModel
 import com.saurav.pixelmusic.ui.blur.ProgressiveStatusBarHeaderBackdrop
+import com.saurav.pixelmusic.ui.blur.glassRoot
+import com.saurav.pixelmusic.ui.blur.rememberGlassState
 import com.saurav.pixelmusic.ui.theme.GoogleSansRounded
 import com.saurav.pixelmusic.utils.InAppUpdater
 import com.saurav.pixelmusic.utils.UpdateState
@@ -215,6 +217,7 @@ fun ActivityScreen(
     val showSuggestedArtists = uiState.suggestedArtists.isNotEmpty() &&
         (selectedCategory == ActivityCategory.ALL || selectedCategory == ActivityCategory.RECOMMENDED)
 
+    val activityGlassState = rememberGlassState()
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -222,7 +225,9 @@ fun ActivityScreen(
     ) {
         LazyColumn(
             state = listState,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .glassRoot(activityGlassState),
             contentPadding = PaddingValues(
                 top = statusBarHeight + 74.dp,
                 bottom = navBarHeight + 128.dp
@@ -521,6 +526,7 @@ fun ActivityScreen(
         ProgressiveStatusBarHeaderBackdrop(
             extraHeight = 82.dp,
             alpha = topBackdropAlpha,
+            glassState = activityGlassState,
             modifier = Modifier.align(Alignment.TopCenter)
         )
 

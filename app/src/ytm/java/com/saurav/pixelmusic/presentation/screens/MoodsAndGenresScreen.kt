@@ -68,6 +68,8 @@ import com.saurav.pixelmusic.presentation.components.expressiveTapColorWave
 import com.saurav.pixelmusic.presentation.navigation.Screen
 import com.saurav.pixelmusic.presentation.navigation.navigateSafely
 import com.saurav.pixelmusic.ui.blur.ProgressiveStatusBarHeaderBackdrop
+import com.saurav.pixelmusic.ui.blur.glassRoot
+import com.saurav.pixelmusic.ui.blur.rememberGlassState
 import com.saurav.pixelmusic.ui.theme.GoogleSansRounded
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -127,6 +129,7 @@ fun MoodsAndGenresScreen(
     onBackClick: () -> Unit
 ) {
     val listState = rememberLazyListState()
+    val moodsGlassState = rememberGlassState()
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
@@ -230,7 +233,8 @@ fun MoodsAndGenresScreen(
                     state = listState,
                     modifier = Modifier
                         .weight(if (isLandscape) 0.55f else 1f)
-                        .fillMaxHeight(),
+                        .fillMaxHeight()
+                        .glassRoot(moodsGlassState),
                     contentPadding = PaddingValues(
                         top = if (isLandscape) statusBarTop + 12.dp else 0.dp,
                         bottom = navBarBottom + MiniPlayerHeight + 32.dp
@@ -393,8 +397,9 @@ fun MoodsAndGenresScreen(
 
         ProgressiveStatusBarHeaderBackdrop(
             extraHeight = 64.dp,
-            alpha = com.saurav.pixelmusic.presentation.components.rememberHeroTopScrimAlpha(listState),
+            alpha = com.saurav.pixelmusic.presentation.components.rememberHeroTopScrimAlpha(listState, heroHeight = 230.dp),
             scrimColor = MaterialTheme.colorScheme.surface,
+            glassState = moodsGlassState,
             modifier = Modifier.align(Alignment.TopCenter)
         )
 
