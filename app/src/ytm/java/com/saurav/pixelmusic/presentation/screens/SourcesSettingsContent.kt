@@ -131,19 +131,6 @@ fun SourcesSettingsContent(
     val density = LocalDensity.current
     val itemSpacingPx = with(density) { 2.dp.toPx() }
 
-    val isMonochromeEnabled = remember(sources) {
-        sources.any { it.storageKey == AddonSourcesStore.BUILTIN_MONOCHROME_STORAGE_KEY && it.enabled }
-    }
-
-    LaunchedEffect(isMonochromeEnabled) {
-        if (isMonochromeEnabled &&
-            monochromeSessionState !is MonochromeSessionState.Active &&
-            monochromeSessionState !is MonochromeSessionState.Verifying
-        ) {
-            addonClient.prewarmMonochromeSessionIfNeeded(force = true)
-        }
-    }
-
     val hostContext = LocalContext.current
     val hostActivity = remember(hostContext) {
         var ctx = hostContext
@@ -154,6 +141,9 @@ fun SourcesSettingsContent(
         ctx as? Activity
     }
 
+    val isMonochromeEnabled = remember(sources) {
+        sources.any { it.storageKey == AddonSourcesStore.BUILTIN_MONOCHROME_STORAGE_KEY && it.enabled }
+    }
     val isTidalEnabled = remember(sources) {
         sources.any { it.id == AddonSourcesStore.BUILTIN_TIDAL_SOURCE_ID && it.enabled }
     }
@@ -161,8 +151,14 @@ fun SourcesSettingsContent(
         sources.any { it.id == AddonSourcesStore.BUILTIN_QOBUZ_SOURCE_ID && it.enabled }
     }
 
-    LaunchedEffect(hostActivity, isTidalEnabled, isQobuzEnabled) {
+    LaunchedEffect(hostActivity, isMonochromeEnabled, isTidalEnabled, isQobuzEnabled) {
         hostActivity?.let { addonClient.registerActiveActivity(it) }
+        if (isMonochromeEnabled &&
+            monochromeSessionState !is MonochromeSessionState.Active &&
+            monochromeSessionState !is MonochromeSessionState.Verifying
+        ) {
+            addonClient.prewarmMonochromeSessionIfNeeded(force = true)
+        }
         if (isTidalEnabled &&
             tidalSessionState !is ZarzSessionState.Active &&
             tidalSessionState !is ZarzSessionState.Verifying
@@ -707,7 +703,7 @@ private fun AddonSourceRow(
                                 is MonochromeSessionState.Active -> "FLAC • 16-bit / 44.1 kHz • Session active"
                                 MonochromeSessionState.Verifying -> "FLAC • Verifying playback session…"
                                 MonochromeSessionState.NeedsVerification -> "Quick check required for FLAC streaming"
-                                is MonochromeSessionState.Failed -> "Session check failed • Tap Verify to retry"
+                                is MonochromeSessionState.Failed -> "${monochromeSessionState.message.ifBlank { "Session check failed" }} • Tap Verify to retry"
                                 else -> "FLAC • 16-bit / 44.1 kHz CD quality"
                             }
                             isMonochrome -> "FLAC • 16-bit / 44.1 kHz CD quality"
@@ -866,6 +862,9 @@ private fun MonochromeChallengeWebView(
                         settings.apply {
                             javaScriptEnabled = true
                             domStorageEnabled = true
+                            userAgentString = userAgentString
+                                .replace("; wv)", ")")
+                                .replace(" wv)", ")")
                             cacheMode = WebSettings.LOAD_NO_CACHE
                             loadWithOverviewMode = true
                             useWideViewPort = true

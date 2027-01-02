@@ -88,7 +88,7 @@ class AddonSourcesStore @Inject constructor(
             name = "Monochrome",
             version = "Built-in",
             resources = listOf("FLAC", "CD lossless"),
-            rootUrl = "https://tracks.monochrome.st",
+            rootUrl = "https://api.jukebox.work",
             enabled = enabled,
             isBuiltIn = true
         )

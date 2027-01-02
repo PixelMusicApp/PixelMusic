@@ -85,7 +85,7 @@ class PixelAddonClient @Inject constructor(
         private fun safeHost(url: String): String =
             url.toHttpUrlOrNull()?.host?.lowercase(Locale.US) ?: "unknown-host"
         private const val MONOCHROME_SOURCE_ID = "monochrome-tracks"
-        private const val MONOCHROME_API_ROOT = "https://apiv2.monochrome.st"
+        private const val MONOCHROME_API_ROOT = "https://api.jukebox.work"
         private const val BUILTIN_MUZO_SOURCE_ID = AddonSourcesStore.BUILTIN_MUZO_SOURCE_ID
         private const val BUILTIN_TIDAL_SOURCE_ID = AddonSourcesStore.BUILTIN_TIDAL_SOURCE_ID
         private const val BUILTIN_QOBUZ_SOURCE_ID = AddonSourcesStore.BUILTIN_QOBUZ_SOURCE_ID
@@ -219,6 +219,7 @@ class PixelAddonClient @Inject constructor(
 
     fun registerActiveActivity(activity: android.app.Activity) {
         zarzSessionManager.registerActiveActivity(activity)
+        monochromeSessionManager.registerActiveActivity(activity)
     }
 
     suspend fun bootstrapZarzSession(provider: ZarzProvider, force: Boolean = false): ZarzSessionState =
@@ -289,8 +290,6 @@ class PixelAddonClient @Inject constructor(
     private val activeAddonUris = ConcurrentHashMap.newKeySet<String>()
     private val failedTrackCooldown = ConcurrentHashMap<String, Long>()
     private val sourceCircuitStates = ConcurrentHashMap<String, SourceCircuitState>()
-    @Volatile
-    private var preferMonochromeTracksEndpointFirst: Boolean = false
 
     private val quotaPrefs by lazy {
         context.getSharedPreferences("pixelmusic_muzo_quota_prefs", Context.MODE_PRIVATE)
@@ -1783,44 +1782,76 @@ class PixelAddonClient @Inject constructor(
         ) ?: return null
         var renewed = false
 
+        val apiRoot = source.rootUrl.takeIf { it.startsWith("http") && !it.contains("tracks.monochrome.st", ignoreCase = true) }
+            ?: MONOCHROME_API_ROOT
+
         while (true) {
-            val listenParams = linkedMapOf("q" to "lossless").apply {
+            val playParams = linkedMapOf("q" to "lossless").apply {
                 if (session.isNotBlank()) put("s", session)
             }
-            val listenUrl = buildEndpointUrl(MONOCHROME_API_ROOT, listOf("listen", trackId), listenParams)
-            val trackParams = if (session.isNotBlank()) mapOf("s" to session) else emptyMap()
-            val trackUrl = buildEndpointUrl(source.rootUrl, listOf("track", trackId), trackParams)
-
-            // Adaptive endpoint ordering: try whichever Monochrome host succeeded most recently first.
-            val candidateUrls = if (preferMonochromeTracksEndpointFirst) {
-                listOf(trackUrl to true, listenUrl to false)
-            } else {
-                listOf(listenUrl to false, trackUrl to true)
-            }
+            val playUrl = buildEndpointUrl(apiRoot, listOf("v2", "play", trackId), playParams)
+            val listenUrl = buildEndpointUrl(apiRoot, listOf("listen", trackId), playParams)
 
             var gotUnauthorized = false
-            for ((streamUrl, isTracksEndpoint) in candidateUrls) {
-                when (val probe = probeLosslessStream(streamUrl, headers)) {
-                    is LosslessProbeResult.Success -> {
-                        preferMonochromeTracksEndpointFirst = isTracksEndpoint
-                        return AddonStreamResult(
-                            playableUri = streamUrl,
-                            mimeType = probe.info.mimeType,
-                            format = probe.info.format,
-                            bitDepth = probe.info.bitDepth,
-                            sampleRate = probe.info.sampleRate,
-                            bitrate = null,
-                            headers = headers,
-                            sourceId = source.id,
-                            sourceName = source.name,
-                            isDashManifest = false
-                        )
+
+            // 1. Primary Monochrome v2 grant endpoint (/v2/play/{trackId}?q=lossless&s=...)
+            val grantReq = Request.Builder()
+                .url(playUrl)
+                .header("Accept", "application/json")
+                .header("Origin", "https://monochrome.st")
+                .header("Referer", "https://monochrome.st/")
+                .header("User-Agent", monochromeSessionManager.effectiveUserAgent)
+                .get()
+                .build()
+
+            val grantedStreamUrl: String? = runCatching {
+                playbackHttpClient.newCall(grantReq).execute().use { resp ->
+                    val body = resp.body.string().trim()
+                    val obj = runCatching { if (body.startsWith("{")) JSONObject(body) else null }.getOrNull()
+                    val errCode = obj?.optString("error").orEmpty()
+                    when {
+                        resp.code == 401 || errCode.equals("SESSION_REQUIRED", ignoreCase = true) -> {
+                            gotUnauthorized = true
+                            null
+                        }
+                        resp.code == 404 || errCode.equals("NOT_AVAILABLE", ignoreCase = true) -> {
+                            return null
+                        }
+                        resp.isSuccessful && obj != null -> {
+                            obj.optString("url").trim().takeIf { it.startsWith("http") }
+                        }
+                        else -> null
                     }
-                    LosslessProbeResult.Unauthorized -> {
-                        gotUnauthorized = true
-                        break
+                }
+            }.getOrNull()
+
+            if (!gotUnauthorized) {
+                val candidateUrls = buildList {
+                    if (!grantedStreamUrl.isNullOrBlank()) add(grantedStreamUrl)
+                    add(listenUrl)
+                }
+                for (streamUrl in candidateUrls) {
+                    when (val probe = probeLosslessStream(streamUrl, headers)) {
+                        is LosslessProbeResult.Success -> {
+                            return AddonStreamResult(
+                                playableUri = streamUrl,
+                                mimeType = probe.info.mimeType,
+                                format = probe.info.format,
+                                bitDepth = probe.info.bitDepth,
+                                sampleRate = probe.info.sampleRate,
+                                bitrate = null,
+                                headers = headers,
+                                sourceId = source.id,
+                                sourceName = source.name,
+                                isDashManifest = false
+                            )
+                        }
+                        LosslessProbeResult.Unauthorized -> {
+                            gotUnauthorized = true
+                            break
+                        }
+                        LosslessProbeResult.Failed -> Unit
                     }
-                    LosslessProbeResult.Failed -> Unit
                 }
             }
 

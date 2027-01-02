@@ -99,7 +99,7 @@ class MonochromeSessionManager @Inject constructor(
         const val MONOCHROME_USER_AGENT =
             "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
 
-        private const val SESSION_ENDPOINT = "https://apiv2.monochrome.st/session"
+        private const val SESSION_ENDPOINT = "https://api.jukebox.work/session"
         private const val RENEW_MARGIN_SECS = 30L * 60L
         private const val SILENT_CHALLENGE_TIMEOUT_MS = 20_000L
         private const val SILENT_FAILURE_COOLDOWN_MS = 60_000L
@@ -304,6 +304,8 @@ class MonochromeSessionManager @Inject constructor(
     val effectiveUserAgent: String by lazy {
         runCatching { WebSettings.getDefaultUserAgent(context) }
             .getOrNull()
+            ?.replace("; wv)", ")")
+            ?.replace(" wv)", ")")
             ?.takeIf { it.isNotBlank() }
             ?: MONOCHROME_USER_AGENT
     }
@@ -367,6 +369,15 @@ class MonochromeSessionManager @Inject constructor(
                 }
             }
         )
+    }
+
+    fun registerActiveActivity(activity: Activity) {
+        if (!activity.isFinishing && !activity.isDestroyed) {
+            currentActivityRef = WeakReference(activity)
+            if (pendingActivityRetry.compareAndSet(true, false) && !hasFreshSession()) {
+                triggerBackgroundPrewarm(forceRefresh = true)
+            }
+        }
     }
 
     fun hasFreshSession(): Boolean = isFresh(cachedSession)
@@ -497,7 +508,11 @@ class MonochromeSessionManager @Inject constructor(
             httpClient.newCall(request).execute().use { response ->
                 val body = response.body.string().trim()
                 if (!response.isSuccessful) {
-                    error("Monochrome session rejected (HTTP ${response.code})")
+                    if (response.code >= 500) {
+                        error("Monochrome server unreachable (HTTP ${response.code})")
+                    } else {
+                        error("Monochrome session rejected (HTTP ${response.code})")
+                    }
                 }
                 val json = JSONObject(body)
                 val session = json.optString("session").trim()
@@ -597,6 +612,7 @@ class MonochromeSessionManager @Inject constructor(
                     created.settings.apply {
                         javaScriptEnabled = true
                         domStorageEnabled = true
+                        userAgentString = effectiveUserAgent
                         cacheMode = WebSettings.LOAD_NO_CACHE
                         loadWithOverviewMode = true
                         useWideViewPort = true
