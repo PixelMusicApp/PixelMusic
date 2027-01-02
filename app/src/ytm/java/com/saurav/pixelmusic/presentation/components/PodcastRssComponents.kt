@@ -531,7 +531,8 @@ fun AddRssFeedBottomSheet(
     SmoothModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = colorScheme.surfaceContainerLow,
-        slowAndSmooth = true
+        slowAndSmooth = true,
+        smoothHeightChanges = true
     ) {
         Column(
             modifier = Modifier

@@ -5,9 +5,13 @@ import android.os.Build
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import com.saurav.pixelmusic.ui.motion.AppMotion
 import com.saurav.pixelmusic.ui.motion.MotionCurves
@@ -27,13 +31,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -70,6 +72,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -113,6 +116,7 @@ import com.saurav.pixelmusic.ui.liquidglass.frostedSheetGlass
 import com.saurav.pixelmusic.ui.liquidglass.isGlassAllowed
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -130,6 +134,13 @@ val LocalSmoothDismiss = compositionLocalOf<((() -> Unit)?) -> Unit> {
  * drag/open/close `translationY` so inner options never jump or scatter mid-animation.
  */
 val LocalFloatingPreviewOverlapPx = compositionLocalOf { 0f }
+
+/**
+ * Stabilized IME visibility inside the active portrait [SmoothModalBottomSheet].
+ * Stays `true` across momentary focus-handoff IME dips (e.g. switching between username and
+ * password fields) so inner sheets don't re-add navigation-bar padding mid-typing.
+ */
+val LocalSheetImeActive = compositionLocalOf { false }
 
 /**
  * Symmetrical 3-dome expressive top-edge [Shape] for portrait [SmoothModalBottomSheet] containers:
@@ -450,6 +461,7 @@ fun SmoothModalBottomSheet(
     properties: ModalBottomSheetProperties = ModalBottomSheetProperties(shouldDismissOnBackPress = true),
     slowAndSmooth: Boolean = false,
     showEnergyAura: Boolean = false,
+    smoothHeightChanges: Boolean = false,
     topPreviewContent: (@Composable BoxScope.() -> Unit)? = null,
     floatingOverlayPreviewContent: (@Composable BoxScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
@@ -942,7 +954,52 @@ fun SmoothModalBottomSheet(
         onBack = { dismissSmoothly() },
     ) { isDialogFallback ->
         val density = LocalDensity.current
+        val rawImeBottomPx = WindowInsets.ime.getBottom(density)
+        var stabilizedImeTargetPx by remember { mutableIntStateOf(0) }
+        LaunchedEffect(rawImeBottomPx) {
+            if (rawImeBottomPx > 0) {
+                stabilizedImeTargetPx = rawImeBottomPx
+            } else if (stabilizedImeTargetPx > 0) {
+                // Absorb brief 0px IME dips during focus handoff between text/password fields.
+                delay(140L)
+                stabilizedImeTargetPx = 0
+            }
+        }
+
+        val animatedImeBottomPx = remember { Animatable(0f) }
+        LaunchedEffect(stabilizedImeTargetPx) {
+            val target = stabilizedImeTargetPx.toFloat()
+            if (!AppMotion.enabled) {
+                animatedImeBottomPx.snapTo(target)
+            } else {
+                val spec = if (target > 0f) {
+                    spring<Float>(dampingRatio = 1.0f, stiffness = 520f)
+                } else {
+                    tween<Float>(durationMillis = 240, easing = FastOutSlowInEasing)
+                }
+                withContext(AppMotion.durationScale) {
+                    animatedImeBottomPx.animateTo(targetValue = target, animationSpec = spec)
+                }
+            }
+        }
+        val imeBottomDp = with(density) { animatedImeBottomPx.value.coerceAtLeast(0f).toDp() }
+        val isSheetImeActive = stabilizedImeTargetPx > 0 || animatedImeBottomPx.value > 1f
+
+        var contentSizeAnimationEnabled by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) {
+            snapshotFlow { sheetHeightPx }.first { it > 0f }
+            withFrameNanos { }
+            withFrameNanos { }
+            contentSizeAnimationEnabled = true
+        }
+
         val statusBarTopPx = WindowInsets.statusBars.getTop(density).toFloat()
+        val statusBarTopDp = with(density) { statusBarTopPx.toDp() }
+        val effectiveMaxSheetHeightDp = if (isSheetImeActive) {
+            (configuration.screenHeightDp.dp - statusBarTopDp - 16.dp).coerceAtLeast(maxSheetHeightDp)
+        } else {
+            maxSheetHeightDp
+        }
         val floatingTopPadPx = with(density) { 12.dp.toPx() }
         // Resting (offset == 0f) overlap depth of the floating preview from the top of the sheet.
         // Completely invariant to sheet translationY so items never scatter during open/close/drag.
@@ -1028,7 +1085,7 @@ fun SmoothModalBottomSheet(
                     .align(Alignment.BottomCenter)
                     .widthIn(max = sheetMaxWidth)
                     .fillMaxWidth()
-                    .heightIn(max = maxSheetHeightDp)
+                    .heightIn(max = effectiveMaxSheetHeightDp)
                     .onSizeChanged { size ->
                         if (size.height > 0) {
                             sheetHeightPx = size.height.toFloat()
@@ -1084,11 +1141,24 @@ fun SmoothModalBottomSheet(
                     }
             ) {
                 val wavyPortraitShape: Shape = remember { WavyTopSheetShape() }
+                val sheetContentSizeModifier = if (smoothHeightChanges) {
+                    Modifier.animateContentSize(
+                        animationSpec = if (contentSizeAnimationEnabled) {
+                            tween(durationMillis = 280, easing = FastOutSlowInEasing)
+                        } else {
+                            snap()
+                        },
+                        alignment = Alignment.TopCenter
+                    )
+                } else {
+                    Modifier
+                }
                 CompositionLocalProvider(
                     LocalSmoothDismiss provides { afterDismiss ->
                         dismissSmoothly(afterDismiss = afterDismiss)
                     },
-                    LocalFloatingPreviewOverlapPx provides restingOverlapDepthPx
+                    LocalFloatingPreviewOverlapPx provides restingOverlapDepthPx,
+                    LocalSheetImeActive provides isSheetImeActive
                 ) {
                     if (useFrostedGlass) {
                         Column(
@@ -1099,8 +1169,7 @@ fun SmoothModalBottomSheet(
                                     containerColor = containerColor,
                                     frozen = { isDragging || offset.isRunning || isDismissing },
                                 )
-                                .imePadding()
-                                .padding(top = 8.dp)
+                                .padding(top = 8.dp, bottom = imeBottomDp)
                         ) {
                             if (dragHandle != null) {
                                 Box(
@@ -1110,7 +1179,13 @@ fun SmoothModalBottomSheet(
                                     dragHandle()
                                 }
                             }
-                            content()
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .then(sheetContentSizeModifier)
+                            ) {
+                                content()
+                            }
                         }
                     } else {
                         Surface(
@@ -1138,8 +1213,7 @@ fun SmoothModalBottomSheet(
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .imePadding()
-                                    .padding(top = 8.dp)
+                                    .padding(top = 8.dp, bottom = imeBottomDp)
                             ) {
                                 if (dragHandle != null) {
                                     Box(
@@ -1149,7 +1223,13 @@ fun SmoothModalBottomSheet(
                                         dragHandle()
                                     }
                                 }
-                                content()
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .then(sheetContentSizeModifier)
+                                ) {
+                                    content()
+                                }
                             }
                         }
                     }
@@ -1231,11 +1311,18 @@ fun SmoothAlertBottomSheet(
             shouldDismissOnBackPress = properties.dismissOnBackPress
         ),
         slowAndSmooth = slowAndSmooth,
+        smoothHeightChanges = true,
     ) {
+        val isSheetImeActive = LocalSheetImeActive.current
+        val navBarBottomDp = if (isSheetImeActive) {
+            0.dp
+        } else {
+            with(LocalDensity.current) { WindowInsets.navigationBars.getBottom(this).toDp() }
+        }
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .windowInsetsPadding(WindowInsets.navigationBars.exclude(WindowInsets.ime))
+                .padding(bottom = navBarBottomDp)
                 .padding(horizontal = 24.dp)
                 .padding(top = 4.dp, bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)

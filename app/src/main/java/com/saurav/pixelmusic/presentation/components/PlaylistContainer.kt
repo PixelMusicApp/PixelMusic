@@ -920,6 +920,7 @@ fun CreatePlaylistDialogRedesigned(
     SmoothModalBottomSheet(
         onDismissRequest = onDismiss,
         slowAndSmooth = true,
+        smoothHeightChanges = true,
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
         Surface(

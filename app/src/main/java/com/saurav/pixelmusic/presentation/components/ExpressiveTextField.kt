@@ -4,6 +4,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -29,6 +30,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.lerp
@@ -62,9 +65,12 @@ fun ExpressiveTextField(
     visualTransformation: VisualTransformation = VisualTransformation.None,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     keyboardActions: KeyboardActions = KeyboardActions.Default,
+    focusRequester: FocusRequester? = null,
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val interactionSource = remember { MutableInteractionSource() }
+    val surfaceClickInteractionSource = remember { MutableInteractionSource() }
+    val resolvedFocusRequester = focusRequester ?: remember { FocusRequester() }
     val isFocused by interactionSource.collectIsFocusedAsState()
 
     val cornerRadius by animateDpAsState(
@@ -110,7 +116,15 @@ fun ExpressiveTextField(
         color = containerColor,
         border = if (isError) BorderStroke(1.dp, colorScheme.error.copy(alpha = 0.55f)) else null,
         tonalElevation = 0.dp,
-        modifier = modifier.fillMaxWidth()
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable(
+                enabled = enabled,
+                interactionSource = surfaceClickInteractionSource,
+                indication = null
+            ) {
+                resolvedFocusRequester.requestFocus()
+            }
     ) {
         Row(
             modifier = Modifier
@@ -166,7 +180,9 @@ fun ExpressiveTextField(
                         color = if (enabled) colorScheme.onSurface else colorScheme.onSurface.copy(alpha = 0.45f)
                     ),
                     cursorBrush = SolidColor(if (isError) colorScheme.error else colorScheme.primary),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(resolvedFocusRequester),
                     decorationBox = { innerTextField ->
                         Box(modifier = Modifier.fillMaxWidth()) {
                             if (value.isEmpty() && !placeholder.isNullOrBlank()) {
