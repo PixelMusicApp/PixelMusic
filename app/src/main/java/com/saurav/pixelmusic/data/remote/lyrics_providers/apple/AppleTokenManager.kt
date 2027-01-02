@@ -8,6 +8,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 
 class AppleTokenManager(private val client: OkHttpClient) {
+    @Volatile
     private var cachedToken: String? = null
     private val mutex = Mutex()
 

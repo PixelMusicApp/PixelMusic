@@ -43,13 +43,15 @@ class TelegramDataSource(
     private var localPath: String? = null
     private var rafPath: String? = null
     private var raf: RandomAccessFile? = null
-    private var opened = false
+    @Volatile private var opened = false
+    @Volatile private var closed = false
     private var cachedLocalStart: Long = 0L
     private var cachedLocalEnd: Long = 0L
     private var cachedCompleted: Boolean = false
     private var lastPrefetchOffset: Long = -1L
 
     override fun open(dataSpec: DataSpec): Long {
+        closed = false
         transferInitializing(dataSpec)
         val uri = dataSpec.uri
         currentUri = uri
@@ -182,6 +184,7 @@ class TelegramDataSource(
     override fun getUri(): Uri? = currentUri
 
     override fun close() {
+        closed = true
         val finishedFileId = fileId
         try {
             raf?.close()
@@ -325,6 +328,7 @@ class TelegramDataSource(
                 }
             }
         } catch (t: Throwable) {
+            if (t is InterruptedException) Thread.currentThread().interrupt()
             Timber.tag(TAG).w("DownloadFile request failed fileId=%d offset=%d: %s", fileId, offset, t.message)
         }
     }

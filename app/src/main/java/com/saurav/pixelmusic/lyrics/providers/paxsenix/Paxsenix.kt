@@ -62,20 +62,22 @@ object Paxsenix {
     }
 
     private val httpClient: HttpClient
-        get() = client ?: HttpClient(OkHttp) {
-            install(HttpTimeout) {
-                requestTimeoutMillis = 5_000
-                connectTimeoutMillis = 4_000
-            }
-            install(ContentNegotiation) {
-                json(Json { isLenient = true; ignoreUnknownKeys = true })
-            }
-            defaultRequest {
-                url("https://lyrics.paxsenix.org")
-                header("User-Agent", "PixelMusic/$appVersion")
-            }
-            expectSuccess = true
-        }.also { client = it }
+        get() = client ?: synchronized(this) {
+            client ?: HttpClient(OkHttp) {
+                install(HttpTimeout) {
+                    requestTimeoutMillis = 5_000
+                    connectTimeoutMillis = 4_000
+                }
+                install(ContentNegotiation) {
+                    json(Json { isLenient = true; ignoreUnknownKeys = true })
+                }
+                defaultRequest {
+                    url("https://lyrics.paxsenix.org")
+                    header("User-Agent", "PixelMusic/$appVersion")
+                }
+                expectSuccess = true
+            }.also { client = it }
+        }
 
     private val titleCleanupPatterns = listOf(
         Regex("""\s*\(.*?(official|video|audio|lyrics|lyric|visualizer|hd|hq|4k|remaster|remix|live|acoustic|version|edit|extended|radio|clean|explicit).*?\)""", RegexOption.IGNORE_CASE),
@@ -196,28 +198,34 @@ object Paxsenix {
 
         return results.map { result ->
             var score = 0.0
-            result.duration?.let { d ->
-                val diff = abs(d - durationMs)
-                when {
-                    diff <= 2000 -> score += 100
-                    diff <= 5000 -> score += 50
-                    diff <= 10000 -> score += 10
-                    else -> score -= 50
+            if (duration > 0) {
+                result.duration?.let { d ->
+                    val diff = abs(d - durationMs)
+                    when {
+                        diff <= 2000 -> score += 100
+                        diff <= 5000 -> score += 50
+                        diff <= 10000 -> score += 10
+                        else -> score -= 50
+                    }
                 }
             }
             val resultTitleCleaned = result.displayName.replace(cleanupRegex, "").lowercase().trim()
-            when {
-                resultTitleCleaned == cleanedTitle -> score += 80
-                resultTitleCleaned.contains(cleanedTitle) || cleanedTitle.contains(resultTitleCleaned) -> score += 40
+            if (cleanedTitle.isNotBlank() && resultTitleCleaned.isNotBlank()) {
+                when {
+                    resultTitleCleaned == cleanedTitle -> score += 80
+                    resultTitleCleaned.contains(cleanedTitle) || cleanedTitle.contains(resultTitleCleaned) -> score += 40
+                }
             }
             if (result.displayName.contains("mixed", ignoreCase = true) && !targetIsMixed) score -= 60
             if (result.displayName.contains("remix", ignoreCase = true) && !targetIsRemix) score -= 40
             val resultArtistLower = result.displayArtist.lowercase()
-            when {
-                resultArtistLower.contains(cleanedArtist) -> score += 50
-                else -> {
-                    val artistWords = cleanedArtist.split(Regex("\\s+")).filter { it.length > 2 }
-                    if (artistWords.any { resultArtistLower.contains(it) }) score += 25
+            if (cleanedArtist.isNotBlank() && resultArtistLower.isNotBlank()) {
+                when {
+                    resultArtistLower.contains(cleanedArtist) -> score += 50
+                    else -> {
+                        val artistWords = cleanedArtist.split(Regex("\\s+")).filter { it.length > 2 }
+                        if (artistWords.any { resultArtistLower.contains(it) }) score += 25
+                    }
                 }
             }
             result to score

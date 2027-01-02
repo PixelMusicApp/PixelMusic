@@ -53,6 +53,7 @@ object QueuePreloadManager {
         exoCacheInstance: ExoCache,
         engine: DualPlayerEngine? = null
     ) {
+        playerRef?.removeListener(playerListener)
         scope = coroutineScope
         appContext = context.applicationContext
         datastoreRepository = datastoreRepo

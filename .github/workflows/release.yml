@@ -184,6 +184,14 @@ jobs:
           path: dist-apk/*.apk
           retention-days: 14
 
+      - name: Upload R8 Mapping
+        uses: actions/upload-artifact@v4
+        with:
+          name: r8-mapping-${{ matrix.edition }}
+          path: app/build/outputs/mapping/${{ matrix.edition }}Release/mapping.txt
+          if-no-files-found: ignore
+          retention-days: 90
+
   publish:
     name: Publish Dual-Edition Release
     needs: [prepare, build]

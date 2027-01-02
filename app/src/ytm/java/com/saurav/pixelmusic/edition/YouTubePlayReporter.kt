@@ -23,6 +23,7 @@ class YouTubePlayReporter(
     private val authStateProvider: () -> PlaybackAuthState,
     private val onReportStatus: (step: String, outcome: String, videoId: String, heardMs: Long, authState: PlaybackAuthState) -> Unit,
 ) {
+    @Volatile
     var isEnabled = true
         set(value) {
             field = value
@@ -33,6 +34,7 @@ class YouTubePlayReporter(
 
     private val network = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val offeredTracking = ConcurrentHashMap<String, OfferedTracking>()
+    @Volatile
     private var listen: Listen? = null
 
     fun offerTracking(videoId: String, tracking: PlaybackTracking?) {
@@ -138,7 +140,7 @@ class YouTubePlayReporter(
         val sessionAuthState = authStateProvider()
         listen.sending = network.launch {
             previous?.join()
-            val tracking = listen.tracking.await()
+            val tracking = runCatching { listen.tracking.await() }.getOrNull()
             if (tracking == null) {
                 UmihiHelper.printe("YtHistory: aborting report — playbackTracking resolved to null for ${listen.videoId}")
                 onReportStatus("tracking", "null (player failed)", listen.videoId, heardMsSnapshot, sessionAuthState)
