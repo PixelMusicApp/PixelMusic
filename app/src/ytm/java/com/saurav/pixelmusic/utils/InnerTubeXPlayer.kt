@@ -360,7 +360,7 @@ object InnerTubeXPlayer {
                     tokenProvider = tokenProvider,
                     logger = logger,
                 )
-            ExtractionBundle(transportGeneration, cipherService, extractor).also { currentBundle = it }
+            ExtractionBundle(lockedGen, cipherService, extractor).also { currentBundle = it }
         }
     }
 

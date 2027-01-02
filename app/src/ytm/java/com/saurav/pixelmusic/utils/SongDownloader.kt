@@ -139,6 +139,7 @@ object SongDownloader {
         }
     }
 
+    @Synchronized
     private fun ensureReceiverRegistered(context: Context) {
         if (!isReceiverRegistered) {
             val filter = IntentFilter().apply {
@@ -243,9 +244,10 @@ object SongDownloader {
             val cleanArtist = song.displayArtist.replace(Regex("[\\\\/:*?\"<>|]"), "_")
             val fileName = "$cleanTitle - $cleanArtist.$fileExtension"
 
-            tempAudioFile = File(context.cacheDir, "raw_$fileName")
-            tempRemuxedFile = File(context.cacheDir, "clean_$fileName")
-            tempImageFile = File(context.cacheDir, "temp_cover_${System.currentTimeMillis()}.jpg")
+            val tempId = java.util.UUID.randomUUID().toString()
+            tempAudioFile = File(context.cacheDir, "raw_${tempId}_$fileName")
+            tempRemuxedFile = File(context.cacheDir, "clean_${tempId}_$fileName")
+            tempImageFile = File(context.cacheDir, "temp_cover_${tempId}.jpg")
 
             val hasLrcTimestamps = { text: String? ->
                 !text.isNullOrBlank() && Regex("""\[\d{1,2}:\d{2}[.:]\d{2,3}\]""").containsMatchIn(text)
