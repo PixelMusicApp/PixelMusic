@@ -204,6 +204,7 @@ class LastFmWebClient @Inject constructor(
 
             var finished = false
             var formSubmitted = false
+            var formPresentAfterSubmitCount = 0
             var pollJob: Job? = null
 
             fun cleanup() {
@@ -305,7 +306,10 @@ class LastFmWebClient @Inject constructor(
 
                     view.evaluateJavascript(js) { rawResult ->
                         if (finished) return@evaluateJavascript
-                        val res = rawResult?.trim('"').orEmpty()
+                        val res = runCatching {
+                            if (rawResult.isNullOrBlank() || rawResult == "null") ""
+                            else org.json.JSONTokener(rawResult).nextValue() as? String ?: rawResult.trim('"')
+                        }.getOrElse { rawResult?.trim('"').orEmpty() }
                         when {
                             res == "SUBMITTED" -> {
                                 formSubmitted = true
@@ -316,10 +320,23 @@ class LastFmWebClient @Inject constructor(
                                 finishFailure(errMsg)
                             }
                             res == "FORM_PRESENT" && formSubmitted -> {
-                                finishFailure("Invalid Last.fm username/email or password.")
+                                formPresentAfterSubmitCount++
+                                if (formPresentAfterSubmitCount >= 2) {
+                                    finishFailure("Invalid Last.fm username/email or password.")
+                                }
                             }
                         }
                     }
+                }
+
+                override fun onRenderProcessGone(
+                    view: WebView?,
+                    detail: android.webkit.RenderProcessGoneDetail?
+                ): Boolean {
+                    if (!finished) {
+                        finishFailure("WebView renderer terminated during Last.fm login.")
+                    }
+                    return true
                 }
 
                 override fun onReceivedError(

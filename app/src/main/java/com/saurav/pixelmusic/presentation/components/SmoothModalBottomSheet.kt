@@ -8,7 +8,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FiniteAnimationSpec
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import com.saurav.pixelmusic.ui.motion.AppMotion
 import com.saurav.pixelmusic.ui.motion.MotionCurves
@@ -190,30 +189,6 @@ private const val MaxSheetHeightFraction = 0.86f
 private const val FlingCloseThresholdPxPerSec = 1200f
 private const val DragCloseThresholdFraction = 0.35f
 private const val MaxScrimAlpha = 0.50f
-
-private val PixelSheetOpenSpring = spring<Float>(
-    dampingRatio = 0.92f,
-    stiffness = 340f,
-    visibilityThreshold = 0.0005f
-)
-
-private val PixelSheetSlowOpenSpring = spring<Float>(
-    dampingRatio = 0.94f,
-    stiffness = 240f,
-    visibilityThreshold = 0.0005f
-)
-
-private val PixelSheetCloseSpring = spring<Float>(
-    dampingRatio = 0.92f,
-    stiffness = 260f,
-    visibilityThreshold = 0.0005f
-)
-
-private val PixelSheetSlowCloseSpring = spring<Float>(
-    dampingRatio = 0.94f,
-    stiffness = 200f,
-    visibilityThreshold = 0.0005f
-)
 
 val SmoothBottomSheetOpenSpec: FiniteAnimationSpec<Float> = tween(
     durationMillis = 320,

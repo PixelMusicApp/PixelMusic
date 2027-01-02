@@ -109,7 +109,10 @@ jobs:
               or os.environ.get("ANDROID_NDK_ROOT")
               or ""
           )
-          if not ndk_root or not pathlib.Path(ndk_root).is_dir():
+          sdk_ndk_match = pathlib.Path("/usr/local/lib/android/sdk/ndk") / ndk_dir
+          if sdk_ndk_match.is_dir():
+              ndk_root = str(sdk_ndk_match)
+          elif not ndk_root or not pathlib.Path(ndk_root).is_dir():
               ndk_candidates = sorted(pathlib.Path("/usr/local/lib/android/sdk/ndk").glob("*"))
               if not ndk_candidates:
                   raise RuntimeError("Android NDK not found on runner to bundle libc++_shared.so")

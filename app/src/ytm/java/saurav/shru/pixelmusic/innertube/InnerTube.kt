@@ -384,7 +384,7 @@ class InnerTube {
         continuation: String? = null,
         setLogin: Boolean = useLoginForBrowse,
     ) = withRetry {
-        val finalSetLogin = setLogin || useLoginForBrowse
+        val finalSetLogin = setLogin
         httpClient.post("search") {
             ytClient(client, setLogin = finalSetLogin)
             setBody(

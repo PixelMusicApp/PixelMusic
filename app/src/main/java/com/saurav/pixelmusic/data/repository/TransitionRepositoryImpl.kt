@@ -72,6 +72,9 @@ class TransitionRepositoryImpl @Inject constructor(
     }
 
     override suspend fun saveRule(rule: TransitionRule) {
+        if (rule.fromTrackId == null && rule.toTrackId == null) {
+            transitionDao.deletePlaylistDefaultRule(rule.playlistId)
+        }
         transitionDao.setRule(rule.toEntity())
     }
 
