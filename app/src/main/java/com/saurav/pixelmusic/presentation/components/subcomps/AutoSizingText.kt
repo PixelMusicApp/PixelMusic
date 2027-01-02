@@ -83,8 +83,8 @@ fun AutoSizingTextToFill(
             }
 
             var bestFitFontSize = minFontSize
-            repeat(9) {
-                if (upperBoundSp - lowerBoundSp < 0.25f) {
+            repeat(6) {
+                if (upperBoundSp - lowerBoundSp < 0.5f) {
                     return@remember bestFitFontSize
                 }
 

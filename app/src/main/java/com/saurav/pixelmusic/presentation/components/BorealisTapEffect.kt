@@ -36,8 +36,10 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import com.saurav.pixelmusic.utils.AppAnimationManager
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private val BorealisTapWaveEasing = CubicBezierEasing(0.28f, 0.72f, 0.36f, 1.0f)
 
@@ -328,7 +330,7 @@ fun Modifier.borealisTapOnInteract(
         val palette = remember(scheme, isDark, waveTint) {
             buildBorealisTapPalette(scheme, isDark, waveTint)
         }
-        val shader = remember { createBorealisTapShader() } ?: return@composed this
+        var shader by remember { mutableStateOf<Any?>(null) }
         val progress = remember { Animatable(0f) }
         val coroutineScope = rememberCoroutineScope()
         var touchOriginNorm by remember { mutableStateOf(Offset(0.5f, 0.5f)) }
@@ -354,6 +356,10 @@ fun Modifier.borealisTapOnInteract(
                     )
                     timeSeed = (timeSeed + 2.37f) % 60f
                     activeJob = coroutineScope.launch {
+                        if (shader == null) {
+                            shader = withContext(Dispatchers.Default) { createBorealisTapShader() }
+                        }
+                        if (shader == null) return@launch
                         progress.snapTo(0f)
                         progress.animateTo(
                             targetValue = 1f,
@@ -367,10 +373,11 @@ fun Modifier.borealisTapOnInteract(
                 }
             }
             .graphicsLayer {
+                val activeShader = shader
                 val p = progress.value
-                if (p > 0.001f && p < 0.999f && size.width > 1f && size.height > 1f) {
+                if (activeShader != null && p > 0.001f && p < 0.999f && size.width > 1f && size.height > 1f) {
                     renderEffect = buildBorealisTapRenderEffect(
-                        shader = shader,
+                        shader = activeShader,
                         width = size.width,
                         height = size.height,
                         originNormX = touchOriginNorm.x,
@@ -413,7 +420,7 @@ fun Modifier.borealisTapContainer(
         val palette = remember(scheme, isDark, surfaceWaveTint) {
             buildBorealisTapPalette(scheme, isDark, surfaceWaveTint)
         }
-        val shader = remember { createBorealisTapShader() } ?: return@composed this
+        var shader by remember { mutableStateOf<Any?>(null) }
         val progress = remember { Animatable(0f) }
         var timeSeed by remember { mutableFloatStateOf(1.64f) }
         val tintArgb = if (surfaceWaveTint != Color.Unspecified) surfaceWaveTint.toArgb() else null
@@ -429,6 +436,10 @@ fun Modifier.borealisTapContainer(
             }
             timeSeed = (timeSeed + 2.37f) % 60f
             activeJob = coroutineScope.launch {
+                if (shader == null) {
+                    shader = withContext(Dispatchers.Default) { createBorealisTapShader() }
+                }
+                if (shader == null) return@launch
                 progress.snapTo(0f)
                 progress.animateTo(
                     targetValue = 1f,
@@ -442,11 +453,12 @@ fun Modifier.borealisTapContainer(
         }
 
         this.graphicsLayer {
+            val activeShader = shader
             val p = progress.value
-            if (p > 0.001f && p < 0.999f && size.width > 1f && size.height > 1f) {
+            if (activeShader != null && p > 0.001f && p < 0.999f && size.width > 1f && size.height > 1f) {
                 val origin = controller.originNorm ?: Offset(0.8f, 0.5f)
                 renderEffect = buildBorealisTapRenderEffect(
-                    shader = shader,
+                    shader = activeShader,
                     width = size.width,
                     height = size.height,
                     originNormX = origin.x,
@@ -614,7 +626,7 @@ fun Modifier.borealisContinuousGlow(
         val palette = remember(scheme, isDark, waveTint) {
             buildBorealisTapPalette(scheme, isDark, waveTint)
         }
-        val shader = remember { createBorealisContinuousShader() } ?: return@composed this
+        var shader by remember { mutableStateOf<Any?>(null) }
         val reveal by animateFloatAsState(
             targetValue = if (active) 1f else 0f,
             animationSpec = tween(
@@ -627,6 +639,10 @@ fun Modifier.borealisContinuousGlow(
 
         LaunchedEffect(active || reveal > 0.001f) {
             if (!active && reveal <= 0.001f) return@LaunchedEffect
+            if (shader == null) {
+                shader = withContext(Dispatchers.Default) { createBorealisContinuousShader() }
+            }
+            if (shader == null) return@LaunchedEffect
             var lastNanos = 0L
             while (true) {
                 withFrameNanos { frameNanos ->
@@ -640,9 +656,10 @@ fun Modifier.borealisContinuousGlow(
         }
 
         this.graphicsLayer {
-            if (reveal > 0.001f && size.width > 1f && size.height > 1f) {
+            val activeShader = shader
+            if (activeShader != null && reveal > 0.001f && size.width > 1f && size.height > 1f) {
                 renderEffect = buildBorealisContinuousRenderEffect(
-                    shader = shader,
+                    shader = activeShader,
                     width = size.width,
                     height = size.height,
                     timeSec = timeSec,

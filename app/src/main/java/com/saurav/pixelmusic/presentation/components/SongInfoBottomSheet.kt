@@ -58,9 +58,6 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.window.DialogWindowProvider
-import androidx.core.view.WindowCompat
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontFamily
@@ -159,12 +156,6 @@ fun SongInfoBottomSheet(
         )
     }
 
-    val sheetState = rememberBottomSheetState(
-        initialValue = SheetValue.Hidden,
-        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
-        confirmValueChange = { true }
-    )
-
     val favoriteButtonCornerRadius by animateDpAsState(
         targetValue = if (isFavorite) evenCornerRadiusElems else 60.dp,
         animationSpec = tween(durationMillis = 300), label = "FavoriteCornerAnimation"
@@ -209,13 +200,15 @@ fun SongInfoBottomSheet(
         songInfoViewModel.getSongLocationInfo(song)
     }
 
-    LaunchedEffect(song.id) {
-        songInfoViewModel.loadAudioMeta(song)
-        songInfoViewModel.loadArtistsForSong(song)
-    }
-
     val pagerState = androidx.compose.foundation.pager.rememberPagerState(pageCount = { 2 })
     val scope = androidx.compose.runtime.rememberCoroutineScope()
+
+    LaunchedEffect(song.id, pagerState.currentPage) {
+        if (pagerState.currentPage == 1) {
+            songInfoViewModel.loadAudioMeta(song)
+            songInfoViewModel.loadArtistsForSong(song)
+        }
+    }
 
     val currentColorScheme = MaterialTheme.colorScheme
     SmoothModalBottomSheet(
@@ -224,33 +217,14 @@ fun SongInfoBottomSheet(
                 onDismiss()
             }
         },
-        sheetState = sheetState,
         containerColor = currentColorScheme.surfaceContainer,
         contentWindowInsets = { WindowInsets(0, 0, 0, 0) }
     ) {
-        MaterialTheme(
-            colorScheme = currentColorScheme,
-            typography = MaterialTheme.typography,
-            shapes = MaterialTheme.shapes
+        // AQUÍ APLICAMOS EL FIX: Anulamos la fábrica de overscroll para todo lo que esté aquí adentro
+        CompositionLocalProvider(
+            LocalOverscrollFactory provides null
         ) {
-            // AQUÍ APLICAMOS EL FIX: Anulamos la fábrica de overscroll para todo lo que esté aquí adentro
-            CompositionLocalProvider(
-                LocalOverscrollFactory provides null
-            ) {
             val smoothDismiss = LocalSmoothDismiss.current
-            val view = LocalView.current
-            androidx.compose.runtime.DisposableEffect(view) {
-                var parent = view.parent
-                while (parent != null) {
-                    if (parent is DialogWindowProvider) {
-                        val window = parent.window
-                        WindowCompat.setDecorFitsSystemWindows(window, false)
-                        break
-                    }
-                    parent = parent.parent
-                }
-                onDispose { }
-            }
             Box(
                 modifier = Modifier
                     .fillMaxWidth(),
@@ -367,7 +341,7 @@ fun SongInfoBottomSheet(
                                             Row(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .height(IntrinsicSize.Min),
+                                                    .height(66.dp),
                                                 verticalAlignment = Alignment.CenterVertically,
                                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                                             ) {
@@ -471,14 +445,14 @@ fun SongInfoBottomSheet(
                                             Row(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .height(IntrinsicSize.Min),
+                                                    .height(66.dp),
                                                 verticalAlignment = Alignment.CenterVertically,
                                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                                             ) {
                                                 FilledTonalButton(
                                                     modifier = Modifier
                                                         .weight(0.6f)
-                                                        .heightIn(min = 66.dp)
+                                                        .fillMaxHeight()
                                                         .borealisTapOnInteract(),
                                                     colors = ButtonDefaults.filledTonalButtonColors(
                                                         containerColor = MaterialTheme.colorScheme.tertiaryContainer,
@@ -498,7 +472,7 @@ fun SongInfoBottomSheet(
                                                 FilledTonalButton(
                                                     modifier = Modifier
                                                         .weight(0.4f)
-                                                        .heightIn(min = 66.dp)
+                                                        .fillMaxHeight()
                                                         .borealisTapOnInteract(),
                                                     colors = ButtonDefaults.filledTonalButtonColors(
                                                         containerColor = MaterialTheme.colorScheme.tertiary,
@@ -522,14 +496,14 @@ fun SongInfoBottomSheet(
                                             Row(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .height(IntrinsicSize.Min),
+                                                    .height(66.dp),
                                                 verticalAlignment = Alignment.CenterVertically,
                                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                                             ) {
                                                 FilledTonalButton(
                                                     modifier = Modifier
                                                         .weight(0.5f)
-                                                        .heightIn(min = 66.dp)
+                                                        .fillMaxHeight()
                                                         .borealisTapOnInteract(),
                                                     colors = ButtonDefaults.filledTonalButtonColors(
                                                         containerColor = MaterialTheme.colorScheme.secondaryContainer,
@@ -669,14 +643,14 @@ fun SongInfoBottomSheet(
                                             Row(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .height(IntrinsicSize.Min),
+                                                    .height(66.dp),
                                                 verticalAlignment = Alignment.CenterVertically,
                                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                                             ) {
                                                 FilledTonalButton(
                                                     modifier = Modifier
                                                         .weight(0.5f)
-                                                        .heightIn(min = 66.dp)
+                                                        .fillMaxHeight()
                                                         .borealisTapOnInteract(),
                                                     colors = ButtonDefaults.filledTonalButtonColors(
                                                         containerColor = if (isInterested) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
@@ -910,7 +884,6 @@ fun SongInfoBottomSheet(
                     }
                 }
             }
-        }
         }
     }
 
