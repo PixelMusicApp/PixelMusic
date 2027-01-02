@@ -502,6 +502,7 @@ fun SmoothModalBottomSheet(
         var isDragging by remember { mutableStateOf(false) }
         var dragOffset by remember { mutableFloatStateOf(1f) }
         var isDismissing by remember { mutableStateOf(false) }
+        var settleJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
 
         fun currentLandscapeOffset(): Float = if (isDragging) dragOffset else offset.value
 
@@ -534,12 +535,13 @@ fun SmoothModalBottomSheet(
             afterDismiss: (() -> Unit)? = null
         ) {
             if (isDismissing) return
-            val start = currentLandscapeOffset()
-            isDragging = false
+            val start = currentLandscapeOffset().coerceIn(0f, 1f)
+            settleJob?.cancel()
             isDismissing = true
             scope.launch(start = CoroutineStart.UNDISPATCHED) {
                 try {
                     offset.snapTo(start)
+                    isDragging = false
                     if (!AppMotion.enabled) {
                         offset.snapTo(1f)
                     } else {
@@ -609,18 +611,16 @@ fun SmoothModalBottomSheet(
                         .align(Alignment.CenterEnd)
                         .width(panelWidthDp)
                         .fillMaxHeight()
-                        .graphicsLayer {
-                            translationX = (currentLandscapeOffset() * panelWidthPx).coerceAtLeast(0f)
-                        }
                         .pointerInput(panelWidthPx) {
                             val tracker = VelocityTracker()
                             var cumulativeDragX = 0f
                             detectHorizontalDragGestures(
                                 onDragStart = {
                                     if (!isDismissing) {
+                                        settleJob?.cancel()
                                         tracker.resetTracking()
                                         cumulativeDragX = 0f
-                                        dragOffset = offset.value.coerceIn(0f, 1f)
+                                        dragOffset = currentLandscapeOffset().coerceIn(0f, 1f)
                                         isDragging = true
                                         if (offset.isRunning) {
                                             scope.launch(start = CoroutineStart.UNDISPATCHED) { offset.stop() }
@@ -631,16 +631,17 @@ fun SmoothModalBottomSheet(
                                     if (!isDismissing) {
                                         val vx = tracker.calculateVelocity().x
                                         val travel = panelWidthPx.coerceAtLeast(1f)
-                                        val normalizedVel = (vx / travel).coerceIn(-12f, 12f)
-                                        val start = currentLandscapeOffset()
+                                        val normalizedVel = (vx / travel).coerceIn(-6f, 6f)
+                                        val start = currentLandscapeOffset().coerceIn(0f, 1f)
                                         val shouldClose = vx > FlingCloseThresholdPxPerSec ||
                                             (start > DragCloseThresholdFraction && vx > -FlingCloseThresholdPxPerSec * 0.5f)
                                         if (shouldClose) {
                                             dismissRightSheetSmoothly(initialVelocity = normalizedVel.coerceAtLeast(0f))
                                         } else {
-                                            isDragging = false
-                                            scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                            settleJob?.cancel()
+                                            settleJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
                                                 offset.snapTo(start)
+                                                isDragging = false
                                                 if (!AppMotion.enabled) {
                                                     offset.snapTo(0f)
                                                 } else {
@@ -658,10 +659,11 @@ fun SmoothModalBottomSheet(
                                 },
                                 onDragCancel = {
                                     if (!isDismissing) {
-                                        val start = currentLandscapeOffset()
-                                        isDragging = false
-                                        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                        val start = currentLandscapeOffset().coerceIn(0f, 1f)
+                                        settleJob?.cancel()
+                                        settleJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
                                             offset.snapTo(start)
+                                            isDragging = false
                                             if (!AppMotion.enabled) {
                                                 offset.snapTo(0f)
                                             } else {
@@ -674,6 +676,7 @@ fun SmoothModalBottomSheet(
                                 },
                                 onHorizontalDrag = { change, dragAmount ->
                                     if (!isDismissing) {
+                                        change.consume()
                                         cumulativeDragX += dragAmount
                                         tracker.addPosition(change.uptimeMillis, Offset(cumulativeDragX, 0f))
                                         val travel = panelWidthPx.coerceAtLeast(1f)
@@ -681,6 +684,9 @@ fun SmoothModalBottomSheet(
                                     }
                                 }
                             )
+                        }
+                        .graphicsLayer {
+                            translationX = (currentLandscapeOffset() * panelWidthPx).coerceAtLeast(0f)
                         }
                         .then(
                             if (useFrostedGlass || !showEnergyAura) {
@@ -747,6 +753,8 @@ fun SmoothModalBottomSheet(
     var sheetHeightPx by remember { mutableFloatStateOf(0f) }
     var floatingPreviewHeightPx by remember { mutableFloatStateOf(0f) }
     var isDismissing by remember { mutableStateOf(false) }
+    var settleJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    var nestedDragActive by remember { mutableStateOf(false) }
 
     fun currentPortraitOffset(): Float = if (isDragging) dragOffset else offset.value
 
@@ -801,11 +809,13 @@ fun SmoothModalBottomSheet(
     ) {
         if (isDismissing) return
         val start = currentPortraitOffset().coerceIn(0f, 1f)
-        isDragging = false
+        settleJob?.cancel()
+        nestedDragActive = false
         isDismissing = true
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
                 offset.snapTo(start)
+                isDragging = false
                 if (!AppMotion.enabled) {
                     offset.snapTo(1f)
                     syncPresence(1f)
@@ -832,27 +842,27 @@ fun SmoothModalBottomSheet(
     fun settleFromDrag(velocityYPxPerSec: Float) {
         if (isDismissing) return
         val start = currentPortraitOffset().coerceIn(0f, 1f)
-        isDragging = false
+        nestedDragActive = false
         if (start <= 0.001f && velocityYPxPerSec <= 0f) {
-            if (offset.value != 0f) {
-                scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                    offset.snapTo(0f)
-                    syncPresence(0f)
-                }
-            } else {
+            settleJob?.cancel()
+            settleJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                offset.snapTo(0f)
+                isDragging = false
                 syncPresence(0f)
             }
             return
         }
         val travel = sheetHeightPx.coerceAtLeast(1f)
-        val normalizedVelocity = (velocityYPxPerSec / travel).coerceIn(-12f, 12f)
+        val normalizedVelocity = (velocityYPxPerSec / travel).coerceIn(-6f, 6f)
         val shouldClose = velocityYPxPerSec > FlingCloseThresholdPxPerSec ||
             (start > DragCloseThresholdFraction && velocityYPxPerSec > -FlingCloseThresholdPxPerSec * 0.5f)
         if (shouldClose) {
             dismissSmoothly(initialVelocity = normalizedVelocity.coerceAtLeast(0f))
         } else {
-            scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            settleJob?.cancel()
+            settleJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
                 offset.snapTo(start)
+                isDragging = false
                 if (!AppMotion.enabled) {
                     offset.snapTo(0f)
                     syncPresence(0f)
@@ -880,12 +890,14 @@ fun SmoothModalBottomSheet(
                 // before the inner scrollable list resumes scrolling.
                 if (available.y < 0f && current > 0f && sheetHeightPx > 0f) {
                     if (!isDragging) {
+                        settleJob?.cancel()
                         dragOffset = current.coerceIn(0f, 1f)
                         isDragging = true
                         if (offset.isRunning) {
                             scope.launch(start = CoroutineStart.UNDISPATCHED) { offset.stop() }
                         }
                     }
+                    nestedDragActive = true
                     val currentPx = dragOffset * sheetHeightPx
                     val consumedY = available.y.coerceAtLeast(-currentPx)
                     dragOffset = ((currentPx + consumedY) / sheetHeightPx).coerceIn(0f, 1f)
@@ -904,12 +916,14 @@ fun SmoothModalBottomSheet(
                 // Downward overscroll when inner list is at top pulls the sheet down seamlessly.
                 if (available.y > 0f && sheetHeightPx > 0f) {
                     if (!isDragging) {
-                        dragOffset = offset.value.coerceIn(0f, 1f)
+                        settleJob?.cancel()
+                        dragOffset = currentPortraitOffset().coerceIn(0f, 1f)
                         isDragging = true
                         if (offset.isRunning) {
                             scope.launch(start = CoroutineStart.UNDISPATCHED) { offset.stop() }
                         }
                     }
+                    nestedDragActive = true
                     dragOffset = (dragOffset + available.y / sheetHeightPx).coerceIn(0f, 1f)
                     syncPresence(dragOffset)
                     return Offset(0f, available.y)
@@ -918,7 +932,7 @@ fun SmoothModalBottomSheet(
             }
 
             override suspend fun onPreFling(available: Velocity): Velocity {
-                if (!isDismissing && (isDragging || currentPortraitOffset() > 0f)) {
+                if (!isDismissing && nestedDragActive) {
                     settleFromDrag(available.y)
                     return Velocity(0f, available.y)
                 }
@@ -926,7 +940,7 @@ fun SmoothModalBottomSheet(
             }
 
             override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-                if (!isDismissing && (isDragging || currentPortraitOffset() > 0f)) {
+                if (!isDismissing && nestedDragActive) {
                     settleFromDrag(available.y)
                     return Velocity(0f, available.y)
                 }
@@ -1024,7 +1038,8 @@ fun SmoothModalBottomSheet(
                 )
             }
 
-            // Sheet surface aligned to bottom edge; translated purely on the GPU via graphicsLayer.
+            // Sheet surface aligned to bottom edge; pointerInput/nestedScroll stay BEFORE
+            // graphicsLayer translationY so touch deltas are measured in untranslated space.
             Box(
                 modifier = modifier
                     .align(Alignment.BottomCenter)
@@ -1036,16 +1051,6 @@ fun SmoothModalBottomSheet(
                             sheetHeightPx = size.height.toFloat()
                         }
                     }
-                    .graphicsLayer {
-                        val h = sheetHeightPx
-                        if (h <= 0f) {
-                            // Keep invisible until measured so first frame never flashes in place.
-                            alpha = 0f
-                        } else {
-                            alpha = 1f
-                            translationY = (currentPortraitOffset() * h).coerceAtLeast(0f)
-                        }
-                    }
                     .nestedScroll(nestedScrollConnection)
                     .pointerInput(Unit) {
                         val tracker = VelocityTracker()
@@ -1053,9 +1058,10 @@ fun SmoothModalBottomSheet(
                         detectVerticalDragGestures(
                             onDragStart = {
                                 if (!isDismissing) {
+                                    settleJob?.cancel()
                                     tracker.resetTracking()
                                     cumulativeDragY = 0f
-                                    dragOffset = offset.value.coerceIn(0f, 1f)
+                                    dragOffset = currentPortraitOffset().coerceIn(0f, 1f)
                                     isDragging = true
                                     if (offset.isRunning) {
                                         scope.launch(start = CoroutineStart.UNDISPATCHED) { offset.stop() }
@@ -1074,6 +1080,7 @@ fun SmoothModalBottomSheet(
                             },
                             onVerticalDrag = { change, dragAmount ->
                                 if (!isDismissing && sheetHeightPx > 0f) {
+                                    change.consume()
                                     cumulativeDragY += dragAmount
                                     tracker.addPosition(change.uptimeMillis, Offset(0f, cumulativeDragY))
                                     dragOffset = (dragOffset + dragAmount / sheetHeightPx).coerceIn(0f, 1f)
@@ -1081,6 +1088,16 @@ fun SmoothModalBottomSheet(
                                 }
                             }
                         )
+                    }
+                    .graphicsLayer {
+                        val h = sheetHeightPx
+                        if (h <= 0f) {
+                            // Keep invisible until measured so first frame never flashes in place.
+                            alpha = 0f
+                        } else {
+                            alpha = 1f
+                            translationY = (currentPortraitOffset() * h).coerceAtLeast(0f)
+                        }
                     }
             ) {
                 val wavyPortraitShape: Shape = remember { WavyTopSheetShape() }
