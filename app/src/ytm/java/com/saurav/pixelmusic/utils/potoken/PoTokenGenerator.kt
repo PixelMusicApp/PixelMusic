@@ -136,7 +136,7 @@ class PoTokenGenerator(context: Context) {
     }
 
     private companion object {
-        const val POTOKEN_TIMEOUT_MS = 20_000L
+        const val POTOKEN_TIMEOUT_MS = 6_000L
     }
 
     private suspend fun getWebClientPoToken(videoId: String, sessionId: String, forceRecreate: Boolean): PoTokenResult {

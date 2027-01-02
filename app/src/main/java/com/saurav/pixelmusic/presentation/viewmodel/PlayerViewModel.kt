@@ -4770,11 +4770,43 @@ class PlayerViewModel @Inject constructor(
                             }
                         } catch (_: Exception) {
                         }
-                        sendToast("Track unavailable, skipping...")
+                        sendToast(formatPlaybackError(error))
                     }
                     return
                 }
-                sendToast("Track unavailable, skipping...")
+                sendToast(formatPlaybackError(error))
+            }
+
+            private fun formatPlaybackError(error: androidx.media3.common.PlaybackException): String {
+                var curr: Throwable? = error
+                var httpException: androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException? = null
+                var ioMessage: String? = null
+                var rootCause: Throwable = error
+                while (curr != null) {
+                    rootCause = curr
+                    if (curr is androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException && httpException == null) {
+                        httpException = curr
+                    }
+                    if (curr is java.io.IOException && !curr.message.isNullOrBlank() && ioMessage == null) {
+                        ioMessage = curr.message
+                    }
+                    curr = curr.cause
+                }
+
+                val detail = when {
+                    httpException != null -> {
+                        val msg = httpException.responseMessage?.takeIf { it.isNotBlank() }
+                        if (msg != null) "HTTP ${httpException.responseCode} ($msg)" else "HTTP ${httpException.responseCode}"
+                    }
+                    rootCause is java.net.UnknownHostException -> "No internet / DNS error"
+                    rootCause is java.net.SocketTimeoutException -> "Connection timed out"
+                    rootCause is java.net.ConnectException -> "Connection refused"
+                    !ioMessage.isNullOrBlank() -> ioMessage
+                    !rootCause.message.isNullOrBlank() -> "${rootCause::class.simpleName}: ${rootCause.message}"
+                    else -> error.errorCodeName
+                }
+                val cleanDetail = detail.replace("\n", " ").trim().take(120)
+                return "Playback error: $cleanDetail"
             }
             override fun onTracksChanged(tracks: Tracks) {
                 if (isRemoteSessionControllingPlayback()) return

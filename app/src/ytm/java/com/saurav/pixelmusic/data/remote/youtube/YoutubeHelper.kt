@@ -777,8 +777,9 @@ private suspend fun getSongUrlFromYoutube(
     val videoId = song.youtubeId
     if (videoId.isNullOrBlank()) throw Exception("Invalid youtubeId for song: ${song.title}")
 
-    // 1. Primary: InnerTubeXPlayer with PoToken and Zemer Cipher
+    // 1. Primary: InnerTubeXPlayer with PoToken and Zemer Cipher (capped so fallback runs fast)
     var innerTubeXFallback: Triple<String, String?, Int?>? = null
+    var lastErrorReason: String? = null
     try {
         InnerTubeXPlayer.initialize(context)
         val quality = when {
@@ -789,10 +790,12 @@ private suspend fun getSongUrlFromYoutube(
             maxBitrateKbps >= 200 -> StreamingAudioQuality.HIGH
             else -> StreamingAudioQuality.HIGH
         }
-        val playbackData = InnerTubeXPlayer.playerResponseForPlayback(
-            videoId = videoId,
-            audioQuality = quality,
-        ).getOrThrow()
+        val playbackData = kotlinx.coroutines.withTimeout(7_000L) {
+            InnerTubeXPlayer.playerResponseForPlayback(
+                videoId = videoId,
+                audioQuality = quality,
+            ).getOrThrow()
+        }
 
         val streamUrl = playbackData.streamUrl
         val mimeType = playbackData.format.mimeType
@@ -820,15 +823,18 @@ private suspend fun getSongUrlFromYoutube(
         innerTubeXFallback = Triple(streamUrl, mimeType, bitrate)
         UmihiHelper.printd("InnerTubeXPlayer stream is not M4A ($mimeType), checking direct M4A clients before fallback")
     } catch (e: Throwable) {
-        if (e is kotlinx.coroutines.CancellationException) throw e
-        UmihiHelper.printe("InnerTubeXPlayer extraction failed for $videoId: ${e.message}; attempting fallback")
+        if (e is kotlinx.coroutines.CancellationException && e !is kotlinx.coroutines.TimeoutCancellationException) throw e
+        lastErrorReason = e.message ?: e::class.simpleName
+        UmihiHelper.printe("InnerTubeXPlayer extraction failed for $videoId: $lastErrorReason; attempting fallback")
     }
 
     // 1B. Direct InnerTube client check for M4A (itag 140) or playable audio stream
     val directClients = listOf(ANDROID_VR_NO_AUTH, IOS, ANDROID_VR_1_61_48, ANDROID_MUSIC)
     for (client in directClients) {
         try {
-            val response = YouTube.player(videoId = videoId, client = client, setLogin = false).getOrNull() ?: continue
+            val response = kotlinx.coroutines.withTimeoutOrNull(3_000L) {
+                YouTube.player(videoId = videoId, client = client, setLogin = false).getOrNull()
+            } ?: continue
             val formats = response.streamingData?.adaptiveFormats?.filter { it.isAudio && !it.url.isNullOrBlank() }.orEmpty()
             if (formats.isEmpty()) continue
             val m4aFormats = formats.filter {
@@ -850,11 +856,15 @@ private suspend fun getSongUrlFromYoutube(
         }
     }
 
-    // 2. Secondary fallback: NewPipeExtractor
+    // 2. Secondary fallback: NewPipeExtractor (no PO token or InnerTube client required)
     val streamInfo = try {
-        StreamInfo.getInfo(ServiceList.YouTube, "https://www.youtube.com/watch?v=$videoId")
+        NewPipeDownloader.ensureInitialized()
+        kotlinx.coroutines.withTimeout(7_000L) {
+            StreamInfo.getInfo(ServiceList.YouTube, "https://www.youtube.com/watch?v=$videoId")
+        }
     } catch (e: Throwable) {
-        if (e is kotlinx.coroutines.CancellationException) throw e
+        if (e is kotlinx.coroutines.CancellationException && e !is kotlinx.coroutines.TimeoutCancellationException) throw e
+        lastErrorReason = "NewPipe: ${e.message ?: e::class.simpleName}"
         UmihiHelper.printe("NewPipeExtractor failed for $videoId: ${e.message}")
         null
     }
@@ -874,7 +884,7 @@ private suspend fun getSongUrlFromYoutube(
         if (innerTubeXFallback != null) {
             return@withContext innerTubeXFallback
         }
-        throw Exception("No audio streams found for $videoId")
+        throw Exception(lastErrorReason?.let { "No audio streams for $videoId ($it)" } ?: "No audio streams found for $videoId")
     }
 
     val filteredStreams = if (requireM4a) {

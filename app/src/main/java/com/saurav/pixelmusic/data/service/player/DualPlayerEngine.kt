@@ -1845,7 +1845,7 @@ class DualPlayerEngine @Inject constructor(
                         }
                         val targetUri = if (!realYtId.isNullOrBlank() && !realYtId.startsWith("-15")) Uri.parse("youtube://$realYtId") else uri
                         val fallbackResolved = kotlinx.coroutines.runBlocking(Dispatchers.IO) {
-                            kotlinx.coroutines.withTimeoutOrNull(12_000L) {
+                            kotlinx.coroutines.withTimeoutOrNull(16_000L) {
                                 resolveCloudUri(targetUri)
                             }
                         }
@@ -1856,11 +1856,12 @@ class DualPlayerEngine @Inject constructor(
                                 .applyYtHeaders(fallbackResolved)
                                 .build()
                         } else {
-                            throw IOException("Stream resolution failed or timed out for $uriString")
+                            throw IOException("Stream resolution timed out after 16s")
                         }
                     } catch (e: Exception) {
                         Timber.tag("DualPlayerEngine").w(e, "Synchronous resolveCloudUri failed for %s", uriString)
-                        throw IOException("Stream resolution failed", e)
+                        if (e is IOException) throw e
+                        throw IOException("Stream resolution failed: ${e.message ?: e::class.simpleName}", e)
                     }
                 }
 
@@ -1879,7 +1880,7 @@ class DualPlayerEngine @Inject constructor(
                             } else {
                                 runCatching {
                                     kotlinx.coroutines.runBlocking(Dispatchers.IO) {
-                                        kotlinx.coroutines.withTimeoutOrNull(12_000L) {
+                                        kotlinx.coroutines.withTimeoutOrNull(16_000L) {
                                             resolveCloudUri(canonicalUri)
                                         }
                                     }
