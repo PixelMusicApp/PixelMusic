@@ -309,7 +309,13 @@ class AutoBackupManager @Inject constructor(
                     error("Generated backup file was empty")
                 }
 
-                writeTempFileToPersistentDestination(tempFile).getOrThrow()
+                val customTreeUri = runCatching {
+                    userPreferencesRepository.autoBackupTreeUriFlow.first()
+                }.getOrNull()
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { runCatching { Uri.parse(it) }.getOrNull() }
+
+                writeTempFileToPersistentDestination(tempFile, customTreeUri).getOrThrow()
 
                 val now = System.currentTimeMillis()
                 hasPendingStatsBackup.set(false)
@@ -328,12 +334,15 @@ class AutoBackupManager @Inject constructor(
                 Timber.tag(TAG).i("Auto-backup updated successfully (%d bytes)", sizeBytes)
                 Result.success(Unit)
             } catch (e: Throwable) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 Timber.tag(TAG).w(e, "Auto-backup failed")
                 val msg = e.localizedMessage?.takeIf { it.isNotBlank() } ?: "Could not write auto-backup file"
                 runCatching {
+                    val prevTime = userPreferencesRepository.autoBackupLastTimeMsFlow.first()
+                    val prevSize = userPreferencesRepository.autoBackupLastSizeBytesFlow.first()
                     userPreferencesRepository.recordAutoBackupResult(
-                        timestampMs = 0L,
-                        sizeBytes = 0L,
+                        timestampMs = prevTime,
+                        sizeBytes = prevSize,
                         error = msg
                     )
                 }
@@ -350,6 +359,17 @@ class AutoBackupManager @Inject constructor(
      * MediaStore Download/PixelMusic, and direct storage paths) for an existing PixelMusic backup.
      */
     suspend fun findExistingBackup(): AutoBackupCandidate? = withContext(Dispatchers.IO) {
+        // 0. User-selected custom SAF folder (if previously configured)
+        val savedTreeUri = runCatching {
+            userPreferencesRepository.autoBackupTreeUriFlow.first()
+        }.getOrNull()
+            ?.takeIf { it.isNotBlank() }
+            ?.let { runCatching { Uri.parse(it) }.getOrNull() }
+        if (savedTreeUri != null) {
+            val fromCustomTree = runCatching { findBackupInTree(savedTreeUri) }.getOrNull()
+            if (fromCustomTree != null) return@withContext fromCustomTree
+        }
+
         // 1. Hidden persistent auto-backup (.PixelMusic/.pixelmusic_auto_backup.pxpl)
         val hiddenFile = hiddenBackupFile()
         if (hiddenFile.exists() && hiddenFile.canRead() && hiddenFile.length() > 0L) {
@@ -399,7 +419,15 @@ class AutoBackupManager @Inject constructor(
         findBackupInTree(treeUri)
     }
 
-    private fun writeTempFileToPersistentDestination(tempFile: File): Result<Unit> = runCatching {
+    private fun writeTempFileToPersistentDestination(
+        tempFile: File,
+        customTreeUri: Uri? = null
+    ): Result<Unit> = runCatching {
+        if (customTreeUri != null) {
+            writeToSafTree(customTreeUri, tempFile)
+            return@runCatching
+        }
+
         if (hasDirectExternalStorageAccess()) {
             val hiddenDir = hiddenBackupDir()
             if (hiddenDir.exists() || hiddenDir.mkdirs()) {
