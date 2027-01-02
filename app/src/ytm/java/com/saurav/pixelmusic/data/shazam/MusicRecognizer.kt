@@ -28,24 +28,30 @@ object MusicRecognizer {
         val minBufferSize = AudioRecord.getMinBufferSize(sampleRate, channelConfig, audioFormat)
         val bufferSize = if (minBufferSize > 0) minBufferSize * 2 else 4096
         
-        val audioRecord = AudioRecord(
-            MediaRecorder.AudioSource.MIC,
-            sampleRate,
-            channelConfig,
-            audioFormat,
-            bufferSize
-        )
+        val audioRecord = try {
+            AudioRecord(
+                MediaRecorder.AudioSource.MIC,
+                sampleRate,
+                channelConfig,
+                audioFormat,
+                bufferSize
+            )
+        } catch (e: SecurityException) {
+            return@withContext Result.failure(Exception("Microphone permission required.", e))
+        } catch (e: IllegalArgumentException) {
+            return@withContext Result.failure(Exception("Failed to initialize microphone.", e))
+        }
 
         if (audioRecord.state != AudioRecord.STATE_INITIALIZED) {
+            runCatching { audioRecord.release() }
             return@withContext Result.failure(Exception("Failed to initialize microphone. Check permissions."))
         }
 
         val generator = ShazamSignatureGenerator()
         val buffer = ShortArray(bufferSize)
 
-        audioRecord.startRecording()
-
         try {
+            audioRecord.startRecording()
             val startTime = System.currentTimeMillis()
 
             // Listen for up to 4 seconds using non-blocking reads so cancellation and mic errors never hang
@@ -75,10 +81,8 @@ object MusicRecognizer {
             } ?: Result.failure(Exception("Recognition timed out. Please try again."))
 
         } finally {
-            runCatching {
-                audioRecord.stop()
-                audioRecord.release()
-            }
+            runCatching { audioRecord.stop() }
+            runCatching { audioRecord.release() }
             generator.reset()
         }
     }

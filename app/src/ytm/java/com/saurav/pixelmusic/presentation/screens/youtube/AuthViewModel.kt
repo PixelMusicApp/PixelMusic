@@ -98,14 +98,9 @@ class AuthViewModel @Inject constructor(
 
     fun onDataSyncIdFound(dataSyncId: String) {
         val clean = dataSyncId.trim().takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) } ?: return
+        // Keep in memory until END_URL determines the target slot so adding a second
+        // account never overwrites Account 1's dataSyncId.
         pendingWebViewDataSyncId = clean
-        viewModelScope.launch {
-            datastoreRepository.saveDataSyncId(clean)
-            YouTube.dataSyncId = clean
-            if (!YouTube.cookie.isNullOrBlank()) {
-                YouTube.snapshotAccountAuth()
-            }
-        }
     }
 
     fun saveManualCookie(tokenString: String) {

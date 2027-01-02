@@ -79,7 +79,8 @@ open class DatastoreRepository(private val context: Context) {
     }
 
     open val settings = context.youtubeDataStore.data.map {
-        val updateChannel = it[PreferenceKeys.UPDATE_CHANNEL]?.let { value -> UmihiSettings.UpdateChannel.valueOf(value) }
+        val updateChannel = it[PreferenceKeys.UPDATE_CHANNEL]
+            ?.let { value -> runCatching { UmihiSettings.UpdateChannel.valueOf(value) }.getOrNull() }
             ?: UmihiSettings.UpdateChannel.Stable
         val showPodcastPlaylist = it[PreferenceKeys.SHOW_PODCAST_PLAYLIST] ?: true
         val useSpecialLanguage = it[PreferenceKeys.USE_SPECIAL_LANGUAGE] ?: false
@@ -99,8 +100,12 @@ open class DatastoreRepository(private val context: Context) {
         val avoidRepetitiveSongs = it[PreferenceKeys.AVOID_REPETITIVE_SONGS] ?: false
         val preloadQueueEnabled = it[PreferenceKeys.PRELOAD_QUEUE_ENABLED] ?: true
         val preloadQueueSize = it[PreferenceKeys.PRELOAD_QUEUE_SIZE] ?: 5
-        val cookies = cookies.first()
-        val dataSyncId = dataSyncId.first()
+        val activeSlot = it[PreferenceKeys.ACTIVE_YT_ACCOUNT] ?: 1
+        val cookies = Cookies(
+            if (activeSlot == 2) it[PreferenceKeys.YT2_COOKIES] ?: "" else it[PreferenceKeys.COOKIES] ?: ""
+        )
+        val dataSyncId =
+            if (activeSlot == 2) it[PreferenceKeys.YT2_DATA_SYNC_ID] ?: "" else it[PreferenceKeys.DATA_SYNC_ID] ?: ""
 
         UmihiSettings(
             updateChannel = updateChannel,

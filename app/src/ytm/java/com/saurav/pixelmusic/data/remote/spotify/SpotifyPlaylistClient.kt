@@ -63,7 +63,7 @@ class SpotifyPlaylistClient(
         isTrack: Boolean = false,
     ): Pair<String, List<Track>> =
         withContext(Dispatchers.IO) {
-            if (SpotifyCredentials.isConfigured) {
+            if (clientId.isNotBlank() && clientSecret.isNotBlank()) {
                 try {
                     return@withContext fetchFromApi(playlistId, isAlbum, isTrack)
                 } catch (_: Exception) {
@@ -138,7 +138,11 @@ class SpotifyPlaylistClient(
                         durationMs = track.optLong("duration_ms"),
                     )
                 }
-                url = page.optString("next").takeIf { it.isNotBlank() }
+                url = if (page.isNull("next")) {
+                    null
+                } else {
+                    page.optString("next").takeIf { it.startsWith("https://api.spotify.com/") }
+                }
             }
             name to tracks
         }

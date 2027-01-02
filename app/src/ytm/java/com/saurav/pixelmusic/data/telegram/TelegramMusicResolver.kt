@@ -168,22 +168,38 @@ class TelegramMusicResolver @Inject constructor(
         }
 
         val collected = mutableListOf<TelegramIndexedTrack>()
+        var incomplete = false
 
-        for (chatId in targetChats.take(15)) {
-            if (clientManager.isFloodLimited()) break
+        outer@ for (chatId in targetChats.take(15)) {
+            if (clientManager.isFloodLimited()) {
+                incomplete = true
+                break@outer
+            }
             for (filter in listOf(TdApi.SearchMessagesFilterAudio(), TdApi.SearchMessagesFilterDocument())) {
                 var fromMessageId = 0L
-                repeat(maxPagesPerChat) {
-                    if (clientManager.isFloodLimited()) return@repeat
-                    val res = runCatching {
+                for (page in 0 until maxPagesPerChat) {
+                    if (clientManager.isFloodLimited()) {
+                        incomplete = true
+                        break@outer
+                    }
+                    val res = try {
                         clientManager.send(
                             TdApi.SearchChatMessages(chatId, null, "", null, fromMessageId, 0, 100, filter),
                             timeoutMs = 12_000L
                         ) as? TdApi.FoundChatMessages
-                    }.getOrNull() ?: return@repeat
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        incomplete = true
+                        break
+                    }
+                    if (res == null) {
+                        incomplete = true
+                        break
+                    }
 
-                    val msgs = res.messages ?: return@repeat
-                    if (msgs.isEmpty()) return@repeat
+                    val msgs = res.messages ?: break
+                    if (msgs.isEmpty()) break
 
                     for (msg in msgs) {
                         extractIndexedTrack(msg)?.let { collected += it }
@@ -191,11 +207,17 @@ class TelegramMusicResolver @Inject constructor(
                     onProgress?.invoke(collected.size)
 
                     val nextId = res.nextFromMessageId
-                    if (nextId == 0L || nextId == fromMessageId) return@repeat
+                    if (nextId == 0L || nextId == fromMessageId) break
                     fromMessageId = nextId
                     delay(250L)
                 }
             }
+        }
+
+        if (incomplete) {
+            return@withContext Result.failure(
+                IllegalStateException("Telegram sync interrupted before completion; kept existing local index.")
+            )
         }
 
         prefsStore.saveIndexedTracks(collected)

@@ -151,6 +151,10 @@ class PixelJamManager @Inject constructor(
     private val _serverRestartEvents = MutableSharedFlow<PixelJamServerRestartEvent>(extraBufferCapacity = 8)
     val serverRestartEvents: SharedFlow<PixelJamServerRestartEvent> = _serverRestartEvents.asSharedFlow()
 
+    private val connectionLock = Any()
+    private var connectJob: Job? = null
+    private var connectionGeneration: Long = 0L
+
     @Volatile
     private var webSocket: WebSocket? = null
     @Volatile
@@ -288,20 +292,27 @@ class PixelJamManager @Inject constructor(
     }
 
     fun leaveRoom() {
-        intentionalClose = true
-        reconnectingActiveRoom = false
-        reconnectAttempt = 0
-        pendingConnectAction = null
-        reconnectJob?.cancel()
-        reconnectJob = null
-        pingJob?.cancel()
-        pingJob = null
-        try {
-            sendEnvelope("leave_room", JSONObject())
-        } catch (_: Throwable) {
+        val socketToClose: WebSocket?
+        synchronized(connectionLock) {
+            intentionalClose = true
+            connectionGeneration++
+            reconnectingActiveRoom = false
+            reconnectAttempt = 0
+            pendingConnectAction = null
+            connectJob?.cancel()
+            connectJob = null
+            reconnectJob?.cancel()
+            reconnectJob = null
+            pingJob?.cancel()
+            pingJob = null
+            try {
+                sendEnvelope("leave_room", JSONObject())
+            } catch (_: Throwable) {
+            }
+            socketToClose = webSocket
+            webSocket = null
         }
-        webSocket?.close(1000, "Leaving room")
-        webSocket = null
+        socketToClose?.close(1000, "Leaving room")
         activeRoomCode = null
         sessionBootId = null
         resetRoomData()
@@ -312,19 +323,26 @@ class PixelJamManager @Inject constructor(
     @Synchronized
     private fun handleServerRestartKick(reason: String = "server_restart") {
         if (intentionalClose && !isInOrReconnectingRoom() && activeRoomCode == null) return
-        intentionalClose = true
-        reconnectingActiveRoom = false
-        reconnectAttempt = 0
-        pendingConnectAction = null
-        reconnectJob?.cancel()
-        reconnectJob = null
-        pingJob?.cancel()
-        pingJob = null
+        val socketToClose: WebSocket?
+        synchronized(connectionLock) {
+            intentionalClose = true
+            connectionGeneration++
+            reconnectingActiveRoom = false
+            reconnectAttempt = 0
+            pendingConnectAction = null
+            connectJob?.cancel()
+            connectJob = null
+            reconnectJob?.cancel()
+            reconnectJob = null
+            pingJob?.cancel()
+            pingJob = null
+            socketToClose = webSocket
+            webSocket = null
+        }
         try {
-            webSocket?.close(1000, "Server restarting")
+            socketToClose?.close(1000, "Server restarting")
         } catch (_: Throwable) {
         }
-        webSocket = null
         activeRoomCode = null
         sessionBootId = null
         resetRoomData()
@@ -440,24 +458,37 @@ class PixelJamManager @Inject constructor(
     }
 
     private fun connectAndSend(onOpenAction: () -> Unit) {
-        intentionalClose = true
-        reconnectingActiveRoom = false
-        reconnectJob?.cancel()
-        pingJob?.cancel()
-        webSocket?.close(1000, "Reconnecting")
-        webSocket = null
+        val generation: Long
+        val previousSocket: WebSocket?
+        synchronized(connectionLock) {
+            intentionalClose = true
+            reconnectingActiveRoom = false
+            connectJob?.cancel()
+            connectJob = null
+            reconnectJob?.cancel()
+            reconnectJob = null
+            pingJob?.cancel()
+            pingJob = null
+            previousSocket = webSocket
+            webSocket = null
 
-        intentionalClose = false
-        reconnectAttempt = 0
-        pendingConnectAction = onOpenAction
+            intentionalClose = false
+            reconnectAttempt = 0
+            pendingConnectAction = onOpenAction
+            generation = ++connectionGeneration
+        }
+        previousSocket?.close(1000, "Reconnecting")
         _connectionState.value = PixelJamConnectionState.CONNECTING
 
-        scope.launch {
+        connectJob = scope.launch {
             val base = dataStore.data.first()[KEY_SERVER_URL].orEmpty().ifBlank { PixelJamConfig.DEFAULT_SERVER_URL }
             val wsUrl = PixelJamConfig.toWebSocketUrl(base)
             Timber.d("PixelJam: connecting to %s", wsUrl)
             val request = Request.Builder().url(wsUrl).build()
-            webSocket = okHttpClient.newWebSocket(request, socketListener)
+            synchronized(connectionLock) {
+                if (intentionalClose || generation != connectionGeneration) return@launch
+                webSocket = okHttpClient.newWebSocket(request, socketListener)
+            }
         }
     }
 
@@ -473,15 +504,16 @@ class PixelJamManager @Inject constructor(
         }
         reconnectAttempt++
         _connectionState.value = PixelJamConnectionState.RECONNECTING
+        val generation = synchronized(connectionLock) { ++connectionGeneration }
         reconnectJob?.cancel()
         reconnectJob = scope.launch {
             val backoffMs = (1_200L * reconnectAttempt).coerceAtMost(4_000L)
             delay(backoffMs)
-            if (intentionalClose) return@launch
+            if (intentionalClose || generation != connectionGeneration) return@launch
 
             if (expectedBootId != null) {
                 val liveBootId = fetchServerBootId(serverUrl.value)
-                if (intentionalClose) return@launch
+                if (intentionalClose || generation != connectionGeneration) return@launch
                 if (liveBootId != null && liveBootId != expectedBootId) {
                     Timber.i(
                         "PixelJam: server boot_id changed on /health (%s -> %s); kicking to solo playback",
@@ -493,18 +525,22 @@ class PixelJamManager @Inject constructor(
                 }
             }
 
-            pendingConnectAction = {
-                sendEnvelope(
-                    "join_room",
-                    JSONObject().apply {
-                        put("room_code", code)
-                        put("name", name)
-                        if (activeAvatarUrl.isNotBlank()) put("avatar_url", activeAvatarUrl)
-                    }
-                )
-            }
             val wsUrl = PixelJamConfig.toWebSocketUrl(serverUrl.value)
-            webSocket = okHttpClient.newWebSocket(Request.Builder().url(wsUrl).build(), socketListener)
+            val request = Request.Builder().url(wsUrl).build()
+            synchronized(connectionLock) {
+                if (intentionalClose || generation != connectionGeneration) return@launch
+                pendingConnectAction = {
+                    sendEnvelope(
+                        "join_room",
+                        JSONObject().apply {
+                            put("room_code", code)
+                            put("name", name)
+                            if (activeAvatarUrl.isNotBlank()) put("avatar_url", activeAvatarUrl)
+                        }
+                    )
+                }
+                webSocket = okHttpClient.newWebSocket(request, socketListener)
+            }
         }
     }
 
