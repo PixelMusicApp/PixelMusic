@@ -94,10 +94,9 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
 import com.saurav.pixelmusic.presentation.components.ExpressiveSheetHeader
 import com.saurav.pixelmusic.presentation.components.ExpressiveSheetStatusBanner
 import com.saurav.pixelmusic.presentation.components.ExpressiveTextField
@@ -1827,7 +1826,7 @@ fun SettingsCategoryScreen(
                                                     subtitle = "Route streaming, downloads, and add-on traffic through HTTP or SOCKS5.",
                                                     icon = {
                                                         Icon(
-                                                            imageVector = Icons.Rounded.Public,
+                                                            imageVector = Icons.Rounded.Settings,
                                                             contentDescription = null,
                                                             modifier = Modifier.size(22.dp)
                                                         )
@@ -1868,7 +1867,7 @@ fun SettingsCategoryScreen(
                                                         label = "Proxy Host / IP",
                                                         placeholder = "127.0.0.1",
                                                         leadingIcon = {
-                                                            Icon(Icons.Rounded.Public, contentDescription = null, modifier = Modifier.size(20.dp))
+                                                            Icon(Icons.Rounded.Settings, contentDescription = null, modifier = Modifier.size(20.dp))
                                                         },
                                                         singleLine = true
                                                     )
@@ -3472,7 +3471,7 @@ fun SettingsCategoryScreen(
                                                     subtitle = "Paste your User Token from listenbrainz.org/settings/ to submit listens and likes.",
                                                     icon = {
                                                         Icon(
-                                                            imageVector = Icons.Rounded.Key,
+                                                            imageVector = Icons.Rounded.Lock,
                                                             contentDescription = null,
                                                             modifier = Modifier.size(22.dp)
                                                         )
@@ -3489,7 +3488,7 @@ fun SettingsCategoryScreen(
                                                     label = stringResource(R.string.listenbrainz_token_label),
                                                     placeholder = "Paste user token",
                                                     leadingIcon = {
-                                                        Icon(Icons.Rounded.Key, contentDescription = null, modifier = Modifier.size(20.dp))
+                                                        Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(20.dp))
                                                     },
                                                     singleLine = true,
                                                     enabled = !isLbValidating,
@@ -3525,7 +3524,7 @@ fun SettingsCategoryScreen(
                                                     label = stringResource(R.string.listenbrainz_server_url_label),
                                                     placeholder = "https://api.listenbrainz.org",
                                                     leadingIcon = {
-                                                        Icon(Icons.Rounded.Public, contentDescription = null, modifier = Modifier.size(20.dp))
+                                                        Icon(Icons.Rounded.Settings, contentDescription = null, modifier = Modifier.size(20.dp))
                                                     },
                                                     singleLine = true,
                                                     enabled = !isLbValidating

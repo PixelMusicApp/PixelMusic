@@ -23,9 +23,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.RssFeed
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -548,7 +546,7 @@ fun AddRssFeedBottomSheet(
                 subtitle = "Paste a direct feed URL or import OPML. Search podcasts in the main Podcasts bar.",
                 icon = {
                     Icon(
-                        imageVector = Icons.Rounded.RssFeed,
+                        imageVector = Icons.Rounded.Add,
                         contentDescription = null,
                         modifier = Modifier.size(22.dp)
                     )
@@ -565,9 +563,6 @@ fun AddRssFeedBottomSheet(
                 onValueChange = { rssUrlInput = it },
                 label = "RSS Feed URL",
                 placeholder = "https://feeds.example.com/podcast.xml",
-                leadingIcon = {
-                    Icon(Icons.Rounded.Link, contentDescription = null, modifier = Modifier.size(20.dp))
-                },
                 trailingIcon = if (rssUrlInput.isNotBlank()) {
                     {
                         IconButton(onClick = { rssUrlInput = "" }) {
