@@ -127,10 +127,19 @@ class SpotifyAPI(
     suspend fun getSongInfo(query: SongInfo, offset: Int = 0): SongInfo = withContext(Dispatchers.IO) {
         if (System.currentTimeMillis() - tokenTime > 1800000) refreshToken()
 
-        val searchTerm = URLEncoder.encode("${query.songName} ${query.artistName}".trim(), StandardCharsets.UTF_8.toString())
-        if (searchTerm == "+" || searchTerm.isBlank()) throw EmptyQueryException()
+        val rawSearch = listOfNotNull(query.songName, query.artistName)
+            .filter { it.isNotBlank() }
+            .joinToString(" ")
+            .trim()
+        if (rawSearch.isBlank()) throw EmptyQueryException()
 
-        val variables = """{"searchTerm":"$searchTerm","offset":$offset,"limit":1,"numberOfTopResults":20,"includeAudiobooks":false}"""
+        val variables = org.json.JSONObject().apply {
+            put("searchTerm", rawSearch)
+            put("offset", offset)
+            put("limit", 1)
+            put("numberOfTopResults", 20)
+            put("includeAudiobooks", false)
+        }.toString()
         val extensions = """{"persistedQuery":{"version":1,"sha256Hash":"1d021289df50166c61630e02f002ec91182b518e56bcd681ac6b0640390c0245"}}"""
 
         val encodedVariables = URLEncoder.encode(variables, StandardCharsets.UTF_8.toString())

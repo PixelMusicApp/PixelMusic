@@ -143,7 +143,7 @@ void Engine::renderDry(const int16_t* in, int frames) {
                 case RoleRight: r += x; break;
                 case RoleVocal: l += 0.707f * x; r += 0.707f * x; break;
                 case RoleAmbL: l += 0.707f * x; break;
-                case RoleAmbR: l += 0.707f * x; break;
+                case RoleAmbR: r += 0.707f * x; break;
                 case RoleBack: l += 0.5f * x; r += 0.5f * x; break;
                 default: break;
             }

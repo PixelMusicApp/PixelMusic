@@ -173,9 +173,6 @@ object NetworkProxyConfig {
 
     private fun isIpLiteral(host: String): Boolean {
         if (host.isBlank()) return false
-        return runCatching {
-            val addr = InetAddress.getByName(host)
-            addr is Inet4Address || addr is Inet6Address
-        }.getOrDefault(false) && host.all { it.isDigit() || it == '.' || it == ':' }
+        return android.net.InetAddresses.isNumericAddress(host)
     }
 }

@@ -16,7 +16,7 @@ import java.util.Arrays
 
 object LiveNotificationHelper {
     private const val LIVE_CHANNEL_ID = "pixelmusic_live_progress_v12"
-    private const val LIVE_NOTIFICATION_ID = 1002
+    private const val LIVE_NOTIFICATION_ID = 1004
 
     private var lastArtworkBytes: ByteArray? = null
     private var cachedArtworkBitmap: Bitmap? = null

@@ -1853,6 +1853,36 @@ class PlaylistViewModel @Inject constructor(
         }
     }
 
+    private fun sanitizePlaylistFileBaseName(rawName: String, fallback: String = "playlist"): String {
+        val cleaned = rawName
+            .replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "_")
+            .replace("..", "_")
+            .trim()
+            .trimStart('.')
+            .trimEnd('.')
+            .take(80)
+            .trim()
+        return cleaned.ifBlank { fallback }
+    }
+
+    private fun resolveSafeChildFile(parentDir: File, fileName: String): File {
+        val canonicalParent = parentDir.canonicalFile
+        val candidate = File(canonicalParent, fileName).canonicalFile
+        val parentPrefix = canonicalParent.path.let { if (it.endsWith(File.separator)) it else "$it${File.separator}" }
+        require(candidate.path.startsWith(parentPrefix)) { "Invalid export filename" }
+        return candidate
+    }
+
+    private fun uniqueEntryBaseName(base: String, usedLower: MutableSet<String>): String {
+        var candidate = base
+        var suffix = 2
+        while (!usedLower.add(candidate.lowercase())) {
+            candidate = "${base}_$suffix"
+            suffix++
+        }
+        return candidate
+    }
+
     fun shareSelectedPlaylistsAsZip(playlistIds: List<String>, activity: android.app.Activity?) {
         if (activity == null) {
             Log.w("PlaylistViewModel", "Activity is null, cannot share")
@@ -1870,36 +1900,39 @@ class PlaylistViewModel @Inject constructor(
                     return@launch
                 }
 
-                val shareFile: File
-                val shareFileName: String
-                val shareMimeType: String
+                val (shareFile, shareFileName, shareMimeType) = withContext(Dispatchers.IO) {
+                    val shareDir = File(context.cacheDir, "shared_playlists").apply { mkdirs() }
+                    if (playlistsWithSongs.size == 1) {
+                        val (playlist, songs) = playlistsWithSongs.first()
+                        val m3uContent = m3uManager.generateM3u(playlist, songs)
+                        val fileName = "${sanitizePlaylistFileBaseName(playlist.name)}.m3u"
+                        val file = resolveSafeChildFile(shareDir, fileName)
+                        file.writeText(m3uContent)
+                        Log.d("PlaylistViewModel", "Created M3U file: ${file.absolutePath}, size: ${file.length()} bytes")
+                        Triple(file, fileName, "audio/mpegurl")
+                    } else {
+                        val firstSafe = sanitizePlaylistFileBaseName(playlistsWithSongs.first().first.name)
+                        val zipFileName = "Playlists_${firstSafe}_and_${playlistsWithSongs.size - 1}_more.zip"
+                        val file = resolveSafeChildFile(shareDir, zipFileName)
+                        val usedEntries = mutableSetOf<String>()
 
-                if (playlistsWithSongs.size == 1) {
-                    val (playlist, songs) = playlistsWithSongs.first()
-                    val m3uContent = m3uManager.generateM3u(playlist, songs)
-                    shareFileName = "${playlist.name}.m3u"
-                    shareFile = File(context.cacheDir, shareFileName)
-                    shareFile.writeText(m3uContent)
-                    shareMimeType = "audio/mpegurl"
-                    Log.d("PlaylistViewModel", "Created M3U file: ${shareFile.absolutePath}, size: ${shareFile.length()} bytes")
-                } else {
-                    val zipFileName = "Playlists_${playlistsWithSongs.first().first.name}_and_${playlistsWithSongs.size - 1}_more.zip"
-                    shareFile = File(context.cacheDir, zipFileName)
-                    val outputStream = FileOutputStream(shareFile)
-
-                    java.util.zip.ZipOutputStream(outputStream).use { zipOut ->
-                        playlistsWithSongs.forEach { (playlist, songs) ->
-                            val m3uContent = m3uManager.generateM3u(playlist, songs)
-                            val entry = java.util.zip.ZipEntry("${playlist.name}.m3u")
-                            zipOut.putNextEntry(entry)
-                            zipOut.write(m3uContent.toByteArray())
-                            zipOut.closeEntry()
+                        java.util.zip.ZipOutputStream(FileOutputStream(file)).use { zipOut ->
+                            playlistsWithSongs.forEach { (playlist, songs) ->
+                                val m3uContent = m3uManager.generateM3u(playlist, songs)
+                                val safeBase = uniqueEntryBaseName(
+                                    sanitizePlaylistFileBaseName(playlist.name),
+                                    usedEntries
+                                )
+                                val entry = java.util.zip.ZipEntry("$safeBase.m3u")
+                                zipOut.putNextEntry(entry)
+                                zipOut.write(m3uContent.toByteArray())
+                                zipOut.closeEntry()
+                            }
                         }
-                    }
 
-                    shareFileName = zipFileName
-                    shareMimeType = "application/zip"
-                    Log.d("PlaylistViewModel", "Created ZIP file: ${shareFile.absolutePath}, size: ${shareFile.length()} bytes")
+                        Log.d("PlaylistViewModel", "Created ZIP file: ${file.absolutePath}, size: ${file.length()} bytes")
+                        Triple(file, zipFileName, "application/zip")
+                    }
                 }
 
                 val uri = androidx.core.content.FileProvider.getUriForFile(
@@ -1963,16 +1996,6 @@ class PlaylistViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 Log.d("PlaylistViewModel", "Starting export of ${playlistIds.size} playlists")
-                val musicDir = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_MUSIC)
-                if (!musicDir.exists()) {
-                    musicDir.mkdirs()
-                }
-
-                val exportDir = File(musicDir, "PixelMusic Exports")
-                if (!exportDir.exists()) {
-                    exportDir.mkdirs()
-                }
-
                 val playlistsWithSongs = getPlaylistsWithSongs(playlistIds)
                 if (playlistsWithSongs.isEmpty()) {
                     Log.w("PlaylistViewModel", "No playlists found to export")
@@ -1980,14 +2003,56 @@ class PlaylistViewModel @Inject constructor(
                     return@launch
                 }
 
-                playlistsWithSongs.forEach { (playlist, songs) ->
-                    val m3uContent = m3uManager.generateM3u(playlist, songs)
-                    val file = File(exportDir, "${playlist.name}.m3u")
-                    file.writeText(m3uContent)
-                    Log.d("PlaylistViewModel", "Exported playlist '${playlist.name}' to ${file.absolutePath}")
+                withContext(Dispatchers.IO) {
+                    val usedNames = mutableSetOf<String>()
+                    val resolver = context.contentResolver
+                    playlistsWithSongs.forEach { (playlist, songs) ->
+                        val m3uContent = m3uManager.generateM3u(playlist, songs)
+                        val safeBase = uniqueEntryBaseName(
+                            sanitizePlaylistFileBaseName(playlist.name),
+                            usedNames
+                        )
+                        val displayName = "$safeBase.m3u"
+                        val contentValues = android.content.ContentValues().apply {
+                            put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, displayName)
+                            put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "audio/x-mpegurl")
+                            put(
+                                android.provider.MediaStore.MediaColumns.RELATIVE_PATH,
+                                "${android.os.Environment.DIRECTORY_MUSIC}/PixelMusic Exports"
+                            )
+                            put(android.provider.MediaStore.MediaColumns.IS_PENDING, 1)
+                        }
+                        val uri = runCatching {
+                            resolver.insert(android.provider.MediaStore.Files.getContentUri("external"), contentValues)
+                        }.getOrNull() ?: run {
+                            val downloadValues = android.content.ContentValues().apply {
+                                put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, displayName)
+                                put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "audio/x-mpegurl")
+                                put(
+                                    android.provider.MediaStore.MediaColumns.RELATIVE_PATH,
+                                    "${android.os.Environment.DIRECTORY_DOWNLOADS}/PixelMusic Exports"
+                                )
+                                put(android.provider.MediaStore.MediaColumns.IS_PENDING, 1)
+                            }
+                            resolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, downloadValues)
+                        } ?: throw java.io.IOException("Failed to create MediaStore export entry for $displayName")
+
+                        try {
+                            resolver.openOutputStream(uri)?.use { out ->
+                                out.write(m3uContent.toByteArray())
+                            } ?: throw java.io.IOException("Failed to open output stream for $displayName")
+                            val done = android.content.ContentValues().apply {
+                                put(android.provider.MediaStore.MediaColumns.IS_PENDING, 0)
+                            }
+                            resolver.update(uri, done, null, null)
+                            Log.d("PlaylistViewModel", "Exported playlist '${playlist.name}' to $uri")
+                        } catch (e: Exception) {
+                            runCatching { resolver.delete(uri, null, null) }
+                            throw e
+                        }
+                    }
                 }
 
-                Log.d("PlaylistViewModel", "Successfully exported ${playlistIds.size} playlists to $exportDir")
                 val count = playlistsWithSongs.size
                 val folderLabel = context.getString(R.string.playlist_export_folder_display)
                 val exportedMsg = context.resources.getQuantityString(R.plurals.exported_playlists_message, count, count, folderLabel)

@@ -255,6 +255,7 @@ class SleepTimerStateHolder @Inject constructor(
             _isEndOfTrackTimerActive.value = true
             EotStateHolder.setEotTargetSong(currentSongId)
 
+            alarmManager.cancel(sleepTimerPendingIntent())
             sleepTimerJob?.cancel()
             _sleepTimerEndTimeMillis.value = null
 

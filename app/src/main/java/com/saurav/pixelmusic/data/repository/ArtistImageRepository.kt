@@ -74,7 +74,7 @@ class ArtistImageRepository @Inject constructor(
     private val prefetchSemaphore = Semaphore(PREFETCH_CONCURRENCY)
     
     // Set to track artists for whom image fetching failed (e.g. not found), to avoid retrying in the same session
-    private val failedFetches = mutableSetOf<String>()
+    private val failedFetches: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 
     /**
      * Get artist image URL, fetching from Deezer if not cached.

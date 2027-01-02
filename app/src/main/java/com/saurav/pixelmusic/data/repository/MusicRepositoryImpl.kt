@@ -854,7 +854,16 @@ class MusicRepositoryImpl @Inject constructor(
         val validLongIds = idMappings.mapNotNull { it.second }
         if (validLongIds.isEmpty()) return flowOf(emptyList())
 
-        return musicDao.getSongsByIds(validLongIds, emptyList(), false).map { entities ->
+        val entitiesFlow = if (validLongIds.size <= 500) {
+            musicDao.getSongsByIds(validLongIds, emptyList(), false)
+        } else {
+            val chunkFlows = validLongIds.chunked(500).map { chunk ->
+                musicDao.getSongsByIds(chunk, emptyList(), false)
+            }
+            combine(chunkFlows) { arrays -> arrays.flatMap { it } }
+        }
+
+        return entitiesFlow.map { entities ->
             val songMapById = entities.associate { it.id to it.toSong() }
             // Preserve the requested order using the mapped IDs
             idMappings.mapNotNull { (_, longId) ->
