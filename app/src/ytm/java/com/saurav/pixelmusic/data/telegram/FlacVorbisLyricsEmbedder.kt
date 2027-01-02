@@ -83,6 +83,7 @@ object FlacVorbisLyricsEmbedder {
 
                 var isLast = false
                 val header = ByteArray(4)
+                var totalMetadataBytes = 0L
                 while (!isLast) {
                     if (readFully(input, header) != 4) return false
                     val b0 = header[0].toInt() and 0xFF
@@ -91,6 +92,10 @@ object FlacVorbisLyricsEmbedder {
                     val length = ((header[1].toInt() and 0xFF) shl 16) or
                         ((header[2].toInt() and 0xFF) shl 8) or
                         (header[3].toInt() and 0xFF)
+                    totalMetadataBytes += length
+                    if (length < 0 || length > 16 * 1024 * 1024 || totalMetadataBytes > 32L * 1024L * 1024L) {
+                        return false
+                    }
 
                     val payload = ByteArray(length)
                     if (length > 0 && readFully(input, payload) != length) return false
@@ -163,7 +168,7 @@ object FlacVorbisLyricsEmbedder {
                 }
             }
 
-            if (tempOut.isFile && tempOut.length() > flacFile.length() / 2L) {
+            if (tempOut.isFile && tempOut.length() > 42L) {
                 if (!tempOut.renameTo(flacFile)) {
                     tempOut.copyTo(flacFile, overwrite = true)
                     tempOut.delete()

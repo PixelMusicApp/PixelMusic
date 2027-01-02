@@ -541,8 +541,14 @@ object PodcastRssRepository {
 
     private fun readTagText(parser: XmlPullParser): String {
         val sb = StringBuilder()
-        while (parser.next() == XmlPullParser.TEXT || parser.eventType == XmlPullParser.CDSECT) {
-            sb.append(parser.text.orEmpty())
+        var depth = 1
+        while (depth > 0) {
+            when (parser.next()) {
+                XmlPullParser.START_TAG -> depth++
+                XmlPullParser.END_TAG -> depth--
+                XmlPullParser.TEXT, XmlPullParser.CDSECT -> sb.append(parser.text.orEmpty())
+                XmlPullParser.END_DOCUMENT -> break
+            }
         }
         return sb.toString().trim()
     }
@@ -562,14 +568,18 @@ object PodcastRssRepository {
     private fun parseDurationMs(raw: String): Long {
         val clean = raw.trim()
         if (clean.isBlank()) return 0L
-        clean.toLongOrNull()?.let { seconds -> return seconds * 1000L }
-        val parts = clean.split(':').mapNotNull { it.trim().toLongOrNull() }
-        return when (parts.size) {
-            3 -> (parts[0] * 3600L + parts[1] * 60L + parts[2]) * 1000L
-            2 -> (parts[0] * 60L + parts[1]) * 1000L
-            1 -> parts[0] * 1000L
-            else -> 0L
+        clean.toDoubleOrNull()?.let { seconds ->
+            return (seconds * 1000.0).toLong().coerceAtLeast(0L)
         }
+        val rawParts = clean.split(':')
+        val parts = rawParts.map { it.trim().toDoubleOrNull() ?: return 0L }
+        val totalSeconds = when (parts.size) {
+            3 -> parts[0] * 3600.0 + parts[1] * 60.0 + parts[2]
+            2 -> parts[0] * 60.0 + parts[1]
+            1 -> parts[0]
+            else -> 0.0
+        }
+        return (totalSeconds * 1000.0).toLong().coerceAtLeast(0L)
     }
 
     private fun formatPubDateShort(raw: String): String {

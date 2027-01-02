@@ -627,15 +627,8 @@ object InAppUpdater {
                         if (total < MIN_PARALLEL_BYTES) return null
                         return ChunkProbeResult(directUrl = directUrl, totalBytes = total)
                     }
-                    // Some proxies return 200 on bytes=0-0 even when Range is advertised via Accept-Ranges
-                    if (resp.code == 200 &&
-                        resp.header("Accept-Ranges")?.contains("bytes", ignoreCase = true) == true
-                    ) {
-                        val contentLen = resp.header("Content-Length")?.trim()?.toLongOrNull() ?: -1L
-                        if (contentLen >= MIN_PARALLEL_BYTES) {
-                            return ChunkProbeResult(directUrl = directUrl, totalBytes = contentLen)
-                        }
-                    }
+                    // HTTP 200 means the server ignored the Range header and returned the full body;
+                    // only HTTP 206 confirms working byte-range support for parallel chunks.
                 }
             } catch (e: CancellationException) {
                 throw e

@@ -50,12 +50,12 @@ object Shazam {
 
     // Internal State
     private val activeRequests = AtomicInteger(0)
-    private var lastRequestTime = 0L
+    @Volatile private var lastRequestTime = 0L
     private val requestMutex = Mutex()
     private val requestQueue = ConcurrentLinkedQueue<PendingRequest>()
     private val resultCache = ConcurrentHashMap<String, CachedResult>()
     private var nextRequestId = 0L
-    private var isProcessingQueue = false
+    @Volatile private var isProcessingQueue = false
 
     // HTTP Client Configuration using OkHttp
     private val client by lazy {
@@ -153,7 +153,6 @@ object Shazam {
     fun cleanup() {
         cancelPendingRequests()
         clearCache()
-        client.close()
     }
 
     /**

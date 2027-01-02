@@ -46,8 +46,7 @@ object BrowseScreenCache {
             .create()
     }
 
-    @Volatile
-    private var podcastsMemory: YouTube.PodcastsPage? = null
+    private val podcastsMemory = ConcurrentHashMap<String, YouTube.PodcastsPage>()
     private val chartsMemory = ConcurrentHashMap<String, ChartsPage>()
     private val newReleasesMemory = ConcurrentHashMap<String, List<AlbumItem>>()
     private val homeNewReleasesMemory = ConcurrentHashMap<String, HomeNewReleasesSnapshot>()
@@ -69,6 +68,7 @@ object BrowseScreenCache {
     }
 
     fun clearRegionMemory() {
+        podcastsMemory.clear()
         newReleasesMemory.clear()
         moodsAndGenresMemory.clear()
         moodDetailMemory.clear()
@@ -103,16 +103,19 @@ object BrowseScreenCache {
 
     // ---- Podcasts ----
 
-    fun peekPodcasts(): YouTube.PodcastsPage? = podcastsMemory
+    private fun podcastsKey(): String = "podcasts_${regionAuthKey()}"
+
+    fun peekPodcasts(): YouTube.PodcastsPage? = podcastsMemory[podcastsKey()]
 
     suspend fun getPodcasts(context: Context): YouTube.PodcastsPage? {
-        podcastsMemory?.let { return it }
+        val key = podcastsKey()
+        podcastsMemory[key]?.let { return it }
         return withContext(Dispatchers.IO) {
             try {
-                val file = cacheFile(context, "podcasts")
+                val file = cacheFile(context, key)
                 if (!file.exists()) return@withContext null
                 gson.fromJson(file.readText(), YouTube.PodcastsPage::class.java)?.also {
-                    podcastsMemory = it
+                    podcastsMemory[key] = it
                 }
             } catch (e: Exception) {
                 Timber.w(e, "Failed to read podcasts cache")
@@ -122,10 +125,11 @@ object BrowseScreenCache {
     }
 
     suspend fun putPodcasts(context: Context, page: YouTube.PodcastsPage) {
-        podcastsMemory = page
+        val key = podcastsKey()
+        podcastsMemory[key] = page
         withContext(Dispatchers.IO) {
             try {
-                cacheFile(context, "podcasts").writeText(gson.toJson(page))
+                cacheFile(context, key).writeText(gson.toJson(page))
             } catch (e: Exception) {
                 Timber.w(e, "Failed to write podcasts cache")
             }
