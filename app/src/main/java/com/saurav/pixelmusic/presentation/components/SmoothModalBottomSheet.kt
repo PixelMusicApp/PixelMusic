@@ -27,17 +27,21 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -702,8 +706,7 @@ fun SmoothModalBottomSheet(
                                     }
                                 )
                                 .statusBarsPadding()
-                                .navigationBarsPadding()
-                                .imePadding()
+                                .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
                                 .padding(top = 12.dp)
                         ) {
                             content()
@@ -964,7 +967,6 @@ fun SmoothModalBottomSheet(
                         Modifier
                     }
                 )
-                .imePadding()
         ) {
             val effectivePortraitScrim = if (topPreviewContent != null || floatingOverlayPreviewContent != null) 0.68f else MaxScrimAlpha
             // Live-synced dim scrim inside the Dialog (alpha tracks presence in graphicsLayer).
@@ -1091,6 +1093,7 @@ fun SmoothModalBottomSheet(
                                     containerColor = containerColor,
                                     frozen = { isDragging || offset.isRunning || isDismissing },
                                 )
+                                .imePadding()
                                 .padding(top = 8.dp)
                         ) {
                             if (dragHandle != null) {
@@ -1129,6 +1132,7 @@ fun SmoothModalBottomSheet(
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .imePadding()
                                     .padding(top = 8.dp)
                             ) {
                                 if (dragHandle != null) {
@@ -1225,8 +1229,7 @@ fun SmoothAlertBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .imePadding()
-                .navigationBarsPadding()
+                .windowInsetsPadding(WindowInsets.navigationBars.exclude(WindowInsets.ime))
                 .padding(horizontal = 24.dp)
                 .padding(top = 4.dp, bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)

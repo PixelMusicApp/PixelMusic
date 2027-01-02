@@ -919,8 +919,7 @@ private fun OnlineCoverArtPickerDialog(
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .imePadding()
-                .navigationBarsPadding(),
+                .windowInsetsPadding(WindowInsets.navigationBars.exclude(WindowInsets.ime)),
             color = MaterialTheme.colorScheme.surfaceContainerHigh
         ) {
             Column(
