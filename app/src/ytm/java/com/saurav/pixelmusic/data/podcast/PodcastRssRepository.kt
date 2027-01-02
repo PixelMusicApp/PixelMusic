@@ -81,7 +81,7 @@ data class ItunesPodcastResult(
 object PodcastRssRepository {
     private const val STORE_FILE_NAME = "rss_podcast_feeds.json"
     private const val MAX_EPISODES_PER_FEED = 150
-    private const val MAX_RSS_BYTES = 5L * 1024L * 1024L
+    private const val MAX_RSS_BYTES = 25L * 1024L * 1024L
     private const val MAX_SEARCH_BYTES = 2L * 1024L * 1024L
     private const val MAX_OPML_IMPORT_FEEDS = 50
     private const val USER_AGENT = "PixelMusic/1.0 (Android Podcast Client)"

@@ -64,10 +64,12 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.util.UnstableApi
 import androidx.navigation.NavController
+import com.saurav.pixelmusic.data.podcast.ItunesPodcastResult
 import com.saurav.pixelmusic.data.podcast.PodcastRssRepository
 import com.saurav.pixelmusic.data.podcast.RssPodcastFeed
 import com.saurav.pixelmusic.data.remote.youtube.toNativeSong
 import com.saurav.pixelmusic.presentation.components.AddRssFeedBottomSheet
+import com.saurav.pixelmusic.presentation.components.RssPodcastSearchResultRow
 import com.saurav.pixelmusic.presentation.components.RssShowDetailView
 import com.saurav.pixelmusic.presentation.components.RssShowsCarousel
 import com.saurav.pixelmusic.presentation.components.MiniPlayerHeight
@@ -145,6 +147,9 @@ fun PodcastsScreen(
     var isSearching by remember { mutableStateOf(false) }
     var searchedShows by remember { mutableStateOf<List<PlaylistItem>>(emptyList()) }
     var searchedEpisodes by remember { mutableStateOf<List<SongItem>>(emptyList()) }
+    var searchedRssPodcasts by remember { mutableStateOf<List<ItunesPodcastResult>>(emptyList()) }
+    var subscribingRssUrl by remember { mutableStateOf<String?>(null) }
+    var rssSubscribeError by remember { mutableStateOf<String?>(null) }
     var expandedSection by remember { mutableStateOf<ExpandedPodcastSectionState?>(null) }
     val rssFeeds by PodcastRssRepository.feeds.collectAsStateWithLifecycle()
     var activeRssFeedUrl by remember { mutableStateOf<String?>(null) }
@@ -268,15 +273,17 @@ fun PodcastsScreen(
 
     LaunchedEffect(searchQuery) {
         val q = searchQuery.trim()
+        rssSubscribeError = null
         if (q.isEmpty()) {
             searchedShows = emptyList()
             searchedEpisodes = emptyList()
+            searchedRssPodcasts = emptyList()
             isSearching = false
             return@LaunchedEffect
         }
         delay(320L)
         isSearching = true
-        val (showsRes, episodesRes) = withContext(Dispatchers.IO) {
+        val (showsRes, episodesRes, rssRes) = withContext(Dispatchers.IO) {
             coroutineScope {
                 val s = async {
                     YouTube.search(q, YouTube.SearchFilter.FILTER_PODCAST, setLogin = YouTube.hasLoginCookie())
@@ -286,11 +293,15 @@ fun PodcastsScreen(
                     YouTube.search(q, YouTube.SearchFilter.FILTER_EPISODE, setLogin = YouTube.hasLoginCookie())
                         .getOrNull()?.items?.filterIsInstance<SongItem>().orEmpty()
                 }
-                s.await() to e.await()
+                val r = async {
+                    if (q.length >= 2) PodcastRssRepository.searchPodcasts(q) else emptyList()
+                }
+                Triple(s.await(), e.await(), r.await())
             }
         }
         searchedShows = showsRes
         searchedEpisodes = episodesRes
+        searchedRssPodcasts = rssRes
         isSearching = false
     }
 
@@ -610,6 +621,59 @@ fun PodcastsScreen(
                                     }
                                 }
                             } else {
+                                if (searchedRssPodcasts.isNotEmpty()) {
+                                    item(key = "search_rss_header") {
+                                        PodcastSectionHeader(
+                                            title = "RSS Podcasts",
+                                            actionLabel = "+ Paste URL",
+                                            onSeeAllClick = { showAddRssSheet = true },
+                                            modifier = Modifier.animateItem()
+                                        )
+                                    }
+                                    if (!rssSubscribeError.isNullOrBlank()) {
+                                        item(key = "search_rss_error") {
+                                            Text(
+                                                text = rssSubscribeError!!,
+                                                fontFamily = GoogleSansRounded,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = colorScheme.error,
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 20.dp)
+                                            )
+                                        }
+                                    }
+                                    itemsIndexed(
+                                        searchedRssPodcasts.take(8),
+                                        key = { idx, item -> "search_rss_${idx}_${item.feedUrl}" }
+                                    ) { _, item ->
+                                        val existingFeed = rssFeeds.firstOrNull {
+                                            it.feedUrl.equals(item.feedUrl, ignoreCase = true)
+                                        }
+                                        RssPodcastSearchResultRow(
+                                            item = item,
+                                            alreadyAdded = existingFeed != null,
+                                            isBusy = subscribingRssUrl == item.feedUrl,
+                                            enabled = subscribingRssUrl == null,
+                                            onSubscribe = {
+                                                if (subscribingRssUrl != null) return@RssPodcastSearchResultRow
+                                                scope.launch {
+                                                    subscribingRssUrl = item.feedUrl
+                                                    rssSubscribeError = null
+                                                    PodcastRssRepository.subscribe(context, item.feedUrl)
+                                                        .onFailure { err ->
+                                                            rssSubscribeError = err.message ?: "Failed to add RSS feed"
+                                                        }
+                                                    subscribingRssUrl = null
+                                                }
+                                            },
+                                            onOpen = {
+                                                existingFeed?.let { activeRssFeedUrl = it.feedUrl }
+                                            },
+                                            modifier = Modifier.animateItem()
+                                        )
+                                    }
+                                }
                                 if (searchedShows.isNotEmpty()) {
                                     item(key = "search_shows_header") {
                                         PodcastSectionHeader(
@@ -644,11 +708,11 @@ fun PodcastsScreen(
                                         )
                                     }
                                 }
-                                if (searchedShows.isEmpty() && searchedEpisodes.isEmpty()) {
+                                if (searchedShows.isEmpty() && searchedEpisodes.isEmpty() && searchedRssPodcasts.isEmpty()) {
                                     item(key = "search_empty") {
                                         PodcastEmptyStateCard(
                                             title = "No matching podcasts",
-                                            message = "No shows or episodes found for \"${searchQuery.trim()}\".",
+                                            message = "No shows, episodes, or RSS feeds found for \"${searchQuery.trim()}\".",
                                             modifier = Modifier.animateItem()
                                         )
                                     }
@@ -680,7 +744,7 @@ fun PodcastsScreen(
                                 item(key = "rss_empty_state") {
                                     PodcastEmptyStateCard(
                                         title = "No RSS podcasts yet",
-                                        message = "Search any podcast by name, paste an RSS feed URL, or import an OPML file.",
+                                        message = "Search any podcast in the bar above, paste an RSS feed URL, or import an OPML file.",
                                         onRetry = { showAddRssSheet = true },
                                         retryLabel = "Add RSS Feed",
                                         modifier = Modifier.animateItem()
@@ -1087,7 +1151,6 @@ fun PodcastsScreen(
 
         if (showAddRssSheet) {
             AddRssFeedBottomSheet(
-                subscribedUrls = remember(rssFeeds) { rssFeeds.map { it.feedUrl }.toSet() },
                 onDismiss = { showAddRssSheet = false },
                 onSubscribed = { feed ->
                     showAddRssSheet = false

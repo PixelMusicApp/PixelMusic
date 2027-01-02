@@ -6,10 +6,6 @@ package com.saurav.pixelmusic.presentation.components
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -28,7 +24,6 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -48,7 +43,6 @@ import com.saurav.pixelmusic.data.podcast.RssPodcastEpisode
 import com.saurav.pixelmusic.data.podcast.RssPodcastFeed
 import com.saurav.pixelmusic.presentation.viewmodel.PlayerViewModel
 import com.saurav.pixelmusic.ui.theme.GoogleSansRounded
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
 
@@ -391,8 +385,87 @@ private fun RssEpisodeCard(
 }
 
 @Composable
+fun RssPodcastSearchResultRow(
+    item: ItunesPodcastResult,
+    alreadyAdded: Boolean,
+    isBusy: Boolean,
+    enabled: Boolean,
+    onSubscribe: () -> Unit,
+    onOpen: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    Surface(
+        onClick = {
+            if (alreadyAdded) onOpen() else if (enabled) onSubscribe()
+        },
+        shape = AbsoluteSmoothCornerShape(16.dp, 60),
+        color = colorScheme.surfaceContainer,
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            SmartImage(
+                model = item.artworkUrl,
+                contentDescription = item.title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .size(52.dp)
+                    .clip(AbsoluteSmoothCornerShape(12.dp, 60))
+                    .background(colorScheme.surfaceContainerHigh)
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = item.title,
+                    fontFamily = GoogleSansRounded,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = listOfNotNull(
+                        item.author.takeIf { it.isNotBlank() },
+                        item.genre.takeIf { it.isNotBlank() }
+                    ).joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            FilledTonalIconButton(
+                onClick = {
+                    if (alreadyAdded) onOpen() else onSubscribe()
+                },
+                enabled = alreadyAdded || enabled,
+                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                    containerColor = if (alreadyAdded) colorScheme.secondaryContainer else colorScheme.primaryContainer,
+                    contentColor = if (alreadyAdded) colorScheme.onSecondaryContainer else colorScheme.onPrimaryContainer
+                )
+            ) {
+                when {
+                    isBusy -> CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp
+                    )
+                    alreadyAdded -> Icon(Icons.Rounded.Check, contentDescription = "Open subscribed podcast")
+                    else -> Icon(Icons.Rounded.Add, contentDescription = "Subscribe to RSS feed")
+                }
+            }
+        }
+    }
+}
+
+@Composable
 fun AddRssFeedBottomSheet(
-    subscribedUrls: Set<String>,
     onDismiss: () -> Unit,
     onSubscribed: (RssPodcastFeed) -> Unit
 ) {
@@ -400,12 +473,6 @@ fun AddRssFeedBottomSheet(
     val scope = rememberCoroutineScope()
     val keyboardController = LocalSoftwareKeyboardController.current
     val colorScheme = MaterialTheme.colorScheme
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-
-    var selectedMode by remember { mutableIntStateOf(0) } // 0 = Search Podcasts, 1 = Paste RSS URL
-    var searchQuery by remember { mutableStateOf("") }
-    var searchResults by remember { mutableStateOf<List<ItunesPodcastResult>>(emptyList()) }
-    var isSearching by remember { mutableStateOf(false) }
 
     var rssUrlInput by remember { mutableStateOf("") }
     var busyFeedUrl by remember { mutableStateOf<String?>(null) }
@@ -440,20 +507,6 @@ fun AddRssFeedBottomSheet(
         }
     }
 
-    LaunchedEffect(searchQuery, selectedMode) {
-        if (selectedMode != 0) return@LaunchedEffect
-        val q = searchQuery.trim()
-        if (q.length < 2) {
-            searchResults = emptyList()
-            isSearching = false
-            return@LaunchedEffect
-        }
-        delay(320L)
-        isSearching = true
-        searchResults = PodcastRssRepository.searchPodcasts(q)
-        isSearching = false
-    }
-
     fun subscribeUrl(url: String, openAfter: Boolean) {
         if (url.isBlank() || busyFeedUrl != null) return
         scope.launch {
@@ -475,17 +528,17 @@ fun AddRssFeedBottomSheet(
         }
     }
 
-    ModalBottomSheet(
+    SmoothModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        containerColor = colorScheme.surfaceContainerLow
+        containerColor = colorScheme.surfaceContainerLow,
+        slowAndSmooth = true
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .windowInsetsPadding(WindowInsets.navigationBars.exclude(WindowInsets.ime))
                 .padding(horizontal = 20.dp)
-                .padding(bottom = 28.dp),
+                .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Row(
@@ -505,197 +558,66 @@ fun AddRssFeedBottomSheet(
                 }
             }
 
+            Text(
+                text = "Paste a direct RSS feed URL or import an OPML file. You can also search podcasts directly from the Podcasts search bar.",
+                style = MaterialTheme.typography.bodySmall,
+                color = colorScheme.onSurfaceVariant
+            )
+
+            OutlinedTextField(
+                value = rssUrlInput,
+                onValueChange = { rssUrlInput = it },
+                placeholder = { Text("https://feeds.example.com/podcast.xml") },
+                singleLine = true,
+                shape = RoundedCornerShape(18.dp),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(
+                    onDone = {
+                        keyboardController?.hide()
+                        subscribeUrl(rssUrlInput, openAfter = true)
+                    }
+                ),
+                modifier = Modifier.fillMaxWidth()
+            )
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                val modes = listOf("Search Podcasts", "Paste RSS URL")
-                modes.forEachIndexed { idx, label ->
-                    val selected = selectedMode == idx
-                    Surface(
-                        onClick = {
-                            selectedMode = idx
-                            statusMessage = null
-                        },
-                        shape = CircleShape,
-                        color = if (selected) colorScheme.primary else colorScheme.surfaceContainerHigh,
-                        modifier = Modifier.weight(1f)
-                    ) {
+                Button(
+                    onClick = {
+                        keyboardController?.hide()
+                        subscribeUrl(rssUrlInput, openAfter = true)
+                    },
+                    enabled = rssUrlInput.isNotBlank() && busyFeedUrl == null,
+                    shape = CircleShape,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    if (busyFeedUrl != null && busyFeedUrl != "opml") {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = colorScheme.onPrimary
+                        )
+                    } else {
                         Text(
-                            text = label,
+                            text = "Add Feed",
                             fontFamily = GoogleSansRounded,
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = if (selected) colorScheme.onPrimary else colorScheme.onSurfaceVariant,
-                            modifier = Modifier
-                                .padding(vertical = 11.dp)
-                                .wrapContentWidth(Alignment.CenterHorizontally)
+                            fontWeight = FontWeight.Bold
                         )
                     }
                 }
-            }
 
-            AnimatedContent(
-                targetState = selectedMode,
-                transitionSpec = { fadeIn() togetherWith fadeOut() },
-                label = "rss_add_mode"
-            ) { mode ->
-                if (mode == 0) {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        OutlinedTextField(
-                            value = searchQuery,
-                            onValueChange = { searchQuery = it },
-                            placeholder = { Text("Search any podcast (e.g. Huberman Lab)") },
-                            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                            trailingIcon = {
-                                if (searchQuery.isNotEmpty()) {
-                                    IconButton(onClick = { searchQuery = "" }) {
-                                        Icon(Icons.Rounded.Close, contentDescription = "Clear")
-                                    }
-                                }
-                            },
-                            singleLine = true,
-                            shape = RoundedCornerShape(18.dp),
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                            keyboardActions = KeyboardActions(onSearch = { keyboardController?.hide() }),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-
-                        if (isSearching) {
-                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                        }
-
-                        LazyColumn(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(max = 320.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            itemsIndexed(searchResults, key = { idx, item -> "itunes_${idx}_${item.feedUrl}" }) { _, item ->
-                                val alreadyAdded = subscribedUrls.any { it.equals(item.feedUrl, ignoreCase = true) }
-                                val isAddingThis = busyFeedUrl == item.feedUrl
-                                Surface(
-                                    shape = AbsoluteSmoothCornerShape(16.dp, 60),
-                                    color = colorScheme.surfaceContainer,
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(10.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        SmartImage(
-                                            model = item.artworkUrl,
-                                            contentDescription = item.title,
-                                            contentScale = ContentScale.Crop,
-                                            modifier = Modifier
-                                                .size(50.dp)
-                                                .clip(AbsoluteSmoothCornerShape(12.dp, 60))
-                                                .background(colorScheme.surfaceContainerHigh)
-                                        )
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = item.title,
-                                                fontFamily = GoogleSansRounded,
-                                                style = MaterialTheme.typography.titleSmall,
-                                                fontWeight = FontWeight.Bold,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                            Text(
-                                                text = listOfNotNull(
-                                                    item.author.takeIf { it.isNotBlank() },
-                                                    item.genre.takeIf { it.isNotBlank() }
-                                                ).joinToString(" · "),
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = colorScheme.onSurfaceVariant,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                        FilledTonalIconButton(
-                                            onClick = { if (!alreadyAdded) subscribeUrl(item.feedUrl, openAfter = false) },
-                                            enabled = !alreadyAdded && busyFeedUrl == null,
-                                            colors = IconButtonDefaults.filledTonalIconButtonColors(
-                                                containerColor = if (alreadyAdded) colorScheme.secondaryContainer else colorScheme.primaryContainer,
-                                                contentColor = if (alreadyAdded) colorScheme.onSecondaryContainer else colorScheme.onPrimaryContainer
-                                            )
-                                        ) {
-                                            when {
-                                                isAddingThis -> CircularProgressIndicator(
-                                                    modifier = Modifier.size(18.dp),
-                                                    strokeWidth = 2.dp
-                                                )
-                                                alreadyAdded -> Icon(Icons.Rounded.Check, contentDescription = "Subscribed")
-                                                else -> Icon(Icons.Rounded.Add, contentDescription = "Subscribe")
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        OutlinedTextField(
-                            value = rssUrlInput,
-                            onValueChange = { rssUrlInput = it },
-                            placeholder = { Text("https://feeds.example.com/podcast.xml") },
-                            singleLine = true,
-                            shape = RoundedCornerShape(18.dp),
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                            keyboardActions = KeyboardActions(
-                                onDone = {
-                                    keyboardController?.hide()
-                                    subscribeUrl(rssUrlInput, openAfter = true)
-                                }
-                            ),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Button(
-                                onClick = {
-                                    keyboardController?.hide()
-                                    subscribeUrl(rssUrlInput, openAfter = true)
-                                },
-                                enabled = rssUrlInput.isNotBlank() && busyFeedUrl == null,
-                                shape = CircleShape,
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                if (busyFeedUrl != null && busyFeedUrl != "opml") {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(18.dp),
-                                        strokeWidth = 2.dp,
-                                        color = colorScheme.onPrimary
-                                    )
-                                } else {
-                                    Text(
-                                        text = "Add Feed",
-                                        fontFamily = GoogleSansRounded,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                            }
-
-                            FilledTonalButton(
-                                onClick = { opmlLauncher.launch(arrayOf("text/xml", "application/xml", "text/x-opml", "*/*")) },
-                                enabled = busyFeedUrl == null,
-                                shape = CircleShape
-                            ) {
-                                Text(
-                                    text = "Import OPML",
-                                    fontFamily = GoogleSansRounded,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
-                        }
-                    }
+                FilledTonalButton(
+                    onClick = { opmlLauncher.launch(arrayOf("text/xml", "application/xml", "text/x-opml", "*/*")) },
+                    enabled = busyFeedUrl == null,
+                    shape = CircleShape
+                ) {
+                    Text(
+                        text = "Import OPML",
+                        fontFamily = GoogleSansRounded,
+                        fontWeight = FontWeight.SemiBold
+                    )
                 }
             }
 

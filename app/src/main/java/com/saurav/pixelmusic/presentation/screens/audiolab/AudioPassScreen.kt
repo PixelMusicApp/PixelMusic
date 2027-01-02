@@ -29,7 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
+import com.saurav.pixelmusic.presentation.components.SmoothModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
@@ -128,9 +128,10 @@ fun AudioPassScreen(
     }
 
     if (showBlockersOffer && blockers.isNotEmpty()) {
-        ModalBottomSheet(
+        SmoothModalBottomSheet(
             onDismissRequest = { showBlockersOffer = false },
             containerColor = LabColors.Card,
+            slowAndSmooth = true,
         ) {
             PassBlockersOfferContent(
                 blockers = blockers,
