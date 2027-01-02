@@ -1,16 +1,10 @@
 **What's New in PixelMusic**
 
-• Added PixelWrapped with monthly and yearly recaps, Discovery & Obsession slides, and share, save, and export options.
-• Added Reactive Energy Aura, Particle Reveal navigation transitions, Borealis tap effects across controls, and progressive glass blur.
-• Added Collage style with 11 customizable layouts.
-• Added Navigation Bar Style options, including the new Docked Bar style.
-• Added redesigned home screen widgets with 10 expressive layouts and a new Widget Library gallery.
-• Added Queue History and Customize Home options, plus an improved Home New Releases section.
-• Added live previews in Settings along with Animation Speed, Animation Curves, and Blur quality controls.
-• Improved the queue, shuffle, auto-queue, and radio engine, plus smoother lossless playback switching.
-• Improved album artwork quality, image loading, and caching.
-• Improved startup speed, scrolling performance, and bottom sheet animations.
-• Improved crash and ANR detection, and fixed Explore and Music Recognition crashes.
-• Fixed radio drift, Quick Picks seeding, and silent lossless upgrades after seeking.
-• Fixed widget corners and progress bars, Settings preview glitches, and bottom sheet lag and clipping.
-• Many under-the-hood fixes and improvements.
+• Fixed bottom sheet drag-to-dismiss bounce and settle jumps.
+• Fixed bottom sheet keyboard jump and gap when typing.
+• Redesigned login, proxy, RSS, playlist, and settings input sheets.
+• Merged RSS podcast search into the main Podcasts search bar and raised the RSS feed size limit.
+• Migrated remaining bottom sheets to SmoothModalBottomSheet.
+• Fixed New Releases page scroll lag and stutter.
+• Updated Monochrome lossless streaming API and fixed session auto-verify.
+• Fixed playback, lyrics, downloader, backup, and stability issues.
