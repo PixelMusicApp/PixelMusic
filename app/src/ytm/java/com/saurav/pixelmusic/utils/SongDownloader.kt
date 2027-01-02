@@ -353,7 +353,9 @@ object SongDownloader {
             val activeStreamUrl = AtomicReference(streamUrl)
             val totalDownloaded = AtomicLong(0L)
 
-            if (totalBytes > 0L) {
+            var parallelDone = false
+            var fallbackRestarts = 0
+            while (!parallelDone && totalBytes > 0L) {
                 val chunks = mutableListOf<DownloadChunk>()
                 var byteOffset = 0L
                 var chunkIdx = 0
@@ -417,10 +419,22 @@ object SongDownloader {
 
                         workers.forEach { it.join() }
                     }
+                    parallelDone = true
+                } catch (restart: ProviderFallbackRestartException) {
+                    if (fallbackRestarts >= 2) throw java.io.IOException("Too many provider fallback restarts", restart)
+                    fallbackRestarts++
+                    try { raf.close() } catch (_: Exception) {}
+                    if (tempAudioFile.exists()) tempAudioFile.delete()
+                    streamUrl = restart.newUrl
+                    activeStreamUrl.set(streamUrl)
+                    totalDownloaded.set(0L)
+                    totalBytes = probeTotalBytes(streamUrl, addonHeaders)
+                    if (totalBytes <= 0L) break
                 } finally {
                     try { raf.close() } catch (_: Exception) {}
                 }
-            } else {
+            }
+            if (!parallelDone) {
                 // Fallback: sequential chunk streaming with alternating providers
                 var startByte = 0L
                 var isFinished = false
@@ -917,7 +931,8 @@ try {
             var totalRead = 0L
             var bytesRead: Int
             while (inputStream.read(buffer).also { bytesRead = it } != -1) {
-                if (isCancelled || isPaused) break
+                if (isCancelled) throw kotlinx.coroutines.CancellationException("Cancelled by user")
+                if (isPaused) throw DownloadPausedException()
                 onBytesRead(buffer, bytesRead)
                 totalRead += bytesRead
             }
@@ -958,7 +973,8 @@ try {
             var bytesRead: Int
             inputStream.use { stream ->
                 while (stream.read(buffer).also { bytesRead = it } != -1) {
-                    if (isCancelled || isPaused) break
+                    if (isCancelled) throw kotlinx.coroutines.CancellationException("Cancelled by user")
+                    if (isPaused) throw DownloadPausedException()
                     onBytesRead(buffer, bytesRead)
                     totalRead += bytesRead
                 }
@@ -1080,7 +1096,21 @@ try {
                         }
                     }
                 }
+                val expectedLen = (chunk.endByte - chunk.startByte) + 1L
+                if (chunkBytesWritten < expectedLen) {
+                    throw java.io.IOException("Truncated chunk ${chunk.index}: got $chunkBytesWritten of $expectedLen bytes")
+                }
                 success = true
+            } catch (_: DownloadPausedException) {
+                if (chunkBytesWritten > 0L) {
+                    totalDownloaded.addAndGet(-chunkBytesWritten)
+                }
+                while (isPaused && !isCancelled) {
+                    delay(500)
+                }
+                if (isCancelled) throw kotlinx.coroutines.CancellationException("Cancelled by user")
+            } catch (e: ProviderFallbackRestartException) {
+                throw e
             } catch (e: Exception) {
                 if (isCancelled) throw e
                 lastErr = e
@@ -1088,6 +1118,7 @@ try {
                     totalDownloaded.addAndGet(-chunkBytesWritten)
                 }
                 if (e.message?.contains("403") == true || e.message?.contains("410") == true || e.message?.contains("404") == true) {
+                    var switchProviderUrl: String? = null
                     try {
                         YoutubeHelper.invalidateStreamCache(ytSong.youtubeId)
                         val currentIsSaavn = currentUrl.contains("saavncdn.com", ignoreCase = true)
@@ -1105,9 +1136,17 @@ try {
                             YoutubeHelper.getDownloadUrl(context, ytSong)
                         }
                         if (!freshUrl.isNullOrBlank()) {
-                            activeUrlRef.set(freshUrl)
+                            val freshIsSaavn = freshUrl.contains("saavncdn.com", ignoreCase = true)
+                            if (freshIsSaavn != currentIsSaavn) {
+                                switchProviderUrl = freshUrl
+                            } else {
+                                activeUrlRef.set(freshUrl)
+                            }
                         }
                     } catch (_: Exception) {}
+                    if (switchProviderUrl != null) {
+                        throw ProviderFallbackRestartException(switchProviderUrl)
+                    }
                 }
                 attempt++
                 delay(300L * attempt)
@@ -1118,6 +1157,9 @@ try {
             throw lastErr ?: java.io.IOException("Failed to download chunk ${chunk.index} after $maxRetries attempts across providers")
         }
     }
+
+    private class DownloadPausedException : Exception("Download paused")
+    private class ProviderFallbackRestartException(val newUrl: String) : Exception("Restart required on fallback provider")
 
     private fun maybeUpdateNotification(
         context: Context,

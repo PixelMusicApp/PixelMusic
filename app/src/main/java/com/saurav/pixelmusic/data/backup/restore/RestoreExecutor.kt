@@ -56,8 +56,10 @@ class RestoreExecutor @Inject constructor(
 
         val restoredModules = mutableListOf<BackupSection>()
         var currentSection: BackupSection? = null
+        // Restore PLAYLISTS before TRANSITIONS so playlist_transition foreign keys resolve cleanly
+        val orderedModules = selectedModules.sortedBy { if (it == BackupSection.TRANSITIONS) 1 else 0 }
         try {
-            selectedModules.forEach { section ->
+            orderedModules.forEach { section ->
                 currentSection = section
                 val moduleInfo = plan.manifest.modules[section.key]
                 if (moduleInfo != null &&

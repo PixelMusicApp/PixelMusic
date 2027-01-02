@@ -56,6 +56,30 @@ class ModuleSchemaValidator @Inject constructor(
             }
         }
 
+        if (section == BackupSection.TRANSITIONS) {
+            if (jsonElement.isJsonArray) {
+                val arr = jsonElement.asJsonArray
+                if (arr.size() > MAX_ENTRIES_PER_MODULE) {
+                    errors.add(ValidationError("TOO_MANY_ENTRIES", "Module '${section.key}' has ${arr.size()} entries (max $MAX_ENTRIES_PER_MODULE).", module = section.key))
+                } else {
+                    validateTransitions(arr, errors)
+                }
+            } else if (jsonElement.isJsonObject) {
+                val obj = jsonElement.asJsonObject
+                val rulesEl = obj.get("rules")
+                if (rulesEl != null && rulesEl.isJsonArray) {
+                    validateTransitions(rulesEl.asJsonArray, errors)
+                }
+                val ptEl = obj.get("playlistTransitions")
+                if (ptEl != null && ptEl.isJsonArray && ptEl.asJsonArray.size() > MAX_ENTRIES_PER_MODULE) {
+                    errors.add(ValidationError("TOO_MANY_ENTRIES", "Module '${section.key}' has ${ptEl.asJsonArray.size()} playlist transitions (max $MAX_ENTRIES_PER_MODULE).", module = section.key))
+                }
+            } else {
+                errors.add(ValidationError("NOT_ARRAY", "Module '${section.key}' should be a JSON object or legacy array.", module = section.key))
+            }
+            return if (errors.isNotEmpty()) BackupValidationResult.Invalid(errors) else BackupValidationResult.Valid
+        }
+
         // Most modules are JSON arrays
         if (section != BackupSection.QUICK_FILL && section != BackupSection.EQUALIZER) {
             if (!jsonElement.isJsonArray) {

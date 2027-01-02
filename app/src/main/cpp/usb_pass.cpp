@@ -79,6 +79,7 @@ public:
     uint64_t played = 0;
     bool playing = false;
     bool closing = false;
+    bool hasLeakedInFlightUrbs = false;
     std::string error;
 
     // what a crackle actually is, counted so a logcat says which one: a packet the dac didn't take whole,
@@ -416,9 +417,15 @@ public:
             bool gone = false;
             io->reap(5, &gone);
         }
+        bool anyStillInFlight = false;
         for (auto &s : slots) {
-            if (!s->inFlight) io->detach(s.get());
+            if (!s->inFlight) {
+                io->detach(s.get());
+            } else {
+                anyStillInFlight = true;
+            }
         }
+        hasLeakedInFlightUrbs = anyStillInFlight;
     }
 
     void close() {
@@ -428,6 +435,11 @@ public:
             changed.notify_all();
         }
         if (worker.joinable()) worker.join();
+        if (hasLeakedInFlightUrbs) {
+            // At least one URB is still referenced by the kernel/libusb after cancel timeout;
+            // skip releasing interfaces and do not destroy Stream/slots/io to prevent UAF.
+            return;
+        }
         if (plan.alt > 0) io->setAlt(plan.streaming, 0);
         if (implicit()) io->setAlt(plan.implicitInterface, 0);
         giveBack();
@@ -584,7 +596,9 @@ JNIEXPORT void JNICALL
 Java_com_saurav_pixelmusic_audiolab_audio_pass_PassNative_usbClose(JNIEnv *, jobject, jlong handle) {
     Stream *s = streamOf(handle);
     s->close();
-    delete s;
+    if (!s->hasLeakedInFlightUrbs) {
+        delete s;
+    }
 }
 
 }  // extern "C"
